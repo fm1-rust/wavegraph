@@ -438,6 +438,7 @@ mod app {
         static NODES: StaticCell<Nodes> = StaticCell::new();
         let programs = PROGRAMS.init_with(|| Programs::decode().expect("built-in programs"));
         let drums = DRUMS.init_with(|| DrumKits::new(FRAME_RATE));
+        let kernels = crate::simd::Kernels::detect();
         let [one, two, three, four] = PLAYERS.each_ref().map(|cell| {
             cell.init_with(|| {
                 Node::new(
@@ -445,6 +446,7 @@ mod app {
                     &ORGAN,
                     drums,
                     FRAME_RATE.0 as f32 / FRAME_RATE.1 as f32,
+                    kernels,
                 )
             })
         });
@@ -461,16 +463,16 @@ mod app {
                         .and_then(|d| d.with_long_taps(&mut history.mid, &mut history.long))
                         .expect("echo history"),
                 ),
-                Master::new(RATE_HZ, &mut history.pump, PLATE.take()),
+                Master::new(RATE_HZ, &mut history.pump, PLATE.take(), kernels),
             )
         });
-        let inserts = INSERTS.init_with(|| ChannelInserts::new(RATE_HZ));
+        let inserts = INSERTS.init_with(|| ChannelInserts::new(RATE_HZ, kernels));
         let nodes =
             NODES.init_with(|| [one, two, three, four, mixer, reverb, delay, inserts, master]);
         static INSTRUMENT: StaticCell<Instrument<'static>> = StaticCell::new();
         let instrument = INSTRUMENT.init_with(|| {
             programs
-                .bind(nodes, EVENTS.take(), FRAME_RATE)
+                .bind(nodes, EVENTS.take(), FRAME_RATE, kernels)
                 .expect("instrument ports")
         });
         for half in [true, false] {

@@ -36,10 +36,11 @@ response and fixed center level here follow [Joakim's JE-8086 traces] and
 [control measurements]. The phase seeds, filter implementations, output
 headroom, resonant low-pass and envelope settings are WaveGraph choices.
 
-To compare the native Super Saw mixer on an FM-1, build from the workspace root with
-`./wavegraph-fm1/build.sh --features pi32v2-simd`. It sums the full 24-bit
-ramps in hardware loops using the paired 32-bit saturating add. The default
-build uses portable Rust and also runs in the browser emulator.
+`Supersaw::new` uses the portable seven-ramp mixer. On pi32v2 the
+`pi32v2-simd` feature also builds a kernel that sums the same 24-bit
+ramps with paired 32-bit adds. A host that has established instruction
+support can select it with `with_paired_ramps`. WaveGraph FM-1 makes that
+choice at boot and uses it for every subsequently assigned Super Saw.
 
 ## Play a note
 

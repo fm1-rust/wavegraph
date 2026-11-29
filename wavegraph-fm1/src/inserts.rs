@@ -6,7 +6,7 @@ use crate::{
     panel::{CHANNELS, Channel},
 };
 use heapless::Vec;
-use wavegraph_dsp::{Event, Port, Process, ProcessContext};
+use wavegraph_dsp::{Event, Port, Process, ProcessContext, dsp::Dsp};
 use wavegraph_fx::{
     Chorus, Flanger, Message as FxMessage, Phaser, Saturator, SidechainDucker, Slicer, ThreeBandEq,
 };
@@ -67,6 +67,7 @@ impl Processor {
 /// outputs feed the strip faders. After the external key mix, the fifth outlet
 /// carries post-fader Hoover stereo width. The sixth can observe an in-place Beat FX stage.
 pub(super) struct ChannelInserts {
+    kernels: crate::simd::Kernels,
     parts: [Part; CHANNELS],
     controls: [[Insert; INSERT_SLOTS]; CHANNELS],
     processors: [[Processor; INSERT_SLOTS]; CHANNELS],
@@ -82,9 +83,10 @@ pub(super) struct ChannelInserts {
 }
 
 impl ChannelInserts {
-    pub(super) fn new(rate_hz: u32) -> Self {
+    pub(super) fn new(rate_hz: u32, kernels: crate::simd::Kernels) -> Self {
         let factory = SidechainDucker::new(rate_hz, 32, 176).expect("valid insert settings");
         Self {
+            kernels,
             parts: [Part::Mono; CHANNELS],
             controls: [[Insert::None; INSERT_SLOTS]; CHANNELS],
             processors: [[Processor::None; INSERT_SLOTS]; CHANNELS],
@@ -104,7 +106,7 @@ impl ChannelInserts {
         clippy::arithmetic_side_effects,
         reason = "The sum of up to four Q23 signals fits i32."
     )]
-    fn detector(&self, key: KeySource, inputs: &[&[I24]], output: &mut [I24]) {
+    fn detector(&mut self, key: KeySource, inputs: &[&[I24]], output: &mut [I24]) {
         let mut sources = Vec::<_, CHANNELS>::new();
         for (part, pair) in self.parts.iter().zip(inputs.as_chunks::<2>().0) {
             let source = match (key, part) {
@@ -120,13 +122,7 @@ impl ChannelInserts {
         match sources.as_slice() {
             [] => output.fill(I24::default()),
             [one] => output.copy_from_slice(one),
-            [a, b] => {
-                for ((out, a), b) in output.iter_mut().zip(*a).zip(*b) {
-                    *out = I24::new_unchecked(
-                        (a.inner() + b.inner()).clamp(-(1 << 23), (1 << 23) - 1),
-                    );
-                }
-            }
+            [a, b] => self.kernels.mix(a, b, output),
             sources => {
                 for (i, sample) in output.iter_mut().enumerate() {
                     let sum: i32 = sources.iter().map(|source| source[i].inner()).sum();
@@ -374,7 +370,7 @@ mod tests {
 
     #[test]
     fn flangers_in_both_slots_and_on_other_strips_have_independent_delay_lines() {
-        let mut rack = ChannelInserts::new(44_118);
+        let mut rack = ChannelInserts::new(44_118, crate::simd::Kernels::detect());
         // A fully wet, stationary tap delays by 32 frames at the board rate.
         let flange = Insert::Flanger(FlangerControls {
             depth: 0,
@@ -419,7 +415,7 @@ mod tests {
 
     #[test]
     fn eq_edits_and_bypass_only_affect_the_selected_strip() {
-        let mut rack = ChannelInserts::new(44_118);
+        let mut rack = ChannelInserts::new(44_118, crate::simd::Kernels::detect());
         let mut eq = InsertKind::Eq.initial(Part::Mono);
         let input = [I24::new_unchecked(100_000); 128];
         let silence = [I24::default(); 128];
@@ -462,7 +458,7 @@ mod tests {
 
     #[test]
     fn slots_are_serial_and_other_channels_are_dry() {
-        let mut rack = ChannelInserts::new(44_118);
+        let mut rack = ChannelInserts::new(44_118, crate::simd::Kernels::detect());
         let settings = [
             InsertKind::Saturator.initial(Part::Mono),
             InsertKind::Phaser.initial(Part::Mono),

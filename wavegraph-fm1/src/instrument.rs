@@ -28,7 +28,6 @@ use wavegraph_909::Voice as Drum;
 use wavegraph_dsp::{
     Event, Port, Process, ProcessContext,
     bytecode::{Error, Patch, Program, VERSION},
-    dsp::Software,
     midi::MidiMessage,
 };
 use wavegraph_fm::{Fm, Message as FmMessage};
@@ -1276,6 +1275,7 @@ enum Player<'a> {
 }
 
 pub(super) struct Node<'a> {
+    kernels: crate::simd::Kernels,
     tuning: &'a Tuning,
     organ: &'a Organ,
     drums: &'a DrumKits,
@@ -1291,8 +1291,10 @@ impl<'a> Node<'a> {
         organ: &'a Organ,
         drums: &'a DrumKits,
         sample_rate: f32,
+        kernels: crate::simd::Kernels,
     ) -> Self {
         Self {
+            kernels,
             tuning,
             organ,
             drums,
@@ -1318,7 +1320,7 @@ impl<'a> Node<'a> {
             ),
             Part::Fm => Player::Fm(Fm::new(self.tuning)),
             Part::Hoover => Player::Hoover(Hoover::new(self.tuning)),
-            Part::Supersaw => Player::Supersaw(Supersaw::new(self.tuning)),
+            Part::Supersaw => Player::Supersaw(self.kernels.supersaw(self.tuning)),
             Part::Sampler => Player::Sampler(
                 PitchedSampler::at_sample_rate(&crate::assets::RAVE_BANK, self.sample_rate)
                     .expect("factory sample bank and audio clock"),
@@ -1481,6 +1483,7 @@ impl Process<Message, I24> for FxMixer {
 
 /// Restore dry headroom and process both wet returns in the final mix.
 pub(super) struct Master<'a> {
+    kernels: crate::simd::Kernels,
     pub(super) bus: MasterBus,
     pub(super) space: crate::bass::space::Space<'a>,
     levels: [u8; CHANNELS],
@@ -1488,8 +1491,14 @@ pub(super) struct Master<'a> {
 }
 
 impl<'a> Master<'a> {
-    pub(super) fn new(rate: u32, echo: &'a mut [i16], plate: &'a mut [f32]) -> Self {
+    pub(super) fn new(
+        rate: u32,
+        echo: &'a mut [i16],
+        plate: &'a mut [f32],
+        kernels: crate::simd::Kernels,
+    ) -> Self {
         Self {
+            kernels,
             bus: MasterBus::new(rate).expect("master clock"),
             space: crate::bass::space::Space::new(rate, echo, plate).expect("acid return storage"),
             levels: [0; CHANNELS],
@@ -1585,11 +1594,7 @@ impl Process<Message, I24> for Master<'_> {
                     self.space.render(send, wet);
                 }
                 if let Some(side) = side {
-                    for (wet, sample) in wet.iter_mut().zip(&side[start..]) {
-                        let difference = sample.inner() << DRY_HEADROOM;
-                        wet[0] = wet[0].saturating_add(difference);
-                        wet[1] = wet[1].saturating_sub(difference);
-                    }
+                    self.kernels.add_side::<DRY_HEADROOM>(wet, &side[start..]);
                 }
                 let frames = l.iter_mut().zip(r).zip(wet.iter()).zip(&mut mix);
                 for (((left, right), &[wet_l, wet_r]), mut center) in frames {
@@ -1719,11 +1724,7 @@ fn master_channels<const N: usize>(
     }
 }
 
-fn master_frames<const N: usize>(
-    buses: &[[I24; N]; BUS_COUNT],
-    half_gain: bool,
-) -> impl ExactSizeIterator<Item = [i32; 2]> {
-    let [left, right] = master_channels(buses, half_gain);
+fn master_frames<'a>(left: &'a [I24], right: &'a [I24]) -> impl ExactSizeIterator<Item = [i32; 2]> {
     left.iter().zip(right).map(|(l, r)| [l.inner(), r.inner()])
 }
 
@@ -1732,8 +1733,13 @@ pub(super) fn write_master<const N: usize>(
     half_gain: bool,
     out: &mut [[i32; 2]; N],
 ) {
-    for (dst, frame) in out.iter_mut().zip(master_frames(buses, half_gain)) {
-        *dst = frame;
+    let [left, right] = master_channels(buses, half_gain);
+    // For a 128-frame refill pi32v2 LLVM unrolls the inner loop, leaving one
+    // branch per eight stereo frames. A final short chunk needs no padding.
+    for ((dst, left), right) in out.chunks_mut(8).zip(left.chunks(8)).zip(right.chunks(8)) {
+        for (dst, frame) in dst.iter_mut().zip(master_frames(left, right)) {
+            *dst = frame;
+        }
     }
 }
 
@@ -1745,7 +1751,8 @@ pub(super) fn capture_master<const N: usize>(
     half_gain: bool,
     mut write: impl FnMut(&[[i32; 2]]) -> usize,
 ) {
-    let mut pcm = master_frames(buses, half_gain);
+    let [left, right] = master_channels(buses, half_gain);
+    let mut pcm = master_frames(left, right);
     let Some(first) = pcm.next() else { return };
     if write(core::slice::from_ref(&first)) == 0 {
         return;
@@ -1859,6 +1866,7 @@ impl Programs {
         nodes: &'a mut [&'a mut AudioProcess<'a>],
         events: &'a mut [RoutedEvents; CHANNELS],
         rate: (u32, u32),
+        kernels: crate::simd::Kernels,
     ) -> Result<Instrument<'a>, Error> {
         #[allow(
             clippy::cast_precision_loss,
@@ -1867,6 +1875,7 @@ impl Programs {
         let lfo =
             wavegraph_lfo::Lfo::new(rate.0 as f32 / rate.1 as f32).expect("audio sample clock");
         Ok(Instrument {
+            kernels,
             lfos: [lfo; CHANNELS],
             offsets: [KnobOffset::default(); CHANNELS],
             recorder: crate::clipboard::Recorder::new(rate),
@@ -1911,6 +1920,7 @@ impl Programs {
 }
 
 pub(super) struct Instrument<'a> {
+    kernels: crate::simd::Kernels,
     pub(super) recorder: crate::clipboard::Recorder,
     pub(super) recording_request: crate::clipboard::Request,
     previous_take: Option<crate::clipboard::Take>,
@@ -2454,7 +2464,7 @@ impl Instrument<'_> {
         let mut bass_cycles = [None; CHANNELS];
         let mut reduction = 0;
         self.patch.render(
-            &mut Software,
+            &mut self.kernels,
             buses,
             &[
                 &self.events[0],
@@ -2975,11 +2985,13 @@ mod tests {
     ) -> Result<(), Error> {
         let rate = (rate_hz, 1);
         let programs = Programs::decode()?;
+        let kernels = crate::simd::Kernels::detect();
         let tuning = Tuning::new(rate.0, rate.1).expect("audio sample clock");
         let organ = crate::organ::instrument(rate.0, rate.1);
         let drums = DrumKits::new(rate);
-        let [one, two, three, four] =
-            &mut core::array::from_fn(|_| Node::new(&tuning, &organ, &drums, rate_hz as f32));
+        let [one, two, three, four] = &mut core::array::from_fn(|_| {
+            Node::new(&tuning, &organ, &drums, rate_hz as f32, kernels)
+        });
         let mut mixer = FxMixer(
             ChannelMixer::new()
                 .with_boost()
@@ -2987,12 +2999,12 @@ mod tests {
         );
         let mut echo_storage = vec![0; crate::bass::space::echo_samples(rate_hz)];
         let mut plate_storage = vec![0.0; wavegraph_303::Reverb::FRAMES];
-        let mut master = Master::new(rate_hz, &mut echo_storage, &mut plate_storage);
+        let mut master = Master::new(rate_hz, &mut echo_storage, &mut plate_storage, kernels);
         let mut storage = [0_i32; wavegraph_fx::REVERB_SAMPLES];
         let mut reverb = FxNode(Reverb::new(&mut storage));
         let mut line = [0; 44_118];
         let mut delay = FxNode(Delay::new(&mut line, rate_hz).expect("delay sample clock"));
-        let mut inserts = crate::inserts::ChannelInserts::new(rate_hz);
+        let mut inserts = crate::inserts::ChannelInserts::new(rate_hz, kernels);
         let mut nodes: [&mut AudioProcess<'_>; 9] = [
             one,
             two,
@@ -3005,7 +3017,7 @@ mod tests {
             &mut master,
         ];
         let mut events = [const { RoutedEvents::new() }; CHANNELS];
-        test(&mut programs.bind(&mut nodes, &mut events, rate)?)
+        test(&mut programs.bind(&mut nodes, &mut events, rate, kernels)?)
     }
 
     #[test]
@@ -4070,7 +4082,12 @@ mod tests {
         assert_eq!(mix[0][0].inner() << DRY_HEADROOM, full * 3 / 2);
         let mut echo_storage = vec![0; 17_650];
         let mut plate_storage = vec![0.0; crate::bass::space::PLATE_SAMPLES];
-        let mut master = Master::new(44_118, &mut echo_storage, &mut plate_storage);
+        let mut master = Master::new(
+            44_118,
+            &mut echo_storage,
+            &mut plate_storage,
+            crate::simd::Kernels::detect(),
+        );
         let mut right = silent;
         let mut output = silent;
         let returns = [

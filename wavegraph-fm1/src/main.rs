@@ -1,6 +1,10 @@
 //! Four assignable WaveGraph channels for the FM-1 synthesizers and drum kits.
 #![cfg_attr(target_os = "none", no_std)]
 #![cfg_attr(target_os = "none", no_main)]
+#![cfg_attr(
+    all(target_os = "none", feature = "pi32v2-simd"),
+    feature(asm_experimental_arch)
+)]
 
 #[cfg(not(target_os = "none"))]
 fn main() {
@@ -55,6 +59,8 @@ mod scope;
 mod screen;
 #[cfg(any(target_os = "none", test))]
 mod sequencer;
+#[cfg(any(target_os = "none", test))]
+mod simd;
 #[cfg(all(test, not(target_os = "none")))]
 #[allow(
     dead_code,

@@ -34,21 +34,11 @@ jobs:
 
   firmware:
     needs: verify
-    strategy:
-      matrix:
-        include:
-          - variant: hardware
-            extension: fwsc
-            args: --features=fm1-audio/dsp
-          - variant: emulator
-            extension: bin
-            args: ''
     uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@d2f04781546d1337609287817e9df7c0ecd2ab8f # fm1-rticx/v0.2.1
     with:
-      script: wavegraph-fm1/build.sh
-      args: ${{ matrix.args }}
-      artifact-name: wavegraph-fm1-${{ matrix.variant }}
-      artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.${{ matrix.extension }}
+      script: .github/scripts/build-wavegraph-fm1.sh
+      artifact-name: wavegraph-fm1
+      artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.[bf]*
 
   release:
     needs: [verify, firmware]
@@ -59,8 +49,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: wavegraph-fm1-*
-          merge-multiple: true
+          name: wavegraph-fm1
           path: dist
       - name: Prepare versioned release assets
         env:
@@ -73,7 +62,7 @@ jobs:
           mv dist/wavegraph-fm1.fwsc "dist/wavegraph-fm1-$VERSION.fwsc"
           mv dist/wavegraph-fm1.bin "dist/wavegraph-fm1-$VERSION.bin"
           cat > release-notes.md <<'EOF'
-          Flash the `.fwsc` package with M-Flasher to use the FM-1's native DSP mixer. The raw `.bin` uses the portable mixer for emulators such as [fm1-emulator](https://github.com/simonjohansson/fm1-emulator).
+          Flash the `.fwsc` package with M-Flasher. The WaveGraph browser emulator runs the raw `.bin` from the same build. Firmware selects the audio kernels at startup.
 
           This release enables USB MIDI and stereo master recording on the tested black FM-1 (CHIP_ID 0x6f01). Select **WaveGraph FM-1** in your DAW. Other silicon revisions keep local synthesis available.
 

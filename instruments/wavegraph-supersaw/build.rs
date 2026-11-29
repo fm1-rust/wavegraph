@@ -1,4 +1,4 @@
-//! Enable the native mixer only for an explicitly selected pi32v2 build.
+//! Include the paired ramp kernel alongside the portable mixer on pi32v2.
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(pi32v2_simd)");

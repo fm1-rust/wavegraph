@@ -16,6 +16,7 @@ on:
       - 'wavegraph-sample/**'
       - Cargo.toml
       - Cargo.lock
+      - .github/scripts/build-wavegraph-fm1.sh
       - .github/workflows/wavegraph-fm1.yml
   push:
     branches: [main]
@@ -37,19 +38,11 @@ jobs:
       - run: cargo test -p wavegraph-fm1 --no-default-features --locked
 
   firmware:
-    strategy:
-      matrix: &firmware-builds
-        include:
-          - artifact: wavegraph-fm1
-            args: ''
-          - artifact: wavegraph-fm1-native-mixer
-            args: --features=fm1-audio/dsp
     uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@d2f04781546d1337609287817e9df7c0ecd2ab8f # fm1-rticx/v0.2.1
     with:
-      script: wavegraph-fm1/build.sh
-      args: ${{ matrix.args }}
-      artifact-name: ${{ matrix.artifact }}
-      artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.*
+      script: .github/scripts/build-wavegraph-fm1.sh
+      artifact-name: wavegraph-fm1
+      artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.[bf]*
 
   tone:
     uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@d2f04781546d1337609287817e9df7c0ecd2ab8f
@@ -63,8 +56,6 @@ jobs:
 
   flash-layout:
     needs: firmware
-    strategy:
-      matrix: *firmware-builds
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -78,6 +69,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: ${{ matrix.artifact }}
+          name: wavegraph-fm1
           path: dist
       - run: node wavegraph-fm1/tests/flash-layout.mjs .ci/m-flasher dist/wavegraph-fm1

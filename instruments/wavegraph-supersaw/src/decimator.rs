@@ -50,14 +50,12 @@ impl Decimator {
         &mut self,
         scratch: &'a mut Scratch,
         len: usize,
-        mut next: impl FnMut() -> [f32; 2],
+        fill: impl FnOnce(&mut [f32], &mut [f32]),
     ) -> &'a [f32] {
         let Scratch { first, second } = scratch;
         first[..7].copy_from_slice(&self.first);
         second[..15].copy_from_slice(&self.second);
-        for (a, b) in first[7..].iter_mut().zip(&mut second[15..]).take(len) {
-            [*a, *b] = next();
-        }
+        fill(&mut first[7..7 + len], &mut second[15..15 + len]);
 
         // Each window ends at the second sample of the current pair. The
         // center tap reads a first sample from seven pairs ago. Contiguous
@@ -92,12 +90,17 @@ mod tests {
                 phase = phase.wrapping_add(stride);
                 value
             };
+            let mut fill = |first: &mut [f32], second: &mut [f32]| {
+                for (a, b) in first.iter_mut().zip(second) {
+                    [*a, *b] = [next(), next()];
+                }
+            };
             // Prime the history in uneven blocks, then measure steady state.
             for len in [3, 13, 1] {
-                filter.process(&mut scratch, len, || [next(), next()]);
+                filter.process(&mut scratch, len, &mut fill);
             }
             filter
-                .process(&mut scratch, 16, || [next(), next()])
+                .process(&mut scratch, 16, fill)
                 .iter()
                 .fold(0.0_f32, |maximum, v| maximum.max(v.abs()))
         };
