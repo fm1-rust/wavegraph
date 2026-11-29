@@ -113,7 +113,7 @@ enum Page {
     Fx(Channel, Part),
     MasterFx,
     Mixer,
-    Sequencer(SeqPage, Channel, Part),
+    Sequencer(SeqPage, Channel, Part, u32),
     Envelope(Channel, Part, EnvelopeTarget, EnvelopeControls, bool, i16),
     HooverEnvelope(
         Channel,
@@ -570,13 +570,14 @@ impl Screen {
         let (seq, part) = (labels.seq, labels.focus);
         let style = theme.panel();
         let (ink, muted, active) = (theme.ink, theme.muted, theme.selected.fill);
-        let page = Page::Sequencer(view, seq.channel, part);
-        if !matches!(self.page.replace(page), Some(Page::Sequencer(old_view, _, old_part)) if old_view == view && old_part == part)
+        let page = Page::Sequencer(view, seq.channel, part, seq.edit_revision);
+        let previous = self.page.replace(page);
+        if !matches!(previous, Some(Page::Sequencer(old_view, _, old_part, _)) if old_view == view && old_part == part)
         {
             self.change_view(style);
             let mut display = lcd.as_async(clock)?;
             let background = style.background.into_storage();
-            if view != SeqPage::Tempo {
+            if !matches!(view, SeqPage::Tempo | SeqPage::Generate) {
                 // The roll and its labels draw all 160 middle rows on entry.
                 let rows = sequencer::ROLL_ROWS;
                 display
@@ -590,10 +591,12 @@ impl Screen {
                 self.text.text(16, 1, b"S", muted);
             } else {
                 display.fill_rect(0, 0, SIZE, SIZE, background).await?;
-                self.text.text(0, 4, b"TEMPO 2/2", muted);
-                self.text.text(0, 6, b"MASTER TEMPO", ink);
-                self.text.text(0, 8, b"KNOB 3", active);
-                self.text.text(0, 14, b"SELECT FOR PATTERN", muted);
+                if view == SeqPage::Tempo {
+                    self.text.text(0, 4, b"TEMPO", muted);
+                    self.text.text(0, 6, b"MASTER TEMPO", ink);
+                    self.text.text(0, 8, b"KNOB 3", active);
+                    self.text.text(0, 14, b"SELECT FOR PATTERN", muted);
+                }
             }
             self.text.text(8, 1, b"BPM", muted);
         }
@@ -645,7 +648,16 @@ impl Screen {
             if enabled { b"ON " } else { b"OFF" },
             if enabled { active } else { muted },
         );
-        if view != SeqPage::Tempo {
+        if view == SeqPage::Generate {
+            sequencer::generator(self.text, labels, theme);
+            if previous != Some(page) {
+                self.page = None;
+                self.sequence
+                    .preview(lcd, clock, self.strip, labels, theme)
+                    .await?;
+                self.page = Some(page);
+            }
+        } else if view != SeqPage::Tempo {
             self.sequence
                 .paint(
                     lcd,

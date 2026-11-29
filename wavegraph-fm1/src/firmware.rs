@@ -143,9 +143,11 @@ impl Settings {
             View::Scope | View::SampleEdit | View::Envelope => {
                 self.tracks[self.nav.focus.index()].voice_tap
             }
-            View::Sequencer => {
-                self.seq.page != Some(SeqPage::Step) && self.seq.enabled[self.seq.channel.index()]
-            }
+            View::Sequencer => match self.seq.page {
+                Some(SeqPage::Generate) => self.seq.preview_bars != 0,
+                Some(SeqPage::Step) => false,
+                _ => self.seq.enabled[self.seq.channel.index()],
+            },
             _ => false,
         }
     }
@@ -296,7 +298,12 @@ mod app {
         panel::{CHANNELS, Channel, EditButton, Navigation, PageButton, View, pattern_press_lamp},
         quick_mix::{self, HoldButton, MUTE_KEYS},
         screen::Screen,
-        sequencer::{DrumKits, SeqPage, Sequencer, edit::EDITS, pattern::Slot},
+        sequencer::{
+            DrumKits, SeqPage, Sequencer,
+            edit::{Address, EDITS},
+            generate::Roll,
+            pattern::Slot,
+        },
     };
     use core::pin::pin;
     use fm1_audio::{FRAME_RATE, OUTPUT_FRAMES, Output, Refill, Stats};
@@ -383,7 +390,7 @@ mod app {
     struct Shared {
         settings: Performance,
         bumper: Bumper,
-        leds: (Leds, [bool; CHANNELS]),
+        leds: (Leds, [bool; CHANNELS], [bool; CHANNELS]),
         frame: Frame,
         battery_low: bool,
         help_visible: bool,
@@ -553,7 +560,7 @@ mod app {
                     chords: CHORDS.take(),
                 },
                 bumper: Bumper::default(),
-                leds: (leds, [false; CHANNELS]),
+                leds: (leds, [false; CHANNELS], [false; CHANNELS]),
                 frame: Frame {
                     trace: FLAT,
                     labels: Settings::INITIAL.labels(false),
@@ -610,6 +617,7 @@ mod app {
                     faders: Mixer::INITIAL,
                     echo_step_edited: false,
                     pattern_pressed_at: None,
+                    roll: None,
                 },
                 input: Input {
                     input,
@@ -673,6 +681,7 @@ mod app {
         faders: Mixer,
         echo_step_edited: bool,
         pattern_pressed_at: Option<u32>,
+        roll: Option<Roll>,
     }
 
     impl RticTask for Panel {
@@ -695,7 +704,7 @@ mod app {
                 let _ = self.draw_wake.try_send(());
             }
             // Start with the UI button lamps each sweep, then add the physical key lamps.
-            let (base, slice_keys) = self.shared().leds.lock(|leds| *leds);
+            let (base, slice_keys, house_patterns) = self.shared().leds.lock(|leds| *leds);
             self.leds = base;
             if scan.pressed(Button::Save) || scan.released(Button::Save) {
                 self.shared()
@@ -793,13 +802,20 @@ mod app {
             if (self.nav.view == View::Sequencer) != self.seq.page.is_some() {
                 self.seq.toggle_page();
             }
-            if self.nav.view == View::Sequencer {
-                self.edit_sequence(&scan, rec, channel_changed);
-            }
             if !home && !quick_mix {
-                self.seq.turn(
-                    scan.encoder_delta(Encoder::Select),
-                    scan.encoder_delta(Encoder::Knob3),
+                self.seq.turn(select, scan.encoder_delta(Encoder::Knob3));
+            }
+            if (channel_changed || self.seq.page != Some(SeqPage::Generate))
+                && (self.roll.is_some() || self.seq.preview_bars != 0)
+            {
+                self.cancel_roll();
+            }
+            if self.nav.view == View::Sequencer {
+                self.edit_sequence(
+                    &scan,
+                    rec,
+                    channel_changed,
+                    house_patterns[self.nav.focus.index()],
                 );
             }
             self.leds.set_play(if self.seq.transport.playing() {
@@ -837,7 +853,7 @@ mod app {
                     || self.nav.bass_control().is_some()
                     || matches!(
                         self.seq.page,
-                        Some(SeqPage::Tempo | SeqPage::Record | SeqPage::Step)
+                        Some(SeqPage::Generate | SeqPage::Tempo | SeqPage::Record | SeqPage::Step)
                     ),
             );
             self.leds.set(
@@ -896,6 +912,13 @@ mod app {
                 let changed = Self::beat_keys(&mut self.leds, &scan, pattern);
                 self.echo_step_edited |=
                     changed && self.nav.view == View::BeatFx(crate::fx::BeatEffect::Echo);
+            } else if self.seq.page == Some(SeqPage::Generate) {
+                if self.seq.generator.pitched(assignment.part) {
+                    for key in PianoKey::all() {
+                        self.leds
+                            .set(key, self.seq.generator.is_root(53 + key.index()));
+                    }
+                }
             } else if self.seq.page == Some(SeqPage::Pattern) {
                 self.pattern_keys(&scan, channel_changed, now);
             } else {
@@ -1034,13 +1057,19 @@ mod app {
         }
 
         #[inline(never)]
-        fn edit_sequence(&mut self, scan: &Scan, rec: bool, channel_changed: bool) {
+        fn edit_sequence(&mut self, scan: &Scan, rec: bool, channel_changed: bool, house_m7: bool) {
             if channel_changed && self.seq.page == Some(SeqPage::Record) {
                 self.seq.back();
             }
             self.seq.channel = self.nav.focus;
             if rec {
+                if self.seq.page == Some(SeqPage::Generate) {
+                    self.cancel_roll();
+                }
                 self.seq.record();
+            } else if self.seq.page == Some(SeqPage::Generate) {
+                self.generate(scan, house_m7);
+                return;
             } else if scan.pressed(Button::Edit) {
                 if self.seq.page == Some(SeqPage::Step) && scan.is_down(Button::Sel) {
                     if let Some(at) = self.seq.edit_address(self.nav.part(), None) {
@@ -1059,6 +1088,75 @@ mod app {
                 .turn_bar(self.nav.part(), scan.encoder_delta(Encoder::Knob2));
             if scan.pressed(Button::Sel) && self.seq.page != Some(SeqPage::Step) {
                 self.seq.toggle_track();
+            }
+        }
+
+        fn cancel_roll(&mut self) {
+            self.roll = None;
+            EDITS.cancel_preview();
+            self.seq.preview_bars = 0;
+            self.seq.full = false;
+            self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
+        }
+
+        #[inline(never)]
+        fn generate(&mut self, scan: &Scan, house_m7: bool) {
+            let part = self.nav.part();
+            let channel = self.nav.focus;
+            let slot = self.seq.slot(channel, part);
+            let at = Address {
+                channel,
+                part,
+                slot,
+                bar: 0,
+                step: 0,
+            };
+            let old = self.seq.generator;
+            self.seq.generator.turn(
+                part,
+                [
+                    Encoder::Knob1,
+                    Encoder::Knob2,
+                    Encoder::Knob3,
+                    Encoder::Knob4,
+                ]
+                .map(|encoder| scan.encoder_delta(encoder)),
+            );
+            if self.seq.generator.pitched(part)
+                && let Some(key) = PianoKey::all().find(|&key| scan.pressed(key))
+            {
+                self.seq.generator.set_root(53 + key.index());
+            }
+            self.seq.preview_dirty |= old != self.seq.generator;
+            if scan.pressed(Button::Sel) {
+                self.seq.preview_dirty = false;
+                self.roll = Some(Roll::new(
+                    self.seq.generator,
+                    cycles(),
+                    at,
+                    slot.factory_clip(part, channel, house_m7),
+                    &EDITS,
+                ));
+                self.seq.full = false;
+            }
+            let mut keep = scan.pressed(Button::Edit);
+            if let Some(roll) = &mut self.roll {
+                roll.keep |= keep;
+                if !roll.advance(&EDITS) {
+                    return;
+                }
+                self.seq.preview_bars = roll.bars();
+                self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
+                keep = roll.keep;
+                self.roll = None;
+            }
+            if keep && self.seq.preview_bars != 0 {
+                self.seq.full = !EDITS.keep(at, self.seq.preview_bars);
+                if !self.seq.full {
+                    self.seq.preview_bars = 0;
+                    self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
+                    self.seq.back();
+                }
             }
         }
 
@@ -1416,7 +1514,14 @@ mod app {
             });
             let sel_lamp = settings.sel_lamp();
             let slices = settings.tracks.each_ref().map(Track::amen_slices);
-            self.shared().leds.lock(|(leds, keys)| {
+            let house = settings.tracks.each_ref().map(|track| {
+                track
+                    .assignment
+                    .part
+                    .uses_house_patterns(track.voice.waveform)
+            });
+            self.shared().leds.lock(|(leds, keys, patterns)| {
+                *patterns = house;
                 *keys = slices;
                 if old_lamp != sel_lamp {
                     leds.set(Button::Sel, sel_lamp);

@@ -138,7 +138,7 @@ impl<const KEYS: usize> Piano<KEYS> {
                 .iter()
                 .position(|&n| n == key.number)?;
             let drum = part.pads().get(pad)?;
-            [36, 38, 39, 42, 46, 51][*drum as usize]
+            crate::instrument::drum_note(*drum)
         } else {
             let octave = if part == Part::Bass {
                 self.octave.saturating_sub(1)

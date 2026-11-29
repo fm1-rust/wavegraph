@@ -131,7 +131,7 @@ to the same control. Put mix-wide edits on a visibly global page.
 | PRESETS in SEQ | Browse channels 1–4 while staying in the sequence view. |
 | KNOB 2 in the pattern bank | Browse the bars of the selected clip while stopped. While playing, the view follows the audio playhead. |
 | SEL in the pattern bank | Mute/unmute the displayed pattern. The other patterns and master clock continue. |
-| SELECT in the pattern bank | Turn clockwise for the tempo page, then use KNOB 3 for 30–300 BPM in 1 BPM steps. Turn SELECT back or press the lit HOME button to return to the pattern. |
+| SELECT in the pattern bank | Turn left for the pattern generator or right for tempo (KNOB 3, 30–300 BPM). HOME returns to the pattern bank. |
 | PRESETS encoder | Each detent moves to the next channel immediately. On the instrument screen, the selected row and large channel number show the destination. Both clear together 750 ms after the last detent. New notes go to that channel. Held keys keep theirs. |
 | Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first four white keys trigger drums on the 808 and the first six on the 909. Each pressed key lights up. |
 | OCT− / OCT+ | Lower or raise the piano roll by one octave, up to three either way. The setting follows you across presets and pages. Held keys keep their pitch. The button for the active direction blinks slowly at one octave, blinks faster at two and stays lit at three. |
@@ -752,6 +752,45 @@ Releasing them rejoins the clip at the next scheduled note. Inside the pattern
 view the piano keys operate the bank. USB MIDI still addresses its assigned
 instrument. The transport, gates and controller events share the existing
 audio-frame clock. Changing tempo retains the position within the step.
+
+### Generating patterns
+
+Select a channel and slot in **SEQ**, then turn **SELECT left**. The generator
+shows all bars of the selected slot as miniature piano rolls or drum grids.
+Each group of four columns is one beat. Press **SEL** to roll a complete
+pattern. Press **PLAY** to hear it with the other three tracks, or roll while
+the transport is already running.
+The generator follows the slot you selected, including a slot queued for the
+next bar. A roll keeps the transport in time.
+
+| Control | Action |
+| --- | --- |
+| KNOB 1 | Choose the generation mode. |
+| KNOB 2 or piano key | Choose any of the twelve roots. The piano LEDs mark each occurrence of the root. |
+| KNOB 3 | Choose minor, major, Dorian, Phrygian, minor pentatonic or harmonic minor. |
+| KNOB 4 | Set density in five-percent steps. Same Rhythm takes its hits from the current pattern. |
+| SEL | Audition a fresh roll using the displayed settings. |
+| EDIT | Keep the audible take and return to the bank. The step editor and REC can edit it immediately. |
+| HOME | Discard the audition and return to the bank. Leaving the page or changing channels also discards it. |
+
+**In Key** repeats a four-step motif with variations. Downbeats favor the
+tonic and fifth, velocities supply accents, and adjacent 303 notes can slide.
+**Chromatic** adds semitone approaches just before sounding beat notes, so a
+line can go outside the selected scale and resolve back into it. **Same
+Rhythm** writes a new in-key line on the occupied sixteenths of the current
+pattern, including your hand edits or the last audition. It writes one note
+per attack, including on a polyphonic instrument.
+
+**Mutate** rerolls about a quarter of the steps. Repeated presses work from
+the line you last heard. On the 808 and 909, **Groove** builds a kick pulse,
+a backbeat and offbeat hats using the voices on that kit. **Free** draws
+melodic pitches across MIDI 0–127, or rolls each drum voice independently on
+every step. Only density determines the chance of a note or hit in Free.
+
+Turning a knob sets up the *next* roll. **EDIT** always keeps the audition
+you hear. Kept patterns use the same 16-bar session edit pool as recording.
+If the whole take cannot fit, the generator shows **EDIT LIMIT REACHED** and
+HOME brings back the previous pattern. Power cycling restores the factory banks.
 
 ### Recording and step editing
 
