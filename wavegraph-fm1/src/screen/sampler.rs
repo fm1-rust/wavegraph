@@ -131,7 +131,7 @@ impl Panel {
                 );
                 band.label(
                     if header.source { "SRC" } else { "DAC" },
-                    Point::new(229, 5),
+                    Point::new(225, 5),
                     Alignment::Right,
                     PRINT,
                 );

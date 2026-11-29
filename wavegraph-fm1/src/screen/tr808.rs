@@ -19,6 +19,7 @@ use wavegraph_909::Voice;
 const RIM: Rgb565 = Rgb565::new(15, 29, 13);
 const RUBBER: Rgb565 = Rgb565::new(5, 10, 5);
 const PANEL: Rgb565 = super::style::TR808.face;
+const CONTROLS_X: u16 = 111;
 
 pub(super) async fn status(
     lcd: &mut super::PanelDisplay<'_>,
@@ -61,7 +62,7 @@ pub(super) async fn controls(
     let paper = selector.shade(PANEL);
     let ink = selector.shade(CREAM);
     if previous.is_none() {
-        for (x, title) in [(114, "BASS DRUM"), (174, "SNARE")] {
+        for (x, title) in [(CONTROLS_X, "BASS DRUM"), (CONTROLS_X + 60, "SNARE")] {
             let mut group = Band::new(pixels, 0, 0, 60, 10, paper).with_panel_type(true);
             group.label(title, Point::new(30, 0), Alignment::Center, ink);
             lcd.write_rect(x, 0, 60, 10, group.pixels).await?;
@@ -96,7 +97,7 @@ pub(super) async fn controls(
             Alignment::Center,
             selector.shade(HOT),
         );
-        lcd.write_rect(114 + 30 * i as u16, 10, 30, 41, dial.pixels)
+        lcd.write_rect(CONTROLS_X + 30 * i as u16, 10, 30, 41, dial.pixels)
             .await?;
     }
     Ok(())

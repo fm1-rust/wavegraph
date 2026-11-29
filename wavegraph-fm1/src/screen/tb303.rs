@@ -23,8 +23,8 @@ use heapless::String;
 const KNOB_ROW: u16 = 32;
 const EXTRA_ROW: u16 = KNOB_ROW + CELL_HEIGHT + 1;
 pub(super) const SCOPE_TOP: u16 = EXTRA_ROW + CELL_HEIGHT + 1;
-const DISPLAY_X: u16 = 82;
-// Leave the overload lamp its own silver margin at the upper-right corner.
+// Leave a silver margin for the overload dot and battery.
+const DISPLAY_X: u16 = 79;
 const DISPLAY_WIDTH: u16 = 146;
 const DISPLAY_HEADING: u16 = 64;
 pub(super) const METAL: Rgb565 = TB303.face;
