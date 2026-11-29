@@ -29,7 +29,7 @@ pub(super) async fn paint(
     let mut lcd = lcd.as_async(clock)?;
     for y in (0..SIZE).step_by(BAND) {
         let (x, width) = match previous {
-            Some((channel, _)) if channel != labels.channel && (8..24).contains(&y) => (204, 25),
+            Some((channel, _)) if channel != labels.channel && (8..24).contains(&y) => (200, 25),
             Some((_, old)) if old != labels.mode && (64..168).contains(&y) => (0, SIZE),
             Some(_) => continue,
             None => (0, SIZE),
@@ -45,7 +45,7 @@ pub(super) async fn paint(
                 );
                 band.label(
                     labels.channel.label(),
-                    Point::new(228, 10),
+                    Point::new(224, 10),
                     Alignment::Right,
                     ink,
                 );

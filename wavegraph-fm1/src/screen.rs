@@ -209,18 +209,19 @@ impl Screen {
     }
 
     pub(super) async fn paint_battery(lcd: &mut Display, clock: &mut Clock) -> Result<(), Error> {
-        // Only the red strokes cover the underlying page. Leave three pixels before the dot.
-        let x = DOT_X - 16;
+        // The 11-by-6 outline fits below the dot and inside the two-pixel swap frame.
+        let x = SIZE - viewport::EDGE as u16 - 11;
+        let y = DOT_Y + 7 + 1;
         let mut lcd = lcd.as_async(clock)?;
         for (dx, dy, w, h) in [
-            (0, 0, 11, 1),
-            (0, 6, 11, 1),
-            (0, 1, 1, 5),
-            (10, 1, 1, 5),
-            (11, 2, 2, 3),
-            (2, 2, 2, 3),
+            (0, 0, 9, 1),
+            (0, 5, 9, 1),
+            (0, 1, 1, 4),
+            (8, 1, 1, 4),
+            (9, 2, 2, 2),
+            (2, 2, 2, 2),
         ] {
-            lcd.fill_rect(x + dx, DOT_Y + dy, w, h, palette::RED.into_storage())
+            lcd.fill_rect(x + dx, y + dy, w, h, palette::RED.into_storage())
                 .await?;
         }
         Ok(())

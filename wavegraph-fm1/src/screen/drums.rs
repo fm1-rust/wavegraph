@@ -51,7 +51,7 @@ impl Panel {
         part: Part,
         theme: &InstrumentStyle,
     ) -> Result<(), Error> {
-        // The 808 controls repaint from x=114. Keep the whole title tile to their left.
+        // The 808 controls repaint independently. Keep the title tile to their left.
         let (mask, ink) = if part == Part::Tr808 {
             (super::lettering::TR808, theme.ink)
         } else {
