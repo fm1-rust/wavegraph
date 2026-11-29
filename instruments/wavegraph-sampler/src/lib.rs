@@ -105,10 +105,39 @@ impl<'a> Sampler<'a> {
         }
     }
 
-    fn render<S: FromSample<i16>>(&mut self, output: &mut [S]) {
-        for sample in output {
-            *sample = S::from_sample_(self.next_frame());
+    /// Mix the next PCM sample into each destination frame. Frames beyond
+    /// the end of the clip receive a zero sample.
+    pub fn mix_into<I: ExactSizeIterator>(
+        &mut self,
+        mut output: I,
+        mut mix: impl FnMut(I::Item, i16),
+    ) {
+        match &mut self.0 {
+            Storage::Raw { remaining, .. } => {
+                let (frames, tail) = remaining.split_at(remaining.len().min(output.len()));
+                for (&bytes, dst) in frames.iter().zip(&mut output) {
+                    mix(dst, i16::from_le_bytes(bytes));
+                }
+                *remaining = tail;
+            }
+            #[cfg(feature = "packed-pcm")]
+            Storage::Packed { cursor, .. } => {
+                if let Some(samples) = cursor {
+                    for (pcm, dst) in samples.take(output.len()).zip(&mut output) {
+                        mix(dst, pcm);
+                    }
+                }
+            }
         }
+        for dst in output {
+            mix(dst, 0);
+        }
+    }
+
+    fn render<S: FromSample<i16>>(&mut self, output: &mut [S]) {
+        self.mix_into(output.iter_mut(), |out, sample| {
+            *out = S::from_sample_(sample)
+        });
     }
 }
 

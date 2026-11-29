@@ -226,30 +226,39 @@ impl<'a> Tr909<'a> {
     /// An empty span preserves same-frame hi-hat choke ordering.
     #[inline(never)]
     pub fn render_active_stems(&mut self, scratch: &mut [i16], mut mix: impl FnMut(Voice, &[i16])) {
-        fn fill(scratch: &mut [i16], mut next: impl FnMut() -> i16) {
-            for sample in scratch {
-                *sample = next();
+        for voice in Voice::ALL {
+            if self.mix_stem(voice, scratch.iter_mut(), |out, pcm| *out = pcm) {
+                mix(voice, scratch);
             }
         }
+    }
 
-        if scratch.is_empty() {
-            return;
+    /// Advance one dry stem and mix it directly into the destination. Returns
+    /// true if the voice was active at the start of a nonempty span. Call once
+    /// for each voice over the same span before sending the next trigger.
+    #[inline(never)]
+    pub fn mix_stem<I: ExactSizeIterator>(
+        &mut self,
+        voice: Voice,
+        output: I,
+        mut mix: impl FnMut(I::Item, i16),
+    ) -> bool {
+        if output.len() == 0 {
+            return false;
         }
         self.opened_this_frame = false;
-        for voice in Voice::ALL {
-            if !self.voice_active(voice) {
-                continue;
-            }
-            match voice {
-                Voice::Kick => fill(scratch, || self.kick.next_frame()),
-                Voice::Snare => fill(scratch, || self.snare.next_frame()),
-                Voice::Clap => fill(scratch, || self.clap.next_frame()),
-                Voice::ClosedHat => fill(scratch, || self.closed_hat.next_frame()),
-                Voice::OpenHat => fill(scratch, || self.open_hat.next_frame()),
-                Voice::Ride => fill(scratch, || self.ride.next_frame()),
-            }
-            mix(voice, scratch);
+        if !self.voice_active(voice) {
+            return false;
         }
+        match voice {
+            Voice::Kick => output.for_each(|out| mix(out, self.kick.next_frame())),
+            Voice::Snare => output.for_each(|out| mix(out, self.snare.next_frame())),
+            Voice::Clap => output.for_each(|out| mix(out, self.clap.next_frame())),
+            Voice::ClosedHat => self.closed_hat.mix_into(output, mix),
+            Voice::OpenHat => self.open_hat.mix_into(output, mix),
+            Voice::Ride => self.ride.mix_into(output, mix),
+        }
+        true
     }
 
     /// Advance all six voices one frame and return dry PCM in [`Voice::ALL`] order.

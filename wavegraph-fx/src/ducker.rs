@@ -120,6 +120,11 @@ impl<const INPUTS: usize> SidechainDucker<INPUTS> {
             return;
         }
         match key {
+            Some(key) if self.blend == 128 && self.enabled => {
+                for (sample, key) in program.iter_mut().zip(key) {
+                    *sample = pcm(self.wet(sample.inner(), key.inner()));
+                }
+            }
             Some(key) => {
                 for (sample, key) in program.iter_mut().zip(key) {
                     *sample = self.sample(*sample, *key, target_blend);
@@ -139,18 +144,27 @@ impl<const INPUTS: usize> SidechainDucker<INPUTS> {
         clippy::cast_possible_truncation,
         reason = "The bounded detector and byte gains limit the Q15 products and mixed Q23 result."
     )]
-    fn sample(&mut self, sample: I24, key: I24, target_blend: i32) -> I24 {
-        let x = sample.inner();
-        let target = (key.inner().abs() - (1 << 18)).clamp(0, 1 << KEY_BITS);
+    fn wet(&mut self, x: i32, key: i32) -> i32 {
+        let target = (key.abs() - (1 << 18)).clamp(0, 1 << KEY_BITS);
         self.envelope += (target - self.envelope).clamp(-self.release_step, self.attack_step);
         // Truncate the residual toward zero so exact silence drains the filter.
         self.low = x + ((i64::from(self.low - x) * i64::from(self.pole)) / i64::from(UNITY)) as i32;
         let cut = (self.reduction * self.envelope) >> (KEY_BITS - 8);
         let high_cut = cut >> 1;
         let high_gain = (i32::from(self.idle_gain) << 8) - high_cut;
-        let wet = ((i64::from(x) * i64::from(high_gain)
-            - i64::from(self.low) * i64::from(cut - high_cut))
-            >> 15) as i32;
+        ((i64::from(x) * i64::from(high_gain) - i64::from(self.low) * i64::from(cut - high_cut))
+            >> 15) as i32
+    }
+
+    #[inline(always)]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        reason = "The bounded Q23 crossfade fits after the 64-bit product."
+    )]
+    fn sample(&mut self, sample: I24, key: I24, target_blend: i32) -> I24 {
+        let x = sample.inner();
+        let wet = self.wet(x, key.inner());
         // Crossfade bypass over 64 samples while the detector keeps tracking.
         self.blend += (target_blend - self.blend).clamp(-2, 2);
         match self.blend {
