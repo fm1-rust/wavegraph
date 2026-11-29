@@ -957,28 +957,29 @@ impl DrumMachine {
             key.fill(I24::default());
             return;
         }
-        for (out, key) in out.chunks_mut(64).zip(key.chunks_mut(64)) {
-            let mut sum = [0; 64];
-            let mut stem = [0; 64];
-            key.fill(I24::default());
-            kit.render_active_stems(&mut stem[..out.len()], |voice, samples| {
-                if voice == Voice::Kick {
-                    for ((total, key), &kick) in sum.iter_mut().zip(&mut *key).zip(samples) {
-                        let kick = i32::from(kick);
-                        *key = I24::new_unchecked(kick << 8);
-                        *total += (kick + kick.clamp(-4096, 4096)) * 256;
-                    }
-                } else {
-                    let gain = match voice {
-                        Voice::Snare => 136,
-                        Voice::Clap => 176,
-                        _ => 90,
-                    };
-                    for (total, &sample) in sum.iter_mut().zip(samples) {
-                        *total += i32::from(sample) * gain;
-                    }
-                }
-            });
+        // A firmware DMA half fits in a single accumulation pass.
+        const CHUNK: usize = 128;
+        for (out, key) in out.chunks_mut(CHUNK).zip(key.chunks_mut(CHUNK)) {
+            let mut sum = [0; CHUNK];
+            let kick_frames = sum.iter_mut().zip(key.iter_mut());
+            if !kit.mix_stem(Voice::Kick, kick_frames, |(total, key), pcm| {
+                let kick = i32::from(pcm);
+                *key = I24::new_unchecked(kick << 8);
+                *total = (kick + kick.clamp(-4096, 4096)) << 8;
+            }) {
+                key.fill(I24::default());
+            }
+            for (voice, gain) in [
+                (Voice::Snare, 136),
+                (Voice::Clap, 176),
+                (Voice::ClosedHat, 90),
+                (Voice::OpenHat, 90),
+                (Voice::Ride, 90),
+            ] {
+                kit.mix_stem(voice, sum[..out.len()].iter_mut(), |total, sample| {
+                    *total += i32::from(sample) * gain;
+                });
+            }
             for (out, sample) in out.iter_mut().zip(sum) {
                 *out = I24::new_unchecked(sample.clamp(-(1 << 23), (1 << 23) - 1));
             }
@@ -1864,6 +1865,41 @@ mod tests {
             ),
             Err(Error::Capacity)
         );
+    }
+
+    #[test]
+    fn mixed_909_and_sidechain_match_the_individual_voices() {
+        let mut drums = DrumKits::new((44_100, 1)).assign(Part::Tr909);
+        let Kit::Tr909(mut reference) = drums.kit else {
+            unreachable!()
+        };
+        for (strikes, frames) in [
+            (&Voice::ALL[..], 0),
+            (&[Voice::ClosedHat][..], 1),
+            (&[][..], 63),
+            (&[Voice::OpenHat, Voice::Clap][..], 64),
+            (&[Voice::Kick, Voice::Snare][..], 65),
+            (&[][..], 257),
+            (&[Voice::ClosedHat, Voice::Ride][..], 128),
+        ] {
+            for &voice in strikes {
+                drums.kit.send(DrumMessage::Trigger(voice, 127));
+                reference.trigger(voice);
+            }
+            let mut mix = [I24::default(); 257];
+            let mut key = mix;
+            drums.render(&mut mix[..frames], &mut key[..frames]);
+            for (sample, sidechain) in mix.iter().zip(&key).take(frames) {
+                let [kick, snare, clap, closed, open, ride] =
+                    reference.next_voices().map(i32::from);
+                let sum = (kick + kick.clamp(-4096, 4096)) * 256
+                    + snare * 136
+                    + clap * 176
+                    + (closed + open + ride) * 90;
+                assert_eq!(sample.inner(), sum.clamp(-(1 << 23), (1 << 23) - 1));
+                assert_eq!(sidechain.inner(), kick << 8);
+            }
+        }
     }
 
     #[test]

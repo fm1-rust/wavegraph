@@ -120,6 +120,13 @@ impl ChannelInserts {
         match sources.as_slice() {
             [] => output.fill(I24::default()),
             [one] => output.copy_from_slice(one),
+            [a, b] => {
+                for ((out, a), b) in output.iter_mut().zip(*a).zip(*b) {
+                    *out = I24::new_unchecked(
+                        (a.inner() + b.inner()).clamp(-(1 << 23), (1 << 23) - 1),
+                    );
+                }
+            }
             sources => {
                 for (i, sample) in output.iter_mut().enumerate() {
                     let sum: i32 = sources.iter().map(|source| source[i].inner()).sum();
