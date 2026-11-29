@@ -86,3 +86,17 @@ build script shows how to package a separate upper-flash asset section.
 The linker reserves a 12 KiB CPU1 user stack and checks a 1 KiB margin under
 the CPU0 stacks. Use the demo's stack watermark and deadline measurements
 when sizing a larger renderer.
+
+The runtime links the BSP storage script and lets CPU0 open and load the store even
+before `DSP.connect`. Between jobs CPU1 can park in SRAM for each flash
+transfer. A render already in progress finishes and publishes its block first.
+Perform explicit saves on CPU0 when audio can be paused. A worker that misses
+the BSP's 5 ms checkpoint deadline yields `Error::Busy`. Retry with the
+same bank snapshot. If the commit landed before its readback timed out, the
+retry recognizes the saved bytes and skips the write. A sector erase can
+outlast the DAC refill interval. The application owns the other DMA and
+interrupt exclusions documented by `StoragePort::open`.
+
+WaveGraph's application linker script sets the bank geometry before including
+the BSP script. Every FM-1 build uses the same reservation and audio pause for
+SEQ saves.

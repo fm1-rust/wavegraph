@@ -120,8 +120,7 @@ pub(super) const AMEN_PADS: [wavegraph_sampler::Slice; 8] = {
     pads
 };
 
-// SAFETY: these immutable clip descriptors point into read-only upper flash.
-#[cfg_attr(target_os = "none", unsafe(link_section = ".fm1_assets"))]
+// Keep the small clip directory in app.bin. Each recording streams from assets.bin.
 pub(super) static RAVE_BANK: [wavegraph_sampler::Clip<'static>; SAMPLE_NAMES.len()] = [
     {
         // The two encodings contain the same sixteen beats. Only one enters the image.

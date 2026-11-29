@@ -83,6 +83,14 @@ impl<'a, B: AudioBlock> Handoff<'a, B> {
         }
     }
 
+    pub(super) fn park(&mut self, returned: Option<Job<&'a mut B>>) -> bool {
+        if let Some(job) = returned {
+            self.free = Some(job.slot);
+            self.frame = self.frame.wrapping_add(OUTPUT_FRAMES as u64);
+        }
+        self.free.is_some()
+    }
+
     /// Issue at most one job for this output half. The worker owns the slot
     /// until it returns the tagged completion, however many deadlines pass.
     pub(super) fn issue(
@@ -173,6 +181,25 @@ mod tests {
         task::{Context, Poll, Waker},
     };
     use wavegraph_dsp::control::EditQueue;
+
+    #[test]
+    fn parking_recovers_the_slot_without_acknowledging_an_unplayed_block() {
+        let mut queue = EditQueue::new();
+        let (mut editor, mut host) = queue.split();
+        let mut receipt = pin!(editor.commit(true));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(receipt.as_mut().poll(&mut cx).is_pending());
+        let mut pcm = [0; OUTPUT_FRAMES];
+        let mut handoff = Handoff::new(&mut pcm);
+        let returned = handoff.issue(|_| host.begin_block(|_| Ok(())));
+        assert!(!handoff.park(None));
+        assert!(handoff.park(returned));
+        assert!(receipt.as_mut().poll(&mut cx).is_pending());
+        let next = handoff
+            .issue(|_| host.begin_block(|_| Ok(())))
+            .expect("slot returned");
+        assert_eq!(next.first_frame(), OUTPUT_FRAMES as u64);
+    }
 
     #[test]
     fn coalesced_or_ambiguous_release_rejects_ready_pcm_and_defers_its_edit() {

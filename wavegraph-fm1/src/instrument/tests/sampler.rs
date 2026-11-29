@@ -596,7 +596,7 @@ fn lit_pad_identity_survives_octave_transpose_and_seq_rec() {
     seq.channel = channel;
     seq.record();
     let at = seq
-        .edit_address(Part::Sampler, None)
+        .edit_address(Part::Sampler, false, None)
         .expect("armed sixteenth");
     let edits = Edits::new();
     for pitch in crate::assets::PAD_NOTES.into_iter().chain([60]) {

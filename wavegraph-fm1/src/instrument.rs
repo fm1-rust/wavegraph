@@ -82,6 +82,19 @@ pub(super) enum Part {
 }
 
 impl Part {
+    pub(super) const BANK_ORDER: [Self; 10] = [
+        Self::Mono,
+        Self::Organ,
+        Self::Bass,
+        Self::Tr909,
+        Self::Tr808,
+        Self::Supersaw,
+        Self::Wavetable,
+        Self::Fm,
+        Self::Sampler,
+        Self::Hoover,
+    ];
+
     /// Keep the GLO instrument list in alphabetical order by its on-screen name.
     pub(super) const ALL: [Self; 10] = [
         Self::Fm,

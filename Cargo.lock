@@ -216,8 +216,7 @@ dependencies = [
 [[package]]
 name = "fm1"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb14c8c49263cce275dc43ad1eaa410bb7733513072295c488f6c3d44b3bb5df"
+source = "git+https://github.com/fm1-rust/fm1-rust?rev=27b576dda25e4964a1dd74a2a7e32ba3461e1984#27b576dda25e4964a1dd74a2a7e32ba3461e1984"
 dependencies = [
  "critical-section",
  "embedded-hal",
@@ -987,6 +986,7 @@ name = "wavegraph-fm1-core"
 version = "0.0.0"
 dependencies = [
  "critical-section",
+ "fm1",
  "fm1-assets",
  "fm1-audio",
  "fm1-rticx",

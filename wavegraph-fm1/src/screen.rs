@@ -595,7 +595,6 @@ impl Screen {
                     self.text.text(0, 4, b"TEMPO", muted);
                     self.text.text(0, 6, b"MASTER TEMPO", ink);
                     self.text.text(0, 8, b"KNOB 3", active);
-                    self.text.text(0, 14, b"SELECT FOR PATTERN", muted);
                 }
             }
             self.text.text(8, 1, b"BPM", muted);
@@ -657,7 +656,19 @@ impl Screen {
                     .await?;
                 self.page = Some(page);
             }
-        } else if view != SeqPage::Tempo {
+        } else if view == SeqPage::Tempo {
+            let status = seq.save.label();
+            self.text.text(
+                0,
+                14,
+                if status.is_empty() {
+                    b"SELECT FOR PATTERN  ".as_slice()
+                } else {
+                    status.as_bytes()
+                },
+                muted,
+            );
+        } else {
             self.sequence
                 .paint(
                     lcd,

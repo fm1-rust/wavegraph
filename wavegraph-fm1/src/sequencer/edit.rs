@@ -15,6 +15,7 @@ const GATE: u16 = 6; // eighths of one sixteenth
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Address {
+    pub(crate) house_m7: bool,
     pub(crate) channel: Channel,
     pub(crate) part: Part,
     pub(crate) slot: Slot,
@@ -23,10 +24,18 @@ pub(crate) struct Address {
 }
 
 impl Address {
+    pub(super) fn bank_part(self) -> u8 {
+        if self.part == Part::Sampler && self.house_m7 {
+            10
+        } else {
+            self.part as u8
+        }
+    }
+
     pub(super) fn bar_id(self) -> u16 {
         // The one-based slot guarantees a nonzero identity.
         (self.channel as u16) << 12
-            | (self.part as u16) << 8
+            | u16::from(self.bank_part()) << 8
             | u16::from(self.slot.number()) << 4
             | u16::from(self.bar)
     }
@@ -34,8 +43,8 @@ impl Address {
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Step {
-    mask: u8,
-    notes: [u16; VOICES],
+    pub(super) mask: u8,
+    pub(super) notes: [u16; VOICES],
 }
 
 impl Step {
@@ -45,7 +54,7 @@ impl Step {
     };
 
     #[inline(never)]
-    fn generated(part: Part, packed: Packed) -> Self {
+    pub(super) fn generated(part: Part, packed: Packed) -> Self {
         let [value, velocity] = packed.0.to_le_bytes();
         if !part.is_kit() {
             let mut step = Self {
@@ -68,6 +77,33 @@ impl Step {
             }
         }
         step
+    }
+
+    /// Recover the two-byte generator representation when every detail round-trips.
+    pub(super) fn packed(self, part: Part) -> Option<Packed> {
+        if !part.is_kit() {
+            return (self.mask & GENERATED != 0).then_some(Packed(self.notes[0]));
+        }
+        let mut hits = 0_u8;
+        let mut velocity = 0;
+        let mut replaced = EDITED;
+        for &voice in part.pads() {
+            let bit = 1 << voice as usize;
+            replaced |= bit;
+            let [pitch, strength] = self.notes[voice as usize].to_le_bytes();
+            if strength != 0 {
+                if pitch != crate::instrument::drum_note(voice)
+                    || (velocity != 0 && velocity != strength)
+                {
+                    return None;
+                }
+                hits |= bit;
+                velocity = strength;
+            } else if pitch != 0 {
+                return None;
+            }
+        }
+        (self.mask == replaced).then_some(Packed(u16::from_le_bytes([hits, velocity])))
     }
 
     pub(crate) fn slide(self) -> Option<bool> {
@@ -167,6 +203,13 @@ impl Cell {
         }
     }
 
+    fn install(&self, step: Step) {
+        for (to, value) in self.notes.iter().zip(step.notes) {
+            to.store(value, Ordering::Relaxed);
+        }
+        self.mask.store(step.mask, Ordering::Release);
+    }
+
     fn set_generated(&self, part: Part, packed: Packed) {
         let step = Step::generated(part, packed);
         if part.is_kit() {
@@ -220,15 +263,53 @@ struct Bar {
 /// One panel writer, with independent audio and display readers in coherent SRAM.
 /// A step is latched at its onset. The audio worker never waits on the panel.
 pub(crate) struct Edits {
+    saved: Option<&'static super::bank::SavedSteps>,
     bars: [Bar; BARS],
     pub(super) preview: Preview,
 }
 
-pub(crate) static EDITS: Edits = Edits::new();
+#[cfg_attr(target_os = "none", unsafe(link_section = ".wavegraph.patterns"))]
+pub(super) static SAVED: super::bank::SavedSteps = super::bank::SavedSteps::new();
+#[cfg(not(target_os = "none"))]
+pub(crate) static EDITS: Edits = Edits::with_saved(&SAVED);
+#[cfg(target_os = "none")]
+pub(crate) static EDITS: LiveEdits = LiveEdits;
+#[cfg(target_os = "none")]
+pub(crate) struct LiveEdits;
+#[cfg(target_os = "none")]
+static LIVE: core::sync::atomic::AtomicPtr<Edits> =
+    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+#[cfg(target_os = "none")]
+pub(super) fn init_live() {
+    use core::mem::MaybeUninit;
+    static TAKEN: static_cell::StaticCell<()> = static_cell::StaticCell::new();
+    #[unsafe(link_section = ".wavegraph.patterns")]
+    static mut POOL: MaybeUninit<Edits> = MaybeUninit::uninit();
+    TAKEN.init(());
+    let ptr = (&raw mut POOL).cast::<Edits>();
+    // SAFETY: initialize once during CPU0 boot, before publishing to any reader.
+    unsafe {
+        ptr.write(Edits::with_saved(&SAVED));
+    }
+    LIVE.store(ptr, Ordering::Release);
+}
+
+#[cfg(target_os = "none")]
+impl core::ops::Deref for LiveEdits {
+    type Target = Edits;
+    fn deref(&self) -> &Edits {
+        let ptr = LIVE.load(Ordering::Acquire);
+        assert!(!ptr.is_null(), "SEQ initialized");
+        // SAFETY: init_live publishes one permanent pool with atomic interior state.
+        unsafe { &*ptr }
+    }
+}
 
 impl Edits {
     pub(crate) const fn new() -> Self {
         Self {
+            saved: None,
             preview: Preview::new(),
             bars: [const {
                 Bar {
@@ -249,14 +330,38 @@ impl Edits {
         if let Some(packed) = self.preview.get(at) {
             return Step::generated(at.part, packed);
         }
+        self.committed_step(at)
+    }
+
+    pub(super) fn has_bar(&self, at: Address) -> bool {
+        self.find(at.bar_id()).is_some() || self.saved.is_some_and(|saved| saved.has_bar(at))
+    }
+
+    pub(super) fn committed_step(&self, at: Address) -> Step {
         let id = at.bar_id();
         if let Some(bar) = self.find(id) {
             let step = bar.steps[usize::from(at.step)].read();
-            if bar.id.load(Ordering::Acquire) == id {
+            if step.edited() && bar.id.load(Ordering::Acquire) == id {
                 return step;
             }
         }
-        Step::default()
+        self.saved.map_or(Step::EMPTY, |saved| saved.step(at))
+    }
+
+    pub(crate) fn has_changes(&self) -> bool {
+        self.bars
+            .iter()
+            .any(|bar| bar.id.load(Ordering::Acquire) != 0)
+    }
+
+    pub(super) fn saved(&self) {
+        for bar in &self.bars {
+            if bar.id.swap(0, Ordering::AcqRel) != 0 {
+                for step in &bar.steps {
+                    step.mask.store(0, Ordering::Release);
+                }
+            }
+        }
     }
 
     pub(crate) fn write(&self, at: Address, note: Note, erase: bool) -> bool {
@@ -264,11 +369,25 @@ impl Edits {
         let Some(bar) = self.find(id).or_else(|| self.find(0)) else {
             return false;
         };
-        let ok = bar.steps[usize::from(at.step)].write(at.part, note, erase);
+        let cell = &bar.steps[usize::from(at.step)];
+        let inherited = !cell.read().edited();
+        if inherited && let Some(saved) = self.saved {
+            cell.install(saved.step(at));
+        }
+        let ok = cell.write(at.part, note, erase);
         if ok {
             bar.id.store(id, Ordering::Release);
+        } else if inherited {
+            cell.mask.store(0, Ordering::Release);
         }
         ok
+    }
+
+    pub(super) const fn with_saved(saved: &'static super::bank::SavedSteps) -> Self {
+        Self {
+            saved: Some(saved),
+            ..Self::new()
+        }
     }
 
     pub(crate) fn cancel_preview(&self) {
@@ -315,11 +434,11 @@ impl Edits {
         true
     }
 
-    pub(crate) fn restore(&self, at: Address) {
+    pub(crate) fn restore(&self, at: Address) -> bool {
         if let Some(bar) = self.find(at.bar_id()) {
-            bar.steps[usize::from(at.step)]
+            let previous = bar.steps[usize::from(at.step)]
                 .mask
-                .store(0, Ordering::Release);
+                .swap(0, Ordering::AcqRel);
             if bar
                 .steps
                 .iter()
@@ -327,7 +446,9 @@ impl Edits {
             {
                 bar.id.store(0, Ordering::Release);
             }
+            return previous != 0;
         }
+        false
     }
 }
 
@@ -337,6 +458,7 @@ mod tests {
 
     fn at(part: Part) -> Address {
         Address {
+            house_m7: false,
             channel: Channel::One,
             part,
             slot: Slot::FIRST,
@@ -358,10 +480,12 @@ mod tests {
         assert_eq!(pool.step(at).notes().count(), 4);
         assert!(pool.step(at).notes().any(|n| n == note(64, 103)));
         assert!(pool.write(at, note(60, 127), true));
+        assert!(pool.has_changes());
         assert!(pool.step(at).edited());
         assert_eq!(pool.step(at).notes().count(), 0);
         pool.restore(at);
         assert!(!pool.step(at).edited());
+        assert!(!pool.has_changes());
     }
 
     #[test]
@@ -376,6 +500,7 @@ mod tests {
             for bar in 0..4 {
                 assert!(pool.write(
                     Address {
+                        house_m7: false,
                         channel,
                         bar,
                         ..base
@@ -386,6 +511,7 @@ mod tests {
             }
         }
         let other = Address {
+            house_m7: false,
             part: Part::Bass,
             ..base
         };

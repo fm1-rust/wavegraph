@@ -13,6 +13,7 @@ fm1-audio.workspace = true
 wavegraph-dsp = { version = "0.0.0", path = "../wavegraph-dsp", features = ["async"] }
 
 [target.'cfg(target_os = "none")'.dependencies]
+fm1 = { version = "0.2.1", features = ["flash-storage"] }
 fm1-assets.workspace = true
 fm1-rticx = { workspace = true, features = ["audio", "cpu1-probe"] }
 heapless.workspace = true

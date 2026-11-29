@@ -107,9 +107,7 @@ fn main() {
         let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo build directory"));
         fonts::write_atlases(&out);
         println!("cargo:rerun-if-changed=clipboard.ld");
-        let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("clipboard.ld");
-        println!("cargo:rustc-link-arg=-T{}", script.display());
-        println!("cargo:rustc-link-arg=--defsym=__wavegraph_job_reserve=4928");
+        println!("cargo:rustc-link-search={}", env!("CARGO_MANIFEST_DIR"));
         println!(
             "cargo:rustc-link-arg=-Map={}",
             out.join("wavegraph-fm1.map").display()

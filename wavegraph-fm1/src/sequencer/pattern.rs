@@ -1,6 +1,6 @@
 //! Factory clips compiled from the editable Standard MIDI Files in `patterns/`.
 
-use crate::{assets::flash_asset, bass, instrument::Part, panel::Channel};
+use crate::{bass, instrument::Part, panel::Channel};
 use wavegraph_dsp::midi::MidiMessage;
 
 pub(crate) const BAR: u16 = 128; // eight ticks per sixteenth
@@ -47,16 +47,15 @@ impl Slot {
         self.0.saturating_add(1)
     }
 
-    pub(crate) fn clip(self, part: Part, channel: Channel) -> &'static Clip {
+    pub(crate) fn clip(self, part: Part, channel: Channel) -> Clip {
         self.factory_clip(part, channel, false)
     }
 
-    pub(crate) fn factory_clip(
-        self,
-        part: Part,
-        channel: Channel,
-        house_m7: bool,
-    ) -> &'static Clip {
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "Ten banks of eight slots fit the directory."
+    )]
+    pub(crate) fn factory_clip(self, part: Part, channel: Channel, house_m7: bool) -> Clip {
         let bank = match (part, channel) {
             (Part::Sampler, _) if house_m7 => 9,
             (Part::Bass, Channel::Two) => 7,
@@ -65,24 +64,26 @@ impl Slot {
             (Part::Fm, _) => Part::Organ as usize,
             _ => part as usize,
         };
-        &BANKS[bank][usize::from(self.0)]
+        super::bank::clip(bank * SLOTS + usize::from(self.0))
     }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Timed(u16, [u8; 2]);
+#[repr(transparent)]
+pub(crate) struct Timed(pub(super) [u8; 4]);
 
 impl Timed {
     pub(crate) fn tick(self) -> u16 {
-        self.0 >> 4
+        u16::from_le_bytes([self.0[0], self.0[1]]) >> 4
     }
 
     pub(crate) fn message(self) -> MidiMessage {
-        let status = u8::try_from(self.0 & 15).expect("status nibble") << 4;
-        MidiMessage::decode([status, self.1[0], self.1[1]]).expect("build-validated MIDI")
+        let status = (self.0[0] & 15) << 4;
+        MidiMessage::decode([status, self.0[2], self.0[3]]).expect("build-validated MIDI")
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Clip {
     pub(crate) bars: u8,
     pub(crate) pitches: &'static [u8],
@@ -94,8 +95,6 @@ impl Clip {
         u16::from(self.bars) * BAR
     }
 }
-
-include!(concat!(env!("OUT_DIR"), "/patterns.rs"));
 
 /// Last value actually written by each 303 automation lane (255 means untouched).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

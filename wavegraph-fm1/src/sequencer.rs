@@ -10,9 +10,11 @@ use wavegraph_909::{Tr909, Voice};
 use wavegraph_dsp::{Event, Port, Process, ProcessContext, bytecode::Error, midi::MidiMessage};
 use wavegraph_sample::I24;
 
+pub(super) mod bank;
 pub(super) mod edit;
 pub(super) mod generate;
 pub(super) mod pattern;
+pub(super) mod save;
 use edit::{Address, EDITS, Edits, Step, Suppressed};
 
 const SUBSTEPS: usize = pattern::STEPS * 8;
@@ -65,6 +67,7 @@ pub(super) struct Sequencer {
     pub(super) cursor: u8,
     pub(super) edit_revision: u32,
     pub(super) full: bool,
+    pub(super) save: save::SaveStatus,
     pub(super) generator: generate::Options,
     pub(super) preview_bars: u8,
     pub(super) preview_dirty: bool,
@@ -83,6 +86,7 @@ impl Sequencer {
         cursor: 0,
         edit_revision: 0,
         full: false,
+        save: save::SaveStatus::Clean,
         generator: generate::Options::INITIAL,
         preview_bars: 0,
         preview_dirty: false,
@@ -146,6 +150,12 @@ impl Sequencer {
         self.full = false;
     }
 
+    pub(super) fn open_generator(&mut self) {
+        self.page = Some(SeqPage::Generate);
+        self.full = false;
+        self.preview_dirty = false;
+    }
+
     pub(super) fn step_edit(&mut self) {
         self.page = if self.page == Some(SeqPage::Step) {
             Some(SeqPage::Pattern)
@@ -162,22 +172,25 @@ impl Sequencer {
     pub(super) fn edit_address(
         &self,
         part: Part,
+        house_m7: bool,
         playing: Option<(Position, BankPosition)>,
     ) -> Option<Address> {
         let selected = self.slot(self.channel, part);
-        let (slot, bar, step) = match self.page? {
-            SeqPage::Record => playing.map_or((selected, 0, 0), |(pos, bank)| {
-                (bank.slot, bank.bar, pos.step % 16)
+        let (slot, bar, step, house_m7) = match self.page? {
+            SeqPage::Record => playing.map_or((selected, 0, 0, house_m7), |(pos, bank)| {
+                (bank.slot, bank.bar, pos.step % 16, bank.house_m7)
             }),
             SeqPage::Step => (
                 selected,
                 self.bar
-                    .checked_rem(selected.clip(part, self.channel).bars)?,
+                    .checked_rem(selected.factory_clip(part, self.channel, house_m7).bars)?,
                 self.cursor,
+                house_m7,
             ),
             _ => return None,
         };
         Some(Address {
+            house_m7,
             channel: self.channel,
             part,
             slot,
@@ -195,16 +208,9 @@ impl Sequencer {
         let Some(page) = self.page.as_mut() else {
             return;
         };
-        if matches!(page, SeqPage::Record | SeqPage::Step) {
-            return;
-        }
-        if *page == SeqPage::Pattern && select < 0 {
-            self.full = false;
-        }
         *page = match (*page, select.signum()) {
-            (SeqPage::Pattern, -1) => SeqPage::Generate,
             (SeqPage::Pattern, 1) => SeqPage::Tempo,
-            (SeqPage::Tempo, -1) | (SeqPage::Generate, 1) => SeqPage::Pattern,
+            (SeqPage::Tempo, -1) => SeqPage::Pattern,
             (current, _) => current,
         };
         if *page == SeqPage::Tempo {
@@ -783,7 +789,7 @@ impl PatternPlayer {
                             || lane.position.house_m7 != house_m7);
                     if wrap || switch || lane.waiting {
                         if wrap {
-                            lane.read(clip, enabled[i], &mut route)?;
+                            lane.read(&clip, enabled[i], &mut route)?;
                         }
                         if enabled[i] && !lane.waiting {
                             lane.release(&mut route, false)?;
@@ -819,6 +825,7 @@ impl PatternPlayer {
                         let tied = lane.edited.tied();
                         let old_slide = lane.edited.slide().unwrap_or(lane.slide);
                         lane.edited = self.edits.step(Address {
+                            house_m7: lane.position.house_m7,
                             channel,
                             part,
                             slot: lane.position.slot,
@@ -847,7 +854,7 @@ impl PatternPlayer {
                             }
                         }
                     }
-                    lane.read(clip, enabled[i], &mut route)?;
+                    lane.read(&clip, enabled[i], &mut route)?;
                     let step = lane.edited;
                     for msg in step.events(phase) {
                         lane.dispatch(msg, enabled[i], &mut route)?;
@@ -1250,6 +1257,7 @@ mod tests {
             },
         );
         let address = |slot, bar, step| Address {
+            house_m7: false,
             channel: Channel::One,
             part: Part::Bass,
             slot,
@@ -1257,20 +1265,20 @@ mod tests {
             step,
         };
         assert_eq!(
-            seq.edit_address(Part::Bass, Some(sounding)),
+            seq.edit_address(Part::Bass, false, Some(sounding)),
             Some(address(Slot::FIRST, 1, 3))
         );
         assert_eq!(
-            seq.edit_address(Part::Bass, None),
+            seq.edit_address(Part::Bass, false, None),
             Some(address(next, 0, 0))
         );
         seq.record();
         assert!(seq.transport.playing());
-        assert_eq!(seq.edit_address(Part::Bass, Some(sounding)), None);
+        assert_eq!(seq.edit_address(Part::Bass, false, Some(sounding)), None);
         seq.step_edit();
         seq.turn_cursor(-1);
         assert_eq!(
-            seq.edit_address(Part::Bass, Some(sounding)),
+            seq.edit_address(Part::Bass, false, Some(sounding)),
             Some(address(next, 0, 15))
         );
         seq.turn_cursor(1);
@@ -1288,6 +1296,7 @@ mod tests {
         let track = &mut Track::rack(Navigation::INITIAL.assignments)[channel.index()];
         let edits = Edits::new();
         let at = Address {
+            house_m7: false,
             channel,
             part: Part::Tr909,
             slot: Slot::FIRST,
@@ -1357,6 +1366,7 @@ mod tests {
         let edits = Box::leak(Box::new(Edits::new()));
         let slot = Slot::KEYS[2].1; // a single bar
         let addr = |channel, part| Address {
+            house_m7: false,
             channel,
             part,
             slot,

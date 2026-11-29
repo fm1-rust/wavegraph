@@ -29,11 +29,29 @@ const assetEnd = assetStart + assets.len;
 assert.equal(assetStart, Math.ceil(appEnd / SECTOR) * SECTOR);
 const end = Math.ceil(assetEnd / SECTOR) * SECTOR;
 assert.ok(end <= 0xe0000);
-assert.equal(raw.length, assets.addr + assets.len - app.addr);
+assert.equal(raw.length, 0xdc000 - BOOT_AREA - app.addr);
 assert.ok(target.subarray(appEnd, assetStart).every(b => b === 0xff));
 assert.ok(target.subarray(assetEnd, end).every(b => b === 0xff));
 assert.deepEqual(target.subarray(0, BOOT_AREA), previous.subarray(0, BOOT_AREA));
-assert.deepEqual(target.subarray(end), previous.subarray(end));
+const bankStart = Buffer.from(target).indexOf(Buffer.from("F1S2WGSE"), end);
+assert.ok(bankStart >= end && bankStart % SECTOR === 0, "sector-aligned explicit-save bank");
+const copy = target[bankStart + 10] * SECTOR;
+assert.equal(bankStart + 2 * copy, 0xdc000);
+assert.ok(target.subarray(end, bankStart).every(b => b === 0xff));
+const seed = Buffer.from(target.subarray(bankStart, bankStart + copy));
+const length = seed.readUInt32LE(copy - 248);
+assert.equal(seed.toString("ascii", 256, 260), "WGS1");
+assert.equal(seed.toString("ascii", copy - 256, copy - 252), "DONE");
+assert.equal(seed.readUInt16LE(260), length, "factory has no saved step replacements");
+assert.equal(seed.readUInt16LE(262), 6 + 80 * 2, "directory covers 80 factory clips");
+assert.ok(length <= copy - 512);
+assert.ok(target.subarray(bankStart + copy, 0xdc000).every(b => b === 0xff));
+assert.deepEqual(target.subarray(0xdc000), previous.subarray(0xdc000));
+const edited = target.slice();
+edited.fill(0x44, bankStart, bankStart + 2 * copy);
+const reset = planFirmware({ ...session, flash: edited }, update);
+assert.deepEqual(reset.target, target);
+assert.ok(reset.sectors.every(s => s >= bankStart && s < 0xdc000));
 assert.equal(appFilesStatus(target, CHIP_KEY), AppStatus.OK);
 assert.deepEqual(planFirmware({ ...session, flash: target }, update).sectors, []);
 for (const file of files) {
@@ -47,7 +65,11 @@ for (const file of files) {
 
 // Catch accidental copies left in code, including references to a library's stock banks.
 const code = raw.subarray(0, app.len);
-const upper = raw.subarray(assets.addr - app.addr);
+const upper = raw.subarray(assets.addr - app.addr, assets.addr + assets.len - app.addr);
+const patternNotice = readFileSync(new URL("../patterns/NOTICE.txt", import.meta.url));
+assert.ok(upper.includes(patternNotice));
+assert.deepEqual(raw.subarray(bankStart - BOOT_AREA - app.addr), Buffer.from(target.subarray(bankStart, 0xdc000)));
+assert.ok(!upper.includes(seed.subarray(256, 256 + length)) && !code.includes(seed.subarray(256, 256 + length)));
 function checkAsset(name, bytes) {
     const at = upper.indexOf(bytes);
     assert.ok(at >= 0, `${name} missing from assets.bin`);

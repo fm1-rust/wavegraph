@@ -109,11 +109,14 @@ impl<R: Render> Runtime<R> {
     #[inline(always)]
     pub fn run(&'static self) -> ! {
         while self.ready.load(Ordering::Acquire) != 0x57a6_c319 {
+            fm1::storage::cpu1_checkpoint();
             core::hint::spin_loop();
         }
         fence(Ordering::SeqCst);
         let mut worker = self.take_worker();
         loop {
+            // Publish the preceding result before parking, even with queued work.
+            fm1::storage::cpu1_checkpoint();
             if let Some(job) = worker.jobs.try_recv() {
                 worker.renderer.render(job.first_frame(), job.slot);
                 worker
@@ -223,6 +226,14 @@ impl<B: AudioBlock, P: Copy> Driver<B, P> {
             self.first = self.done.try_recv();
         }
         Ok(self.first.is_some())
+    }
+
+    /// Stop issuing jobs and call this from the audio owner until it returns true.
+    /// A returned block is recycled without acknowledging its edits or playing stale PCM.
+    pub fn park(&mut self) -> bool {
+        self.missing_since = None;
+        self.handoff
+            .park(self.first.take().or_else(|| self.done.try_recv()))
     }
 
     /// Service ALNK0 once. A miss leaves the cleared half silent. Only a current
