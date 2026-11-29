@@ -1,6 +1,5 @@
 //! Compile Standard MIDI Files on the host. The audio interrupt only reads ROM events.
 
-use core::fmt::Write as _;
 use midly::{Format, MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 use std::{fs, path::Path};
 
@@ -19,15 +18,18 @@ const BANKS: [&str; 10] = [
 const TICKS_PER_BEAT: u64 = 32;
 const BAR: u64 = TICKS_PER_BEAT * 4;
 
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "The directory has exactly one two-byte entry per factory clip."
+)]
 pub(super) fn compile_banks(out: &Path) {
     println!("cargo:rerun-if-changed=assets/patterns.rs");
-    let mut code = format!(
-        "#[cfg_attr(target_os = \"none\", unsafe(link_section = \".fm1_assets\"))]\n\
-         static BANKS: [[Clip; SLOTS]; {}] = [\n",
-        BANKS.len(),
-    );
+    // Offsets are absolute within the payload. The last factory byte is followed
+    // by the saved step records; each flash copy contains the entire bank.
+    let mut payload = vec![0; 6 + 2 * 8 * BANKS.len()];
+    payload[..4].copy_from_slice(b"WGS1");
+    let mut directory = 6;
     for bank in BANKS {
-        code.push_str("[\n");
         for slot in 1..=8 {
             let filename = format!("patterns/{bank}/{slot:02}.mid");
             println!("cargo:rerun-if-changed={filename}");
@@ -36,19 +38,22 @@ pub(super) fn compile_banks(out: &Path) {
                 eprintln!("{filename}: {why}");
                 std::process::exit(1)
             });
-            code.push_str(&clip);
+            let offset = u16::try_from(payload.len()).expect("bank offset");
+            payload[directory..directory + 2].copy_from_slice(&offset.to_le_bytes());
+            directory += 2;
+            payload.extend(clip);
         }
-        code.push_str("],\n");
     }
-    code.push_str("];\n");
-    fs::write(out.join("patterns.rs"), code).expect("write pattern banks");
+    let end = u16::try_from(payload.len()).expect("factory bank size");
+    payload[4..6].copy_from_slice(&end.to_le_bytes());
+    fs::write(out.join("patterns.bin"), payload).expect("write pattern banks");
 }
 
 #[allow(
     clippy::arithmetic_side_effects,
     reason = "Four bars constrain event times; the checked scale operates on u64."
 )]
-fn compile(bytes: &[u8], bank: &str) -> Result<String, String> {
+fn compile(bytes: &[u8], bank: &str) -> Result<Vec<u8>, String> {
     let smf = Smf::parse(bytes).map_err(|e| e.to_string())?;
     let Timing::Metrical(ppqn) = smf.header.timing else {
         return Err("use musical PPQN timing".into());
@@ -105,9 +110,16 @@ fn compile(bytes: &[u8], bank: &str) -> Result<String, String> {
     let mut pitches: Vec<_> = events.iter().filter(|e| e.1 == 9).map(|e| e.2).collect();
     pitches.sort_unstable_by(|a, b| b.cmp(a));
     pitches.dedup();
-    let mut code = format!(
-        "Clip {{ bars: {bars}, pitches: flash_asset!(u8, &{pitches:?}), events: flash_asset!(Timed, &["
+    let mut data = vec![
+        u8::try_from(bars).map_err(|_| "too many bars")?,
+        u8::try_from(pitches.len()).map_err(|_| "too many pitches")?,
+    ];
+    data.extend(
+        u16::try_from(events.len())
+            .map_err(|_| "too many events")?
+            .to_le_bytes(),
     );
+    data.extend(pitches);
     let kit = matches!(bank, "tr808" | "tr909");
     let mut held_since = [None; 128];
     let mut last_tick = None;
@@ -143,16 +155,15 @@ fn compile(bytes: &[u8], bank: &str) -> Result<String, String> {
             ));
         }
         // Bits 4..12 carry the musical tick, bits 0..3 the MIDI status nibble.
-        write!(
-            code,
-            "Timed({}, [{key},{value}]),",
-            (tick << 4) | u64::from(kind)
-        )
-        .map_err(|e| e.to_string())?;
+        data.extend(
+            u16::try_from((tick << 4) | u64::from(kind))
+                .map_err(|_| "tick exceeds the MIDI bank format")?
+                .to_le_bytes(),
+        );
+        data.extend([key, value]);
     }
     if held_since.iter().any(Option::is_some) {
         return Err("end each held note before or at the loop boundary".into());
     }
-    code.push_str("]) },\n");
-    Ok(code)
+    Ok(data)
 }

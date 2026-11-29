@@ -31,6 +31,10 @@ wavegraph-core = { version = "0.0.0", path = "wavegraph-core" }
 wavegraph-fx = { version = "0.0.0", path = "wavegraph-fx" }
 wavegraph-sample = { version = "0.2.0-pre", path = "wavegraph-sample", default-features = false }
 
+[patch.crates-io]
+# Multi-sector flash records from fm1-rust#135, pending a crates.io release.
+fm1 = { git = "https://github.com/fm1-rust/fm1-rust", rev = "27b576dda25e4964a1dd74a2a7e32ba3461e1984" }
+
 [workspace.lints.clippy]
 arithmetic_side_effects = "warn"
 cast_lossless = "warn"
@@ -61,11 +65,15 @@ unused_qualifications = "warn"
 
 [profile.firmware]
 inherits = "release"
-opt-level = 3
+# Fit the original-rate sample bank alongside both writable SEQ copies.
+opt-level = "s"
 codegen-units = 1
 lto = true
 panic = "abort"
 
-# Leave room for the sample banks when linking the full FM-1 application.
-[profile.firmware.package.wavegraph-fm1]
-opt-level = 2
+# Keep the bass voices and mix effects on the fast path between DAC refills.
+[profile.firmware.package.wavegraph-303]
+opt-level = 3
+
+[profile.firmware.package.wavegraph-fx]
+opt-level = 3

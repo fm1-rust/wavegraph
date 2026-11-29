@@ -126,12 +126,13 @@ to the same control. Put mix-wide edits on a visibly global page.
 | REC | In SAMPLE mode, REC outside the clipboard records notes into the current sequence. With TAPE LOOP selected, REC arms or punches out an audio pass from an instrument or FX page. On SEQ, REC ends an active tape pass first, then records notes. |
 | Hold EDIT on an instrument scope or in either GLO mixer view | [Swap the instrument on this channel](#swap-the-instrument-on-one-channel). While EDIT blinks, turn PRESETS and pause for 200 ms to audition. Tap EDIT to keep the displayed choice and exit. |
 | EDIT on an FM, Hoover, organ, Super Saw or wavetable scope | Open the voice mode page. Turn SELECT to choose Poly, Chord or Unison. In Chord, turn ALGORITHM to choose the displayed chord. SEL advances one mode and knob 1 also edits the chord. EDIT or HOME returns to the scope. |
-| EDIT in SEQ | Open or close the step editor. KNOB 1 moves the cursor and KNOB 2 selects a bar. Play a key to write at the cursor. |
+| SAVE in SEQ | Stop playback, then tap SAVE once to store all kept pattern edits. Reinstalling the firmware restores the factory bank. |
+| EDIT in SEQ | Tap for the step editor. Hold EDIT in the bank for the pattern generator. KNOB 1 moves the cursor and KNOB 2 selects a bar. Play a key to write at the cursor. |
 | SEL held in the step editor | Tap a key to erase, or press EDIT to restore the factory step. |
 | PRESETS in SEQ | Browse channels 1–4 while staying in the sequence view. |
 | KNOB 2 in the pattern bank | Browse the bars of the selected clip while stopped. While playing, the view follows the audio playhead. |
 | SEL in the pattern bank | Mute/unmute the displayed pattern. The other patterns and master clock continue. |
-| SELECT in the pattern bank | Turn left for the pattern generator or right for tempo (KNOB 3, 30–300 BPM). HOME returns to the pattern bank. |
+| SELECT in the pattern bank | Turn right for tempo (KNOB 3, 30–300 BPM). HOME returns to the pattern bank. |
 | PRESETS encoder | Each detent moves to the next channel immediately. On the instrument screen, the selected row and large channel number show the destination. Both clear together 750 ms after the last detent. New notes go to that channel. Held keys keep theirs. |
 | Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first four white keys trigger drums on the 808 and the first six on the 909. Each pressed key lights up. |
 | OCT− / OCT+ | Lower or raise the piano roll by one octave, up to three either way. The setting follows you across presets and pages. Held keys keep their pitch. The button for the active direction blinks slowly at one octave, blinks faster at two and stays lit at three. |
@@ -755,7 +756,7 @@ audio-frame clock. Changing tempo retains the position within the step.
 
 ### Generating patterns
 
-Select a channel and slot in **SEQ**, then turn **SELECT left**. The generator
+Select a channel and slot in **SEQ**, then hold **EDIT**. The generator
 shows all bars of the selected slot as miniature piano rolls or drum grids.
 Each group of four columns is one beat. Press **SEL** to roll a complete
 pattern. Press **PLAY** to hear it with the other three tracks, or roll while
@@ -788,9 +789,10 @@ melodic pitches across MIDI 0–127, or rolls each drum voice independently on
 every step. Only density determines the chance of a note or hit in Free.
 
 Turning a knob sets up the *next* roll. **EDIT** always keeps the audition
-you hear. Kept patterns use the same 16-bar session edit pool as recording.
+you hear. Kept patterns share the 16-bar working pool with recording. Saving
+makes those bars available for further edits.
 If the whole take cannot fit, the generator shows **EDIT LIMIT REACHED** and
-HOME brings back the previous pattern. Power cycling restores the factory banks.
+HOME brings back the previous pattern.
 
 ### Recording and step editing
 
@@ -809,10 +811,18 @@ own voice, so adding a hat preserves the kick and snare. Factory controller
 automation continues through edits.
 
 Hold **SEL** and tap a key to write a melodic rest or clear that drum voice.
-Hold **SEL** and press **EDIT** to restore the entire factory step. Edits survive
-transport stops, slot changes and instrument swaps during the session. The
-shared RAM pool holds 16 edited bars. Restoring every edited step in a bar
-frees it for reuse. Power cycling restores all factory clips.
+Hold **SEL** and press **EDIT** to undo edits to that step since the last save.
+The panel can hold 16 changed bars at once. Restoring all changes to a bar or
+saving the bank frees that working space.
+
+Stop playback and tap **SAVE** once in the SEQ bank or step editor.
+**SAVED** means the entire bank has been committed. The DAC plays silence
+during the write and live audio resumes afterward. Kept generator takes,
+step edits and REC overdubs survive a power cycle. Each strip keeps its own
+edits, including separate sampler patterns for House m7. Keep a generator
+audition with **EDIT** before saving it. Power cycling discards unsaved work.
+If the display says **BANK FULL** or **SAVE FAILED**, the working edits remain
+available. Reinstalling the firmware restores all factory patterns.
 
 ## Live arpeggiator
 
@@ -834,8 +844,8 @@ Each bank has eight Standard MIDI Files under [patterns/](patterns/).
 For example, drag `patterns/tb303-low/01.mid` into a DAW to hear or edit the
 original bassline. For import, save a clip over `01.mid` through `08.mid` in
 the desired bank, then [build and flash](#build-and-flash). MIDI files are the
-source for both playback and the display. The build compiles the events, pitches,
-and clip directory into the upper-flash asset file.
+source for both playback and the display. The build compiles the events, pitches
+and clip directory into the factory image of the writable SEQ bank.
 
 Export one instrument channel in SMF format 0 or 1, with PPQN timing and one to
 four bars of 4/4. End-of-track determines the length, rounded up to a bar.
@@ -881,7 +891,7 @@ A small red battery outline appears just below the dot when the panel scanner
 confirms a low battery. It stays in that position even when the dot is hidden
 and disappears once the scanner confirms recovery.
 
-On a build with USB MIDI active, hold SAVE while running `fm1 log` from the
+On a build with USB MIDI active, hold SAVE outside SEQ while running `fm1 log` from the
 [FM-1 CLI][cli] for the timing snapshot. The example
 `B1 D02400 F00080 W00076 O00000000 S00000002` means CPU1 started successfully
 (`B1`), peak DSP render took 2,400 µs, peak refill took 80 µs and peak
@@ -1214,7 +1224,7 @@ panel tasks live here. For a smaller starting point, see the
 
 ## Audio timing and stack measurements
 
-Hold **SAVE** to read measurements since boot. Release it to return to the page
+Outside SEQ, hold **SAVE** to read measurements since boot. Release it to return to the page
 you were using. Press PLAY, switch between the instrument, SEQ, GLO, FX and ENV
 pages, change a pattern and turn a knob before reading the display.
 
@@ -1419,9 +1429,11 @@ for `PI32V2_BIN` and `PI32V2_ISA`, and set `PI32V2_TARGET` to the SDK's
 ```
 
 Both files are written to `target/pi32v2-none/firmware/`. The build reports
-both file sizes, the asset address, the end of the install and the whole sectors
-available for growth. `Cargo.lock` selects `fm1`, `fm1-audio` and `fm1-rticx`
-0.2.1, and `fm1-assets`, `fm1-controls` and `fm1-graphics` 0.2.0.
+both file sizes, the asset address, the SEQ reservation and the space between
+the assets and the bank. The workspace pins `fm1` to the merge of
+[fm1-rust#135](https://github.com/fm1-rust/fm1-rust/pull/135). `Cargo.lock`
+selects `fm1-audio` and `fm1-rticx` 0.2.1, and `fm1-assets`, `fm1-controls`
+and `fm1-graphics` 0.2.0.
 CI and release builds use this compiler with the linker, target and packager
 from the `fm1-rticx/v0.2.1` workflow.
 
@@ -1485,17 +1497,19 @@ fm1-live --bin wavegraph-fm1.xip.bin --entry 0x02000120
 
 The `.fwsc` installs two checksummed files. The `fm1-assets` linker script
 places the factory assets on the first 4 KiB boundary after `app.bin`, including
-the code and data copied into RAM at startup. The sequencer, sampler and
-renderer read the assets directly through the flash controller's XIP mapping.
+the code and data copied into RAM at startup. The sampler and renderer read
+their assets through the flash controller's XIP mapping. The sequencer loads
+its writable bank into SRAM before audio starts.
 
 | Physical flash offsets (end exclusive) | Contents |
 | --- | --- |
 | `0x00000..0x04000` | Installed bootloader and unit configuration. M-Flasher preserves this area on a firmware install. |
-| From `0x04000` | Application directory and `app.bin` (entry at physical `0x04120`). The locked BSP still limits the end of `app.bin` to `0x93000`. |
-| Next sector after `app.bin`, up to `0xE0000` | The `assets.bin` file holds the 909 hats and ride, the rave sample bank and its credits, both wavetable banks and their catalog, the boot cue and its seek table, both splash bitmaps, the display font atlases and panel lettering, the 80 compiled MIDI patterns and their attribution. |
-| `0xE0000..0x100000` | Outside the package, including the final unit-specific MAC sector. |
+| From `0x04000` | Application directory and `app.bin` (entry at physical `0x04120`), including the sampler clip directory. The locked BSP still limits the end of `app.bin` to `0x93000`. |
+| Next sector after `app.bin`, up to `0xD2000` | The `assets.bin` file holds the 909 hats and ride, the rave sample bank and its credits, both wavetable banks and their catalog, the boot cue and its seek table, both splash bitmaps, the display font atlases and panel lettering, and the pattern credits. |
+| `0xD2000..0xDC000` | Two five-sector copies of the complete SEQ bank. Each copy has 19,968 usable bytes. The installer seeds the first with all 80 MIDI clips and erases the second. |
+| `0xDC000..0x100000` | Outside the package, including the final unit-specific MAC sector. |
 
-M-Flasher installs through the last occupied asset sector. A first install can
+M-Flasher installs through the end of the SEQ bank. A first install can
 overwrite stock settings or Felucca projects, samples, and presets in that range.
 Keep a full flash backup to recover those data when switching firmware. Subsequent
 installs write only changed sectors. M-Flasher labels the range through the end of

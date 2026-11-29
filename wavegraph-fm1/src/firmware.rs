@@ -300,9 +300,11 @@ mod app {
         screen::Screen,
         sequencer::{
             DrumKits, SeqPage, Sequencer,
+            bank::flash,
             edit::{Address, EDITS},
             generate::Roll,
             pattern::Slot,
+            save::{Phase, SaveStatus},
         },
     };
     use core::pin::pin;
@@ -397,6 +399,7 @@ mod app {
         overloads: Overloads,
         timing: Timing,
         stream: Option<Playback>,
+        save_phase: Phase,
         motion: Motion,
         desired_gain: bool,
         midi_epoch: u32,
@@ -498,6 +501,11 @@ mod app {
         };
         #[cfg(feature = "qualified-usb")]
         let board = crate::usb_midi::recover(board, identity);
+        let patterns = flash::mount(&board);
+        let mut seq = Sequencer::INITIAL;
+        if !patterns.available() {
+            seq.save = SaveStatus::Unavailable;
+        }
         let port = board.take_usb().expect("one USB device");
         #[cfg(not(feature = "qualified-usb"))]
         let usb = port.try_into_midi(identity).ok();
@@ -575,12 +583,14 @@ mod app {
                     ..Timing::default()
                 },
                 stream: None,
+                save_phase: Phase::Idle,
                 motion: Motion::default(),
                 desired_gain: false,
                 midi_epoch: 0,
                 outbox: OutputQueue::default(),
             },
             TaskInits {
+                save_patterns: SavePatterns { writer: patterns },
                 start_audio: StartAudio {
                     draw_wake: draw_wake.clone(),
                     port: Some(board.audio.into()),
@@ -589,6 +599,8 @@ mod app {
                 audio: Audio {
                     draw_wake: draw_wake.clone(),
                     output_health: OutputHealth::default(),
+                    silent_half: false,
+                    paused: false,
                     deadline: None,
                     release,
                     half_gain: false,
@@ -609,7 +621,7 @@ mod app {
                     controls: controls.into(),
                     piano: PIANO.take(),
                     nav: Navigation::INITIAL,
-                    seq: Sequencer::INITIAL,
+                    seq,
                     scans,
                     leds,
                     octave_since: None,
@@ -666,7 +678,7 @@ mod app {
 
     // The upper seven keys share an LED line with the velocity probe. End its
     // 100 µs column slot on time even when the audio graph is rendering.
-    #[task(binds = TIMER5, priority = 5, shared = [leds, motion, timing, battery_low, help_visible])]
+    #[task(binds = TIMER5, priority = 5, shared = [leds, motion, timing, battery_low, help_visible, save_phase])]
     struct Panel {
         draw_wake: Sender<'static, (), 1>,
         timer: Timer5,
@@ -708,13 +720,37 @@ mod app {
             // Start with the UI button lamps each sweep, then add the physical key lamps.
             let (base, slice_keys, house_patterns) = self.shared().leds.lock(|leds| *leds);
             self.leds = base;
-            if scan.pressed(Button::Save) || scan.released(Button::Save) {
+            if let Some(result) = self.shared().save_phase.lock(|phase| match *phase {
+                Phase::Done(status) => {
+                    *phase = Phase::Idle;
+                    Some(status)
+                }
+                _ => None,
+            }) {
+                if result == SaveStatus::Saved {
+                    self.seq.full = false;
+                }
+                self.seq.save = result;
+                self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
+            }
+            if self.nav.view == View::Sequencer && scan.pressed(Button::Save) {
+                if self.seq.page != Some(SeqPage::Generate)
+                    && self.seq.save.request(self.seq.transport.playing())
+                {
+                    self.shared()
+                        .save_phase
+                        .lock(|phase| *phase = Phase::Muting);
+                    SavePatterns::spawn(()).expect("one explicit save");
+                }
+            } else if scan.released(Button::Save)
+                || (self.nav.view != View::Sequencer && scan.pressed(Button::Save))
+            {
                 self.shared()
                     .timing
                     .lock(|t| t.visible = scan.is_down(Button::Save));
                 let _ = self.draw_wake.try_send(());
             }
-            if scan.pressed(Button::Play) {
+            if self.seq.save != SaveStatus::Saving && scan.pressed(Button::Play) {
                 self.seq.transport.toggle();
                 if !self.seq.transport.playing() && self.seq.page == Some(SeqPage::Record) {
                     self.seq.back();
@@ -744,7 +780,8 @@ mod app {
             };
             let page = glo.or(page).or_else(|| home.then_some(PageButton::Home));
             let quick_mix = finishing_mix || self.quick_mix.active();
-            let wait_for_hold = page.is_none() && self.nav.can_swap();
+            let wait_for_hold =
+                page.is_none() && (self.nav.can_swap() || self.seq.page == Some(SeqPage::Pattern));
             let edit = self.edit_button.update(
                 wait_for_hold,
                 scan.pressed(Button::Edit),
@@ -763,6 +800,7 @@ mod app {
                 self.nav.turn(0, presets);
                 presets = 0;
             }
+            let other_page_button = page.is_some();
             if let Some(button) = page.or(edit)
                 && !(home && self.seq.back())
             {
@@ -817,6 +855,7 @@ mod app {
                     &scan,
                     rec,
                     channel_changed,
+                    edit.filter(|_| !other_page_button),
                     house_patterns[self.nav.focus.index()],
                 );
             }
@@ -839,7 +878,7 @@ mod app {
             self.leds.set(
                 Button::Edit,
                 (self.nav.instrument_swap.is_some() && tick & 32 == 0)
-                    || self.seq.page == Some(SeqPage::Step)
+                    || matches!(self.seq.page, Some(SeqPage::Step | SeqPage::Generate))
                     || matches!(
                         self.nav.view,
                         View::VoiceMode | View::SampleEdit | View::BeatFx(_)
@@ -951,7 +990,14 @@ mod app {
                             None => continue,
                         };
                         let physical = Note { number, velocity };
-                        self.strike_key(channel, assignment, physical, slices, &scan);
+                        self.strike_key(
+                            channel,
+                            assignment,
+                            physical,
+                            slices,
+                            house_patterns[channel.index()],
+                            &scan,
+                        );
                     }
                 }
             }
@@ -1059,7 +1105,17 @@ mod app {
         }
 
         #[inline(never)]
-        fn edit_sequence(&mut self, scan: &Scan, rec: bool, channel_changed: bool, house_m7: bool) {
+        fn edit_sequence(
+            &mut self,
+            scan: &Scan,
+            rec: bool,
+            channel_changed: bool,
+            edit: Option<PageButton>,
+            house_m7: bool,
+        ) {
+            if self.seq.save == SaveStatus::Saving {
+                return;
+            }
             if channel_changed && self.seq.page == Some(SeqPage::Record) {
                 self.seq.back();
             }
@@ -1072,10 +1128,20 @@ mod app {
             } else if self.seq.page == Some(SeqPage::Generate) {
                 self.generate(scan, house_m7);
                 return;
-            } else if scan.pressed(Button::Edit) {
+            } else if edit == Some(PageButton::HoldEdit) && self.seq.page == Some(SeqPage::Pattern)
+            {
+                self.seq.open_generator();
+                return;
+            } else if edit == Some(PageButton::Edit) {
                 if self.seq.page == Some(SeqPage::Step) && scan.is_down(Button::Sel) {
-                    if let Some(at) = self.seq.edit_address(self.nav.part(), None) {
-                        EDITS.restore(at);
+                    if let Some(at) = self.seq.edit_address(self.nav.part(), house_m7, None) {
+                        if EDITS.restore(at) && self.seq.save != SaveStatus::Unavailable {
+                            self.seq.save = if EDITS.has_changes() {
+                                SaveStatus::Changed
+                            } else {
+                                SaveStatus::Clean
+                            };
+                        }
                         self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
                         self.seq.full = false;
                     }
@@ -1107,6 +1173,7 @@ mod app {
             let channel = self.nav.focus;
             let slot = self.seq.slot(channel, part);
             let at = Address {
+                house_m7,
                 channel,
                 part,
                 slot,
@@ -1156,6 +1223,7 @@ mod app {
                 self.seq.full = !EDITS.keep(at, self.seq.preview_bars);
                 if !self.seq.full {
                     self.seq.preview_bars = 0;
+                    self.seq.save.changed();
                     self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
                     self.seq.back();
                 }
@@ -1297,13 +1365,15 @@ mod app {
             assignment: crate::panel::Assignment,
             physical: Note,
             slices: bool,
+            house_m7: bool,
             scan: &Scan,
         ) {
             let erase = self.seq.page == Some(SeqPage::Step) && scan.is_down(Button::Sel);
             let note = self
                 .piano
                 .keyboard_note(channel, assignment, physical, slices, erase);
-            if matches!(self.seq.page, Some(SeqPage::Record | SeqPage::Step))
+            if self.seq.save != SaveStatus::Saving
+                && matches!(self.seq.page, Some(SeqPage::Record | SeqPage::Step))
                 && let Some(note) = note
             {
                 let playing = if self.seq.page == Some(SeqPage::Record) {
@@ -1315,8 +1385,11 @@ mod app {
                 } else {
                     None
                 };
-                if let Some(at) = self.seq.edit_address(assignment.part, playing) {
+                if let Some(at) = self.seq.edit_address(assignment.part, house_m7, playing) {
                     self.seq.full = !EDITS.write(at, note, erase);
+                    if !self.seq.full {
+                        self.seq.save.changed();
+                    }
                     self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
                 }
             }
@@ -1553,6 +1626,29 @@ mod app {
         }
     }
 
+    #[async_task(priority = 1, shared = [save_phase])]
+    struct SavePatterns {
+        writer: flash::Writer,
+    }
+    impl RticAsyncTask for SavePatterns {
+        type SpawnInput = ();
+        async fn exec(&mut self, (): ()) {
+            let start = cycles();
+            let result = loop {
+                if self.shared().save_phase.lock(|s| *s == Phase::Muted) {
+                    break self.writer.save();
+                }
+                if cycles().wrapping_sub(start) > Timers::CRYSTAL_HZ {
+                    break SaveStatus::Failed;
+                }
+                Clock::delay(1.millis()).await;
+            };
+            self.shared()
+                .save_phase
+                .lock(|phase| *phase = Phase::Done(result));
+        }
+    }
+
     pub struct Playback {
         output: &'static mut Output,
         driver: Option<Driver<RenderBlock, bool>>,
@@ -1590,11 +1686,13 @@ mod app {
         }
     }
 
-    #[task(binds = ALNK0, priority = 4, shared = [settings, overloads, timing, motion, bumper, outbox, stream])]
+    #[task(binds = ALNK0, priority = 4, shared = [settings, overloads, timing, motion, bumper, outbox, stream, save_phase])]
     struct Audio {
         draw_wake: Sender<'static, (), 1>,
         playback: Option<Playback>,
         output_health: OutputHealth,
+        silent_half: bool,
+        paused: bool,
         deadline: Option<u32>,
         release: mailbox::Sender<'static, ()>,
         gated: bool,
@@ -1623,6 +1721,48 @@ mod app {
                     .expect("DMA started with a primed block")
             });
             let output = &mut *playback.output;
+            let phase = shared.save_phase.lock(|phase| *phase);
+            if matches!(phase, Phase::Muting | Phase::Muted) {
+                if !self.paused
+                    && shared.outbox.lock(|q| q.silence())
+                    && let Some(wake) = &mut self.wake_usb
+                {
+                    let _ = wake.try_send(());
+                }
+                if self.gated {
+                    let _ = self.release.try_send(());
+                    self.gated = false;
+                }
+                self.paused = true;
+                let parked = playback.driver.as_mut().is_none_or(|driver| driver.park());
+                let mut other_half = false;
+                let result = output.render_with_interval(fm1_audio::MasterLevel::MIN, |_, interval| {
+                    other_half = matches!(interval, fm1_audio::RefillInterval::Elapsed(n) if n.get() % 2 == 1);
+                });
+                if result == Refill::Written {
+                    #[cfg(feature = "qualified-usb")]
+                    super::render::capture_usb(self.usb_capture.as_mut(), None, output.block());
+                    if parked && self.silent_half && other_half {
+                        shared.save_phase.lock(|s| *s = Phase::Muted);
+                    }
+                    self.silent_half = true;
+                } else if result == Refill::Late {
+                    self.silent_half = false;
+                }
+                self.deadline = None;
+                return;
+            }
+            let resuming = core::mem::take(&mut self.paused);
+            if resuming {
+                self.silent_half = false;
+                self.last_start = None;
+                // Exclude the intentional pause from the service-gap baseline.
+                let previous = core::mem::take(&mut self.stats);
+                self.stats.peak_commit_ticks = previous.peak_commit_ticks;
+                self.stats.peak_ticks = previous.peak_ticks;
+                self.stats.peak_gap_ticks = previous.peak_gap_ticks;
+                self.stats.overruns = previous.overruns;
+            }
             let Some(driver) = &mut playback.driver else {
                 if output.render(master, |_| {}) == Refill::Written {
                     #[cfg(feature = "qualified-usb")]
@@ -1664,7 +1804,7 @@ mod app {
             let accepted = written && current;
             let (first_gap, starving) =
                 self.output_health
-                    .update(started, accepted, Timers::CRYSTAL_HZ);
+                    .update(started, accepted || resuming, Timers::CRYSTAL_HZ);
             if first_gap
                 && shared.outbox.lock(|q| q.silence())
                 && let Some(wake) = &mut self.wake_usb
@@ -1768,7 +1908,7 @@ mod app {
             });
             let previous = self.last_start.replace(started);
             let service_miss = self.stats.record_with_refill(started, refill_ended, result);
-            if service_miss || silence || dma_gap {
+            if !resuming && (service_miss || silence || dma_gap) {
                 use crate::overload::Cause;
                 let elapsed = cycles().wrapping_sub(started);
                 let gap = previous.map_or(0, |prev| started.wrapping_sub(prev));
@@ -1810,7 +1950,7 @@ mod app {
                 if stack_free.is_some() {
                     t.worker_stack = stack_free;
                 }
-                t.silences = t.silences.saturating_add(u32::from(silence));
+                t.silences = t.silences.saturating_add(u32::from(silence && !resuming));
                 if let Some(sequence) = discarded {
                     t.discards = t.discards.saturating_add(1);
                     t.last_discard = sequence;

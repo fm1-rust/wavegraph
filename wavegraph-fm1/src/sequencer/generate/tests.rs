@@ -8,6 +8,7 @@ use wavegraph_303::Message as BassMessage;
 
 fn base(part: Part) -> Address {
     Address {
+        house_m7: false,
         channel: Channel::One,
         part,
         slot: Slot::FIRST,
@@ -42,6 +43,9 @@ fn generator_controls_retain_the_bank_and_only_offer_settings_the_part_uses() {
     seq.toggle_page();
     seq.choose(Part::Bass, Slot::KEYS[3].1);
     seq.turn(-1, 0);
+    assert_eq!(seq.page, Some(SeqPage::Pattern));
+    seq.open_generator();
+    seq.turn(1, 0);
     assert_eq!(seq.page, Some(SeqPage::Generate));
     assert_eq!(seq.slot(Channel::One, Part::Bass), Slot::KEYS[3].1);
     let opts = &mut seq.generator;
@@ -165,7 +169,7 @@ fn rhythm_reads_hand_edits_and_the_audition_and_cancel_restores_the_original() {
     assert!(edits.write(address(at, 5), chord[0], true));
     let hits = || {
         (0..64)
-            .map(|i| has_hit(clip, &edits, address(at, i)))
+            .map(|i| has_hit(&clip, &edits, address(at, i)))
             .collect::<Vec<_>>()
     };
     let original = hits();
@@ -203,6 +207,7 @@ fn partial_roll_and_failed_keep_never_replace_an_existing_pattern() {
     for i in 0..15 {
         assert!(edits.write(
             Address {
+                house_m7: false,
                 channel: Channel::ALL[i / 4],
                 bar: u8::try_from(i % 4).expect("bar"),
                 part: if i == 0 { at.part } else { Part::Mono },
@@ -225,6 +230,7 @@ fn partial_roll_and_failed_keep_never_replace_an_existing_pattern() {
     assert!(
         edits
             .step(Address {
+                house_m7: false,
                 channel: Channel::Four,
                 part: Part::Mono,
                 bar: 1,
@@ -239,6 +245,7 @@ fn keeping_a_roll_only_writes_the_selected_slot_part_channel_and_bars() {
     for (slot, bars) in [(Slot::KEYS[2].1, 1), (Slot::KEYS[1].1, 2), (Slot::FIRST, 4)] {
         let edits = Edits::new();
         let at = Address {
+            house_m7: false,
             channel: Channel::Two,
             slot,
             ..base(Part::Bass)
@@ -249,10 +256,12 @@ fn keeping_a_roll_only_writes_the_selected_slot_part_channel_and_bars() {
                 ..at
             },
             Address {
+                house_m7: false,
                 channel: Channel::One,
                 ..at
             },
             Address {
+                house_m7: false,
                 part: Part::Organ,
                 ..at
             },

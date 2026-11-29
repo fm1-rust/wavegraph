@@ -227,7 +227,7 @@ pub(crate) struct Roll {
     options: Options,
     rng: Random,
     motif: [u8; 4],
-    clip: &'static Clip,
+    clip: Clip,
     at: Address,
     bank: u8,
     index: u8,
@@ -235,13 +235,7 @@ pub(crate) struct Roll {
 }
 
 impl Roll {
-    pub(crate) fn new(
-        options: Options,
-        seed: u32,
-        at: Address,
-        clip: &'static Clip,
-        edits: &Edits,
-    ) -> Self {
+    pub(crate) fn new(options: Options, seed: u32, at: Address, clip: Clip, edits: &Edits) -> Self {
         let mut rng = Random(seed.max(1));
         let degrees = SCALES[usize::from(options.scale)].1;
         let motif =
@@ -266,7 +260,7 @@ impl Roll {
     fn melody(&mut self, edits: &Edits, at: Address) -> Packed {
         let options = self.options;
         let on = if options.mode == Mode::Rhythm {
-            has_hit(self.clip, edits, at)
+            has_hit(&self.clip, edits, at)
         } else {
             self.rng.chance(options.density)
         };

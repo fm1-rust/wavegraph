@@ -498,8 +498,9 @@ impl Grid {
         for bar in 0..4 {
             if bar < clip.bars {
                 self.roll.read(
-                    clip,
+                    &clip,
                     Address {
+                        house_m7: part.uses_house_patterns(labels.voice.waveform),
                         channel: seq.channel,
                         part,
                         slot,
@@ -605,6 +606,8 @@ impl Grid {
         }
         if seq.full && matches!(seq.page, Some(SeqPage::Record | SeqPage::Step)) {
             text.text(0, 14, b"EDIT LIMIT REACHED  ", theme.ink);
+        } else if !seq.save.label().is_empty() {
+            text.text(0, 14, seq.save.label().as_bytes(), theme.ink);
         } else if editing {
             text.text(0, 14, b"KEY SET  SEL+KEY DEL", theme.ink);
         } else if seq.page == Some(SeqPage::Record) {
@@ -613,7 +616,7 @@ impl Grid {
             text.text(0, 14, b"QUEUED   / NEXT BAR ", theme.ink);
             text.number(7, 14, 1, u32::from(next.number()), theme.ink);
         } else {
-            text.text(0, 14, b"SELECT <GEN   TEMPO>", theme.ink);
+            text.text(0, 14, b"HOLD EDIT: GENERATE ", theme.ink);
         }
         if !changed && head == self.head && cursor == self.cursor {
             return lcd.flush().await;
@@ -621,8 +624,9 @@ impl Grid {
         if changed {
             let old_labels = (self.roll.pitch_count, self.roll.pitches);
             self.roll.read(
-                clip,
+                &clip,
                 Address {
+                    house_m7,
                     channel: seq.channel,
                     part,
                     slot,

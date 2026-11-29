@@ -1,6 +1,7 @@
 /* Keep the BSP memory map and startup symbols. Graph initialization runs on
    the user stack. Nested panel, display and audio work uses the supervisor stack. */
 INCLUDE fm1-assets.ld
+INCLUDE fm1-storage.x
 PROVIDE(__wavegraph_job_reserve = 0);
 SECTIONS {
   /* The BSP already reserves its ROM exchange and 1 KiB bootstrap and
