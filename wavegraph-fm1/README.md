@@ -7,9 +7,10 @@ current controls.
 
 Why does **ALGORITHM** change presets? Think of the panel from left to right.
 Start with the whole rack. **PRESETS** chooses which of the four channels you
-play. One turn shows the instruments assigned to all four. Once
-you’re on a 303, **ALGORITHM** chooses that 303’s sound, from Deep House to
-Pump Panel. For a finer edit, turn **SELECT** to a dial and **ALGORITHM** to
+play. One turn shows the instruments assigned to all four. On an instrument
+faceplate with a sound bank, **ALGORITHM** selects that channel’s patch. One
+clockwise click on Hoover takes you from Dominator to Fast Hoover. On the 303,
+turn **SELECT** to a dial and **ALGORITHM** to
 change its value. The four numbered knobs on the right go straight to the
 instrument controls. Hold **GLO** and those same knobs become the four channel
 faders. Let go and you’re back at the dial you were editing.
@@ -170,14 +171,14 @@ to the same control. Put mix-wide edits on a visibly global page.
 | SEL button (instrument view) | Switch the scope between the selected voice (VCA for mono, ORG for organ, SRC for FM and 303, OSC for Super Saw and wavetable, KIT for either drum machine) and the post-MASTER DAC mix. |
 | Both OCTAVE buttons | Press together to return the piano roll to its default octave. Hold both for two seconds to enter USB download mode. |
 
-For **HOOVER**, turn PRESETS to the destination channel on the instrument screen. Hold EDIT until it blinks, turn PRESETS to **HOOVER**, then tap EDIT to play. Use the four knobs for cutoff, pitch sweep, PWM depth and chorus rate. Press ENV to see the shared pitch/filter/amp contour. Turn SELECT or press SEL to cycle through times T1–T4, levels L1–L3 plus resonance, DCO pulse/saw/sub waveforms plus sub level, and filter/PWM/noise settings. Dominator opens with a low wind-up and sweeps about five semitones above the played note. Hold the key to hear it settle onto pitch, or lift early to catch the rev on its way up. On the scope, **ALG PATCH** shows the sound chosen with ALGORITHM. Its bank runs from Dominator to Fast Hoover, What The and Twin Peak. To replay a Hoover chord or phrase at another pitch, [sample it into the clipboard](#sample-a-chord-into-the-clipboard).
+For **HOOVER**, turn PRESETS to the destination channel on the instrument screen. Hold EDIT until it blinks, turn PRESETS to **HOOVER**, then tap EDIT to play. Use the four knobs for cutoff, pitch sweep, PWM depth and chorus rate. Press ENV to see the shared pitch/filter/amp contour. Turn SELECT or press SEL to cycle through times T1–T4, levels L1–L3 plus resonance, DCO pulse/saw/sub waveforms plus sub level, and filter/PWM/noise settings. Dominator opens with a low wind-up and sweeps about five semitones above the played note. Hold the key to hear it settle onto pitch, or lift early to catch the rev on its way up. On the scope, ALGORITHM recalls Dominator, Fast Hoover, What The and Twin Peak in that order. To replay a Hoover chord or phrase at another pitch, [sample it into the clipboard](#sample-a-chord-into-the-clipboard).
 
 For a stereo audition from the factory rack, assign HOOVER to channel 3 or 4. These strips start with empty insert slots. The Hoover's built-in chorus reaches the headphones and USB capture in stereo on a clean strip. The channel fader and master controls act on both returns. A serial channel insert, Beat Flanger, Slicer or Pattern Filter takes the mono sum while it processes the Hoover. The sampler clipboard, tape and reverb/delay sends also take the mono sum.
 
 ![Fast Hoover playing a chord on the FM-1 rack panel](assets/hoover.png)
 
 To play FM, choose a channel with PRESETS on the instrument screen. Hold EDIT,
-turn PRESETS to **FM SYNTH**, then tap EDIT. Turn ALGORITHM at **ALG PATCH** to recall **Tine EP**, **Glass Bell** or
+turn PRESETS to **FM SYNTH**, then tap EDIT. ALGORITHM recalls **Tine EP**, **Glass Bell** or
 **Wire Bass**, including its knob values and three envelopes. The
 scope's two numbered boxes show operator 2 feeding operator 1. In SEQ the FM
 starts with the organ's eight chord clips and has its own edits and slot selection.
