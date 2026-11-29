@@ -100,16 +100,15 @@ pub(super) async fn header(
             STRIPE,
         );
         band.rect(Point::new(98, 5), Size::new(105, 24), LCD);
-        band.label("ALG PATCH", Point::new(105, 6), Alignment::Left, ink);
         band.label(
             wavegraph_hoover::Patch::PRESETS[usize::from(labels.voice.waveform)].0,
-            Point::new(105, 17),
+            Point::new(105, 12),
             Alignment::Left,
             ink,
         );
         band.label(
             labels.channel.label(),
-            Point::new(198, 6),
+            Point::new(198, 12),
             Alignment::Right,
             ink,
         );
