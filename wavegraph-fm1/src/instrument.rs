@@ -212,6 +212,10 @@ impl Part {
     }
 }
 
+pub(super) fn drum_note(voice: Drum) -> u8 {
+    [36, 38, 39, 42, 46, 51][voice as usize]
+}
+
 pub(super) use wavegraph_dsp::midi::Note;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

@@ -58,10 +58,16 @@ impl TextGrid {
     /// Update a row of ASCII text, clipping at the right edge. Coordinates
     /// outside the grid are ignored.
     pub fn text(&mut self, x: usize, y: usize, text: impl AsRef<[u8]>, ink: Rgb565) {
+        self.write_text(x, y, text.as_ref(), ink);
+    }
+
+    // Keep one dirty-cell loop in flash across all literal lengths and SEQ fields.
+    #[inline(never)]
+    fn write_text(&mut self, x: usize, y: usize, text: &[u8], ink: Rgb565) {
         let Some(cells) = self.cells.get_mut(y).and_then(|row| row.get_mut(x..)) else {
             return;
         };
-        for (column, (cell, &ch)) in (x..).zip(cells.iter_mut().zip(text.as_ref())) {
+        for (column, (cell, &ch)) in (x..).zip(cells.iter_mut().zip(text)) {
             let next = Cell {
                 ch: ch.to_ascii_uppercase(),
                 ink,
@@ -109,6 +115,7 @@ impl TextGrid {
         clippy::arithmetic_side_effects,
         reason = "Each ASCII digit is in b'0'..=b'9'."
     )]
+    #[inline(never)] // Share the digit writer across signed and unsigned panel fields.
     fn decimal(
         &mut self,
         x: usize,

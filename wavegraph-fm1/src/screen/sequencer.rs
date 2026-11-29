@@ -83,12 +83,17 @@ impl Roll {
         self.curves.fill([255; 3]);
         if !part.is_kit() {
             let mut used = [false; 128];
-            for &pitch in clip.pitches {
-                used[usize::from(pitch)] = true;
-            }
+            let mut inherits = false;
             for step in 0..16 {
-                for note in EDITS.step(Address { step, ..at }).notes() {
+                let edit = EDITS.step(Address { step, ..at });
+                inherits |= !edit.edited();
+                for note in edit.notes() {
                     used[usize::from(note.number)] = true;
+                }
+            }
+            if inherits {
+                for &pitch in clip.pitches {
+                    used[usize::from(pitch)] = true;
                 }
             }
             let total = used.iter().filter(|&&present| present).count();
@@ -117,14 +122,18 @@ impl Roll {
             let step = t / 8;
             let phase = tick % 8;
             if phase == 0 {
+                let from_factory = !edited.edited();
+                let tied = edited.tied();
                 edited = EDITS.step(Address {
                     bar: (tick / BAR) as u8,
                     step: step as u8,
                     ..at
                 });
-                if edited.edited() && !part.is_kit() {
-                    for &n in held.iter().flatten() {
-                        suppressed.cut(n);
+                if (edited.edited() || tied) && !part.is_kit() {
+                    if from_factory {
+                        for &n in held.iter().flatten() {
+                            suppressed.cut(n);
+                        }
                     }
                     held.fill(None);
                 }
@@ -144,7 +153,8 @@ impl Roll {
                     if tick >= start {
                         let cell = &mut self.cells[row][step];
                         cell.accent |= n.velocity >= 100;
-                        cell.slide |= slide || held.iter().any(Option::is_some);
+                        cell.slide |=
+                            edited.slide().unwrap_or(slide) || held.iter().any(Option::is_some);
                     }
                     if part.is_polyphonic() {
                         if !held.contains(&Some(n.number))
@@ -465,6 +475,69 @@ impl Grid {
         Ok(())
     }
 
+    /// Stack up to four miniature piano rolls or kit grids on the generator page.
+    pub(super) async fn preview(
+        &mut self,
+        lcd: &mut Display,
+        clock: &mut Clock,
+        strip: &mut [[u8; 2]],
+        labels: &super::Labels,
+        theme: &InstrumentStyle,
+    ) -> Result<(), Error> {
+        const X: u16 = 24;
+        const W: u16 = 208;
+        let seq = &labels.seq;
+        let part = labels.focus;
+        let slot = seq.slot(seq.channel, part);
+        let clip = slot.factory_clip(
+            part,
+            seq.channel,
+            part.uses_house_patterns(labels.voice.waveform),
+        );
+        let mut lcd = lcd.as_async(clock)?;
+        for bar in 0..4 {
+            if bar < clip.bars {
+                self.roll.read(
+                    clip,
+                    Address {
+                        channel: seq.channel,
+                        part,
+                        slot,
+                        bar,
+                        step: 0,
+                    },
+                );
+            }
+            let rows = self.roll.rows(part);
+            for y in [0_u16, 8] {
+                let mut band = Band::new(strip, 0, y, W, 8, theme.face);
+                if bar < clip.bars {
+                    for step in 0..16 {
+                        let x = (step * 13 + usize::from(step % 4 == 0) * 2) as i32;
+                        band.rect(Point::new(x, 1), Size::new(11, 14), theme.surface);
+                        for row in 0..rows {
+                            let cell = self.roll.cells[row][step];
+                            if cell.gate != 0 {
+                                let y = 2 + row * 11 / rows.saturating_sub(1).max(1);
+                                let ink = if cell.accent { theme.accent } else { theme.ink };
+                                band.rect(Point::new(x + 1, y as i32), Size::new(9, 2), ink);
+                            }
+                        }
+                    }
+                }
+                lcd.write_rect_buffered(
+                    X,
+                    128 + u16::from(bar) * 16 + y,
+                    W,
+                    8,
+                    band.pixels.as_flattened(),
+                )
+                .await?;
+            }
+        }
+        lcd.flush().await
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "The grid borrows the shared panel drawing buffers."
@@ -540,7 +613,7 @@ impl Grid {
             text.text(0, 14, b"QUEUED   / NEXT BAR ", theme.ink);
             text.number(7, 14, 1, u32::from(next.number()), theme.ink);
         } else {
-            text.text(0, 14, b"KEYS:BANK   REC EDIT", theme.ink);
+            text.text(0, 14, b"SELECT <GEN   TEMPO>", theme.ink);
         }
         if !changed && head == self.head && cursor == self.cursor {
             return lcd.flush().await;
@@ -604,6 +677,75 @@ impl Grid {
         self.cursor = cursor;
         Ok(())
     }
+}
+
+pub(super) fn generator(text: &mut TextGrid, labels: &super::Labels, theme: &InstrumentStyle) {
+    use crate::sequencer::generate::Mode;
+
+    let seq = &labels.seq;
+    let part = labels.focus;
+    let slot = seq.slot(seq.channel, part);
+    let clip = slot.factory_clip(
+        part,
+        seq.channel,
+        part.uses_house_patterns(labels.voice.waveform),
+    );
+    let options = seq.generator;
+    let ink = theme.ink;
+    text.text(0, 3, "GENERATE", ink);
+    text.text(11, 3, "PATTERN", theme.muted);
+    text.number(19, 3, 1, u32::from(slot.number()), ink);
+    let pitched = options.pitched(part);
+    for (row, label, value) in [
+        (4, "1 MODE", options.mode.name(part)),
+        (5, "2 KEY", if pitched { options.root_name() } else { "-" }),
+        (
+            6,
+            "3 SCALE",
+            if pitched { options.scale_name() } else { "-" },
+        ),
+    ] {
+        text.text(0, row, label, theme.muted);
+        let mut field = [b' '; 11];
+        field[..value.len()].copy_from_slice(value.as_bytes());
+        text.text(9, row, field, ink);
+    }
+    text.text(0, 7, "4 DENSITY", theme.muted);
+    if options.mode == Mode::Rhythm {
+        text.text(10, 7, "KEEP", ink);
+    } else {
+        text.number(10, 7, 3, u32::from(options.density), ink);
+        text.text(13, 7, "%", ink);
+    }
+    for bar in 0..4 {
+        let label = if bar < clip.bars { b'1' + bar } else { b' ' };
+        text.text(0, 8 + usize::from(bar), [label], theme.muted);
+    }
+    text.text(
+        0,
+        12,
+        if seq.full {
+            "EDIT LIMIT REACHED  "
+        } else if seq.preview_bars != 0 && seq.preview_dirty {
+            "ROLL FOR NEW SETUP  "
+        } else if seq.preview_bars != 0 {
+            "PREVIEW             "
+        } else {
+            "CURRENT PATTERN     "
+        },
+        ink,
+    );
+    text.text(
+        0,
+        13,
+        if seq.preview_bars != 0 {
+            "SEL ROLL   EDIT KEEP"
+        } else {
+            "SEL ROLL            "
+        },
+        ink,
+    );
+    text.text(0, 14, "HOME CANCEL", theme.muted);
 }
 
 fn note_name(note: u8) -> [u8; 4] {

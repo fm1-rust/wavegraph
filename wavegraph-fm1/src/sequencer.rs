@@ -11,6 +11,7 @@ use wavegraph_dsp::{Event, Port, Process, ProcessContext, bytecode::Error, midi:
 use wavegraph_sample::I24;
 
 pub(super) mod edit;
+pub(super) mod generate;
 pub(super) mod pattern;
 use edit::{Address, EDITS, Edits, Step, Suppressed};
 
@@ -48,6 +49,7 @@ impl Transport {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SeqPage {
     Pattern,
+    Generate,
     Tempo,
     Record,
     Step,
@@ -63,6 +65,9 @@ pub(super) struct Sequencer {
     pub(super) cursor: u8,
     pub(super) edit_revision: u32,
     pub(super) full: bool,
+    pub(super) generator: generate::Options,
+    pub(super) preview_bars: u8,
+    pub(super) preview_dirty: bool,
     pub(super) enabled: [bool; CHANNELS],
     /// The pressed bank key is in the dark half of its blink.
     pub(super) pressed_key_dark: bool,
@@ -78,6 +83,9 @@ impl Sequencer {
         cursor: 0,
         edit_revision: 0,
         full: false,
+        generator: generate::Options::INITIAL,
+        preview_bars: 0,
+        preview_dirty: false,
         enabled: [true; CHANNELS],
         pressed_key_dark: false,
         selected: [ChannelSlots::FIRST; Part::ALL.len()],
@@ -103,7 +111,7 @@ impl Sequencer {
     pub(super) fn back(&mut self) -> bool {
         if matches!(
             self.page,
-            Some(SeqPage::Tempo | SeqPage::Record | SeqPage::Step)
+            Some(SeqPage::Generate | SeqPage::Tempo | SeqPage::Record | SeqPage::Step)
         ) {
             self.page = Some(SeqPage::Pattern);
             true
@@ -190,11 +198,15 @@ impl Sequencer {
         if matches!(page, SeqPage::Record | SeqPage::Step) {
             return;
         }
-        if select > 0 {
-            *page = SeqPage::Tempo;
-        } else if select < 0 {
-            *page = SeqPage::Pattern;
+        if *page == SeqPage::Pattern && select < 0 {
+            self.full = false;
         }
+        *page = match (*page, select.signum()) {
+            (SeqPage::Pattern, -1) => SeqPage::Generate,
+            (SeqPage::Pattern, 1) => SeqPage::Tempo,
+            (SeqPage::Tempo, -1) | (SeqPage::Generate, 1) => SeqPage::Pattern,
+            (current, _) => current,
+        };
         if *page == SeqPage::Tempo {
             self.transport.bpm = self
                 .transport
@@ -423,7 +435,7 @@ impl Lane {
         } else if cut_tails && part == Part::Sampler {
             route.graph(Message::Sampler(wavegraph_sampler::PitchedMessage::Stop))?;
         }
-        if self.slide {
+        if self.edited.slide().unwrap_or(self.slide) {
             route.wire(MidiMessage::Control(CC_SLIDE, 0));
         }
         Ok(())
@@ -462,7 +474,11 @@ impl Lane {
         if route.track.assignment.part == Part::Bass {
             route.wire(MidiMessage::Control(
                 CC_SLIDE,
-                if self.slide { 127 } else { 0 },
+                if self.edited.slide().unwrap_or(self.slide) {
+                    127
+                } else {
+                    0
+                },
             ));
         }
         Ok(())
@@ -486,6 +502,9 @@ impl Lane {
             }
             if cc == CC_SLIDE {
                 self.slide = value >= 64;
+                if self.edited.slide().is_some() {
+                    return Ok(()); // Chase the factory lane when the generated articulation ends.
+                }
             } else {
                 self.automation.set(cc, value);
             }
@@ -500,7 +519,8 @@ impl Lane {
                 .map(|v| Message::Drum(DrumMessage::Trigger(v, n.velocity))),
             MidiMessage::Off(_) if part.is_kit() => None,
             MidiMessage::On(n) => {
-                let legato = self.slide || self.held.iter().any(Option::is_some);
+                let legato = self.edited.slide().unwrap_or(self.slide)
+                    || self.held.iter().any(Option::is_some);
                 if part.is_polyphonic() {
                     if !self.held.contains(&Some(n.number)) {
                         let slot = self
@@ -763,7 +783,6 @@ impl PatternPlayer {
                             || lane.position.house_m7 != house_m7);
                     if wrap || switch || lane.waiting {
                         if wrap {
-                            lane.edited = Step::EMPTY;
                             lane.read(clip, enabled[i], &mut route)?;
                         }
                         if enabled[i] && !lane.waiting {
@@ -794,7 +813,11 @@ impl PatternPlayer {
                     lane.position.bar =
                         u8::try_from(lane.tick / BAR).map_err(|_| Error::Capacity)?;
                     let phase = lane.tick % 8;
+                    let mut slide_from = None;
                     if phase == 0 {
+                        let from_factory = !lane.edited.edited();
+                        let tied = lane.edited.tied();
+                        let old_slide = lane.edited.slide().unwrap_or(lane.slide);
                         lane.edited = self.edits.step(Address {
                             channel,
                             part,
@@ -802,17 +825,37 @@ impl PatternPlayer {
                             bar: lane.position.bar,
                             step: u8::try_from(lane.tick % BAR / 8).map_err(|_| Error::Capacity)?,
                         });
-                        if enabled[i] && lane.edited.edited() && !part.is_kit() {
-                            for &n in lane.held.iter().flatten() {
-                                lane.suppressed.cut(n);
+                        let slide = lane.edited.slide().unwrap_or(lane.slide);
+                        if enabled[i] && part == Part::Bass && old_slide != slide {
+                            route.wire(MidiMessage::Control(CC_SLIDE, if slide { 127 } else { 0 }));
+                        }
+                        if enabled[i] && (lane.edited.edited() || tied) && !part.is_kit() {
+                            if from_factory {
+                                for &n in lane.held.iter().flatten() {
+                                    lane.suppressed.cut(n);
+                                }
                             }
-                            lane.release_notes(&mut route)?;
+                            if tied
+                                && lane.edited.slide() == Some(true)
+                                && lane.held[0].is_some_and(|n| {
+                                    !lane.edited.notes().any(|next| next.number == n)
+                                })
+                            {
+                                slide_from = lane.held[0].take();
+                            } else {
+                                lane.release_notes(&mut route)?;
+                            }
                         }
                     }
                     lane.read(clip, enabled[i], &mut route)?;
                     let step = lane.edited;
                     for msg in step.events(phase) {
                         lane.dispatch(msg, enabled[i], &mut route)?;
+                    }
+                    if let Some(n) = slide_from {
+                        // The new NoteOn reaches the 303 with its gate open. Pair the old
+                        // MIDI strike after it, without closing the new internal gate.
+                        route.wire(MidiMessage::Off(n));
                     }
                     lane.tick = lane.tick.saturating_add(1);
                 }

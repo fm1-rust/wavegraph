@@ -1,11 +1,15 @@
 //! Session edits to individual sixteenths of the flash-backed clips.
-use super::pattern::Slot;
+use super::{
+    generate::{Packed, Preview},
+    pattern::Slot,
+};
 use crate::{instrument::Part, panel::Channel};
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 use wavegraph_dsp::midi::{MidiMessage, Note};
 
 const VOICES: usize = 6;
 const EDITED: u8 = 1 << 7;
+const GENERATED: u8 = 1 << 6;
 const BARS: usize = 16;
 const GATE: u16 = 6; // eighths of one sixteenth
 
@@ -19,7 +23,7 @@ pub(crate) struct Address {
 }
 
 impl Address {
-    fn bar_id(self) -> u16 {
+    pub(super) fn bar_id(self) -> u16 {
         // The one-based slot guarantees a nonzero identity.
         (self.channel as u16) << 12
             | (self.part as u16) << 8
@@ -40,19 +44,62 @@ impl Step {
         notes: [0; VOICES],
     };
 
+    #[inline(never)]
+    fn generated(part: Part, packed: Packed) -> Self {
+        let [value, velocity] = packed.0.to_le_bytes();
+        if !part.is_kit() {
+            let mut step = Self {
+                mask: EDITED | GENERATED | u8::from(velocity != 0),
+                ..Self::EMPTY
+            };
+            step.notes[0] = packed.0;
+            return step;
+        }
+        let mut step = Self {
+            mask: EDITED,
+            ..Self::EMPTY
+        };
+        for &voice in part.pads() {
+            let bit = 1 << voice as usize;
+            step.mask |= bit; // An absent hit also replaces its factory drum.
+            if value & bit != 0 {
+                step.notes[voice as usize] =
+                    u16::from_le_bytes([crate::instrument::drum_note(voice), velocity]);
+            }
+        }
+        step
+    }
+
+    pub(crate) fn slide(self) -> Option<bool> {
+        (self.mask & GENERATED != 0).then_some(self.notes[0] & 0x8000 != 0)
+    }
+
+    pub(crate) fn tied(self) -> bool {
+        self.mask & GENERATED != 0 && self.notes[0] & 0x80 != 0
+    }
+
     pub(crate) fn edited(self) -> bool {
         self.mask != 0
+    }
+
+    pub(crate) fn replaces(self, part: Part, number: u8) -> bool {
+        self.edited()
+            && (!part.is_kit()
+                || part
+                    .drum(number)
+                    .is_some_and(|v| self.mask & (1 << v as usize) != 0))
     }
 
     pub(crate) fn notes(&self) -> impl Iterator<Item = Note> + '_ {
         self.notes.iter().enumerate().filter_map(|(i, packed)| {
             let [number, velocity] = packed.to_le_bytes();
+            let (number, velocity) = (number & 127, velocity & 127);
             (self.mask & (1 << i) != 0 && velocity != 0).then_some(Note { number, velocity })
         })
     }
 
     pub(crate) fn events(&self, phase: u16) -> impl Iterator<Item = MidiMessage> + '_ {
-        let count = if self.edited() && matches!(phase, 0 | GATE) {
+        let count = if self.edited() && (phase == 0 || (phase == GATE && !self.tied())) {
             VOICES
         } else {
             0
@@ -80,13 +127,7 @@ impl Suppressed {
 
     pub(crate) fn factory(&mut self, step: Step, part: Part, msg: MidiMessage, phase: u16) -> bool {
         match msg {
-            MidiMessage::On(n)
-                if step.edited()
-                    && (!part.is_kit()
-                        || part
-                            .drum(n.number)
-                            .is_some_and(|v| step.mask & (1 << v as usize) != 0)) =>
-            {
+            MidiMessage::On(n) if step.replaces(part, n.number) => {
                 self.cut(n.number);
                 false
             }
@@ -96,7 +137,7 @@ impl Suppressed {
                 let pass = *word & bit == 0;
                 *word &= !bit;
                 pass && !(phase > 0
-                    && phase <= GATE
+                    && (phase <= GATE || step.tied())
                     && step.edited()
                     && step.notes().any(|note| note.number == n))
             }
@@ -120,11 +161,22 @@ impl Cell {
     }
 
     fn read(&self) -> Step {
-        let mask = self.mask.load(Ordering::Acquire);
         Step {
-            mask,
+            mask: self.mask.load(Ordering::Acquire),
             notes: core::array::from_fn(|i| self.notes[i].load(Ordering::Relaxed)),
         }
+    }
+
+    fn set_generated(&self, part: Part, packed: Packed) {
+        let step = Step::generated(part, packed);
+        if part.is_kit() {
+            for (cell, note) in self.notes.iter().zip(step.notes) {
+                cell.store(note, Ordering::Relaxed);
+            }
+        } else {
+            self.notes[0].store(step.notes[0], Ordering::Relaxed);
+        }
+        self.mask.store(step.mask, Ordering::Release);
     }
 
     fn write(&self, part: Part, note: Note, erase: bool) -> bool {
@@ -140,7 +192,7 @@ impl Cell {
             voice as usize
         } else if part.is_polyphonic() {
             let i = (0..4).find(|&i| {
-                old.mask & (1 << i) == 0 || old.notes[i].to_le_bytes()[0] == note.number
+                old.mask & (1 << i) == 0 || old.notes[i].to_le_bytes()[0] & 127 == note.number
             });
             let Some(i) = i else { return false };
             i
@@ -152,8 +204,10 @@ impl Cell {
             u16::from_le_bytes([note.number, velocity]),
             Ordering::Relaxed,
         );
-        self.mask
-            .store(old.mask | EDITED | (1 << voice), Ordering::Release);
+        self.mask.store(
+            (old.mask & !GENERATED) | EDITED | (1 << voice),
+            Ordering::Release,
+        );
         true
     }
 }
@@ -167,6 +221,7 @@ struct Bar {
 /// A step is latched at its onset. The audio worker never waits on the panel.
 pub(crate) struct Edits {
     bars: [Bar; BARS],
+    pub(super) preview: Preview,
 }
 
 pub(crate) static EDITS: Edits = Edits::new();
@@ -174,6 +229,7 @@ pub(crate) static EDITS: Edits = Edits::new();
 impl Edits {
     pub(crate) const fn new() -> Self {
         Self {
+            preview: Preview::new(),
             bars: [const {
                 Bar {
                     id: AtomicU16::new(0),
@@ -190,6 +246,9 @@ impl Edits {
     }
 
     pub(crate) fn step(&self, at: Address) -> Step {
+        if let Some(packed) = self.preview.get(at) {
+            return Step::generated(at.part, packed);
+        }
         let id = at.bar_id();
         if let Some(bar) = self.find(id) {
             let step = bar.steps[usize::from(at.step)].read();
@@ -210,6 +269,50 @@ impl Edits {
             bar.id.store(id, Ordering::Release);
         }
         ok
+    }
+
+    pub(crate) fn cancel_preview(&self) {
+        self.preview.clear();
+    }
+
+    /// The published preview remains audible until every bar is installed. A full pool
+    /// leaves both the previous edits and the audition intact.
+    pub(crate) fn keep(&self, at: Address, bars: u8) -> bool {
+        let Some(bank) = self.preview.current(at) else {
+            return false;
+        };
+        let mut targets = [None; 4];
+        let mut free = self
+            .bars
+            .iter()
+            .filter(|b| b.id.load(Ordering::Relaxed) == 0);
+        let bars = (0..bars).zip(bank.as_chunks::<16>().0);
+        for ((bar, steps), target) in bars.clone().zip(&mut targets) {
+            if steps
+                .iter()
+                .any(|s| Packed(s.load(Ordering::Relaxed)).replacement().is_some())
+            {
+                *target = self
+                    .find(Address { bar, ..at }.bar_id())
+                    .or_else(|| free.next());
+                if target.is_none() {
+                    return false;
+                }
+            }
+        }
+        for ((bar, steps), target) in bars.zip(targets) {
+            let Some(target) = target else { continue };
+            for (cell, packed) in target.steps.iter().zip(steps) {
+                if let Some(note) = Packed(packed.load(Ordering::Relaxed)).replacement() {
+                    cell.set_generated(at.part, note);
+                }
+            }
+            target
+                .id
+                .store(Address { bar, ..at }.bar_id(), Ordering::Release);
+        }
+        self.preview.clear();
+        true
     }
 
     pub(crate) fn restore(&self, at: Address) {

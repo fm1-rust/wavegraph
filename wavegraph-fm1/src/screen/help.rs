@@ -239,6 +239,18 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
             ],
         ),
         View::Sequencer => match labels.seq.page {
+            Some(SeqPage::Generate) => (
+                "PATTERN GENERATOR",
+                &[
+                    "K1        Generation mode",
+                    "K2 / Keys Root     K3 Scale",
+                    "K4        Density",
+                    "SEL       Roll and audition",
+                    "PLAY      Start or stop",
+                    "EDIT      Keep this pattern",
+                    "HOME      Cancel",
+                ],
+            ),
             Some(SeqPage::Step) => (
                 "STEP EDIT",
                 &[
@@ -263,7 +275,7 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                     "PRESETS   Choose channel",
                     "White 1-8 Choose pattern",
                     "SEL       Pattern mute",
-                    "SELECT    Tempo page",
+                    "SELECT    Left GEN / right TEMPO",
                     "EDIT      Step editor",
                     "REC       Record notes",
                 ],
