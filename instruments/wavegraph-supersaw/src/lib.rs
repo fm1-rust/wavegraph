@@ -105,7 +105,6 @@ struct Saw {
     step: u32,
 }
 
-#[cfg(not(pi32v2_simd))]
 impl Saw {
     #[allow(
         clippy::cast_possible_wrap,
@@ -118,15 +117,12 @@ impl Saw {
 
     #[allow(
         clippy::arithmetic_side_effects,
-        clippy::cast_precision_loss,
-        reason = "Seven signed 24-bit ramps weighted by at most 25 + 6*33 fit in i32. Only the mixed signal is rounded to f32."
+        reason = "Seven signed 24-bit ramps weighted by at most 25 + 6*33 fit in i32."
     )]
-    fn mix(saws: &mut [Self; 7], side_gain: i32) -> f32 {
+    fn mix(saws: &mut [Self; 7], side_gain: i32) -> i32 {
         let [center, sides @ ..] = saws;
         let sides: i32 = sides.iter_mut().map(Saw::tick).sum();
-        let mixed = center.tick() * 25 + sides * side_gain;
-        // Fixed headroom keeps the center gain independent of MIX.
-        mixed as f32 * (1.0 / 4_294_967_296.0)
+        center.tick() * 25 + sides * side_gain
     }
 }
 
@@ -143,6 +139,8 @@ pub struct Supersaw<'a> {
 
 #[derive(Clone, Debug)]
 struct Params {
+    #[cfg(pi32v2_simd)]
+    paired_ramps: bool,
     detune: i32,
     side_gain: u16,
     filter: FilterParams,
@@ -325,37 +323,32 @@ impl Voice {
             }
             return;
         }
-        let mut high_pass = |input| {
+        let mut high_pass = |mixed: i32| {
+            // Fixed headroom keeps the center gain independent of MIX.
+            #[allow(clippy::cast_precision_loss, reason = "Round only the final ramp mix.")]
+            let input = mixed as f32 * (1.0 / 4_294_967_296.0);
             let delta = input - self.hp_state;
             let low = delta * self.hp_coeff;
             self.hp_state += low + low;
             delta - low
         };
-        #[cfg(not(pi32v2_simd))]
-        let samples = {
-            let mut tick = || high_pass(Saw::mix(&mut self.saws, i32::from(p.side_gain)));
-            self.decimator
-                .process(&mut scratch.fir, output.len(), || [tick(), tick()])
-        };
-        #[cfg(pi32v2_simd)]
-        let samples = {
-            let ramps = &mut scratch.ramps[..output.len()];
-            pi32v2::mix(&mut self.saws, p.side_gain, ramps);
-            let mut pairs = ramps.iter();
-            self.decimator.process(&mut scratch.fir, output.len(), || {
-                pairs
-                    .next()
-                    .expect("one pair per output frame")
-                    .map(|mixed| {
-                        #[allow(
-                            clippy::cast_precision_loss,
-                            reason = "Only the final 24-bit ramp mix is rounded."
-                        )]
-                        let input = mixed as f32 * (1.0 / 4_294_967_296.0);
-                        high_pass(input)
-                    })
-            })
-        };
+        let samples = self
+            .decimator
+            .process(&mut scratch.fir, output.len(), |first, second| {
+                #[cfg(pi32v2_simd)]
+                if p.paired_ramps {
+                    let ramps = &mut scratch.ramps[..first.len()];
+                    pi32v2::mix(&mut self.saws, p.side_gain, ramps);
+                    for ((a, b), pair) in first.iter_mut().zip(second).zip(ramps) {
+                        [*a, *b] = pair.map(&mut high_pass);
+                    }
+                    return;
+                }
+                let mut tick = || high_pass(Saw::mix(&mut self.saws, i32::from(p.side_gain)));
+                for (a, b) in first.iter_mut().zip(second) {
+                    [*a, *b] = [tick(), tick()];
+                }
+            });
         let controls = scratch
             .controls
             .for_voice(&mut self.modulation, output.len(), p);
@@ -378,6 +371,8 @@ impl<'a> Supersaw<'a> {
             voices: core::array::from_fn(|_| voice.clone()),
             order: [0, 1, 2, 3],
             params: Params {
+                #[cfg(pi32v2_simd)]
+                paired_ramps: false,
                 detune,
                 side_gain: side_gain(DEFAULT_MIX),
                 filter: FilterParams::new(period),
@@ -386,6 +381,18 @@ impl<'a> Supersaw<'a> {
                 velocity_slew: 500.0 * period,
             },
         }
+    }
+
+    /// Select the paired-integer oscillator kernel for this instrument.
+    ///
+    /// # Safety
+    /// The executing core must implement the AC791N paired 32-bit saturating add.
+    #[cfg(pi32v2_simd)]
+    #[allow(unsafe_code)]
+    #[must_use]
+    pub unsafe fn with_paired_ramps(mut self) -> Self {
+        self.params.paired_ramps = true;
+        self
     }
 
     fn revoice(&mut self) {

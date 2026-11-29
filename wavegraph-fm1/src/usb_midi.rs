@@ -26,12 +26,7 @@ unsafe extern "C" {
     fn fm1_ssync();
 }
 
-fn measured_revision() -> bool {
-    // SAFETY: this module is compiled only in an FM-1 target image. WL82.h
-    // defines JL_INTEST->CHIP_ID as this aligned, readable register outside
-    // Rust allocations. Reading it has no side effects on RAM.
-    unsafe { core::ptr::without_provenance::<u32>(0x0001_0200).read_volatile() == 0x0000_6f01 }
-}
+use crate::simd::measured_revision;
 
 /// Save the first terminal copy fault using only CPU0 and reserved SRAM.
 /// The BSP’s explicit fault path quarantines the engine and withdraws D+ first.

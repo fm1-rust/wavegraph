@@ -1,8 +1,9 @@
-# 303 real-time repair and remaining DSP headroom
+# FM-1 audio performance
 
-The original repair below is checkpoint `b29af83`. A subsequent exact-DSP
-optimization round is documented at the end of this file. Both binaries and
-their respective results are retained; the original checkpoint is unchanged.
+The original 303 repair below is checkpoint `b29af83`. Measurements in each
+section apply to the firmware and workload named there. The latest
+[runtime-selected audio kernels](#runtime-selected-audio-kernels) cover the
+graph, keyed inserts, stereo return and Super Saw.
 
 ## What the failure was
 
@@ -145,8 +146,9 @@ original Pump Panel demo's render harness and measurement notes.
    and modulation setup in other instruments may offer similar savings. Cache
    the smallest complete set of dependencies and preserve event boundaries.
    Avoid reducing dynamic filter update rates merely to save work.
-5. **Measure fused native Q23 gain/mix kernels.** The final hardware mixer already
-   uses `fm1_audio::mix::planar_q23` with native DSP enabled. More opportunity may
+5. **Measure fused native Q23 gain/mix kernels.** At this checkpoint CPU0 used
+   `fm1_audio::mix::planar_q23` with native DSP enabled. PR #121 replaced that
+   addition with a direct copy of CPU1's finished stereo buses. More opportunity may
    exist in channel send mixing and insert/master arithmetic. Preserve wide
    intermediate sums, signed rounding and final-only clipping; saturating each
    partial sum would change cancellation. Merely replacing the graph's generic
@@ -249,7 +251,7 @@ effects are disabled; the 303 OD is included.
 
 The sixteen-voice case has one onset miss; it sustains the later held-note
 interval without further misses. This does not reconstruct an earlier user
-patch or prove a physical-device limit. The current build also omits the
+patch or prove a physical-device limit. That checkpoint also omits the
 optional Super Saw `pi32v2-simd` feature. The useful finding is that two 303s
 with OD are comfortably below this model's deadline when the rest of the
 demo workload is removed. Voice counts alone do not explain whole-patch cost.
@@ -318,3 +320,82 @@ two silent halves and discarded one job on the 43 ms offset. All seven new-image
 runs recorded zero silent replacements, discarded jobs, service overruns
 and dropped emulator CPU1 ticks. Physical switch timing still requires
 on-device observation. The linked stack gap is 3,552 bytes.
+
+## Runtime-selected audio kernels
+
+The FM-1 now chooses the block DSP implementation once at boot. Known hardware
+uses the paired backend. The graph, sidechain mixer, stereo return and live
+instrument assignment all use that choice. The same build runs in the browser
+emulator with the portable backend. The [build notes](README.md#build-and-flash)
+describe which hardware and loader identities select paired instructions.
+
+### Workloads that previously ran short of headroom
+
+| Playback case | Where SIMD fits |
+| --- | --- |
+| Two 303s and two 909s, especially Pump Panel on PLAY/STOP (#133) | The 909 already accumulates its active voices directly into the block. Two matching sidechain sources now use the same clipped Q23 sum as the graph's MIX instruction. This also covers paired 808 kicks, kits, organs and monosynths. Three or four sources accumulate at full width and clip once so opposite signs can cancel. |
+| Polyphonic Super Saw and chord mode (#96) | The existing kernel advances and sums the seven ramps per note. Runtime selection reaches it for newly assigned instruments, including live swaps. Both paths feed the same high-pass filter and decimator. |
+| Four-voice stereo Hoover (#130) | Clean strips carry a side signal to the stereo master. One paired saturating add now adds it on the left and subtracts it on the right. Across voices or independent chorus taps there is further parallelism. Within a voice the filter and delay history constrain the order. |
+| Dual 303s with OD, Pump Panel, Beat FX and the full rack (#53, #119, #121) | The half-level stereo graph uses paired transfers and signed shifts. The four-strip fader and post-fader sends are candidates for a shared full-width multiply and accumulate. Each strip rounds before summation and the dry bus reserves three bits of headroom. The 2× 303 ladder, OD filters and compressor detector each carry state into the next sample. The reverb's four comb lines can run independently, with feedback preserved within each line. |
+| Organ, wavetable or sampler over busy drums | Independent voices or already-decoded samples can run in parallel. The organ accumulates its voices before its output gain. Table interpolation, per-voice envelopes, packed sample decoding and note/choke boundaries affect how much work can be batched. A useful benchmark includes the cost of gathering the inputs. |
+| CPU0 refill, scope and panel latency (#53, #69, #113, #121) | CPU0 now writes eight finished stereo frames per loop in portable Rust. Both backends benefit. The separate smoothed MASTER gain in `fm1-audio` can potentially pair left and right at the same instantaneous gain. LCD transfers, control dispatch, and cold instrument setup have different costs from sample mixing. |
+
+### Matched measurements
+
+The table counts retired pi32v2 instructions from entry to return in each
+linked dispatch-table function. The paired-instruction model uses the signed
+two-lane saturated add from the existing Super Saw kernel. Half gain uses a
+paired load and store with an arithmetic shift on each lane.
+
+| Operation | Frames | Portable | Paired |
+| --- | ---: | ---: | ---: |
+| Two-source clipped Q23 sum | 128 | 907 | 552 |
+| Stereo side return | 64 | 1,900 | 413 |
+| Half-level Q23 gain | 128 | 1,548 | 292 |
+
+The CPU0 interleave is a separate measurement. In the strict 240 MHz
+emulator, the 128-frame loop went from 6.32 to 3.27 µs with a warm cache and
+from 10.07 to 8.27 µs with a cold cache. The release build on base
+`bfcedc9b7` copied the completed master even with `fm1-audio/dsp` enabled.
+
+The target-code differential covered 1,002,294 sample words, all final Super
+Saw oscillator phases, clipping limits, four-byte alignment, short and odd
+spans, destination bounds and the board identity checks.
+
+### Full playback replays
+
+Each row gives CPU1 worker time in µs as **median / maximum**. The strict
+240 MHz model used a timed LCD and 32-instruction slices on `fm1-emu`
+`736aded65c8e2e9d652cf595fca248734483a877`. The same panel events ran for
+9.2 seconds. The measured window was 7.55–9.20 seconds, covering 568 or 569
+completed 128-frame blocks.
+The two new columns use the same release binary. The model enabled the DSP
+board identity after USB initialization to keep traffic off the USB bus in
+all runs. The paired add uses the emulator's saturating-add timing model.
+
+| Workload | Base `bfcedc9b7` | New portable | New paired |
+| --- | ---: | ---: | ---: |
+| 303 / 303 / 909 / 909, PLAY/STOP/PLAY | 1,388 / 2,265 | 1,393 / 2,268 | 1,396 / 2,266 |
+| Same transport with two Pump Panel 303s | 1,576 / 2,471 | 1,573 / 2,463 | 1,572 / 2,462 |
+| Live swap to Super Saw, three-note chord | 1,464 / 1,759 | 1,470 / 1,759 | 1,459 / 1,742 |
+| Live swap to stereo Hoover, four notes | 1,388 / 1,735 | 1,389 / 1,814 | 1,378 / 1,726 |
+
+Against the base, the paired backend lowered the Super Saw peak by 17 µs
+and the Hoover peak by 10 µs. Portable Hoover's peak rose by 78 µs while
+its median rose by 1 µs. The dual-909 paired sum reduced kernel instructions.
+Across the whole replay its median rose by 8 µs and its peak differed from
+the base by less than 1 µs. The Pump Panel preset clears both inserts on each
+303, so its replay never invoked a two-kick compressor key or any paired
+adds. The common fader/send path would also reach this workload.
+
+All three configurations produced identical stereo PCM across the 229,504
+captured frames per replay, with zero dropped emulator CPU1 ticks. Separately,
+the unmodified browser emulator ran the release binary and matched the base
+byte for byte across the 72,832 captured stereo frames in each of the four
+replays. Physical FM-1 render time and USB-loaded headroom remain unmeasured.
+
+The app grew by 1,136 bytes to 493,948 bytes. The 400,055-byte asset bank
+starts at physical `0x7d000` in both builds. Installation ends at `0xdf000`
+with 4,096 bytes of whole-sector flash space available. The installer
+simulation checked both package formats and the full application and asset
+payloads.

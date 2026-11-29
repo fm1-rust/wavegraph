@@ -1408,10 +1408,11 @@ or `assets/fm1.png` and run
 
 The [firmware workflow] builds a `wavegraph-fm1` artifact containing
 `wavegraph-fm1.fwsc` for M-Flasher and a raw `wavegraph-fm1.bin` for
-emulators accepting an application image. For a local build, follow the
-[FM-1 toolchain setup] for `RUSTC`, `PI32V2_BIN` and `PI32V2_ISA`, and set
-`PI32V2_TARGET` to the SDK's `fm1/targets/pi32v2-none.json`. From the
-WaveGraph workspace root run
+emulators accepting an application image. For a local build, set `RUSTC`
+to the `bin/rustc` from [pi32v2-rust 1.100.0-1], which supports the
+inline assembly used by the SIMD kernels. Follow the [FM-1 toolchain setup]
+for `PI32V2_BIN` and `PI32V2_ISA`, and set `PI32V2_TARGET` to the SDK's
+`fm1/targets/pi32v2-none.json`. From the WaveGraph workspace root run
 
 ```sh
 ./wavegraph-fm1/build.sh
@@ -1421,14 +1422,26 @@ Both files are written to `target/pi32v2-none/firmware/`. The build reports
 both file sizes, the asset address, the end of the install and the whole sectors
 available for growth. `Cargo.lock` selects `fm1`, `fm1-audio` and `fm1-rticx`
 0.2.1, and `fm1-assets`, `fm1-controls` and `fm1-graphics` 0.2.0.
-CI and release builds use the pi32v2 workflow from the `fm1-rticx/v0.2.1` tag.
+CI and release builds use this compiler with the linker, target and packager
+from the `fm1-rticx/v0.2.1` workflow.
 
-The firmware workflow builds the FM-1's native master mixer in the
-`wavegraph-fm1-native-mixer` artifact. To build it locally, run
-`./wavegraph-fm1/build.sh --features fm1-audio/dsp`.
-`--features pi32v2-simd` enables both this mixer and the Super Saw kernel.
-The default image uses the same bus handoff and the portable mixer so it can
-also play in the browser emulator, whose CPU lacks the paired saturating add.
+The same firmware runs on the FM-1 and in the WaveGraph browser emulator.
+The default `pi32v2-simd` feature includes both audio backends. At boot,
+WaveGraph selects paired instructions on the measured AC791N revision
+(`CHIP_ID = 0x00006f01`) with the `AC79BLID` / `fm1` m-bootloader identity.
+The hosted emulator, the QEMU application handoff, unrecognized revisions and
+loaders without that identity select portable Rust. This is a board profile.
+An emulator that reproduces both identifiers also needs to implement the paired
+instructions. The selection applies to live instrument swaps.
+
+The graph and two-source sidechain use the same Q23 mixing operation. The
+backend also handles half-level master trim, stereo side returns and Super Saw
+ramp mixing. CPU0 interleaves the finished stereo buses directly into the DAC
+staging block before applying MASTER gain. The workload measurements and
+remaining candidates are in [PERFORMANCE.md](PERFORMANCE.md#runtime-selected-audio-kernels).
+
+For a scalar-only comparison with the same samples and USB configuration, run
+`./wavegraph-fm1/build.sh --no-default-features --features lofi-samples,packed-cymbals,packed-samples,qualified-usb`.
 
 By default the build packs the 909 closed hat, open hat and ride from their
 original `.s16le` files. In each group of 32 samples it stores only the bits
@@ -1451,12 +1464,11 @@ both stabs to fit alongside the raw 909. Host builds can compare all four raw cl
 To cut a release, update the version in `wavegraph-fm1/Cargo.toml` and
 `Cargo.lock`, then push a `wavegraph-fm1/vX.Y.Z` tag for that commit. The
 [release workflow] checks the tag against the Cargo version, runs the host
-tests and publishes two firmware builds on GitHub Releases. Flash
-`wavegraph-fm1-X.Y.Z.fwsc` with M-Flasher to use the native FM-1 mixer
-(`fm1-audio/dsp`). The raw `wavegraph-fm1-X.Y.Z.bin` uses the portable mixer
-for emulators. The workflow copies that raw image from the
-highest stable `wavegraph-fm1` release to `gh-pages` and requests a rebuild
-of the [WaveGraph browser emulator]. If the push or build request fails, rerun
+tests and publishes one firmware build in two formats. Flash
+`wavegraph-fm1-X.Y.Z.fwsc` with M-Flasher. The workflow copies the raw
+`wavegraph-fm1-X.Y.Z.bin` from the highest stable `wavegraph-fm1` release to
+`gh-pages` and requests a rebuild of the [WaveGraph browser emulator].
+If the push or build request fails, rerun
 the `pages` job from the release workflow.
 
 The `.fwsc` package contains the application area for the hardware updater.
@@ -1502,6 +1514,7 @@ or the [MIT License](LICENSE-MIT).
 [korg-m1]: https://www.korg.com/us/products/software/kc_m1/
 [fm1-graphics]: https://docs.rs/fm1-graphics/0.2.0/fm1_graphics/
 [firmware workflow]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml
+[pi32v2-rust 1.100.0-1]: https://github.com/jvitkauskas/pi32v2-rust/releases/tag/pi32v2-1.100.0-1
 [release workflow]: https://github.com/fm1-rust/wavegraph/actions/workflows/release-fm1.yml
 [WaveGraph browser emulator]: https://wavegraph.org/
 [flasher-install]: https://github.com/jvitkauskas/m-flasher/blob/8fbece7348d758ac284325eed455781675ac95ff/src/ops.rs#L360-L405

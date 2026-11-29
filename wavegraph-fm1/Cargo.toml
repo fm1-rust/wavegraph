@@ -9,12 +9,12 @@ build = "assets/bumper.rs"
 description = "Four assignable WaveGraph channels with synths, 808 and 909 kits, and an oscilloscope for FM-1"
 
 [features]
-default = ["lofi-samples", "packed-cymbals", "packed-samples", "qualified-usb"]
+default = ["lofi-samples", "packed-cymbals", "packed-samples", "pi32v2-simd", "qualified-usb"]
 # Use the compact Amen and lower-rate IMA versions of the two stabs and zap.
 lofi-samples = []
 late-block-probe = []
-# Opt in on hardware. The browser emulator currently lacks the paired 32-bit add.
-pi32v2-simd = ["fm1-audio/dsp", "wavegraph-supersaw/pi32v2-simd"]
+# Include paired-integer kernels alongside portable Rust for runtime selection.
+pi32v2-simd = ["wavegraph-supersaw/pi32v2-simd"]
 # Store the factory 909 cymbals as losslessly packed PCM16.
 packed-cymbals = []
 # Use the same PCM1 format for the chromatic sampler bank.
