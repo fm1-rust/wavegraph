@@ -7,14 +7,16 @@ use wavegraph_wavetable::{BANKS, Bank};
 pub(crate) use fm1_assets::flash_asset;
 
 pub(super) const HOUSE_M7: u8 = 1;
-pub(super) const CLIPBOARD_SLOT: u8 = 6;
-pub(super) const SAMPLE_NAMES: [[u8; 9]; 7] = [
+pub(super) const CLIPBOARD_SLOT: u8 = 8;
+pub(super) const SAMPLE_NAMES: [[u8; 9]; 9] = [
     *b"AMEN BRK ",
     *b"MIN7 STAB",
     *b"RAVE RISE",
     *b"AIRHORN  ",
     *b"LASER ZAP",
     *b"RAVE STAB",
+    *b"OH HO    ",
+    *b"OOH      ",
     *b"CLIPBOARD",
 ];
 
@@ -160,6 +162,23 @@ pub(super) static RAVE_BANK: [wavegraph_sampler::Clip<'static>; SAMPLE_NAMES.len
     rave_clip!("horn", 22_059, 60, any()),
     rave_hit!("zap", 60, 22_059, 14_706, 11_765),
     rave_hit!("stab", 43, 14_706, 7_353, 6_471),
+    // Keep both syllables and the natural contour of the complete OH HO cue.
+    // The source clock tunes its first settled vowel to B-flat4.
+    wavegraph_sampler::Clip::from_ima_adpcm(
+        flash_asset!(u8, include_bytes!("../samples/rave/oh-ho.ima")),
+        27_011,
+        21_393,
+        70,
+    )
+    .expect("validated B-flat4 OH HO phrase"),
+    // OOH retains its printed circular crossfade for a sustained vowel texture.
+    wavegraph_sampler::Clip::from_ima_adpcm(
+        flash_asset!(u8, include_bytes!("../samples/rave/diva-ooh.ima")),
+        11_096,
+        21_859,
+        73,
+    )
+    .expect("validated C-sharp5 vowel"),
     wavegraph_sampler::Clip::from_pcm16le(&[], 44_118, 60).expect("empty session slot"),
 ];
 

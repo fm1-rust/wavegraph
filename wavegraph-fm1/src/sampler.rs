@@ -41,6 +41,19 @@ impl Program {
         timbre: Timbre::DRY,
     };
 
+    // The circular crossfade is already in the recording. Keep the vowel bright
+    // and level while held, with short key-boundary ramps for rhythmic chops.
+    const VOWEL_LOOP: Self = Self {
+        playback: Playback {
+            mode: PlaybackMode::Loop,
+            ..Playback::INITIAL
+        },
+        timbre: Timbre {
+            amp: Shape::new(3_000, 0, 100, 100_000),
+            ..Timbre::DRY
+        },
+    };
+
     pub(super) const BANK: [Self; crate::assets::SAMPLE_NAMES.len()] = [
         // A single step can launch all four bars with the recorded drum transients intact.
         Self {
@@ -96,6 +109,15 @@ impl Program {
             },
             ..Self::DRY
         },
+        // A short strike plays the complete OH HO, including its second syllable.
+        Self {
+            playback: Playback {
+                mode: PlaybackMode::OneShot,
+                ..Playback::INITIAL
+            },
+            ..Self::DRY
+        },
+        Self::VOWEL_LOOP,
         Self::DRY, // Clipboard: each strip can shape the same recording independently.
     ];
 
