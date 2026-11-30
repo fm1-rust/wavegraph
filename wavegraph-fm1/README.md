@@ -1445,24 +1445,33 @@ or `assets/fm1.png` and run
 
 The [firmware workflow] builds a `wavegraph-fm1` artifact containing
 `wavegraph-fm1.fwsc` for M-Flasher and a raw `wavegraph-fm1.bin` for
-emulators accepting an application image. For a local build, set `RUSTC`
-to the `bin/rustc` from [pi32v2-rust 1.100.0-1], which supports the
-inline assembly used by the SIMD kernels. Follow the [FM-1 toolchain setup]
-for `PI32V2_BIN` and `PI32V2_ISA`, and set `PI32V2_TARGET` to the SDK's
-`fm1/targets/pi32v2-none.json`. From the WaveGraph workspace root run
+emulators accepting an application image. For a local build, install the host
+packager with your standard Rust toolchain before setting `RUSTC`.
+
+```sh
+cargo install --locked --no-default-features --git https://github.com/fm1-rust/fm1-rust \
+    --rev b1f31ca2f98673f7ea5407b24f9a913bb0038822 fm1-cli
+```
+
+Set `RUSTC` to the `bin/rustc` from [pi32v2-rust 1.100.0-1], which supports
+the inline assembly used by the SIMD kernels. Follow the [FM-1 toolchain setup]
+for `PI32V2_BIN` and set `PI32V2_TARGET` to the SDK's `fm1/targets/pi32v2-none.json`.
+From the WaveGraph workspace root run
 
 ```sh
 ./wavegraph-fm1/build.sh
 ```
 
-Both files are written to `target/pi32v2-none/firmware/`. The build reports
-both file sizes, the asset address, the SEQ reservation and the space between
-the assets and the bank. The workspace pins `fm1` to the merge of
+The build runs `fm1 package --storage-seed WGSE:.wavegraph_factory` on the
+linked ELF. Both files are written to `target/pi32v2-none/firmware/` and
+contain the complete factory SEQ bank in writable storage. The packager
+reports the app and asset sizes, the bank's physical range and the free space
+between the assets and the bank. The workspace pins `fm1` to the merge of
 [fm1-rust#135](https://github.com/fm1-rust/fm1-rust/pull/135). `Cargo.lock`
 selects `fm1-audio` and `fm1-rticx` 0.2.1, and `fm1-assets`, `fm1-controls`
 and `fm1-graphics` 0.2.0.
-CI and release builds use this compiler with the linker, target and packager
-from the `fm1-rticx/v0.2.1` workflow.
+CI and release builds run the same build script with the compiler, linker
+and host packager supplied by the pinned BSP workflow.
 
 The same firmware runs on the FM-1 and in the WaveGraph browser emulator.
 The default `pi32v2-simd` feature includes both audio backends. At boot,
@@ -1561,7 +1570,7 @@ or the [MIT License](LICENSE-MIT).
 [flasher-install]: https://github.com/jvitkauskas/m-flasher/blob/8fbece7348d758ac284325eed455781675ac95ff/src/ops.rs#L360-L405
 [flash-layout]: https://sbegueria.github.io/fm1-dev-wiki/Flash-Storage.html
 [fm1-emu]: https://github.com/joakimeriksson/fm1-emu
-[FM-1 toolchain setup]: https://github.com/fm1-rust/fm1-rust/blob/4c6a3fe082ec013ff594a06b8cd377a65bd96ffb/fm1/README.md#build-and-flash
+[FM-1 toolchain setup]: https://github.com/fm1-rust/fm1-rust/blob/b1f31ca2f98673f7ea5407b24f9a913bb0038822/fm1/README.md#build-and-flash
 
 [accent-sweep]: https://www.firstpr.com.au/rwi/dfish/303-unique.html
 [audio-realism]: https://www.audiorealism.se/uploads/4/5/5/4/45545237/abl3-operation-manual.pdf

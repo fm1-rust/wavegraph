@@ -13,14 +13,12 @@ graph edits, MIDI, scope capture and worker timing to the same driver.
 
 ## Build the tone
 
-From the workspace root with the FM-1 patched Rust compiler and LLVM tools,
-set `RUSTC`, `PI32V2_BIN`, `PI32V2_TARGET` and `PI32V2_ISA` as for
-[the demo build](../wavegraph-fm1/build.sh). Then run
+Install `fm1-cli` and set `RUSTC`, `PI32V2_BIN` and `PI32V2_TARGET` as
+described in [the demo build instructions](../wavegraph-fm1/README.md#build-and-flash).
+From the workspace root run
 
 ```sh
-wavegraph-fm1-core/build.sh -p wavegraph-fm1-core --example tone
-image=target/pi32v2-none/firmware/examples/tone
-python3 "$PI32V2_ISA/tools/hwtest/fm1app.py" "$image.fwsc" --from-elf "$image"
+./wavegraph-fm1-core/build-tone.sh
 ```
 
 ## Start a separate application
@@ -49,10 +47,11 @@ panic = "abort"
 
 The graph uses `wavegraph_sample::I24` and writes signed Q23 `i32` samples
 to the DAC. Generate a lockfile with `cargo generate-lockfile`, then run
-`../wavegraph/wavegraph-fm1-core/build.sh` in the new project. The helper
+`WAVEGRAPH_LINK_SCRIPT=wavegraph-app-only.ld ../wavegraph/wavegraph-fm1-core/build.sh`
+in the new project. The helper
 links the crate's startup archive and linker script with the FM-1 large-program
 code model. The ELF appears under `target/pi32v2-none/firmware/` with your
-binary's name. The command above packages a code-only app. The full demo's
+binary's name. Package that ELF with `fm1 package --app-only <ELF>`. The full demo's
 build script shows how to package a separate upper-flash asset section.
 
 ## Wire in a graph

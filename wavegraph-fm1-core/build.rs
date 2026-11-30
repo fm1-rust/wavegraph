@@ -5,6 +5,8 @@ fn main() {
     println!("cargo::rerun-if-env-changed=PI32V2_BIN");
     println!("cargo::rerun-if-changed=runtime/start.S");
     println!("cargo::rerun-if-changed=wavegraph-fm1.ld");
+    println!("cargo::rerun-if-changed=wavegraph-app-only.ld");
+    println!("cargo::rerun-if-changed=wavegraph-runtime.x");
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("pi32v2") {
         return;
     }
