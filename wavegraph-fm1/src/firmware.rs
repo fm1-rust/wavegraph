@@ -30,6 +30,8 @@ pub struct Performance {
     settings: Settings,
     revision: u32,
     chords: &'static mut [Chord; CHANNELS],
+    // Accumulate edits until the single render slot is available for its next job.
+    pending_tracks: u8,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -44,6 +46,34 @@ pub struct Settings {
 }
 
 impl Settings {
+    fn sync_panel(&mut self, next: &Self) -> bool {
+        let Self {
+            tracks: _,
+            nav,
+            quick_mix,
+            mixer,
+            seq,
+            fx,
+            master,
+        } = self;
+        if *nav == next.nav
+            && *quick_mix == next.quick_mix
+            && *mixer == next.mixer
+            && *seq == next.seq
+            && *fx == next.fx
+            && *master == next.master
+        {
+            return false;
+        }
+        *nav = next.nav;
+        *quick_mix = next.quick_mix;
+        *mixer = next.mixer;
+        *seq = next.seq;
+        *fx = next.fx;
+        *master = next.master;
+        true
+    }
+
     const INITIAL: Self = Self {
         tracks: Track::rack(Navigation::INITIAL.assignments),
         nav: Navigation::INITIAL,
@@ -568,6 +598,7 @@ mod app {
                     settings: Settings::INITIAL,
                     revision: 0,
                     chords: CHORDS.take(),
+                    pending_tracks: 0,
                 },
                 bumper: Bumper::default(),
                 leds: (leds, [false; CHANNELS], [false; CHANNELS]),
@@ -1576,14 +1607,21 @@ mod app {
             }
             let settings = &self.settings;
             self.shared().settings.lock(|current| {
-                if *settings != current.settings {
-                    for channel in Channel::ALL {
-                        let i = channel.index();
-                        if settings.tracks[i].arp_chord_changed(Some(&current.settings.tracks[i])) {
+                let mut changed = current.settings.sync_panel(settings);
+                for channel in Channel::ALL {
+                    let i = channel.index();
+                    let track = &settings.tracks[i];
+                    let old = &mut current.settings.tracks[i];
+                    if track != old {
+                        if track.arp_chord_changed(Some(old)) {
                             current.chords[i].clone_from(self.keys.chord(channel));
                         }
+                        *old = *track;
+                        current.pending_tracks |= 1 << i;
+                        changed = true;
                     }
-                    current.settings = *settings;
+                }
+                if changed {
                     current.revision = current.revision.wrapping_add(1);
                 }
             });

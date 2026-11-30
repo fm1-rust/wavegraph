@@ -114,7 +114,13 @@ fn capture<const CACHED: bool>() -> Result<Capture, Error> {
             captured.pcm.extend(
                 rack.render_controlled::<128, CACHED>(
                     &tracks,
-                    settings_changed,
+                    settings_changed.then(|| {
+                        if CACHED {
+                            rack.changed_tracks(&tracks)
+                        } else {
+                            u8::MAX
+                        }
+                    }),
                     &mut buses,
                     |c, e| captured.midi.push((block, c, e)),
                 )?

@@ -3,15 +3,15 @@
 use wavegraph_303::{Reverb, StereoFrame};
 use wavegraph_sample::I24;
 
-const DIVISOR: usize = 5;
+const DIVISOR: usize = 8;
 pub(crate) const CHUNK: usize = 64;
-// At 44,118 Hz the reduced-rate Dattorro tank at size 0.38 fits in 7,424 samples.
-pub(crate) const PLATE_SAMPLES: usize = 7_424;
+// At 44,118 Hz the reduced-rate Dattorro tank at size 0.38 fits in 5,120 samples.
+pub(crate) const PLATE_SAMPLES: usize = 5_120;
 
 /// Two eighth notes at the lowest supported tempo and one guard sample.
 #[allow(
     clippy::arithmetic_side_effects,
-    reason = "At one fifth rate, two seconds fit in a 32-bit usize"
+    reason = "At one eighth rate, two seconds fit in a 32-bit usize"
 )]
 pub(crate) const fn echo_samples(rate: u32) -> usize {
     2 * (rate as usize).div_ceil(DIVISOR) + 1
@@ -58,8 +58,7 @@ impl Tone {
     }
 }
 
-/// One Butterworth section. The low pass precedes decimation and the high pass
-/// keeps the centered bass out of the reflections.
+/// A Butterworth high pass keeps the centered bass out of the reflections.
 struct Filter {
     b: [f32; 3],
     a: [f32; 2],
@@ -68,17 +67,12 @@ struct Filter {
 
 #[allow(clippy::arithmetic_side_effects)]
 impl Filter {
-    fn new(rate: f32, hz: f32, high_pass: bool) -> Self {
+    fn new(rate: f32, hz: f32) -> Self {
         let k = micromath::F32Ext::tan(core::f32::consts::PI * (hz / rate).min(0.40));
         let k2 = k * k;
         let norm = 1.0 / (1.0 + core::f32::consts::SQRT_2 * k + k2);
-        let b = if high_pass {
-            [norm, -2.0 * norm, norm]
-        } else {
-            [k2 * norm, 2.0 * k2 * norm, k2 * norm]
-        };
         Self {
-            b,
+            b: [norm, -2.0 * norm, norm],
             a: [
                 2.0 * (k2 - 1.0) * norm,
                 (1.0 - core::f32::consts::SQRT_2 * k + k2) * norm,
@@ -109,12 +103,14 @@ pub(crate) struct Space<'a> {
     fade: u8,
     damping: f32,
     damped: [f32; 2],
-    low_pass: Filter,
     high_pass: Filter,
     phase: usize,
     sum: f32,
-    wet: [f32; 2],
-    increment: [f32; 2],
+    area: f32,
+    carry: f32,
+    wet: [i32; 2],
+    endpoint: [i32; 2],
+    increment: [i32; 2],
     tail: usize,
     tail_length: usize,
 }
@@ -137,14 +133,16 @@ impl<'a> Space<'a> {
             next_delay: 1,
             target: 1,
             fade: 0,
-            damping: 1.0 - micromath::F32Ext::exp(-core::f32::consts::TAU * 3700.0 / reduced),
+            damping: 1.0 - micromath::F32Ext::exp(-core::f32::consts::TAU * 0.42),
             damped: [0.0; 2],
-            low_pass: Filter::new(rate as f32, 3800.0, false),
-            high_pass: Filter::new(reduced, 250.0, true),
+            high_pass: Filter::new(reduced, 250.0),
             phase: 0,
             sum: 0.0,
-            wet: [0.0; 2],
-            increment: [0.0; 2],
+            area: 0.0,
+            carry: 0.0,
+            wet: [0; 2],
+            endpoint: [0; 2],
+            increment: [0; 2],
             tail: 0,
             tail_length: 0,
         };
@@ -244,20 +242,13 @@ impl<'a> Space<'a> {
         let mut wet = [StereoFrame::default(); TICKS];
         let start = self.phase;
         let mut count = 0;
-        // After leaving the patch the echo and plate still ring. Once both
-        // input filters have settled below 1e-12 of one Q23 count, only
-        // the reduced-rate clocks need to advance until the next input.
+        // Once the input history drains, only the return clocks need to advance.
         if last_input.is_none()
-            && self.sum.abs() < 1e-12
-            && self
-                .low_pass
-                .z
-                .iter()
-                .chain(&self.high_pass.z)
-                .all(|v| v.abs() < 1e-12)
+            && self.sum == 0.0
+            && self.area == 0.0
+            && self.carry == 0.0
+            && self.high_pass.z.iter().all(|v| v.abs() < 1e-12)
         {
-            self.sum = 0.0;
-            self.low_pass.z = [0.0; 2];
             self.high_pass.z = [0.0; 2];
             count = (start + input.len()) / DIVISOR;
             self.phase = (start + input.len()) % DIVISOR;
@@ -266,12 +257,18 @@ impl<'a> Space<'a> {
             }
         } else {
             for &sample in input {
-                self.sum += self.low_pass.tick(sample);
+                // Two cascaded moving averages give a triangular anti-alias filter.
+                // Accumulate one short group and carry its remaining weights to the next.
+                self.sum += sample;
+                self.area += self.sum;
                 self.phase += 1;
                 if self.phase == DIVISOR {
                     self.phase = 0;
-                    let band = self.high_pass.tick(self.sum / DIVISOR as f32);
+                    let average = (self.carry + self.area) / (DIVISOR * DIVISOR) as f32;
+                    self.carry = DIVISOR as f32 * self.sum - self.area;
                     self.sum = 0.0;
+                    self.area = 0.0;
+                    let band = self.high_pass.tick(average);
                     wet[count] = self.echo(band);
                     feed[count] = 0.373 * band;
                     count += 1;
@@ -288,14 +285,17 @@ impl<'a> Space<'a> {
             if phase == DIVISOR {
                 phase = 0;
                 let target = targets.next().expect("one reflection per completed group");
-                self.increment = [
-                    (target.left - self.wet[0]) / DIVISOR as f32,
-                    (target.right - self.wet[1]) / DIVISOR as f32,
-                ];
+                // Start each group at its exact endpoint so step rounding cannot accumulate.
+                self.wet = self.endpoint;
+                self.endpoint = [target.left as i32, target.right as i32];
+                self.increment = core::array::from_fn(|i| {
+                    let delta = i64::from(self.endpoint[i]) - i64::from(self.wet[i]);
+                    (delta / i64::try_from(DIVISOR).expect("fixed return divisor")) as i32
+                });
             }
             self.wet[0] += self.increment[0];
             self.wet[1] += self.increment[1];
-            *frame = self.wet.map(|sample| sample as i32);
+            *frame = self.wet;
         }
     }
 }

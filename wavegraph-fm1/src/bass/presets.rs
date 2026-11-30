@@ -158,10 +158,11 @@ pub(crate) const PRESETS: [Preset; 7] = [
         controls: Controls {
             // 445 Hz, 76% resonance, 32 semitones, 420 ms, 88% accent, 78% OD.
             values: [17, 76, 32, 42, 120, 5, 88, 28],
+            muffler: wavegraph_303::Muffler::Two,
             ..Controls::INITIAL
         },
         waveform: 0,
-        inserts: [saturation(48, 112, 18, 24), SIDECHAIN],
+        inserts: [saturation(128, 128, 128, 128), SIDECHAIN],
     },
 ];
 

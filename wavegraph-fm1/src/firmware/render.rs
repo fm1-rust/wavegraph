@@ -23,6 +23,7 @@ pub(super) enum ScopeClock {
 pub(super) struct RenderBlock {
     pub(super) settings: Settings,
     pub(super) settings_revision: u32,
+    changed_tracks: u8,
     chords: [Chord; CHANNELS],
     pub(super) cue: Cue, // Immutable flash range. No panel or audio-task borrow.
     pub(super) half_gain: bool,
@@ -61,6 +62,7 @@ impl RenderBlock {
         Self {
             settings: Settings::INITIAL,
             settings_revision: 0,
+            changed_tracks: 0,
             chords: core::array::from_fn(|_| Chord::new()),
             cue: Cue::EMPTY,
             half_gain: false,
@@ -82,14 +84,19 @@ impl RenderBlock {
         self.buses[SCOPE_BUS].map(I24::inner)
     }
 
-    pub(super) fn snapshot(&mut self, current: &Performance) {
+    pub(super) fn snapshot(&mut self, current: &mut Performance) {
+        self.changed_tracks = core::mem::take(&mut current.pending_tracks);
         if current.revision != self.settings_revision {
             for (i, track) in current.settings.tracks.iter().enumerate() {
+                if self.changed_tracks & (1 << i) == 0 {
+                    continue;
+                }
                 if track.arp_chord_changed(Some(&self.settings.tracks[i])) {
                     self.chords[i].clone_from(&current.chords[i]);
                 }
+                self.settings.tracks[i] = *track;
             }
-            self.settings = current.settings;
+            self.settings.sync_panel(&current.settings);
             self.settings_revision = current.revision;
         }
     }
@@ -161,9 +168,9 @@ impl Renderer {
             block.midi.begin(session);
         }
         graph
-            .render_with_midi(
+            .render_controlled::<OUTPUT_FRAMES, true>(
                 &settings.tracks,
-                settings_changed,
+                settings_changed.then_some(block.changed_tracks),
                 block.buses,
                 |channel, event| {
                     if block.usb_session.is_some() {

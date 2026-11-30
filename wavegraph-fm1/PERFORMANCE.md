@@ -272,9 +272,9 @@ through notes, slides, parameter edits and transport resets for comparison.
 ## Pump Panel stereo return
 
 The 303 supplies clean and driven taps from one voice. The FM-1 mixes the
-parallel bass at full rate and runs one shared stereo return at one fifth
+parallel bass at full rate and runs one shared stereo return at one eighth
 of the audio rate. All strips feed the same tank so a second Pump Panel
-instance adds no delay storage. The fixed-size plate uses 7,424 floats.
+instance adds no delay storage. The fixed-size plate uses 5,120 floats.
 Both master channels share one dynamics detector and limiter gain.
 
 The FM-1 uses `Tb303::with_compact_ladder()` for the stock 0.75 stage drive.
@@ -418,3 +418,33 @@ frames. Across 345,600 frames of accented square-wave slides at 95% resonance,
 the RMS difference from the base 303 was 113 dB below the clean tap and 110 dB
 below the driven tap, measured before the new channel saturator. The linked
 application shrank from 419,876 to 419,072 bytes.
+
+## Live 303 preset changes after #142
+
+On `fd7a825c69`, changing both bass channels to Pump Panel in the factory
+rack could miss two consecutive 128-frame audio deadlines. Another replay
+missed two while switching one channel back to Harmony with two TR-909s
+running. Both failures depended on where the edit fell against the pattern.
+The following runs used the same panel inputs, 122 BPM and the 240 MHz
+dual-core emulator with timed LCD transfers.
+
+| Replay | Live recalls | Silent blocks, #142 → revised | Minimum ready margin, #142 → revised |
+| --- | ---: | ---: | ---: |
+| Factory rack, Pump Panel reversals | 62 | 2 → 0 | −76 → +205 µs |
+| Two 909s, Pump Panel reversals | 75 | 2 → 0 | −108 → +162 µs |
+| Two 909s, switches through Devil Drive | 33 | 0 → 0 | +7 → +164 µs |
+
+The 53-second bank sweep also completed 129 live recalls with zero silent
+blocks and 233 µs to spare. All four replays had zero CPU0 refill overruns.
+The panel now accumulates track edits until the audio worker takes the next
+job. Only the edited strips need their controls copied and applied. Saturator
+ramps reuse the block's gains, and the saturator and stereo return mixer
+execute from SRAM. Pump Panel's echo and plate run at 5.51 kHz, saving
+22,452 bytes of delay storage. The 303 oscillator, ladder and centered bass
+keep their existing rates. The linked application shrank from 419,072 to
+418,816 bytes.
+
+On the same two-bar channel 1 phrase with both 909s playing, the post-insert
+strip measured −13.1 LUFS for Devil Drive and −14.5 LUFS for Pump Panel.
+The full stereo mix measured −9.6 and −9.8 LUFS respectively at the same
+faders and master gain.

@@ -39,6 +39,54 @@ fn pump_panel_recall_drives_the_centered_bass() -> Result<(), Error> {
 }
 
 #[test]
+#[allow(clippy::arithmetic_side_effects)]
+fn devil_drive_matches_pump_panel_level_with_the_drums_playing() -> Result<(), Error> {
+    fn strip_energy(preset: u8) -> Result<[f64; 2], Error> {
+        let mut energy = [0.0; 2];
+        with_instrument(44_118, |rack| {
+            let mut nav = Navigation::INITIAL;
+            nav.assignments[2] = Assignment::new(Part::Tr909);
+            let mut tracks = Track::rack(nav.assignments);
+            let mut mixer = Mixer::INITIAL;
+            let mut fx = Fx::INITIAL;
+            for channel in [Channel::One, Channel::Two] {
+                let i = channel.index();
+                nav.focus = channel;
+                nav.turn_algorithm(preset.cast_signed() - nav.bass_presets[i].index.cast_signed());
+                PRESETS[usize::from(preset)].apply_beat_fx(channel, &mut fx, &mut mixer);
+                tracks[i].sync_panel(nav.bass_presets[i], nav.insert_kinds[i]);
+            }
+            rack.set_mixer(mixer);
+            rack.set_fx(fx);
+            rack.beat_steps = nav.beat_steps;
+            rack.slicer_steps = nav.slicer_steps;
+            rack.transport.toggle();
+            let mut buses = [[I24::default(); 128]; BUS_COUNT];
+            // Let the first bar settle, then compare two bars of each factory bass phrase.
+            for block in 0..2035 {
+                rack.render_with_midi(&tracks, block == 0, &mut buses, |_, _| {})?;
+                if block >= 678 {
+                    for (sum, strip) in energy.iter_mut().zip(&buses[STRIP_BUS..]) {
+                        *sum += strip
+                            .iter()
+                            .map(|s| f64::from(s.inner()).powi(2))
+                            .sum::<f64>();
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(energy)
+    }
+    let pump = strip_energy(2)?;
+    let devil = strip_energy(6)?;
+    for (devil, pump) in devil.into_iter().zip(pump) {
+        assert!(pump > 0.0 && devil >= pump);
+    }
+    Ok(())
+}
+
+#[test]
 fn latest_snapshot_recalls_each_channel_after_skipped_frames_and_focus_changes() {
     let mut nav = Navigation::INITIAL;
     let mut tracks = Track::rack(nav.assignments);
