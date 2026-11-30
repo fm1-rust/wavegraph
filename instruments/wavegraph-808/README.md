@@ -1,5 +1,7 @@
 # wavegraph-808
 
+[![Project Chat][chat-image]][chat-link]
+
 An allocation-free, synthesized four-part rhythm section for WaveGraph. The
 kick rings a damped resonator with a short pitch transient. The snare blends
 two resonances and filtered noise. Both hats gate the same six free-running
@@ -29,3 +31,6 @@ where the message is strike velocity. Connect a `Metal` signal to inlet 1
 of each standalone hat. Share one source to reproduce the kit wiring.
 Kick Tone and Decay, snare Tone and Snappy, and individual voice levels
 accept values from 0 to 127.
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

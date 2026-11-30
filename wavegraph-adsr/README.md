@@ -1,5 +1,7 @@
 # wavegraph-adsr
 
+[![Project Chat][chat-image]][chat-link]
+
 A sample-clocked, allocation-free ADSR for amplitude control. Attack is linear.
 Decay and release use quadratic curves that reach their targets on the final
 frame. Prepare one timing per instrument and keep one envelope per voice.
@@ -28,3 +30,6 @@ gain. Reopening the gate during release attacks from the tail. Assign
 
 Licensed under either the [Apache License, Version 2.0](LICENSE-APACHE) or the
 [MIT License](LICENSE-MIT), at your option.
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

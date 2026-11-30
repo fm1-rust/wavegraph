@@ -1,6 +1,7 @@
 # wavegraph-core
 
 [![Build status][ci-badge]][ci]
+[![Project Chat][chat-image]][chat-link]
 
 The `wavegraph-core` crate defines the interface for building Pure Data-like audio patches without an allocator.
 A patch object implements `Process` and declares its inlets and outlets in
@@ -64,6 +65,8 @@ license) under both licenses above, without additional terms or conditions.
 
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd
 [sample]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-sample/src/lib.rs
 [patch]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/tests/patch.rs
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-core/LICENSE-APACHE

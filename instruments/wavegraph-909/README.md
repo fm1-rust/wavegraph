@@ -1,5 +1,7 @@
 # wavegraph-909
 
+[![Project Chat][chat-image]][chat-link]
+
 A six-voice TR-909-style percussion group. `Tr909` combines a modeled kick,
 snare and hand clap with three [one-shot PCM cymbals](../wavegraph-sampler/). Pass
 `Samples::X0XPROC1` for the bundled 44.1 kHz kit, or supply your own mono
@@ -115,3 +117,6 @@ available under [CC0 1.0](samples/LICENSE-CC0).
 [jgb]: https://freesound.org/people/altemark/packs/1643/
 [faq]: https://freesound.org/help/faq/#what-sounds-are-legal-to-put-on-freesound
 [clap]: https://www.firstpr.com.au/rwi/tr-909/TR-909-Sound-Mods.pdf#page=9
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

@@ -1,5 +1,7 @@
 # wavegraph-wavetable
 
+[![Project Chat][chat-image]][chat-link]
+
 A four-voice wavetable instrument for WaveGraph. Each key has two clocks. The
 oscillator repeats a single cycle at the note frequency. A separate cursor
 selects the frame, so notes played an octave apart traverse a bank in the same
@@ -57,3 +59,6 @@ banks come from WaveEdit Online. [WAVE parameter reference][wave] ·
 
 Code is available under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT).
 The bundled wave data is [CC0-1.0](banks/LICENSE-CC0).
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

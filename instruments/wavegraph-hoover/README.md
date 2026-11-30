@@ -1,5 +1,7 @@
 # wavegraph-hoover
 
+[![Project Chat][chat-image]][chat-link]
+
 A four-voice, allocation-free Alpha Juno-style instrument. Dominator pairs a chopped PWM saw with a full-level, 25% pulse sub two octaves down. Fast Hoover also layers a PWM pulse at the played pitch. The voices feed a bass-boost/high-pass stage, a resonant four-pole low-pass and a stereo ensemble. One envelope moves pitch, filter and amplitude together. T1, T2 and T3 reach independent levels L1, L2 and L3. L3 holds until key-up. T4 releases from the instantaneous level, even during the initial sweep.
 
 The default Dominator patch has a 31 ms low wind-up followed by a 95 ms surge to about five semitones above the played note. Hold the key to hear it settle back onto pitch over 460 ms. Release it at any point to let the pitch, brightness and volume fall together over 250 ms. A sixteenth-note stab catches the crest at 120 BPM. The [4:57 Extended Mix](https://music.apple.com/us/song/dominator-extended-mix/1173863125) has a repeated opening sweep with the same overshoot and fall.
@@ -25,3 +27,6 @@ Roland's block diagram and main-board schematic show independent MN3101 clock dr
 Two open-source implementations illustrate different choices. June-21 models the Alpha Juno with two variable delays driven a quarter-cycle apart. Junologue targets the Juno-60 on embedded hardware and reads two opposing delays from a filtered delay line. WaveGraph uses the MKS-50 schematic for the relationship between the two clocks and published Alpha Juno hardware measurements for the rate control. Setting 54 is about 0.17 Hz, 92 is about 1.45 Hz, and 127 reaches about 10.1 Hz. WaveGraph reserves rate zero for bypass. [June-21 chorus](https://github.com/mikerodd/june-21/blob/b46c09a0548cdbe1d23089c9406f3c67d4a83fb0/src/cabbage-module/june-21.csd#L975-L991) · [Junologue DSP](https://github.com/peterall/junologue-chorus/blob/88bd17537afbe305e1b7d6476732ff09a9eae46d/junologue-chorus.cpp#L119-L167) · [Alpha Juno rate measurements](https://eokuwwy.blogspot.com/2021/06/roland-alpha-juno-12mks-50-chorus-rates.html)
 
 The digital model shares one input history between its two taps and filters each return independently. At the FM-1 sample rate the nominal 3.5 ms center and ±34% clock sweep put the delay at roughly 2.6–5.3 ms. Those endpoints are voicing choices. The wet filters approximate the service circuit's response. The dry oscillator attack stays broadband. Modeling stops at the signal returned by the delays. The chip's individual charge transfers, analog noise and detector-controlled expansion are outside the model. [Panasonic MN3009 data sheet](https://www.ka-electronics.com/images/pdf/Panasonic_BBD.pdf)
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd
