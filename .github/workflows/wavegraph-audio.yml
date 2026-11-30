@@ -20,6 +20,7 @@ permissions:
 jobs:
   macos:
     runs-on: macos-latest
+    if: false # TODO(tarcieri): re-enable after crate releases
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
