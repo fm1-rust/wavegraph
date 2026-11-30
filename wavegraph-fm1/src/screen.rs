@@ -453,7 +453,12 @@ impl Screen {
         }
         if selected == Some(Control::Waveform) {
             self.text.text(0, 13, b"WAVEFORM", ink);
-            self.text.text(10, 13, labels.voice.label(Part::Bass), ink);
+            let shape = if labels.voice.waveform == 0 {
+                b"SAW     "
+            } else {
+                b"SQUARE  "
+            };
+            self.text.text(10, 13, shape, ink);
             return;
         }
         let Some(focus) = focus else {
@@ -1365,9 +1370,8 @@ impl Screen {
             display.flush().await?;
             return self.text.paint_panel(display).await;
         }
-        let part = labels.focus;
         let voice = labels.voice;
-        if part == Part::Organ {
+        let (name, tap) = if labels.focus == Part::Organ {
             self.text.text(0, 0, b"M1 ORGAN", ink);
             if changed_page {
                 // The grid folds lowercase to uppercase. Preserve the exact chord symbol.
@@ -1392,34 +1396,27 @@ impl Screen {
             self.text.text(0, 13, name, muted);
             self.text.number(10, 13, 4, u32::from(value), bright);
             self.text.text(15, 13, units, muted);
+            let voicing = if voice.waveform == 0 {
+                b"HOUSE   "
+            } else {
+                b"ANALOG  "
+            };
+            (voicing.as_slice(), b"ORG")
         } else {
             self.text.text(0, 0, b"CUT", muted);
             self.text.number(4, 0, 5, u32::from(voice.cutoff_hz()), ink);
             self.text.text(9, 0, b"HZ", muted);
-        }
+            (voice.mono_waveform().1, b"VCA")
+        };
         self.text.text(
             12,
             0,
             if labels.half_gain { b"HALF" } else { b"FULL" },
             muted,
         );
-        let source = match (labels.voice_tap, part) {
-            (false, _) => b"DAC",
-            (true, Part::Mono) => b"VCA",
-            (true, Part::Organ) => b"ORG",
-            (
-                true,
-                Part::Bass
-                | Part::Supersaw
-                | Part::Wavetable
-                | Part::Fm
-                | Part::Hoover
-                | Part::Sampler,
-            ) => b"SRC",
-            (true, Part::Tr808 | Part::Tr909) => b"KIT",
-        };
-        self.text.text(16, 0, source, muted);
-        self.text.text(0, 14, voice.label(part), ink);
+        self.text
+            .text(16, 0, if labels.voice_tap { tap } else { b"DAC" }, muted);
+        self.text.text(0, 14, name, ink);
         self.text.text(8, 14, voice.note_name(), bright);
         self.text.text(16, 14, b"V", muted);
         let velocity = voice.gate.note.map_or(0, |note| u32::from(note.velocity));

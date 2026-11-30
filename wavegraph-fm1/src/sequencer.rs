@@ -574,14 +574,18 @@ impl Lane {
     }
 }
 
+type MidiOutput<'a> = dyn FnMut(Channel, Event<MidiMessage>) + 'a;
+type StepOutput<'a> = dyn FnMut(usize, u8) -> Result<(), Error> + 'a;
+
 /// One route preserves the MIDI stream for USB and translates it at the assigned graph inlet.
 struct Route<'a> {
     frame: usize,
     channel: Channel,
     track: &'a Track,
     graph: &'a mut dyn FnMut(Channel, Event<Message>) -> Result<(), Error>,
-    wire: &'a mut dyn FnMut(Channel, Event<MidiMessage>),
+    wire: &'a mut MidiOutput<'a>,
 }
+
 impl Route<'_> {
     fn graph(&mut self, m: Message) -> Result<(), Error> {
         (self.graph)(self.channel, event(self.frame, m))
@@ -663,7 +667,7 @@ impl PatternPlayer {
     }
 
     pub(super) fn banks(&self) -> [BankPosition; CHANNELS] {
-        self.lanes.map(|l| l.position)
+        self.lanes.each_ref().map(|lane| lane.position)
     }
 
     pub(super) fn automation(&self, channel: Channel) -> Option<Automation> {
@@ -678,20 +682,20 @@ impl PatternPlayer {
         transport: Transport,
         tracks: &[Track; CHANNELS],
         enabled: [bool; CHANNELS],
-        emit: impl FnMut(Channel, Event<Message>) -> Result<(), Error>,
-        wire: impl FnMut(Channel, Event<MidiMessage>),
+        mut emit: impl FnMut(Channel, Event<Message>) -> Result<(), Error>,
+        mut wire: impl FnMut(Channel, Event<MidiMessage>),
     ) -> Result<(), Error> {
         self.render_steps(
             frames,
             transport,
             tracks,
             enabled,
-            emit,
-            (wire, |_, _| Ok(())),
+            &mut emit,
+            (&mut wire, &mut |_, _| Ok(())),
         )
     }
 
-    // Keep the per-tick MIDI decoder out of the worker's per-block control loop.
+    // Normal playback and missed-block recovery share this tick decoder.
     #[inline(never)]
     pub(super) fn render_steps(
         &mut self,
@@ -699,11 +703,8 @@ impl PatternPlayer {
         transport: Transport,
         tracks: &[Track; CHANNELS],
         enabled: [bool; CHANNELS],
-        mut emit: impl FnMut(Channel, Event<Message>) -> Result<(), Error>,
-        (mut wire, mut step): (
-            impl FnMut(Channel, Event<MidiMessage>),
-            impl FnMut(usize, u8) -> Result<(), Error>,
-        ),
+        emit: &mut dyn FnMut(Channel, Event<Message>) -> Result<(), Error>,
+        (wire, step): (&mut MidiOutput<'_>, &mut StepOutput<'_>),
     ) -> Result<(), Error> {
         self.downbeat = None;
         if frames == 0 {
@@ -716,8 +717,8 @@ impl PatternPlayer {
                 frame: 0,
                 channel,
                 track: &tracks[i],
-                graph: &mut emit,
-                wire: &mut wire,
+                graph: emit,
+                wire,
             };
             let changed = self.assignments[i] != tracks[i].assignment;
             let lane = &mut self.lanes[i];
@@ -771,8 +772,8 @@ impl PatternPlayer {
                         frame,
                         channel,
                         track: &tracks[i],
-                        graph: &mut emit,
-                        wire: &mut wire,
+                        graph: emit,
+                        wire,
                     };
                     let downbeat = tick.is_multiple_of(usize::from(BAR));
                     if lane.waiting && !downbeat {
@@ -1111,7 +1112,7 @@ mod tests {
         let track = &mut tracks[channel.index()];
         assert_eq!(track.assignment.part, Part::Tr808);
         *track = Track::factory(channel, Assignment::new(Part::Sampler));
-        assert_eq!(track.voice.label(Part::Sampler), b"AMEN BRK ");
+        assert_eq!(track.voice.sample_name(), b"AMEN BRK ");
         let mut player = PatternPlayer::new((24_000_000, 544));
         let mut events = Vec::new();
         for start in (0..700_000).step_by(128) {

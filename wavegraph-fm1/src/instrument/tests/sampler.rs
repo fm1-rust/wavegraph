@@ -264,8 +264,8 @@ fn panel_and_midi_play_the_same_clip_an_octave_apart_on_independent_strips() -> 
         assert!(buses[MASTER_BUS].iter().any(|s| s.inner() != 0));
 
         keys.tracks[0].turn_algorithm(View::Scope, None, 1);
-        assert_eq!(keys.tracks[0].voice.label(Part::Sampler), b"LASER ZAP");
-        assert_eq!(keys.tracks[1].voice.label(Part::Sampler), b"AIRHORN  ");
+        assert_eq!(keys.tracks[0].voice.sample_name(), b"LASER ZAP");
+        assert_eq!(keys.tracks[1].voice.sample_name(), b"AIRHORN  ");
         keys.release(60);
         engine.render(keys.tracks, &mut buses)?; // let the independent horn release finish
         keys.press(note(72, 127));
@@ -324,7 +324,7 @@ fn panel_and_midi_play_the_same_clip_an_octave_apart_on_independent_strips() -> 
             (-1, b"RAVE RISE"),
         ] {
             track.turn_algorithm(View::Scope, None, turn);
-            assert_eq!(track.voice.label(Part::Sampler), name);
+            assert_eq!(track.voice.sample_name(), name);
         }
         Ok(())
     })

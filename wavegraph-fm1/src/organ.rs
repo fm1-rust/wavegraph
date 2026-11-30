@@ -2,7 +2,7 @@
 
 use crate::{
     envelope::EnvelopeControls,
-    instrument::{EventBatch, at},
+    instrument::{EventBatch, push_control},
 };
 use wavegraph_organ::{Message, Organ, Params};
 
@@ -111,7 +111,7 @@ impl Controls {
             ),
         ] {
             if previous.is_none() || changed {
-                batch.push(at(msg)).expect("four organ controls");
+                push_control(&mut batch, msg);
             }
         }
         batch
@@ -121,6 +121,7 @@ impl Controls {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instrument::at;
 
     #[test]
     fn controls_are_bounded_and_retain_last_parameter() {

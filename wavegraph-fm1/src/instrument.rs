@@ -287,21 +287,12 @@ impl Voice {
         CUTOFF_HZ[usize::from(self.cutoff_step)]
     }
 
-    pub(super) fn label(self, part: Part) -> &'static [u8] {
-        match part {
-            Part::Mono => MONO_WAVEFORMS[usize::from(self.waveform)].1,
-            Part::Organ if self.waveform == 0 => b"HOUSE   ",
-            Part::Organ => b"ANALOG  ",
-            Part::Bass if self.waveform == 0 => b"SAW     ",
-            Part::Bass => b"SQUARE  ",
-            Part::Tr909 => b"TR-909  ",
-            Part::Tr808 => b"TR-808  ",
-            Part::Supersaw => b"SUPERSAW",
-            Part::Wavetable => b"WAVETABLE",
-            Part::Fm => b"FM SYNTH",
-            Part::Hoover => b"HOOVER",
-            Part::Sampler => &crate::assets::SAMPLE_NAMES[usize::from(self.waveform)],
-        }
+    pub(super) fn mono_waveform(self) -> (Waveform, &'static [u8]) {
+        MONO_WAVEFORMS[usize::from(self.waveform)]
+    }
+
+    pub(super) fn sample_name(self) -> &'static [u8; 9] {
+        &crate::assets::SAMPLE_NAMES[usize::from(self.waveform)]
     }
 
     pub(super) fn sounding(self) -> Option<Note> {
@@ -933,21 +924,16 @@ impl Track {
         let old = previous.map(|track| track.voice);
         let mut events = EventBatch::new();
         if old.is_none_or(|v| v.waveform != mono.waveform) {
-            events
-                .push(at(MonoMessage::Waveform(
-                    MONO_WAVEFORMS[usize::from(mono.waveform)].0,
-                )))
-                .expect("one waveform change");
+            push_control(&mut events, MonoMessage::Waveform(mono.mono_waveform().0));
         }
         if old.is_none_or(|v| v.cutoff_step != mono.cutoff_step) {
-            events
-                .push(at(MonoMessage::CutoffHz(mono.cutoff_hz())))
-                .expect("one cutoff change");
+            push_control(&mut events, MonoMessage::CutoffHz(mono.cutoff_hz()));
         }
         if previous.is_none_or(|p| p.voice_envelope != self.voice_envelope) {
-            events
-                .push(at(MonoMessage::VcaEnvelope(self.voice_envelope.adsr())))
-                .expect("one envelope change");
+            push_control(
+                &mut events,
+                MonoMessage::VcaEnvelope(self.voice_envelope.adsr()),
+            );
         }
         events
     }
@@ -956,7 +942,7 @@ impl Track {
         let mut events = EventBatch::new();
         let mut changed = |differs: bool, message: SawMessage| {
             if differs {
-                events.push(at(message)).expect("at most six saw controls");
+                push_control(&mut events, message);
             }
         };
         changed(
@@ -989,36 +975,36 @@ impl Track {
     fn sampler_events(self, previous: Option<Self>) -> EventBatch {
         let mut events = EventBatch::new();
         if previous.is_none_or(|p| p.voice.waveform != self.voice.waveform) {
-            events
-                .push(at(Message::Sampler(SampleMessage::Select(
-                    self.voice.waveform,
-                ))))
-                .expect("one sample selection");
+            push_control(
+                &mut events,
+                Message::Sampler(SampleMessage::Select(self.voice.waveform)),
+            );
         }
         let program = self.sample_program();
         let old = previous.map(|p| p.sample_program());
         if old.is_none_or(|p| p.playback != program.playback) {
-            events
-                .push(at(Message::Sampler(SampleMessage::Playback(
-                    program.playback,
-                ))))
-                .expect("one playback setup");
+            push_control(
+                &mut events,
+                Message::Sampler(SampleMessage::Playback(program.playback)),
+            );
         }
         if self.amen_slices() {
             let trims = self.sample_pads().trims;
             if previous.is_none_or(|p| !p.amen_slices() || p.sample_pads().trims != trims) {
-                events
-                    .push(at(Message::Sampler(SampleMessage::SliceTrims(trims))))
-                    .expect("one slice setup");
+                push_control(
+                    &mut events,
+                    Message::Sampler(SampleMessage::SliceTrims(trims)),
+                );
             }
         }
         // A selection can return to a still-ringing clip. Refresh its live tone as well.
         if previous.is_none_or(|p| p.voice.waveform != self.voice.waveform)
             || old.is_none_or(|p| p.timbre != program.timbre)
         {
-            events
-                .push(at(Message::Sampler(SampleMessage::Timbre(program.timbre))))
-                .expect("one sampler tone");
+            push_control(
+                &mut events,
+                Message::Sampler(SampleMessage::Timbre(program.timbre)),
+            );
         }
         self.poly_key_events(previous.as_ref(), &mut events);
         events
@@ -1033,14 +1019,10 @@ impl Track {
         // A release and new strike can both fall between two audio blocks.
         // Deliver the gate edges in order; overlapping keys only change pitch.
         if let Some(last) = before.filter(|_| next.is_none() || fresh) {
-            events
-                .push(at(part.note_off(last.number)))
-                .expect("one note-off");
+            push_control(&mut events, part.note_off(last.number));
         }
         if let Some(note) = next.filter(|_| fresh || next != before) {
-            events
-                .push(at(part.note_on(note, false)))
-                .expect("one note-on");
+            push_control(&mut events, part.note_on(note, false));
         }
         events
     }
@@ -1050,13 +1032,14 @@ impl Track {
         self.poly_events(previous, &mut events);
         let shape = self.voice.waveform;
         if previous.is_none_or(|p| p.voice.waveform != shape) {
-            events
-                .push(at(OrganMessage::Voicing(if shape == 0 {
+            push_control(
+                &mut events,
+                OrganMessage::Voicing(if shape == 0 {
                     Voicing::House
                 } else {
                     Voicing::Analog
-                })))
-                .expect("one voicing change");
+                }),
+            );
         }
         events
     }
@@ -1073,24 +1056,22 @@ impl Track {
         let program = self.wave_program();
         let old_program = previous.map(|p| p.wave_program());
         if previous.is_none_or(|p| p.voice.waveform != bank) {
-            events.push(at(WaveMessage::Bank(bank))).expect("one bank");
+            push_control(&mut events, WaveMessage::Bank(bank));
         }
         if old_program.is_none_or(|p| p.scan != program.scan) {
-            events
-                .push(at(WaveMessage::Scan(program.scan)))
-                .expect("one scan");
+            push_control(&mut events, WaveMessage::Scan(program.scan));
         }
         if old_program.is_none_or(|p| p.position_envelope != program.position_envelope) {
-            events
-                .push(at(WaveMessage::PositionEnvelope(
-                    program.position_envelope.adsr(),
-                )))
-                .expect("one position envelope");
+            push_control(
+                &mut events,
+                WaveMessage::PositionEnvelope(program.position_envelope.adsr()),
+            );
         }
         if previous.is_none_or(|p| p.voice_envelope != self.voice_envelope) {
-            events
-                .push(at(WaveMessage::Envelope(self.voice_envelope.adsr())))
-                .expect("one envelope");
+            push_control(
+                &mut events,
+                WaveMessage::Envelope(self.voice_envelope.adsr()),
+            );
         }
         self.poly_events(previous, &mut events);
         events
@@ -1107,7 +1088,7 @@ impl Track {
                 Part::Supersaw => Message::Supersaw(SawMessage::VoiceMode(mode)),
                 _ => unreachable!("polyphonic instrument"),
             };
-            events.push(at(msg)).expect("one voice mode");
+            push_control(events, msg);
         }
         self.poly_key_events(previous.as_ref(), events);
     }
@@ -1134,9 +1115,7 @@ impl Track {
                     sounding(new, now_transpose).is_some_and(|held| held.number == note.number)
                 })
             {
-                events
-                    .push(at(self.assignment.part.note_off(note.number)))
-                    .expect("at most four polyphonic note-offs");
+                push_control(events, self.assignment.part.note_off(note.number));
             }
         }
         // A fifth pad can hide an older held one-shot. Uncovering it isn't a new hit.
@@ -1158,9 +1137,7 @@ impl Track {
                     .is_none_or(|last| (1..(1 << 31)).contains(&new.strike.wrapping_sub(last)))
                 && !old_keys.iter().any(|&old| same(old, new))
             {
-                events
-                    .push(at(self.assignment.part.note_on(note, false)))
-                    .expect("at most four polyphonic note-ons");
+                push_control(events, self.assignment.part.note_on(note, false));
             }
         }
     }
@@ -1258,6 +1235,15 @@ pub(super) fn at(message: impl Into<Message>) -> Event<Message> {
         port: 0,
         message: message.into(),
     }
+}
+
+#[track_caller]
+pub(super) fn push_control<const N: usize>(
+    batch: &mut Vec<Event<Message>, N>,
+    message: impl Into<Message>,
+) {
+    // Formatting a rejected event would link every instrument's Debug implementation.
+    assert!(batch.push(at(message)).is_ok(), "control batch capacity");
 }
 
 // Up to eight polyphonic gate edges, six Super Saw controls and one voice mode.
@@ -2359,12 +2345,12 @@ impl Instrument<'_> {
             self.transport,
             tracks,
             enabled,
-            |channel, event| {
+            &mut |channel, event| {
                 self.events[channel.index()]
                     .push(event)
                     .map_err(|_| Error::Capacity)
             },
-            (&mut wire, |frame, step| {
+            (&mut wire, &mut |frame, step| {
                 if tape_mode && step.is_multiple_of(cycle_steps) {
                     loop_edge.get_or_insert(frame);
                 }
@@ -3252,7 +3238,7 @@ mod tests {
                 [0; 32]
             );
             parts[0].voice.turn_waveform(Part::Mono, -1);
-            assert_eq!(parts[0].voice.label(Part::Mono), b"SQUARE  ");
+            assert_eq!(parts[0].voice.mono_waveform().1, b"SQUARE  ");
             for velocity in [32, 96, 32] {
                 let mono = &mut parts[0].voice;
                 mono.gate.note = Some(note(69, velocity));
@@ -4761,6 +4747,16 @@ mod tests {
                 .push(Drum::Kick, 96);
             instrument.transport.toggle();
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
+            let mut reference = SidechainDucker::<2>::new(44_118, 32, 176).expect("valid insert");
+            let controls = [
+                FxMessage::SidechainDepth(BassFx::INITIAL.depth),
+                FxMessage::SidechainHz(BassFx::INITIAL.split_hz),
+            ]
+            .map(|message| Event {
+                frame: 0,
+                port: 0,
+                message,
+            });
             for (key, source) in [
                 (KeySource::Kick, 7),
                 (KeySource::Kick808, 5),
@@ -4769,7 +4765,15 @@ mod tests {
             ] {
                 tracks[1].bass_fx().key = key;
                 instrument.render(tracks, &mut buses)?;
-                assert_eq!(buses[12], buses[source]);
+                let mut expected = [I24::default(); 128];
+                reference.process(&mut ProcessContext {
+                    frames: 128,
+                    inputs: &[&buses[Channel::Two.source_bus()], &buses[source]],
+                    outputs: &mut [&mut expected],
+                    events: &controls,
+                    emit: &mut Err,
+                });
+                assert_eq!(buses[STRIP_BUS + Channel::Two.index()], expected);
                 assert_ne!(buses[4], buses[6]);
                 for c in Channel::ALL {
                     assert!(buses[c.source_bus()].iter().any(|s| s.inner() != 0));

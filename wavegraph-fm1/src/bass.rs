@@ -1,6 +1,6 @@
 //! TB-303 panel values and their corresponding WaveGraph messages.
 
-use crate::instrument::{EventBatch, Voice, at};
+use crate::instrument::{EventBatch, Voice, push_control};
 use wavegraph_303::{Message, Muffler, VoiceParams, Waveform};
 
 pub(super) mod envelope;
@@ -430,13 +430,11 @@ impl Controls {
                     continue;
                 }
                 let message = knob.message(&self);
-                batch.push(at(message)).expect("eight panel controls");
+                push_control(&mut batch, message);
             }
         }
         if self.muffler != previous.muffler {
-            batch
-                .push(at(Message::Muffler(self.muffler)))
-                .expect("one Muffler change");
+            push_control(&mut batch, Message::Muffler(self.muffler));
         }
         if voice.waveform != old_voice.waveform {
             let shape = if voice.waveform == 0 {
@@ -444,9 +442,7 @@ impl Controls {
             } else {
                 Waveform::Square
             };
-            batch
-                .push(at(Message::Waveform(shape)))
-                .expect("one waveform change");
+            push_control(&mut batch, Message::Waveform(shape));
         }
         let before = old_voice.sounding();
         let next = voice.sounding();
@@ -461,7 +457,7 @@ impl Controls {
                 (Some(old), None) => Message::NoteOff(old.number),
                 (None, None) => return batch,
             };
-            batch.push(at(message)).expect("one note change");
+            push_control(&mut batch, message);
         }
         batch
     }

@@ -1,6 +1,6 @@
 //! Global rack and channel insert controls.
 
-use crate::instrument::{Message, Part, at};
+use crate::instrument::{Message, Part, push_control};
 use heapless::Vec;
 use wavegraph_dsp::Event;
 use wavegraph_fx::{
@@ -547,9 +547,7 @@ impl Fx {
         let mut events = Vec::new();
         let mut push = |changed, message: FxMessage| {
             if changed {
-                events
-                    .push(at(message))
-                    .expect("at most four return controls");
+                push_control(&mut events, message);
             }
         };
         let (out, old) = match device {
@@ -606,9 +604,7 @@ impl Fx {
         let old = previous.map(controls);
         for (i, control) in controls(self).into_iter().enumerate() {
             if old.is_none_or(|o| o[i] != control) {
-                events
-                    .push(at(Message::Master(control)))
-                    .expect("two master inserts");
+                push_control(&mut events, Message::Master(control));
             }
         }
         events
@@ -618,6 +614,7 @@ impl Fx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instrument::at;
 
     #[test]
     fn filter_step_edits_restore_factory_accents_and_recall_clears_the_edits() {
