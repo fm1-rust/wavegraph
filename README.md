@@ -7,6 +7,9 @@ interprets a compiled signal graph and processes frame-timed events using
 caller-owned buffers. Each instrument is a separate crate. The
 [instrument guide](instruments/README.md) shows how to implement one as a patch object.
 
+Check out [`wavegraph-fm1`](wavegraph-fm1) for the source code to the FM-1 firmware /
+application, or https://wavegraph.org for firmware releases and emulator.
+
 ## Crates
 
 | Crate | Description | crates.io | Documentation | Build status |
@@ -20,7 +23,7 @@ caller-owned buffers. Each instrument is a separate crate. The
 | [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | Unpublished | [Object interface](wavegraph-core/README.md) | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | Unpublished | [Patch guide](wavegraph-dsp/README.md) | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-fm`](instruments/wavegraph-fm/) | Four-voice, two-operator FM electric piano, bell and bass | Unpublished | [Instrument guide](instruments/wavegraph-fm/README.md) | [![Build status][fm-build]][fm-ci] |
-| [`wavegraph-fm1`](wavegraph-fm1/) | Four assignable channels, seven synths, 808 and 909 drums, a chromatic sampler and a live oscilloscope for the M-VAVE FM-1 | [Firmware releases](https://github.com/fm1-rust/wavegraph/releases) | [Controls and build](wavegraph-fm1/README.md) · [Swap a channel’s instrument](wavegraph-fm1/README.md#swap-the-instrument-on-one-channel) | [![Build status][fm1-build]][fm1-ci] |
+| [`wavegraph-fm1`](wavegraph-fm1/) | Graphical FM-1 firmware with a user interface built on top of WaveGraph | [Firmware releases](https://github.com/fm1-rust/wavegraph/releases) | [Controls and build](wavegraph-fm1/README.md) · [Swap a channel’s instrument](wavegraph-fm1/README.md#swap-the-instrument-on-one-channel) | [![Build status][fm1-build]][fm1-ci] |
 | [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | Unpublished | [Build an app](wavegraph-fm1-core/README.md) | [![Build status][fm1-build]][fm1-ci] |
 | [`wavegraph-hoover`](instruments/wavegraph-hoover/) | Four-voice PWM synth with a seven-parameter envelope and ensemble chorus | Unpublished | [Instrument guide](instruments/wavegraph-hoover/README.md) | [![Build status][hoover-build]][hoover-ci] |
 | [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | Unpublished | [LFO guide](wavegraph-lfo/README.md) | [![Build status][lfo-build]][lfo-ci] |
