@@ -123,7 +123,8 @@ impl<'a> Reverb<'a> {
         let sc = 0.75 + 0.5 * size;
         let rt60 = 0.4 * fast_exp2(3.9 * size);
         for (line, base) in self.input.iter_mut().zip(INPUT) {
-            line.len = (base * self.scale) as usize;
+            // A short maximum room can reserve less than the unscaled diffuser.
+            line.len = (base * self.scale) as usize % line.buf.len();
         }
         let mut loop_length = 0.0;
         for (half, bases) in self.tank.iter_mut().zip(TANK) {
@@ -140,6 +141,8 @@ impl<'a> Reverb<'a> {
         self.damp = tau_to_coef(1.0 / (2.0 * PI * (6000.0 - 3500.0 * size)), self.rate);
         self.bandwidth = tau_to_coef(1.0 / (2.0 * PI * (8000.0 - 3000.0 * size)), self.rate);
         let k = self.scale * sc;
+        // Each output tap is shorter than its tank line in TANK and uses the
+        // same scale. Fixed reads only need to wrap the write cursor once.
         self.output_taps = [
             [266.0, 2974.0, 1913.0, 1996.0, 1990.0, 187.0, 1066.0],
             [353.0, 3627.0, 1228.0, 2673.0, 2111.0, 335.0, 121.0],
@@ -234,21 +237,25 @@ struct Line<'a> {
     reason = "Each line has at least 64 frames and uses nonnegative tank delays bounded by the validated layout."
 )]
 impl Line<'_> {
-    fn read(&self, delay: usize) -> f32 {
-        let size = self.buf.len();
-        let delay = if delay > size { delay % size } else { delay };
-        let index = if self.pos >= delay {
+    fn index(&self, delay: usize) -> usize {
+        debug_assert!(delay <= self.buf.len());
+        if self.pos >= delay {
             self.pos - delay
         } else {
-            size - (delay - self.pos)
-        };
-        self.buf[index]
+            self.buf.len() - (delay - self.pos)
+        }
+    }
+    fn read(&self, delay: usize) -> f32 {
+        self.buf[self.index(delay)]
     }
     fn read_frac(&self, delay: f32) -> f32 {
         let whole = delay as usize;
         let f = delay - whole as f32;
-        let a = self.read(whole);
-        a + (self.read(whole + 1) - a) * f
+        let size = self.buf.len();
+        let index = self.index(if whole > size { whole % size } else { whole });
+        let older = (if index == 0 { size } else { index }) - 1;
+        let a = self.buf[index];
+        a + (self.buf[older] - a) * f
     }
     fn write(&mut self, x: f32) {
         self.buf[self.pos] = x;

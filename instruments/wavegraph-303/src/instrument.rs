@@ -1,6 +1,6 @@
 use crate::{Muffler, Voice, VoiceParams};
 use wavegraph_core::{Port, Process, ProcessContext};
-use wavegraph_sample::{I24, Sample, types::i24};
+use wavegraph_sample::I24;
 
 /// Oscillator shapes on the 303's waveform switch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -373,7 +373,6 @@ impl OutputSample for f32 {
 impl OutputSample for I24 {
     #[inline(always)]
     fn write(&mut self, sample: f32) {
-        // +1.0 is one count beyond the positive Q23 rail.
-        *self = sample.clamp(-1.0, i24::MAX.to_sample::<f32>()).to_sample();
+        *self = I24::from_pcm_f32(sample * 8_388_608.0);
     }
 }

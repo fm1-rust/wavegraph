@@ -258,6 +258,25 @@ pub mod i24 {
     impl_neg!(I24);
 
     impl I24 {
+        /// Quantize a float in signed 24-bit PCM units, truncating toward zero.
+        /// Clip overloads to the corresponding rail and map NaN to silence.
+        #[inline]
+        #[must_use]
+        pub fn from_pcm_f32(sample: f32) -> Self {
+            const RAIL: f32 = 8_388_608.0;
+            if sample.abs() < RAIL {
+                // SAFETY: the ordered comparison excludes NaN and infinities.
+                // Every remaining value truncates to an i32 within the Q23 rails.
+                Self(unsafe { sample.to_int_unchecked::<i32>() })
+            } else if sample >= RAIL {
+                MAX
+            } else if sample <= -RAIL {
+                MIN
+            } else {
+                EQUILIBRIUM
+            }
+        }
+
         /// Borrow the underlying PCM words without copying or changing their scale.
         #[must_use]
         pub fn as_i32_slice(samples: &[Self]) -> &[i32] {

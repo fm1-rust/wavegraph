@@ -10,17 +10,11 @@ pub(crate) fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
 
 pub(crate) fn fast_exp2(mut x: f32) -> f32 {
     x = clamp(x, -30.0, 30.0);
-    // Keep the integer octave for the exponent field as well as the fraction.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "The clamped exponent is in -30..=30"
-    )]
-    let truncated = x as i32;
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "The integer octave is exact in f32"
-    )]
-    let integral = truncated as f32;
+    // Floats around 1.5 * 2^23 are one integer apart. Adding the bias rounds
+    // to the nearest octave and leaves that signed offset in the low bits.
+    const BIAS: f32 = 12_582_912.0;
+    let biased = x + BIAS;
+    let integral = biased - BIAS;
     let below = x < integral;
     let f = if below {
         x - (integral - 1.0)
@@ -28,12 +22,11 @@ pub(crate) fn fast_exp2(mut x: f32) -> f32 {
         x - integral
     };
     let p = 1.0 + f * (core::f32::consts::LN_2 + f * (0.2402265 + f * (0.0555041 + f * 0.0096181)));
-    #[allow(
-        clippy::cast_sign_loss,
-        clippy::arithmetic_side_effects,
-        reason = "The biased integer octave is in 97..=157"
-    )]
-    let exponent = (truncated - i32::from(below) + 127) as u32;
+    // The shift discards the bias's upper bits. Step down if rounding went up.
+    let exponent = biased
+        .to_bits()
+        .wrapping_add(127)
+        .wrapping_sub(u32::from(below));
     p * f32::from_bits(exponent << 23)
 }
 
@@ -165,6 +158,22 @@ impl BitCrusher {
 mod tests {
     use super::{filter_tan, tau_to_coef};
     use micromath::F32Ext;
+
+    #[test]
+    fn fast_exp2_preserves_octaves_and_fraction_around_rounding_boundaries() {
+        for i in -960_i16..=960 {
+            let boundary = f32::from(i) / 32.0;
+            for x in [boundary.next_down(), boundary, boundary.next_up()] {
+                let v = x.clamp(-30.0, 30.0);
+                let octave = v.floor();
+                let f = v - octave;
+                let p = 1.0
+                    + f * (core::f32::consts::LN_2
+                        + f * (0.2402265 + f * (0.0555041 + f * 0.0096181)));
+                assert_eq!(super::fast_exp2(x).to_bits(), (p * octave.exp2()).to_bits());
+            }
+        }
+    }
 
     #[test]
     fn envelope_time_constants() {

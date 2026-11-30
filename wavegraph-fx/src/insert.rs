@@ -223,12 +223,17 @@ fn saturator_span<const CURVE: u8, const FULL_WET: bool>(
     shape: i32,
     mix: i32,
 ) {
+    let whole = drive >> 7;
+    let fraction = drive & 127;
     for sample in samples {
         let x = sample.inner();
-        let driven = clamp_pcm(mul_q7(x, drive));
+        // Split the constant drive once. Q23 times the fractional part fits i32.
+        let driven = x * whole + ((x * fraction) >> 7);
         let shaped = if CURVE == 1 {
+            // The hard knee reaches the rails before the input clip does.
             clamp_pcm(3 * driven / 2)
         } else {
+            let driven = clamp_pcm(driven);
             let square = ((i64::from(driven) * i64::from(driven)) >> 23) as i32;
             let cube = ((i64::from(square) * i64::from(driven)) >> 23) as i32;
             let soft = (3 * driven - cube) / 2;
@@ -236,14 +241,16 @@ fn saturator_span<const CURVE: u8, const FULL_WET: bool>(
                 soft
             } else {
                 let hard = clamp_pcm(3 * driven / 2);
-                soft + mul_q7(hard - soft, shape)
+                soft + (((hard - soft) * shape) >> 7)
             }
         };
-        let wet = mul_q7(shaped, level);
+        // The clipped and dry signals have the same sign, so their difference
+        // also fits i32 at unity Q7. Round the softened positive rail at the output.
+        let wet = (shaped * level) >> 7;
         *sample = if FULL_WET {
             pcm(wet)
         } else {
-            pcm(x + mul_q7(wet - x, mix))
+            pcm(x + (((wet - x) * mix) >> 7))
         };
     }
 }
