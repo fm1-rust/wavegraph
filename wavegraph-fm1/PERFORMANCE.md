@@ -279,13 +279,13 @@ Both master channels share one dynamics detector and limiter gain.
 
 The FM-1 uses `Tb303::with_compact_ladder()` for the stock 0.75 stage drive.
 Its input and first-stage clippers share a static transfer curve. The other
-three integrators use a fitted curve over their normal range with direct
-evaluation outside it. All four filter states still advance twice per
-sample. Both the cutoff update rate and the pedal's 64-frame control ramp
-are unchanged. On a four-bar accented square phrase with cutoff sweeps at
-144 BPM, the stereo difference from the earlier square build measured
-−83.3 dB RMS relative to that build. This compares the isolated 303 and its
-returns including the tail. Drum stems and phaser spans have sample-for-sample
+three stages use the stock clipper's rational transfer function with the
+fixed drive folded into its coefficients. All four filter states advance
+twice per sample. The pedal ramps controls over 64 frames.
+An earlier comparison against the previous square-wave build measured a stereo
+difference of −83.3 dB RMS on four bars of accented cutoff sweeps at 144 BPM.
+It covered the isolated 303 and its returns including the tail.
+Drum stems and phaser spans have sample-for-sample
 tests against the original frame methods.
 
 On preset recall the renderer converts the edited bass knobs and initializes
@@ -384,8 +384,8 @@ Against the base, the paired backend lowered the Super Saw peak by 17 µs
 and the Hoover peak by 10 µs. Portable Hoover's peak rose by 78 µs while
 its median rose by 1 µs. The dual-909 paired sum reduced kernel instructions.
 Across the whole replay its median rose by 8 µs and its peak differed from
-the base by less than 1 µs. The Pump Panel preset clears both inserts on each
-303, so its replay never invoked a two-kick compressor key or any paired
+the base by less than 1 µs. The Pump Panel preset in that build cleared both
+inserts on each 303, so its replay never invoked a two-kick compressor key or any paired
 adds. The common fader/send path would also reach this workload.
 
 All three configurations produced identical stereo PCM across the 229,504
@@ -399,3 +399,22 @@ starts at physical `0x7d000` in both builds. Installation ends at `0xdf000`
 with 4,096 bytes of whole-sector flash space available. The installer
 simulation checked both package formats and the full application and asset
 payloads.
+
+## Pump Panel with two TR-909s on `982ce13e42`
+
+Two TB-303s and two TR-909s played the factory sequence at 122 BPM in the
+240 MHz FM-1 emulator. The replays selected Pump Panel on both bass channels,
+cycled all seven bass presets through the panel controls, and restarted the
+transport. Each row compares the same input schedule on both images.
+
+| Replay | Live recalls | Silent blocks, base → revised | Peak worker time, base → revised | Smallest revised ready margin |
+| --- | ---: | ---: | ---: | ---: |
+| 53 s | 129 | 32 → 0 | 2,809 → 2,547 µs | 57 µs |
+| 29.5 s, shifted transport | 51 | 16 → 0 | 2,770 → 2,488 µs | 100 µs |
+
+Both images recorded zero CPU0 refill overruns. The revised ladder still
+advances twice per sample and updates its cutoff coefficients every four
+frames. Across 345,600 frames of accented square-wave slides at 95% resonance,
+the RMS difference from the base 303 was 113 dB below the clean tap and 110 dB
+below the driven tap, measured before the new channel saturator. The linked
+application shrank from 419,876 to 419,072 bytes.

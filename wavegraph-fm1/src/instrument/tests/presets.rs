@@ -10,6 +10,35 @@ fn consume_presets(tracks: &mut [Track; CHANNELS], nav: Navigation) {
 }
 
 #[test]
+#[allow(clippy::arithmetic_side_effects)]
+fn pump_panel_recall_drives_the_centered_bass() -> Result<(), Error> {
+    with_instrument(44_118, |rack| {
+        let mut nav = Navigation::INITIAL;
+        let mut tracks = Track::rack(nav.assignments);
+        nav.turn_algorithm(2);
+        consume_presets(&mut tracks, nav);
+        assert!(matches!(tracks[0].inserts[0], Insert::Saturator(s) if s.enabled));
+        rack.transport.toggle();
+        let mut buses = [[I24::default(); 128]; BUS_COUNT];
+        let mut before = 0.0;
+        let mut after = 0.0;
+        for _ in 0..180 {
+            rack.render(tracks, &mut buses)?;
+            for (input, output) in buses[Channel::One.source_bus()]
+                .iter()
+                .zip(&buses[STRIP_BUS])
+            {
+                before += f64::from(input.inner()).powi(2);
+                after += f64::from(output.inner()).powi(2);
+            }
+        }
+        // Compare the same sequenced phrase immediately before and after the insert.
+        assert!(before > 0.0 && after > 4.0 * before);
+        Ok(())
+    })
+}
+
+#[test]
 fn latest_snapshot_recalls_each_channel_after_skipped_frames_and_focus_changes() {
     let mut nav = Navigation::INITIAL;
     let mut tracks = Track::rack(nav.assignments);

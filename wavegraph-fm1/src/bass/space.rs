@@ -37,7 +37,7 @@ impl Tone {
         self.low = 0.0;
     }
 
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    #[allow(clippy::cast_precision_loss)]
     // SAFETY: FM-1 startup copies the voice blend into executable SRAM.
     #[cfg_attr(
         target_os = "none",
@@ -46,19 +46,16 @@ impl Tone {
     )]
     pub(crate) fn mix(&mut self, driven: &mut [I24], clean: &mut [I24], drive: f32) {
         let blend = (drive * 1.5).min(1.0);
-        // The square-wave take used an extra 1.63 dB of trim on the voice and both sends.
-        let gain = 1.0 - (1.0 - 0.6302) * blend;
+        let bass = 7.5 * blend;
+        // Keep the echo and plate behind the centered, saturated voice.
+        let send_gain = 1.0 - (1.0 - 0.6302) * blend;
         for (direct, send) in driven.iter_mut().zip(clean) {
             self.low += self.coefficient * (send.inner() as f32 - self.low);
-            let pedal = direct.inner() as f32 * gain;
-            *direct = pcm((pedal - 7.5 * blend * gain * self.low) as i32);
-            *send = pcm(pedal as i32);
+            let pedal = direct.inner() as f32;
+            *direct = I24::from_pcm_f32(pedal - bass * self.low);
+            *send = I24::from_pcm_f32(pedal * send_gain);
         }
     }
-}
-
-fn pcm(sample: i32) -> I24 {
-    I24::new_unchecked(sample.clamp(-8_388_608, 8_388_607))
 }
 
 /// One Butterworth section. The low pass precedes decimation and the high pass

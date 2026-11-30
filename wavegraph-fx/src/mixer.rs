@@ -184,6 +184,39 @@ impl<const TRACKS: usize, const OUTPUTS: usize> ChannelMixer<TRACKS, OUTPUTS> {
         ) {
             let signals = inputs.each_ref().map(|signal| &signal[frames.clone()]);
             let mut buses = outputs.each_mut().map(|out| &mut out[frames.clone()]);
+            // A strip with its own stereo return can close both global sends.
+            // When each remaining send has at most one source, render it directly.
+            let mut single = [None; OUTPUTS];
+            let sparse = gains[1..].iter().zip(&mut single[1..]).all(|(row, route)| {
+                let mut tracks = row
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, g)| **g != 0 && gains[0][*i] != 0);
+                *route = tracks.next().map(|(i, &gain)| (i, gain));
+                tracks.next().is_none()
+            });
+            if sparse {
+                for (frame, out) in buses[0].iter_mut().enumerate() {
+                    let sum = signals
+                        .iter()
+                        .zip(&gains[0])
+                        .map(|(signal, gain)| (signal[frame].inner() * gain) >> 7)
+                        .sum::<i32>();
+                    *out = pcm(sum >> self.dry_shift);
+                }
+                for (bus, route) in buses[1..].iter_mut().zip(&single[1..]) {
+                    if let Some((i, send)) = *route {
+                        let level = gains[0][i];
+                        for (out, sample) in bus.iter_mut().zip(signals[i]) {
+                            let post = (sample.inner() * level) >> 7;
+                            *out = pcm((post * send) >> 7);
+                        }
+                    } else {
+                        bus.fill(I24::default());
+                    }
+                }
+                return;
+            }
             for frame in 0..frames.len() {
                 let post: [i32; TRACKS] = core::array::from_fn(|track| {
                     (signals[track][frame].inner() * gains[0][track]) >> 7
@@ -227,6 +260,44 @@ mod tests {
             frame,
             port: 0,
             message,
+        }
+    }
+
+    #[test]
+    #[allow(clippy::arithmetic_side_effects)]
+    fn sparse_and_dense_sends_match_the_general_mixer() {
+        let samples = [-8_388_608, 8_388_607, -131, 33, -1, 0, 127, 1001];
+        let inputs: [[I24; 8]; 4] = core::array::from_fn(|track| {
+            core::array::from_fn(|i| I24::new_unchecked(samples[(i + track) % samples.len()]))
+        });
+        let inputs = inputs.each_ref().map(|strip| &strip[..]);
+        let mut mixer = ChannelMixer::<4, 3>::new()
+            .with_boost()
+            .with_dry_headroom(3);
+        mixer.gains = [[255, 0, 101, 127], [112, 45, 0, 61], [63, 0, 93, 128]];
+        // Supplying only three of four outlets exercises the general per-frame path.
+        let mut reference = ChannelMixer::<4, 4>::new()
+            .with_boost()
+            .with_dry_headroom(3);
+        reference.gains[..3].copy_from_slice(&mixer.gains);
+        for reverb in 0..16 {
+            for delay in 0..16 {
+                mixer.gates[1..].copy_from_slice(&[reverb, delay]);
+                reference.gates[..3].copy_from_slice(&mixer.gates);
+                let mut actual = [[I24::new_unchecked(42); 8]; 3];
+                let mut expected = actual;
+                mixer.render(
+                    &inputs,
+                    &mut actual.each_mut().map(|out| &mut out[..]),
+                    1..7,
+                );
+                reference.render(
+                    &inputs,
+                    &mut expected.each_mut().map(|out| &mut out[..]),
+                    1..7,
+                );
+                assert_eq!(actual, expected, "reverb={reverb}, delay={delay}");
+            }
         }
     }
 

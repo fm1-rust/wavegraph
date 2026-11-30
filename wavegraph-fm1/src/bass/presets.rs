@@ -88,7 +88,8 @@ pub(crate) const PRESETS: [Preset; 7] = [
             ..Controls::INITIAL
         },
         waveform: 1,
-        inserts: [Insert::None; INSERT_SLOTS],
+        // Drive the centered bass into a hard knee. The stereo send taps the pedal earlier.
+        inserts: [saturation(120, 128, 88, 128), Insert::None],
     },
     Preset {
         name: "REBIRTH BITE",

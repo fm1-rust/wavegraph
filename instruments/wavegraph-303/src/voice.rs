@@ -116,15 +116,15 @@ fn stock_input(x: f32) -> f32 {
     x * (1.0 + z * (0.377_580_77 + 0.011_424_99 * z)) / (1.0 + z * (0.840_034_1 + 0.123_675_29 * z))
 }
 
-// On the bounded part of an integrator's output a seventh-degree odd fit
-// replaces a division. Use the original curve for excursions beyond that fit.
+// At 0.75 drive the original tanh approximation simplifies to this one
+// rational curve over the entire input range. The clip starts at |x| = 4.
 #[inline(always)]
 fn stock_stage(x: f32) -> f32 {
-    if x.abs() > 1.0 {
-        return fast_tanh(0.75 * x) * (1.0 / 0.75);
+    if x.abs() >= 4.0 {
+        return (4.0_f32 / 3.0).copysign(x);
     }
     let z = x * x;
-    x * (1.0 + z * (-0.166_506_17 + z * (0.030_318_24 - 0.004_172_8 * z)))
+    x * (48.0 + z) / (48.0 + 9.0 * z)
 }
 
 impl Voice {
@@ -413,8 +413,8 @@ impl Voice {
                 fixed_inc
             };
             self.envelopes.step(&envelopes);
-            // Cutoff, at 2x the sample rate; the four stages' coefficients
-            // are worked out every fourth sample (the envelope moves slowly).
+            // Refresh all four coefficients every fourth frame. The resonant
+            // feedback and all four integrators advance twice per frame.
             if self.until_cutoff == 0 {
                 self.until_cutoff = 3;
                 self.ladder
@@ -664,7 +664,8 @@ mod tests {
             let first = fast_tanh(0.75 * fast_tanh(x)) / 0.75;
             let single = fast_tanh(0.75 * x) / 0.75;
             assert!((stock_input(x) - first).abs() < 0.000_03);
-            assert!((stock_stage(x) - single).abs() < 0.000_011);
+            // The folded stage curve differs only by floating-point rounding.
+            assert!((stock_stage(x) - single).abs() < 0.000_000_5);
         }
         for drive in [0.0, 0.125, 0.74, 0.76, 2.0] {
             let mut a = Voice::new(44_118.0);

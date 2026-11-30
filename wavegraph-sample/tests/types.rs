@@ -93,3 +93,33 @@ fn i24_slice_borrows_the_original_words() {
     assert_eq!(words, &[-8_388_608, -1, 0, 8_388_607]);
     assert!(I24::as_i32_slice(&samples[..0]).is_empty());
 }
+
+#[test]
+fn floating_pcm_matches_truncation_and_clipping() {
+    use wavegraph_sample::types::i24::{I24, MAX, MIN};
+
+    for sample in [
+        f32::NEG_INFINITY,
+        f32::MIN,
+        -8_388_609.0,
+        -8_388_608.0,
+        -8_388_607.5,
+        -1.75,
+        -0.0,
+        f32::from_bits(1),
+        0.75,
+        1.75,
+        8_388_607.0,
+        8_388_607.5,
+        8_388_608.0,
+        f32::MAX,
+        f32::INFINITY,
+        f32::NAN,
+        -f32::NAN,
+    ] {
+        assert_eq!(
+            I24::from_pcm_f32(sample).inner(),
+            (sample as i32).clamp(MIN.inner(), MAX.inner())
+        );
+    }
+}

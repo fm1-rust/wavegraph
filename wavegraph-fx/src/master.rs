@@ -1,9 +1,6 @@
 //! Three-band EQ, feed-forward compression and sample-peak limiting on the dry/wet sum.
 
-use crate::{
-    eq::{Bands, GainRamp, band_gain},
-    pcm,
-};
+use crate::eq::{Bands, GainRamp, band_gain};
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::I24;
 
@@ -212,7 +209,7 @@ impl MasterBus {
     /// Add stereo returns to a wide, centered Q23 bus. The EQ filters mid and
     /// side independently. Both speakers share the louder peak's dynamics gain.
     #[must_use]
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    #[allow(clippy::cast_precision_loss)]
     // SAFETY: FM-1 startup copies this hot audio path into executable SRAM.
     #[cfg_attr(
         all(target_os = "none", feature = "fm1-ram-code"),
@@ -237,7 +234,7 @@ impl MasterBus {
                     .clamp(-self.ceiling, self.ceiling);
             }
         }
-        stereo.map(|sample| pcm(sample as i32))
+        stereo.map(I24::from_pcm_f32)
     }
 
     /// Process a mono span whose wide input sums are all zero. A settled bus
@@ -269,7 +266,6 @@ impl MasterBus {
     #[must_use]
     #[allow(
         clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
         reason = "Q23 samples are exact in f32; the widened mix is quantized on output"
     )]
     pub fn process_sample(&mut self, sum: i32) -> I24 {
@@ -278,7 +274,7 @@ impl MasterBus {
         let [lo, mid, hi, _] = self.gains.current;
         let eq = self.bands.tick(x, [lo, mid, hi]);
         let y = if self.dynamics { self.compress(eq) } else { eq };
-        pcm(y as i32)
+        I24::from_pcm_f32(y)
     }
 }
 

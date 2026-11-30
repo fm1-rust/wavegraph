@@ -210,7 +210,7 @@ keyed from **909 KICK**, at 75% depth below 180 Hz.
 | --- | --- | --- |
 | 1 · DEEP HOUSE | Track 1 voice: saw, 315 Hz cutoff, 82% resonance, 50% OD. | Saturator → Sidechain |
 | 2 · HARMONY | Track 2 voice: square, 707 Hz cutoff, shorter decay, 44% OD. | Saturator → Sidechain |
-| 3 · PUMP PANEL | Square, 500 Hz cutoff, 86% resonance, 450 ms decay, 67% OD. Centered bass, stereo echo and plate. | Both slots free |
+| 3 · PUMP PANEL | Square, 500 Hz cutoff, 86% resonance, 450 ms decay, 67% OD. Centered bass, stereo echo and plate. | Hard-knee saturator → Empty |
 | 4 · REBIRTH BITE | Saw, 397 Hz cutoff, 78% resonance, 400 ms decay, 28% OD. | Saturator → Sidechain |
 | 5 · RUBBER SQR | Square, 250 Hz cutoff, 48% resonance, 260 ms decay, 8% OD. | Gentle saturator → Sidechain |
 | 6 · ACID PLUCK | Square, 86% resonance, 140 ms decay, 0.75 ms attack, 17% OD. | Saturator → Phaser |
@@ -239,9 +239,9 @@ These are original starting points informed by [AudioRealism Bass Line 3][audio-
 for Reason and the ReBirth/modified-303 range in [Transisthor Bass & Rhythm][transisthor].
 They do not import those products' preset files. For **PUMP PANEL**, the reference
 is *Confusion (Pump Panel Reconstruction Mix)*: [Tim Taylor describes a 303
-through an unidentified guitar pedal][pump-panel]. This patch uses the pedal
-after the VCA, before channel saturation and sidechain compression. The knob
-values are an approximation, not recovered studio settings.
+through an unidentified guitar pedal][pump-panel]. This patch puts the pedal
+after the VCA and drives a second clipping stage in the first channel insert.
+The knob values are an approximation.
 
 Select **OD**, then turn **ALGORITHM** to set the amount from 0–100%. All 303
 presets use this post-VCA pedal. Fully left bypasses it after a short smoothing
@@ -278,7 +278,8 @@ The reinforced lows and each note attack stay centered. Both effects ring
 after key release. The echo follows tempo edits even with the transport stopped.
 Recall starts this strip's shared Echo and reverb sends at zero. Other
 presets retain the reverb send. The mixer can add either shared effect
-and both channel insert slots are available for live edits.
+and the second insert slot is free. In the first slot, lower the saturator's
+DRIVE to soften the accents or LEVEL to sit the bass farther back in the mix.
 Muting the strip in GLO stops it feeding the echo and plate. Existing tails ring out.
 
 Try Pump Panel with accented, sliding notes and sweep cutoff with knob 1.
