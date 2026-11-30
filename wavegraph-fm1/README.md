@@ -552,11 +552,30 @@ to the same live view.
 On the instrument screen, choose a channel with **PRESETS**. Hold **EDIT**,
 turn **PRESETS** to **SAMPLER**, then tap **EDIT** to play. A new strip starts on **AMEN BRK**.
 Turn **ALGORITHM** one click for **MIN7 STAB**, then **RAVE RISE**, **AIRHORN**,
-**LASER ZAP**, **RAVE STAB** and the shared **CLIPBOARD**. Each strip plays four independent,
+**LASER ZAP**, **RAVE STAB**, **OH HO**, **OOH** and the shared **CLIPBOARD**.
+Each strip plays four independent,
 velocity-sensitive sampler voices from the panel, MIDI or sequencer. The
 LCD shows the original-speed **ROOT** key. The break and effects use C4
 (MIDI 60), MIN7 STAB uses D4 (62), and RAVE STAB uses G2 (43). An octave up
 doubles the pitch and halves the duration.
+
+**OH HO** is a complete 1.263-second vocal cue from Producer Space's CC0
+Soulful House Vocals collection. SHOT mode lets a short key press play both
+syllables and their natural pitch movement, with an open filter and the
+recorded dynamics intact. Its first settled vowel is tuned to B-flat4
+(MIDI 70), shown as ROOT. Try F4, G4 and A4 for a lower register against the
+factory D-minor mix; lower notes also lengthen the phrase. Use sequencer
+triggers for rhythmic repeats, or choose GATE on the EDIT page to cut the
+phrase with key release. LOOP repeats the complete phrase while held.
+
+**OOH** is a 0.508-second sustained vowel texture from the same CC0 pack,
+with a calibrated root of C-sharp5 (73). It starts in LOOP mode, with a
+circular crossfade printed into the recording, a 3 ms amplitude attack,
+full sustain, 100 ms release and an open filter. Hold a key for a continuous
+vowel or shorten the release on the ENV page for tighter cuts. No extra
+crossfade processing runs on the FM-1. Both vocal roots are measured from
+the recordings; the pack filenames describe musical keys rather than
+individual sung notes.
 
 **MIN7 STAB** prints FM electric-piano tines, detuned reeds, a lower D and two
 short echoes into one sample. Play D4 for D–F–A–C. Hold D4 and add A4 to
@@ -599,17 +618,20 @@ page **SELECT** transposes live keys and **SEL** switches the scope tap.
 To replace the 808 with the break, assign **SAMPLER** to its strip and press
 **PLAY** with pattern **01**. It triggers C4 at full velocity every four
 bars. The break follows tempo changes in place by varying playback speed
-and pitch together. The other five recordings keep their keyboard tuning
+and pitch together. The other seven recordings keep their keyboard tuning
 when the transport changes. Amen starts as a full-length one-shot with unity
 amplitude, a bypassed filter and the original relative levels of the drum
 hits. The filter and envelopes remain available if you want to reshape it.
 
-All six CC0 sounds stream from upper flash. The default bank plays the four-bar
+All eight CC0 sounds stream from upper flash. The default bank plays the four-bar
 Amen remake at 12,505 Hz, with eight chops cut for that recording. The house
 minor seventh uses 8 kHz, the rave stab 7,353 Hz and the laser zap 14,706 Hz.
 Those three hits use 10-, 8- and 12-bit quantization respectively before IMA
 ADPCM encoding. The airhorn uses lossless PCM1 at 22,059 Hz and the rising
-siren uses its original 14,700 Hz IMA recording. [Sample credits](samples/rave/NOTICE.txt)
+siren uses its original 14,700 Hz IMA recording. The two vocal loops share that
+64-byte IMA decoder and occupy 7,616 bytes together. Their nominal 22,050 Hz
+masters use slightly adjusted playback clocks for concert-pitch tuning.
+[Sample credits and vocal preparation](samples/rave/NOTICE.txt)
 
 ### Chop the Amen into SEQ REC
 

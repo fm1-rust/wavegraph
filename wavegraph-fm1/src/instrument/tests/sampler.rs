@@ -1,10 +1,86 @@
 use super::*;
 use crate::panel::PageButton;
-use wavegraph_sampler::{Playback, PlaybackMode, Timbre};
+use wavegraph_sampler::{PitchedMessage as Msg, PitchedSampler, Playback, PlaybackMode, Timbre};
 
 fn first_frames(pcm: &[u8]) -> [i32; 128] {
     let frames = pcm.as_chunks::<2>().0;
     core::array::from_fn(|i| i32::from(i16::from_le_bytes(frames[i])) << 8)
+}
+
+fn render_vocal(player: &mut PitchedSampler<'_>, samples: &mut [i16], messages: &[Msg]) {
+    let events: Vec<_, 3> = messages
+        .iter()
+        .copied()
+        .map(|message| Event {
+            frame: 0,
+            port: 0,
+            message,
+        })
+        .collect();
+    player.process(&mut ProcessContext {
+        frames: samples.len(),
+        inputs: &[],
+        outputs: &mut [samples],
+        events: &events,
+        emit: &mut Err,
+    });
+}
+
+#[test]
+fn factory_oh_ho_finishes_both_syllables_after_a_short_strike_and_does_not_wrap() {
+    let bank = [crate::assets::RAVE_BANK[6]];
+    let program = crate::sampler::Program::BANK[6];
+    let strike = [
+        Msg::Playback(program.playback),
+        Msg::Timbre(program.timbre),
+        Msg::NoteOn(note(70, 127)),
+    ];
+    let mut held = PitchedSampler::new(&bank, 21_393).expect("factory vocal clock");
+    let mut tapped = PitchedSampler::new(&bank, 21_393).expect("factory vocal clock");
+    let mut full = vec![0; 27_011 + 128];
+    let mut released = full.clone();
+    render_vocal(&mut held, &mut full, &strike);
+    render_vocal(&mut tapped, &mut released[..128], &strike);
+    render_vocal(&mut tapped, &mut released[128..], &[Msg::NoteOff(70)]);
+    assert_eq!(released, full, "key-up must preserve the complete phrase");
+    assert!(
+        full[20_000..26_000]
+            .iter()
+            .any(|&s| s.unsigned_abs() > 1000)
+    );
+    assert!(full[27_011..].iter().all(|&s| s == 0));
+
+    let mut retriggered = [0; 128];
+    render_vocal(&mut tapped, &mut retriggered, &[Msg::NoteOn(note(70, 127))]);
+    assert_eq!(retriggered, full[..128]);
+}
+
+#[test]
+fn factory_ooh_repeats_the_complete_grain_and_fades_after_key_up() {
+    let (hz, frames, root) = (21_859, 11_096, 73);
+    let bank = [crate::assets::RAVE_BANK[7]];
+    let program = crate::sampler::Program::BANK[7];
+    let mut player = PitchedSampler::new(&bank, hz).expect("factory vocal clock");
+    let mut held = vec![0; 3 * frames];
+    render_vocal(
+        &mut player,
+        &mut held,
+        &[
+            Msg::Playback(program.playback),
+            Msg::Timbre(program.timbre),
+            Msg::NoteOn(note(root, 127)),
+        ],
+    );
+    // Each complete loop repeats exactly after the attack. Encoder padding
+    // would shift the wrap, while a one-shot would leave these cycles silent.
+    assert_eq!(held[frames..2 * frames], held[2 * frames..]);
+    for block in held[frames..].chunks(128) {
+        assert!(block.iter().any(|&sample| sample.unsigned_abs() > 1000));
+    }
+    let mut tail = vec![0; usize::try_from(hz / 4).expect("short release")];
+    render_vocal(&mut player, &mut tail, &[Msg::NoteOff(root)]);
+    assert!(tail[..128].iter().any(|&sample| sample != 0));
+    assert!(tail[tail.len() / 2..].iter().all(|&sample| sample == 0));
 }
 
 #[test]
@@ -316,6 +392,8 @@ fn panel_and_midi_play_the_same_clip_an_octave_apart_on_independent_strips() -> 
         }
         let track = &mut keys.tracks[0];
         for (turn, name) in [
+            (1, b"OH HO    "),
+            (1, b"OOH      "),
             (1, b"CLIPBOARD"),
             (1, b"AMEN BRK "),
             (1, b"MIN7 STAB"),
