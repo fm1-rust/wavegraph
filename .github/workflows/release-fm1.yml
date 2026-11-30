@@ -34,7 +34,7 @@ jobs:
 
   firmware:
     needs: verify
-    uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@b1f31ca2f98673f7ea5407b24f9a913bb0038822 # fm1 package --storage-seed
+    uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@af6acb43238f4d0ce2d2f271e8ed07602c440db7 # fm1-cli/v0.2.1
     with:
       script: wavegraph-fm1/build.sh
       artifact-name: wavegraph-fm1
