@@ -31,6 +31,8 @@ caller-owned buffers. Each instrument is a separate crate. The
 | [`wavegraph-supersaw`](instruments/wavegraph-supersaw/) | JP-inspired seven-saw unison with detune and mix | Unpublished | [Instrument guide](instruments/wavegraph-supersaw/README.md) | [![Build status][supersaw-build]][supersaw-ci] |
 | [`wavegraph-wavetable`](instruments/wavegraph-wavetable/) | Four-voice wavetable scanning with resonant and vocal banks | Unpublished | [Instrument guide](instruments/wavegraph-wavetable/README.md) | [![Build status][wavetable-build]][wavetable-ci] |
 
+[![Project Chat][chat-image]][chat-link]
+
 The DSP libraries and the FM-1 audio backend support Rust 1.88 and build without `std` or a heap allocator.
 To browse their API documentation locally, run `cargo doc --workspace --no-deps --open`.
 
@@ -79,3 +81,6 @@ cargo +stable test -p wavegraph-dsp --test patch --locked
 [audio-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-audio.yml
 [hoover-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-hoover.yml/badge.svg?branch=main&event=push
 [hoover-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-hoover.yml
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

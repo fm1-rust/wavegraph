@@ -1,5 +1,7 @@
 # wavegraph-monosynth
 
+[![Project Chat][chat-image]][chat-link]
+
 A monophonic synthesizer for WaveGraph. It has one message inlet for notes,
 velocity, waveform, filter cutoff and VCA envelope, and one mono signal outlet. Sine, triangle,
 sawtooth and square share a continuous 32-bit phase accumulator. Events take
@@ -62,3 +64,6 @@ license) under both licenses above, without additional terms or conditions.
 [SH-101]: https://support.roland.com/hc/en-us/articles/201921519-SH-101-Technical-Specifications
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-MIT
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

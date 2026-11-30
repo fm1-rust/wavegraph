@@ -1,5 +1,7 @@
 # wavegraph-arp
 
+[![Project Chat][chat-image]][chat-link]
+
 A sample-clocked MIDI arpeggiator with one WaveGraph message inlet and one message
 outlet. Route a MIDI channel to its own `Arpeggiator`, then connect the outlet
 to a synth or MIDI output on that channel. The patch supplies the channel
@@ -43,3 +45,6 @@ if packet[0] & 0x0f == channel {
     });
 }
 ```
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

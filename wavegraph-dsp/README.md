@@ -1,6 +1,7 @@
 # wavegraph-dsp
 
 [![Build status][ci-badge]][ci]
+[![Project Chat][chat-image]][chat-link]
 
 `wavegraph-dsp` runs compiled audio patches on caller-owned buffers without a heap.
 It re-exports `Event`, `Op`, `Port`, `Process`, and `ProcessContext` from
@@ -103,6 +104,8 @@ license) under both licenses above, without additional terms or conditions.
 
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd
 [core]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-core
 [bytecode]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-core/src/bytecode.rs
 [fm1]: https://github.com/fm1-rust/fm1-rust/blob/main/fm1/src/audio.rs

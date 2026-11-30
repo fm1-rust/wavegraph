@@ -1,5 +1,7 @@
 # wavegraph-fm1-core
 
+[![Project Chat][chat-image]][chat-link]
+
 Run a WaveGraph patch on CPU1 of the M-VAVE FM-1. CPU0 owns RTICX, the DAC,
 and application tasks. Each render covers 128 stereo frames at about 44.1 kHz.
 The runtime transfers one application-owned block between cores without allocation.
@@ -100,3 +102,6 @@ interrupt exclusions documented by `StoragePort::open`.
 WaveGraph's application linker script sets the bank geometry before including
 the BSP script. Every FM-1 build uses the same reservation and audio pause for
 SEQ saves.
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

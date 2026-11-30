@@ -1,5 +1,7 @@
 # wavegraph-fx
 
+[![Project Chat][chat-image]][chat-link]
+
 Fixed-storage, `no_std` effects for signed Q23 audio. The FM-1 uses a
 `ChannelMixer<4, 3>` to apply each track fader once and produce the dry sum,
 reverb send and delay send on successive outlets. Each effect has a
@@ -74,3 +76,6 @@ effect input while the return continues to ring.
 ## License
 
 Dual-licensed under [Apache-2.0](LICENSE-APACHE) OR [MIT](LICENSE-MIT).
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

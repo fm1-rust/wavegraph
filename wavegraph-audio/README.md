@@ -1,5 +1,7 @@
 # wavegraph-audio
 
+[![Project Chat][chat-image]][chat-link]
+
 Route a WaveGraph master to an audio device, or read a selected input into a graph.
 The portable interface uses the FM-1's native render size, 128 stereo frames of
 signed Q23 PCM in i32 accumulators. A graph can keep its mono buses and processor
@@ -103,3 +105,6 @@ inside SDL, so service them outside a hard-real-time audio callback.
 - [SDL logical devices, default-device migration and mixing](https://wiki.libsdl.org/SDL3/SDL_OpenAudioDevice)
 - [SDL stream copy contract](https://wiki.libsdl.org/SDL3/SDL_PutAudioStreamData)
 - [SDL CoreAudio driver](https://github.com/libsdl-org/SDL/blob/release-3.4.20/src/audio/coreaudio/SDL_coreaudio.m)
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

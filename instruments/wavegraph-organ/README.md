@@ -1,5 +1,7 @@
 # wavegraph-organ
 
+[![Project Chat][chat-image]][chat-link]
+
 A four-voice, heapless, `no_std` house organ for WaveGraph, **inspired by** the
 Korg M1's Organ 2 factory preset (#17). This is an **original approximation**:
 the M1 used PCM multisounds and proprietary program/effects data. No Korg
@@ -104,3 +106,6 @@ terms or conditions.
 
 [m1-manual]: https://cdn.korg.com/us/support/download/files/e223761dc7dee38a7c3c76983ddf2ea1.pdf
 [m1-preload]: https://www.korg.com/us/support/download/software/1/139/3374/
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

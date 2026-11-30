@@ -1,5 +1,7 @@
 # wavegraph-303
 
+[![Project Chat][chat-image]][chat-link]
+
 A heapless, `no_std` WaveGraph instrument based on the CHOMPI x0x bass voice.
 `Tb303` has one message inlet and one mono signal outlet. Notes carry accent
 and slide independently. A slide from an open gate preserves the envelopes,
@@ -176,3 +178,6 @@ The intermediate `model.rs` had SHA-256
 `841fcdbabfed5412ce10341f9eae00402e2c68036f65c56bb914c87f6cc4e211` with
 Clang 23.1.6 on x86-64 Linux. The original MIT notice is in
 [LICENSE](https://github.com/fm1-rust/wavegraph/blob/f23c3eeec5559ee31fd46d13b9afd58bf4d5cf4c/wavegraph-303/LICENSE).
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

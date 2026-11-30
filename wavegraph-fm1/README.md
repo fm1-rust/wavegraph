@@ -1,5 +1,7 @@
 # WaveGraph for the FM-1
 
+[![Project Chat][chat-image]][chat-link]
+
 WaveGraph gives the M-VAVE FM-1 four assignable mixer channels. It opens on
 the first [TB-303](../instruments/wavegraph-303/). Press PLAY to start this
 four-bar acid-house arrangement at 122 BPM. Hold **HOME** for a guide to the
@@ -1544,3 +1546,6 @@ or the [MIT License](LICENSE-MIT).
 [od2]: https://articles.boss.info/boss-px-1-plugout-fx-dm-2-dc-2-and-od-2-model-passes/
 
 [stock-seq]: https://fuleo.github.io/fm1-guide/sequencer.html
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

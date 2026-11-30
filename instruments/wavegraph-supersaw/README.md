@@ -1,5 +1,7 @@
 # wavegraph-supersaw
 
+[![Project Chat][chat-image]][chat-link]
+
 A four-note polyphonic instrument inspired by the Roland JP-8000/8080 Super Saw. One note drives a
 center saw and six detuned saws through a pitch-tracking high-pass and a
 resonant two-pole low-pass. Each note has independent filters and envelopes. The instrument
@@ -85,3 +87,6 @@ license) under both licenses above, without additional terms or conditions.
 [control measurements]: https://atosynth.blogspot.com/2026/02/jp80x0-midi-to-coefficient-mapping.html
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-MIT
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

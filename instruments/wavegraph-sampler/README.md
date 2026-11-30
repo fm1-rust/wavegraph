@@ -1,5 +1,7 @@
 # wavegraph-sampler
 
+[![Project Chat][chat-image]][chat-link]
+
 A one-shot PCM player with one message inlet and one mono signal outlet.
 Each `Sampler` borrows a clip and has its own playback position. A drum kit
 can give each voice a separate output and use `Stop` to choke an open hat.
@@ -124,3 +126,6 @@ or the [MIT License][mit].
 [hat]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/samples/closed-hat.s16le
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-sampler/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-sampler/LICENSE-MIT
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd

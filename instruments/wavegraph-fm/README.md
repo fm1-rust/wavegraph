@@ -1,5 +1,7 @@
 # wavegraph-fm
 
+[![Project Chat][chat-image]][chat-link]
+
 A four-voice, two-operator FM instrument for WaveGraph. A sine modulator shifts
 the carrier's phase. The **ratio** sets the spacing of the sidebands and the
 **index** sets their strength. Harder strikes increase both volume and index.
@@ -39,3 +41,6 @@ assert!(audio.iter().any(|&sample| sample != 0.0));
 The processor borrows one tuning table, allocates no heap memory and accepts
 frame-timed messages on inlet zero. Its mono output supports both `f32` and
 `I24`. Poly, Chord and Unison use WaveGraph's four-voice keyboard modes.
+
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/df6wwm5Kfd
