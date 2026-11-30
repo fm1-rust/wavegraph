@@ -942,7 +942,7 @@ The graph skips the oscillator and filter work of silent keyboard parts.
 Held notes, VCA release tails and both shared effects keep running when you
 change presets. The 303 still discharges its accent capacitor while silent.
 
-[cli]: https://github.com/fm1-rust/fm1-rust/tree/main/fm1-cli
+[cli]: https://crates.io/crates/fm1-cli
 
 ### USB MIDI errata
 
@@ -951,7 +951,7 @@ The black FM-1 used for the board tests played a note from Live, answered
 The ID probe reported WL82 chip ID `0x00006f01` and loader tag `fm1`.
 WaveGraph targets the FM-1 and selects the composite MIDI and audio driver by the full chip
 ID. Other revisions and emulators reporting zero use the BSP's checked
-startup. In `fm1` 0.2.1 that leaves USB detached and the instrument playable.
+startup. In `fm1` 0.2.2 that leaves USB detached and the instrument playable.
 The application keeps these assumptions in [USB startup](src/usb_midi.rs).
 The MIDI router, mixer and synths consume safe packet values.
 Audio capture additionally assumes EP4 IN reads only its permanent 192-byte
@@ -992,7 +992,7 @@ and SSYNC while CPU0 reuses it, or DMA still accessing memory reassigned by
 a warm reset. No such execution has been demonstrated. The driver accepts
 arbitrary initialized packet bytes, including CRC collisions, as input.
 
-[usb-dma]: https://docs.rs/fm1/0.2.1/fm1/usb_midi/struct.UsbPort.html#method.into_midi_with_audio_capture
+[usb-dma]: https://docs.rs/fm1/0.2.2/fm1/usb_midi/struct.UsbPort.html#method.into_midi_with_audio_capture
 [usb-captures]: https://github.com/fm1-rust/fm1-rust/blob/27703c9184488987e3f4119b176394593861054d/docs/usb-dma/copied-midi.md
 
 ## Four-track mixer and effects
@@ -1449,8 +1449,7 @@ emulators accepting an application image. For a local build, install the host
 packager with your standard Rust toolchain before setting `RUSTC`.
 
 ```sh
-cargo install --locked --no-default-features --git https://github.com/fm1-rust/fm1-rust \
-    --rev b1f31ca2f98673f7ea5407b24f9a913bb0038822 fm1-cli
+cargo install --locked --no-default-features --version 0.2.1 fm1-cli
 ```
 
 Set `RUSTC` to the `bin/rustc` from [pi32v2-rust 1.100.0-1], which supports
@@ -1466,10 +1465,9 @@ The build runs `fm1 package --storage-seed WGSE:.wavegraph_factory` on the
 linked ELF. Both files are written to `target/pi32v2-none/firmware/` and
 contain the complete factory SEQ bank in writable storage. The packager
 reports the app and asset sizes, the bank's physical range and the free space
-between the assets and the bank. The workspace pins `fm1` to the merge of
-[fm1-rust#135](https://github.com/fm1-rust/fm1-rust/pull/135). `Cargo.lock`
-selects `fm1-audio` and `fm1-rticx` 0.2.1, and `fm1-assets`, `fm1-controls`
-and `fm1-graphics` 0.2.0.
+between the assets and the bank. The workspace uses `fm1` 0.2.2 from crates.io
+for multi-sector storage. `Cargo.lock` selects `fm1-audio` and `fm1-rticx`
+0.2.1, and `fm1-assets`, `fm1-controls` and `fm1-graphics` 0.2.0.
 CI and release builds run the same build script with the compiler, linker
 and host packager supplied by the pinned BSP workflow.
 
@@ -1570,7 +1568,7 @@ or the [MIT License](LICENSE-MIT).
 [flasher-install]: https://github.com/jvitkauskas/m-flasher/blob/8fbece7348d758ac284325eed455781675ac95ff/src/ops.rs#L360-L405
 [flash-layout]: https://sbegueria.github.io/fm1-dev-wiki/Flash-Storage.html
 [fm1-emu]: https://github.com/joakimeriksson/fm1-emu
-[FM-1 toolchain setup]: https://github.com/fm1-rust/fm1-rust/blob/b1f31ca2f98673f7ea5407b24f9a913bb0038822/fm1/README.md#build-and-flash
+[FM-1 toolchain setup]: https://github.com/fm1-rust/fm1-rust/blob/fm1/v0.2.2/fm1/README.md#build-and-flash
 
 [accent-sweep]: https://www.firstpr.com.au/rwi/dfish/303-unique.html
 [audio-realism]: https://www.audiorealism.se/uploads/4/5/5/4/45545237/abl3-operation-manual.pdf

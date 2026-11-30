@@ -19,6 +19,7 @@ rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
 
 [workspace.dependencies]
+fm1 = "0.2.2"
 fm1-assets = { version = "0.2.0", default-features = false }
 fm1-graphics = { version = "0.2.0", features = ["embedded-graphics"] }
 fm1-rticx = "0.2.1"
@@ -30,10 +31,6 @@ wavegraph-lfo = { version = "0.0.0", path = "wavegraph-lfo" }
 wavegraph-core = { version = "0.0.0", path = "wavegraph-core" }
 wavegraph-fx = { version = "0.0.0", path = "wavegraph-fx" }
 wavegraph-sample = { version = "0.2.0-pre", path = "wavegraph-sample", default-features = false }
-
-[patch.crates-io]
-# Multi-sector flash records from fm1-rust#135, pending a crates.io release.
-fm1 = { git = "https://github.com/fm1-rust/fm1-rust", rev = "27b576dda25e4964a1dd74a2a7e32ba3461e1984" }
 
 [workspace.lints.clippy]
 arithmetic_side_effects = "warn"
