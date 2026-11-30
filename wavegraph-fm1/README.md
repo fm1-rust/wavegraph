@@ -214,7 +214,7 @@ keyed from **909 KICK**, at 75% depth below 180 Hz.
 | 4 · REBIRTH BITE | Saw, 397 Hz cutoff, 78% resonance, 400 ms decay, 28% OD. | Saturator → Sidechain |
 | 5 · RUBBER SQR | Square, 250 Hz cutoff, 48% resonance, 260 ms decay, 8% OD. | Gentle saturator → Sidechain |
 | 6 · ACID PLUCK | Square, 86% resonance, 140 ms decay, 0.75 ms attack, 17% OD. | Saturator → Phaser |
-| 7 · DEVIL DRIVE | Saw, 76% resonance, 420 ms decay, 78% OD. | Soft saturator → Sidechain |
+| 7 · DEVIL DRIVE | Saw, Muffler 2, 76% resonance, 420 ms decay, 78% OD. | Hard-knee saturator → Sidechain |
 
 Recall replaces the eight voice knob values, waveform, Muffler setting, both insert types,
 settings and bypass states, and the channel's Echo send, Echo grid and Slicer.
@@ -227,7 +227,8 @@ Deep House and Harmony keep their factory Echo sends (104/128 and 112/128).
 ReBirth Bite and Rubber Sqr use lighter
 continuous Echo sends. Acid Pluck echoes only the first sixteenth of each
 beat at 100/128 send. Devil Drive uses downbeat echoes and a 56/128-depth
-Slicer, with two short cuts in each 16-cell cycle. The Slicer follows the
+Slicer, with two short cuts in each 16-cell cycle. Its pedal drives a fully wet
+8× hard-knee saturator at unity output. The 909 kick ducks the low end. The Slicer follows the
 existing BEATS division (3/4 by default); turn it to 4 for a one-bar gate,
 noting that this changes the shared Echo and Flanger timing as well.
 To change these grids, press FX from the instrument and select Echo or Slicer. Echo masks apply during transport
@@ -256,7 +257,8 @@ The ivory slider shows the setting on this channel. Try an accented square
 phrase with OD down first. Position 1 rounds the loudest peaks. Position 2
 catches more of the note and adds a firmer buzz. Both carry the bass around
 the clipper. Raise OD to drive the pedal with that sound. On Pump Panel the
-centered bass tap also hears the Muffler. Every factory preset recalls it off.
+centered bass tap also hears the Muffler. Devil Drive recalls position 2.
+The other six factory presets recall OFF.
 
 The voicing is informed by the TB-03's first overdrive type, which Roland identifies
 as a high-gain BOSS OD-2 sound. BOSS describes [OD-2 Turbo][od2] as two gain stages

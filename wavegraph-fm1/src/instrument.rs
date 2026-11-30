@@ -1520,6 +1520,12 @@ impl Process<Message, I24> for Master<'_> {
         clippy::cast_sign_loss,
         reason = "Dry, two returns and the cue sum to at most eleven Q23 rails"
     )]
+    // SAFETY: FM-1 startup copies the stereo return mixer into executable SRAM.
+    #[cfg_attr(
+        target_os = "none",
+        unsafe(link_section = ".data.wavegraph_audio"),
+        inline(never)
+    )]
     fn process(&mut self, cx: &mut ProcessContext<'_, '_, Message, I24>) {
         // The firmware publishes all rack edits and the splash cue at frame zero.
         let mut cue = Cue::EMPTY;
@@ -2094,6 +2100,7 @@ impl Instrument<'_> {
         self.render_with_midi(&tracks, true, buses, |_, _| ())
     }
 
+    #[cfg(test)]
     pub(super) fn render_with_midi<'b, const N: usize>(
         &mut self,
         tracks: &[Track; CHANNELS],
@@ -2101,18 +2108,33 @@ impl Instrument<'_> {
         buses: &'b mut [[I24; N]; BUS_COUNT],
         wire: impl FnMut(Channel, Event<MidiMessage>),
     ) -> Result<&'b [I24; N], Error> {
-        self.render_controlled::<N, true>(tracks, settings_changed, buses, wire)
+        let changes = settings_changed.then(|| self.changed_tracks(tracks));
+        self.render_controlled::<N, true>(tracks, changes, buses, wire)
+    }
+
+    #[cfg(test)]
+    fn changed_tracks(&self, tracks: &[Track; CHANNELS]) -> u8 {
+        let mut mask = 0;
+        for (i, track) in tracks.iter().enumerate() {
+            if self.previous.as_ref().is_none_or(|last| last[i] != *track) {
+                mask |= 1 << i;
+            }
+        }
+        mask
     }
 
     // The uncached instantiation exists only in regression tests, where complete
     // PCM and MIDI traces are compared with the original per-block conversion.
-    fn render_controlled<'b, const N: usize, const CACHE_CONTROLS: bool>(
+    pub(super) fn render_controlled<'b, const N: usize, const CACHE_CONTROLS: bool>(
         &mut self,
         tracks: &[Track; CHANNELS],
-        settings_changed: bool,
+        changes: Option<u8>,
         buses: &'b mut [[I24; N]; BUS_COUNT],
         mut wire: impl FnMut(Channel, Event<MidiMessage>),
     ) -> Result<&'b [I24; N], Error> {
+        // Some(0) is a panel-only revision. The first job configures every strip.
+        let settings_changed = changes.is_some();
+        let changed_mask = changes.unwrap_or(0);
         let downbeat = self.transport.playing() && self.player.transport_changed(self.transport);
         // Per strip: assignment, slots, slicer and filter. Also flanger, filter clock, stereo faders and scope.
         let mut inserts = Vec::<_, { 4 * CHANNELS + 4 }>::new();
@@ -2192,7 +2214,7 @@ impl Instrument<'_> {
             let track = &tracks[i];
             let part = track.assignment.part;
             let previous = self.previous.as_ref().map(|tracks| &tracks[i]);
-            let changed = previous.is_none() || (settings_changed && previous != Some(track));
+            let changed = previous.is_none() || changed_mask & (1 << i) != 0;
             changed_tracks[i] = changed;
             let old = previous.filter(|old| old.assignment == track.assignment);
             if old.is_none() {

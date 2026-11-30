@@ -163,9 +163,29 @@ impl Saturator {
         pcm(x + mul_q7(wet - x, mix))
     }
 
+    #[inline]
+    #[allow(clippy::arithmetic_side_effects)]
+    fn ramp_sample(&mut self, sample: I24, mix: i32, shape: i32, drive: i32, level: i32) -> I24 {
+        let mix = blend(&mut self.blend, mix);
+        let shape = blend(&mut self.shape, shape);
+        if mix == 0 {
+            return sample;
+        }
+        let x = sample.inner();
+        let driven = x * (drive >> 7) + ((x * (drive & 127)) >> 7);
+        let wet = (saturator_curve::<2>(driven, shape) * level) >> 7;
+        pcm(x + (((wet - x) * mix) >> 7))
+    }
+
     /// Process a span in place, with the same samples and control-ramp timing
     /// as repeated calls to [`Self::tick`]. Steady spans select one clipping
     /// curve and prepare their gains once, outside the sample loop.
+    // SAFETY: the FM-1 linker and startup place the insert kernels in executable SRAM.
+    #[cfg_attr(
+        all(target_os = "none", feature = "fm1-ram-code"),
+        allow(unsafe_code),
+        unsafe(link_section = ".data.wavegraph_audio")
+    )]
     #[inline(never)]
     #[allow(
         clippy::arithmetic_side_effects,
@@ -180,6 +200,8 @@ impl Saturator {
             0
         };
         let shape = i32::from(c.shape.min(128));
+        let drive = 128 + 7 * i32::from(c.drive.min(128));
+        let level = i32::from(c.level.min(128));
         let ramp = self
             .blend
             .abs_diff(mix)
@@ -188,13 +210,11 @@ impl Saturator {
         let ramp = (ramp as usize).min(samples.len());
         let (changing, steady) = samples.split_at_mut(ramp);
         for sample in changing {
-            *sample = self.tick(*sample);
+            *sample = self.ramp_sample(*sample, mix, shape, drive, level);
         }
         if steady.is_empty() || mix == 0 {
             return;
         }
-        let drive = 128 + 7 * i32::from(c.drive.min(128));
-        let level = i32::from(c.level.min(128));
         // The constant parameters remove unused clipping and blend arithmetic
         // from each kernel, including its inner loop's branches.
         match (shape, mix) {
@@ -209,7 +229,32 @@ impl Saturator {
 }
 
 // CURVE selects soft (0), hard (1), or their existing interpolation (2).
+#[inline]
+#[allow(clippy::arithmetic_side_effects, clippy::cast_possible_truncation)]
+fn saturator_curve<const CURVE: u8>(driven: i32, shape: i32) -> i32 {
+    if CURVE == 1 {
+        // The hard knee reaches the rails before the input clip does.
+        return clamp_pcm(3 * driven / 2);
+    }
+    let driven = clamp_pcm(driven);
+    let square = ((i64::from(driven) * i64::from(driven)) >> 23) as i32;
+    let cube = ((i64::from(square) * i64::from(driven)) >> 23) as i32;
+    let soft = (3 * driven - cube) / 2;
+    if CURVE == 0 {
+        soft
+    } else {
+        let hard = clamp_pcm(3 * driven / 2);
+        soft + (((hard - soft) * shape) >> 7)
+    }
+}
+
 // Keep the small steady kernels separate from the insert rack's dispatch code.
+// SAFETY: the FM-1 linker and startup place the insert kernels in executable SRAM.
+#[cfg_attr(
+    all(target_os = "none", feature = "fm1-ram-code"),
+    allow(unsafe_code),
+    unsafe(link_section = ".data.wavegraph_audio")
+)]
 #[inline(never)]
 #[allow(
     clippy::arithmetic_side_effects,
@@ -229,21 +274,7 @@ fn saturator_span<const CURVE: u8, const FULL_WET: bool>(
         let x = sample.inner();
         // Split the constant drive once. Q23 times the fractional part fits i32.
         let driven = x * whole + ((x * fraction) >> 7);
-        let shaped = if CURVE == 1 {
-            // The hard knee reaches the rails before the input clip does.
-            clamp_pcm(3 * driven / 2)
-        } else {
-            let driven = clamp_pcm(driven);
-            let square = ((i64::from(driven) * i64::from(driven)) >> 23) as i32;
-            let cube = ((i64::from(square) * i64::from(driven)) >> 23) as i32;
-            let soft = (3 * driven - cube) / 2;
-            if CURVE == 0 {
-                soft
-            } else {
-                let hard = clamp_pcm(3 * driven / 2);
-                soft + (((hard - soft) * shape) >> 7)
-            }
-        };
+        let shaped = saturator_curve::<CURVE>(driven, shape);
         // The clipped and dry signals have the same sign, so their difference
         // also fits i32 at unity Q7. Round the softened positive rail at the output.
         let wet = (shaped * level) >> 7;
