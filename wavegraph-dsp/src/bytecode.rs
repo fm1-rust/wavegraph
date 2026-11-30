@@ -276,6 +276,10 @@ impl<'run, M, S, const PORTS: usize, P: Process<M, S> + ?Sized> Patch<'run, '_, 
         }
         let mut addressed = events.iter().filter(|batch| !batch.is_empty()).count();
         for op in self.ops {
+            // The decoder allows each object only one call per program.
+            if addressed == 0 {
+                return Ok(());
+            }
             let Op::Call { object, .. } = op else {
                 continue;
             };

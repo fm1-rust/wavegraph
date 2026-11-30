@@ -1,7 +1,7 @@
 //! Four channel faders, post-fader sends and peak metering.
 
 use crate::{
-    instrument::{EventBatch, at},
+    instrument::{EventBatch, push_control},
     panel::{CHANNELS, Channel},
 };
 use wavegraph_fx::MixerMessage;
@@ -106,9 +106,7 @@ impl Mixer {
                 ),
             ] {
                 if changed {
-                    events
-                        .push(at(message))
-                        .expect("at most twelve mixer changes");
+                    push_control(&mut events, message);
                 }
             }
         }
@@ -182,6 +180,7 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instrument::at;
 
     #[test]
     fn overview_knobs_move_the_four_faders_without_touching_the_sends() {

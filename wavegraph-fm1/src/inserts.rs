@@ -106,7 +106,14 @@ impl ChannelInserts {
         clippy::arithmetic_side_effects,
         reason = "The sum of up to four Q23 signals fits i32."
     )]
-    fn detector(&mut self, key: KeySource, inputs: &[&[I24]], output: &mut [I24]) {
+    // A single sidechain can borrow its source for the whole block. Otherwise
+    // write the silent or mixed detector into the separate scratch bus.
+    fn prepare_detector<'a>(
+        &mut self,
+        key: KeySource,
+        inputs: &[&'a [I24]],
+        output: &mut [I24],
+    ) -> Option<&'a [I24]> {
         let mut sources = Vec::<_, CHANNELS>::new();
         for (part, pair) in self.parts.iter().zip(inputs.as_chunks::<2>().0) {
             let source = match (key, part) {
@@ -117,11 +124,11 @@ impl ChannelInserts {
                 | (KeySource::Mono, Part::Mono) => pair[0],
                 _ => continue,
             };
-            sources.push(source).expect("one key per strip");
+            assert!(sources.push(source).is_ok(), "one key per strip");
         }
         match sources.as_slice() {
             [] => output.fill(I24::default()),
-            [one] => output.copy_from_slice(one),
+            [one] => return Some(one),
             [a, b] => self.kernels.mix(a, b, output),
             sources => {
                 for (i, sample) in output.iter_mut().enumerate() {
@@ -130,6 +137,7 @@ impl ChannelInserts {
                 }
             }
         }
+        None
     }
     // The detector scratch is free once the inserts finish. Its new contents
     // are for the stereo master alone, leaving sends and tape capture mono.
@@ -154,8 +162,10 @@ impl ChannelInserts {
                 }
                 self.check_dry &= !bit;
             }
-            taps.push((i32::from(gain), inputs[src + 1]))
-                .expect("one side per strip");
+            assert!(
+                taps.push((i32::from(gain), inputs[src + 1])).is_ok(),
+                "one side per strip"
+            );
         }
         for (frame, out) in out.iter_mut().enumerate() {
             let sum: i32 = taps
@@ -248,6 +258,7 @@ impl Process<Message, I24> for ChannelInserts {
         }
         let (strips, detector) = cx.outputs.split_at_mut(CHANNELS);
         let mut last_key = None;
+        let mut direct_key = None;
         for channel in Channel::ALL {
             let i = channel.index();
             let source = cx.inputs[channel.source_bus()];
@@ -260,10 +271,11 @@ impl Process<Message, I24> for ChannelInserts {
                         None // Self-key from this slot's input, not the raw source.
                     } else {
                         if last_key != Some(settings.key) {
-                            self.detector(settings.key, cx.inputs, detector[0]);
+                            direct_key =
+                                self.prepare_detector(settings.key, cx.inputs, detector[0]);
                             last_key = Some(settings.key);
                         }
-                        Some(&*detector[0])
+                        Some(direct_key.unwrap_or(&*detector[0]))
                     }
                 } else {
                     None

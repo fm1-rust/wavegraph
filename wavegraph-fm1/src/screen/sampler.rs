@@ -82,7 +82,6 @@ impl Panel {
             return Ok(());
         }
         if top {
-            let index = usize::from(header.slot);
             let root = header.root.map_or(*b"--  ", Voice::pitch_name);
             let mut first = String::<32>::new();
             let mut second = String::<40>::new();
@@ -90,7 +89,7 @@ impl Panel {
                 first,
                 "{:02} {}    ROOT {}",
                 header.slot + 1,
-                ascii(&assets::SAMPLE_NAMES[index]),
+                ascii(labels.voice.sample_name()),
                 if header.root.is_some() {
                     ascii(&root)
                 } else {

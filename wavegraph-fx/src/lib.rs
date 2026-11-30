@@ -146,32 +146,30 @@ impl Process<Message, I24> for SendMixer {
 struct Line<'a> {
     samples: &'a mut [i32],
     index: usize,
-    lowpass: i32,
 }
 
 impl<'a> Line<'a> {
     fn new(samples: &'a mut [i32]) -> Self {
-        Self {
-            samples,
-            index: 0,
-            lowpass: 0,
-        }
+        Self { samples, index: 0 }
     }
 
-    // Visit the ring in contiguous spans so only a wrap splits the sample loop.
     #[allow(
         clippy::arithmetic_side_effects,
-        reason = "Each span ends within the ring"
+        reason = "The cursor is within the ring"
     )]
-    fn spans(&mut self, frames: usize, mut visit: impl FnMut(usize, &mut [i32], &mut i32)) {
-        let mut start = 0;
-        while start < frames {
-            let count = (frames - start).min(self.samples.len() - self.index);
-            let end = self.index + count;
-            visit(start, &mut self.samples[self.index..end], &mut self.lowpass);
-            self.index = if end == self.samples.len() { 0 } else { end };
-            start += count;
-        }
+    fn remaining(&self) -> usize {
+        self.samples.len() - self.index
+    }
+
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "The caller limits the span to the remaining samples"
+    )]
+    fn take(&mut self, count: usize) -> &mut [i32] {
+        let start = self.index;
+        let end = start + count;
+        self.index = if end == self.samples.len() { 0 } else { end };
+        &mut self.samples[start..end]
     }
 }
 
@@ -184,10 +182,12 @@ impl<'a> Line<'a> {
 #[derive(Debug)]
 pub struct Reverb<'a> {
     combs: [Line<'a>; 4],
+    lowpass: [i32; 4],
     diffusion: [Line<'a>; 2],
     feedback: i32,
     wet: u8,
     enabled: bool,
+    excited: bool,
 }
 
 impl<'a> Reverb<'a> {
@@ -202,10 +202,12 @@ impl<'a> Reverb<'a> {
         let (a0, a1) = rest.split_at_mut(173);
         Self {
             combs: [Line::new(c0), Line::new(c1), Line::new(c2), Line::new(c3)],
+            lowpass: [0; 4],
             diffusion: [Line::new(a0), Line::new(a1)],
             feedback: feedback(80),
             wet: 64,
             enabled: true,
+            excited: false,
         }
     }
 
@@ -230,44 +232,47 @@ impl<'a> Reverb<'a> {
         unsafe(link_section = ".data.wavegraph_audio"),
         inline(never)
     )]
-    fn render(&mut self, input: &[I24], output: &mut [I24]) {
-        // Four Q23 taps need a wider accumulator until their sum is divided by four.
-        let mut sum = [0_i32; 64];
-        for (input, output) in input.chunks(sum.len()).zip(output.chunks_mut(sum.len())) {
-            let sum = &mut sum[..input.len()];
-            sum.fill(0);
-            for comb in &mut self.combs {
-                comb.spans(input.len(), |start, taps, lowpass| {
-                    for ((tap, sample), total) in
-                        taps.iter_mut().zip(&input[start..]).zip(&mut sum[start..])
-                    {
-                        let delayed = *tap;
-                        *lowpass += (delayed - *lowpass) >> 1;
-                        let echo = ((i64::from(*lowpass) * i64::from(self.feedback)) >> 15) as i32;
-                        *tap = clamp_pcm(sample.inner() / 8 + echo);
-                        *total += delayed;
-                    }
-                });
-            }
-            for wet in &mut *sum {
-                *wet >>= 2;
-            }
-            for diffuser in &mut self.diffusion {
-                diffuser.spans(input.len(), |start, taps, _| {
-                    for (tap, wet) in taps.iter_mut().zip(&mut sum[start..]) {
-                        let delayed = *tap;
-                        *tap = clamp_pcm(*wet + (delayed >> 1));
-                        *wet = clamp_pcm(delayed - (*tap >> 1));
-                    }
-                });
-            }
-            if self.enabled {
-                for (out, wet) in output.iter_mut().zip(sum) {
-                    *out = pcm((*wet * i32::from(self.wet)) >> 7);
-                }
-            } else {
+    fn render(&mut self, mut input: &[I24], mut output: &mut [I24]) {
+        if !self.excited {
+            // Rotating empty delay lines leaves their future response unchanged.
+            if input.iter().all(|s| s.inner() == 0) {
                 output.fill(I24::default());
+                return;
             }
+            self.excited = true;
+        }
+        let gain = if self.enabled { i32::from(self.wet) } else { 0 };
+        while !input.is_empty() {
+            // Only a ring wrap splits the loop. All six taps for a frame stay local.
+            let count = self
+                .combs
+                .iter()
+                .chain(&self.diffusion)
+                .fold(input.len(), |count, line| count.min(line.remaining()));
+            let mut combs = self.combs.each_mut().map(|line| line.take(count));
+            let mut diffusion = self.diffusion.each_mut().map(|line| line.take(count));
+            let (samples, rest) = input.split_at(count);
+            let (out, rest_out) = output.split_at_mut(count);
+            for (frame, (sample, out)) in samples.iter().zip(out).enumerate() {
+                let drive = sample.inner() / 8;
+                let mut sum = 0;
+                for (taps, lowpass) in combs.iter_mut().zip(&mut self.lowpass) {
+                    let delayed = taps[frame];
+                    sum += delayed;
+                    *lowpass = (delayed + *lowpass) >> 1;
+                    let echo = ((i64::from(*lowpass) * i64::from(self.feedback)) >> 15) as i32;
+                    taps[frame] = clamp_pcm(drive + echo);
+                }
+                let mut wet = sum >> 2;
+                for taps in &mut diffusion {
+                    let delayed = taps[frame];
+                    taps[frame] = clamp_pcm(wet + (delayed >> 1));
+                    wet = clamp_pcm(delayed - (taps[frame] >> 1));
+                }
+                *out = I24::new_unchecked((wet * gain) >> 7);
+            }
+            input = rest;
+            output = rest_out;
         }
     }
 }
@@ -418,5 +423,51 @@ mod tests {
             emit: &mut |e| Err(e),
         });
         assert!(output.iter().all(|sample| sample.inner() == 0));
+    }
+
+    #[test]
+    fn reverb_matches_the_reference_across_ring_wraps_and_live_edits() {
+        let mut storage = [0; REVERB_SAMPLES];
+        let mut reverb = Reverb::new(&mut storage);
+        let mut noise = 123_u32;
+        let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+        for block in 0..40 {
+            let input: [_; 257] = core::array::from_fn(|_| {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                if (5..26).contains(&block) {
+                    I24::new_unchecked(noise.cast_signed() >> 8)
+                } else {
+                    I24::default()
+                }
+            });
+            let mut output = [i24::MAX; 257];
+            let event = match block {
+                3 => Some(Message::Decay(127)),
+                11 => Some(Message::Enabled(false)),
+                15 => Some(Message::Enabled(true)),
+                22 => Some(Message::Wet(128)),
+                30 => Some(Message::Decay(0)),
+                _ => None,
+            }
+            .map(|message| Event {
+                frame: 109,
+                port: 0,
+                message,
+            });
+            reverb.process(&mut ProcessContext {
+                frames: input.len(),
+                inputs: &[&input],
+                outputs: &mut [&mut output],
+                events: event.as_slice(),
+                emit: &mut Err,
+            });
+            for sample in output {
+                for byte in sample.inner().to_le_bytes() {
+                    digest = (digest ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+        // Bit-exact output of the original four-comb, two-allpass implementation.
+        assert_eq!(digest, 0xd4cf_bf88_e54b_0343);
     }
 }
