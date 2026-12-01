@@ -17,16 +17,17 @@ application, or https://wavegraph.org for firmware releases and emulator.
 | [`wavegraph-303`](instruments/wavegraph-303/) | Monophonic 303 bass synth with accent and slide | Unpublished | [Instrument guide](instruments/wavegraph-303/README.md) | [![Build status][303-build]][303-ci] |
 | [`wavegraph-808`](instruments/wavegraph-808/) | Synthesized 808 kick, snare and shared-source hats with individual outputs | Unpublished | [Instrument guide](instruments/wavegraph-808/README.md) | [![Build status][808-build]][808-ci] |
 | [`wavegraph-909`](instruments/wavegraph-909/) | Six-voice hybrid 909 with a mono mix and individual outputs | Unpublished | [Instrument guide](instruments/wavegraph-909/README.md) | [![Build status][909-build]][909-ci] |
-| [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | Unpublished | [Envelope guide](wavegraph-adsr/README.md) | [![Build status][dsp-build]][dsp-ci] |
-| [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | Unpublished | [Arpeggiator guide](wavegraph-arp/README.md) | [![Build status][arp-build]][arp-ci] |
+| [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [crates.io](https://crates.io/crates/wavegraph-adsr) | [Envelope guide](wavegraph-adsr/README.md) | [![Build status][dsp-build]][dsp-ci] |
+| [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [crates.io](https://crates.io/crates/wavegraph-arp) | [Arpeggiator guide](wavegraph-arp/README.md) | [![Build status][arp-build]][arp-ci] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for macOS and the FM-1 | Unpublished | [Run the Mac synth](wavegraph-audio/README.md) | [![Build status][audio-build]][audio-ci] |
 | [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [crates.io](https://crates.io/crates/wavegraph-core) | [Object interface](wavegraph-core/README.md) | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | Unpublished | [Patch guide](wavegraph-dsp/README.md) | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-fm`](instruments/wavegraph-fm/) | Four-voice, two-operator FM electric piano, bell and bass | Unpublished | [Instrument guide](instruments/wavegraph-fm/README.md) | [![Build status][fm-build]][fm-ci] |
 | [`wavegraph-fm1`](wavegraph-fm1/) | Graphical FM-1 firmware with a user interface built on top of WaveGraph | [Firmware releases](https://github.com/fm1-rust/wavegraph/releases) | [Controls and build](wavegraph-fm1/README.md) · [Swap a channel’s instrument](wavegraph-fm1/README.md#swap-the-instrument-on-one-channel) | [![Build status][fm1-build]][fm1-ci] |
 | [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | Unpublished | [Build an app](wavegraph-fm1-core/README.md) | [![Build status][fm1-build]][fm1-ci] |
+| [`wavegraph-fx`](wavegraph-fx/) | Channel mixing and audio effects | [crates.io](https://crates.io/crates/wavegraph-fx) | [Effects guide](wavegraph-fx/README.md) | [![Build status][fx-build]][fx-ci] |
 | [`wavegraph-hoover`](instruments/wavegraph-hoover/) | Four-voice PWM synth with a seven-parameter envelope and ensemble chorus | Unpublished | [Instrument guide](instruments/wavegraph-hoover/README.md) | [![Build status][hoover-build]][hoover-ci] |
-| [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | Unpublished | [LFO guide](wavegraph-lfo/README.md) | [![Build status][lfo-build]][lfo-ci] |
+| [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | [crates.io](https://crates.io/crates/wavegraph-lfo) | [LFO guide](wavegraph-lfo/README.md) | [![Build status][lfo-build]][lfo-ci] |
 | [`wavegraph-monosynth`](instruments/wavegraph-monosynth/) | Sine, triangle, sawtooth and square monosynth | Unpublished | [Instrument guide](instruments/wavegraph-monosynth/README.md) | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-organ`](instruments/wavegraph-organ/) | Four-voice, modeled M1-inspired house organ | Unpublished | [Instrument guide](instruments/wavegraph-organ/README.md) | [![Build status][organ-build]][organ-ci] |
 | [`wavegraph-remote`](wavegraph-remote/) | Transport-independent MIDI client, live graph discovery and optional `wr` CLI | Unpublished | [Library and CLI guide](wavegraph-remote/README.md) | [![Build status][remote-build]][remote-ci] |
@@ -56,6 +57,8 @@ cargo +stable test -p wavegraph-dsp --test patch --locked
 
 [dsp-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
 [dsp-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[fx-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fx.yml/badge.svg?branch=main&event=push
+[fx-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fx.yml
 [303-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-303.yml/badge.svg?branch=main&event=push
 [303-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-303.yml
 [808-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-808.yml/badge.svg?branch=main&event=push

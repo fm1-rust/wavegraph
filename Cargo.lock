@@ -1530,11 +1530,11 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-adsr"
-version = "0.0.0"
+version = "0.1.0"
 
 [[package]]
 name = "wavegraph-arp"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "heapless",
  "wavegraph-core",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-fx"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "libm",
  "wavegraph-core",
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-lfo"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "wavegraph-core",
 ]
