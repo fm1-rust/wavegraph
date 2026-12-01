@@ -30,9 +30,20 @@ wavegraph-adsr = { version = "0.1", path = "wavegraph-adsr" }
 wavegraph-arp = { version = "0.1", path = "wavegraph-arp" }
 wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
 wavegraph-core = { version = "0.1", path = "wavegraph-core" }
+wavegraph-dsp = { version = "0.1", path = "wavegraph-dsp" }
 wavegraph-fx = { version = "0.1", path = "wavegraph-fx" }
 wavegraph-remote = { version = "0.0.0", path = "wavegraph-remote", default-features = false }
 wavegraph-sample = { version = "0.1.1", path = "wavegraph-sample", default-features = false }
+wavegraph-303 = { version = "0.1", path = "instruments/wavegraph-303" }
+wavegraph-808 = { version = "0.1", path = "instruments/wavegraph-808" }
+wavegraph-909 = { version = "0.1", path = "instruments/wavegraph-909" }
+wavegraph-fm = { version = "0.1", path = "instruments/wavegraph-fm" }
+wavegraph-hoover = { version = "0.1", path = "instruments/wavegraph-hoover" }
+wavegraph-monosynth = { version = "0.1", path = "instruments/wavegraph-monosynth" }
+wavegraph-organ = { version = "0.1", path = "instruments/wavegraph-organ" }
+wavegraph-sampler = { version = "0.1", path = "instruments/wavegraph-sampler" }
+wavegraph-supersaw = { version = "0.1", path = "instruments/wavegraph-supersaw" }
+wavegraph-wavetable = { version = "0.1", path = "instruments/wavegraph-wavetable" }
 
 [workspace.lints.clippy]
 arithmetic_side_effects = "warn"
