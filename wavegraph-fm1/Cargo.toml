@@ -29,29 +29,29 @@ fm1-assets.workspace = true
 fm1-audio.workspace = true
 heapless.workspace = true
 micromath = "2.2"
-wavegraph-dsp = { path = "../wavegraph-dsp", features = ["async"] }
-wavegraph-303 = { path = "../instruments/wavegraph-303" }
-wavegraph-808 = { path = "../instruments/wavegraph-808" }
-wavegraph-909 = { path = "../instruments/wavegraph-909" }
+wavegraph-dsp = { workspace = true, features = ["async"] }
+wavegraph-303.workspace = true
+wavegraph-808.workspace = true
+wavegraph-909.workspace = true
 wavegraph-adsr.workspace = true
 wavegraph-arp.workspace = true
 wavegraph-lfo.workspace = true
-wavegraph-hoover = { path = "../instruments/wavegraph-hoover" }
-wavegraph-fm = { path = "../instruments/wavegraph-fm" }
+wavegraph-hoover.workspace = true
+wavegraph-fm.workspace = true
 wavegraph-fx.workspace = true
-wavegraph-monosynth = { path = "../instruments/wavegraph-monosynth" }
-wavegraph-organ = { path = "../instruments/wavegraph-organ" }
+wavegraph-monosynth.workspace = true
+wavegraph-organ.workspace = true
 wavegraph-remote.workspace = true
 wavegraph-sample.workspace = true
-wavegraph-sampler = { path = "../instruments/wavegraph-sampler", features = ["ima-adpcm", "packed-pcm", "recording"] }
-wavegraph-supersaw = { path = "../instruments/wavegraph-supersaw" }
-wavegraph-wavetable = { path = "../instruments/wavegraph-wavetable" }
+wavegraph-sampler = { workspace = true, features = ["ima-adpcm", "packed-pcm", "recording"] }
+wavegraph-supersaw.workspace = true
+wavegraph-wavetable.workspace = true
 
 [target.'cfg(target_os = "none")'.dependencies]
 fm1 = { workspace = true, optional = true, features = ["usb-audio-capture"] }
 wavegraph-fm1-core = { path = "../wavegraph-fm1-core" }
 wavegraph-fx = { workspace = true, features = ["fm1-ram-code"] }
-wavegraph-303 = { path = "../instruments/wavegraph-303", features = ["fm1-ram-code"] }
+wavegraph-303 = { workspace = true, features = ["fm1-ram-code"] }
 futures-util = { version = "0.3", default-features = false }
 fm1-controls = "0.2.0"
 fm1-graphics = { workspace = true, features = ["async-display"] }
@@ -67,8 +67,8 @@ wavegraph-remote = { workspace = true, features = ["std"] }
 fm1-assets = { workspace = true, features = ["encode"] }
 fm1-graphics.workspace = true
 midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
-wavegraph-303 = { path = "../instruments/wavegraph-303" }
-wavegraph-909 = { path = "../instruments/wavegraph-909" }
+wavegraph-303.workspace = true
+wavegraph-909.workspace = true
 
 [lints]
 workspace = true

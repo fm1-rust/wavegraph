@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-303"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "libm",
  "micromath",
@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-808"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-dsp",
@@ -1520,7 +1520,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-909"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-dsp",
@@ -1557,7 +1557,7 @@ version = "0.1.0"
 
 [[package]]
 name = "wavegraph-dsp"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "critical-section",
  "heapless",
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-fm"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
@@ -1640,7 +1640,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-hoover"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-fx",
@@ -1656,7 +1656,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-monosynth"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "micromath",
  "wavegraph-adsr",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-organ"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
@@ -1694,7 +1694,7 @@ version = "0.1.1"
 
 [[package]]
 name = "wavegraph-sampler"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "fm1-assets",
  "micromath",
@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-supersaw"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "micromath",
  "wavegraph-adsr",
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-wavetable"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
