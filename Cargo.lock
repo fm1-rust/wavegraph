@@ -239,7 +239,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4737db92831bb12aa0ff10b1d383aeabc4e2ccaab19a6719b863deacfee63b46"
 dependencies = [
  "fm1",
- "wavegraph-sample 0.1.0",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -878,7 +878,7 @@ dependencies = [
  "micromath",
  "wavegraph-core",
  "wavegraph-dsp",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -887,7 +887,7 @@ version = "0.0.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-dsp",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -896,7 +896,7 @@ version = "0.0.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-dsp",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
  "wavegraph-sampler",
 ]
 
@@ -920,7 +920,7 @@ dependencies = [
  "sdl3",
  "wavegraph-dsp",
  "wavegraph-monosynth",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -935,7 +935,7 @@ dependencies = [
  "heapless",
  "wavegraph-core",
  "wavegraph-monosynth",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -944,7 +944,7 @@ version = "0.0.0"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -976,7 +976,7 @@ dependencies = [
  "wavegraph-lfo",
  "wavegraph-monosynth",
  "wavegraph-organ",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
  "wavegraph-sampler",
  "wavegraph-supersaw",
  "wavegraph-wavetable",
@@ -996,7 +996,7 @@ dependencies = [
  "wavegraph-audio",
  "wavegraph-dsp",
  "wavegraph-monosynth",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -1006,7 +1006,7 @@ dependencies = [
  "libm",
  "wavegraph-core",
  "wavegraph-lfo",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -1015,7 +1015,7 @@ version = "0.0.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-fx",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -1032,7 +1032,7 @@ dependencies = [
  "micromath",
  "wavegraph-adsr",
  "wavegraph-core",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -1041,18 +1041,12 @@ version = "0.0.0"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
 name = "wavegraph-sample"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d7e04476790adc2ad2e2fbcddd8de74b81959cad3d15a4e19c59edbeecc77b4"
-
-[[package]]
-name = "wavegraph-sample"
-version = "0.2.0-pre"
+version = "0.1.1"
 
 [[package]]
 name = "wavegraph-sampler"
@@ -1063,7 +1057,7 @@ dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
  "wavegraph-dsp",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -1073,7 +1067,7 @@ dependencies = [
  "micromath",
  "wavegraph-adsr",
  "wavegraph-core",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -1082,7 +1076,7 @@ version = "0.0.0"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
- "wavegraph-sample 0.2.0-pre",
+ "wavegraph-sample",
 ]
 
 [[package]]
