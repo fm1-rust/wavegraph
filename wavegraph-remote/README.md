@@ -28,7 +28,7 @@ audition timing live under `src/bin/`; the library does not depend on the CLI.
 ## CLI
 
 ```sh
-cargo install --path wavegraph-remote --features cli --locked
+cargo install wavegraph-remote --features cli --locked
 wr play
 wr stop
 wr graph
@@ -36,8 +36,7 @@ wr --channel 3 note 36 100 250
 wr
 ```
 
-Run these installation commands from the workspace root. On Debian/Ubuntu,
-install `pkg-config` and `libasound2-dev` before building the USB adapter.
+On Debian/Ubuntu, install `pkg-config` and `libasound2-dev` before building the USB adapter.
 macOS uses CoreMIDI through `fm1-usb`.
 
 By default, `wr` discovers the attached FM-1 using `fm1-usb`. Use
