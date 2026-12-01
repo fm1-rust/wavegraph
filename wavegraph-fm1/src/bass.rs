@@ -243,7 +243,7 @@ impl Controls {
     };
 
     /// The factory sequence's resonant, driven voice, also available to live keys.
-    pub(super) const DEEP_HOUSE: Self = Self {
+    pub(super) const ACID_HOUSE: Self = Self {
         // 315 Hz, 82% resonance, 36 semitones, 330 ms, 1.5 ms, 85% accent, 50% OD.
         values: [14, 82, 36, 33, 120, 5, 85, 18],
         ..Self::INITIAL
@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(cutoff_detent(u16::MAX), 42);
         assert_eq!(
             cutoff_detent(316),
-            Controls::DEEP_HOUSE.detent(Knob::Cutoff)
+            Controls::ACID_HOUSE.detent(Knob::Cutoff)
         );
     }
 }

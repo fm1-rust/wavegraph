@@ -485,7 +485,7 @@ impl Track {
             bass: if harmony {
                 Controls::HARMONY
             } else {
-                Controls::DEEP_HOUSE
+                Controls::ACID_HOUSE
             },
             voice: Voice {
                 waveform: harmony as u8,

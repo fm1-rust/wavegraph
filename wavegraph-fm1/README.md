@@ -79,7 +79,7 @@ FM, Hoover, M1 Organ, Super Saw and Wavetable, or sample-region editing on Sampl
 
 A **channel** is one of the four playable strips. An **instrument** is the engine
 assigned to that strip, such as TB-303. A **sound** is a program within that
-engine, such as Deep House or Pump Panel. Use these names in control hints so a
+engine, such as Acid House or Pump Panel. Use these names in control hints so a
 player can tell what will change before turning a knob.
 
 | Control | What a new page should do |
@@ -200,7 +200,7 @@ Each key starts its own three envelopes. Both operators follow its pitch bend.
 
 With no 303 control selected, turn **ALGORITHM** to recall a sound. The readout
 shows its number and name. Each channel remembers its own position in the bank;
-channel 1 boots on **1 DEEP HOUSE** and channel 2 on **2 HARMONY**. These retain
+channel 1 boots on **1 ACID HOUSE** and channel 2 on **2 HARMONY**. These retain
 the previous factory voice settings and saw/square waveforms, with OD now using
 the new pedal stage. Both run their
 existing saturator in slot 1 followed by sidechain compression in slot 2,
@@ -208,10 +208,10 @@ keyed from **909 KICK**, at 75% depth below 180 Hz.
 
 | Preset | Oscillator and voice | Channel inserts, in order |
 | --- | --- | --- |
-| 1 · DEEP HOUSE | Track 1 voice: saw, 315 Hz cutoff, 82% resonance, 50% OD. | Saturator → Sidechain |
+| 1 · ACID HOUSE | Track 1 voice: saw, 315 Hz cutoff, 82% resonance, 50% OD. | Saturator → Sidechain |
 | 2 · HARMONY | Track 2 voice: square, 707 Hz cutoff, shorter decay, 44% OD. | Saturator → Sidechain |
 | 3 · PUMP PANEL | Square, 500 Hz cutoff, 86% resonance, 450 ms decay, 67% OD. Centered bass, stereo echo and plate. | Hard-knee saturator → Empty |
-| 4 · REBIRTH BITE | Saw, 397 Hz cutoff, 78% resonance, 400 ms decay, 28% OD. | Saturator → Sidechain |
+| 4 · REBIRTH BITE | Saw, 397 Hz cutoff, 78% resonance, 400 ms decay, 28% OD. | Hard-knee saturator → Sidechain |
 | 5 · RUBBER SQR | Square, 250 Hz cutoff, 48% resonance, 260 ms decay, 8% OD. | Gentle saturator → Sidechain |
 | 6 · ACID PLUCK | Square, 86% resonance, 140 ms decay, 0.75 ms attack, 17% OD. | Saturator → Phaser |
 | 7 · DEVIL DRIVE | Saw, Muffler 2, 76% resonance, 420 ms decay, 78% OD. | Hard-knee saturator → Sidechain |
@@ -223,7 +223,7 @@ and arpeggiator settings. The shared BEATS division, Echo return, global Echo
 input and Beat Flanger routing are not changed. Live knob and FX edits remain
 until another recall; returning to the same preset restores its factory sound.
 
-Deep House and Harmony keep their factory Echo sends (104/128 and 112/128).
+Acid House and Harmony keep their factory Echo sends (104/128 and 112/128).
 ReBirth Bite and Rubber Sqr use lighter
 continuous Echo sends. Acid Pluck echoes only the first sixteenth of each
 beat at 100/128 send. Devil Drive uses downbeat echoes and a 56/128-depth
