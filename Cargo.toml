@@ -34,7 +34,7 @@ wavegraph-dsp = { version = "0.1", path = "wavegraph-dsp" }
 wavegraph-fx = { version = "0.1", path = "wavegraph-fx" }
 wavegraph-remote = { version = "0.0.0", path = "wavegraph-remote", default-features = false }
 wavegraph-sample = { version = "0.1.1", path = "wavegraph-sample", default-features = false }
-wavegraph-303 = { version = "0.1", path = "instruments/wavegraph-303" }
+wavegraph-303 = { version = "0.1.1", path = "instruments/wavegraph-303" }
 wavegraph-808 = { version = "0.1", path = "instruments/wavegraph-808" }
 wavegraph-909 = { version = "0.1", path = "instruments/wavegraph-909" }
 wavegraph-fm = { version = "0.1", path = "instruments/wavegraph-fm" }
