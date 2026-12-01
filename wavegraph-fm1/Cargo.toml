@@ -41,6 +41,7 @@ wavegraph-fm = { path = "../instruments/wavegraph-fm" }
 wavegraph-fx.workspace = true
 wavegraph-monosynth = { path = "../instruments/wavegraph-monosynth" }
 wavegraph-organ = { path = "../instruments/wavegraph-organ" }
+wavegraph-remote.workspace = true
 wavegraph-sample.workspace = true
 wavegraph-sampler = { path = "../instruments/wavegraph-sampler", features = ["ima-adpcm", "packed-pcm", "recording"] }
 wavegraph-supersaw = { path = "../instruments/wavegraph-supersaw" }
@@ -60,6 +61,7 @@ static_cell = "2.1.1"
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
 fm1-graphics.workspace = true
+wavegraph-remote = { workspace = true, features = ["std"] }
 
 [build-dependencies]
 fm1-assets = { workspace = true, features = ["encode"] }

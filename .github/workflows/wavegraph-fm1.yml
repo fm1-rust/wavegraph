@@ -12,6 +12,7 @@ on:
       - 'wavegraph-arp/**'
       - 'wavegraph-lfo/**'
       - 'wavegraph-core/**'
+      - 'wavegraph-remote/**'
       - 'wavegraph-fx/**'
       - 'wavegraph-sample/**'
       - Cargo.toml

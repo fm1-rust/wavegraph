@@ -11,6 +11,7 @@ members = [
     "wavegraph-fx",
     "wavegraph-fm1",
     "wavegraph-fm1-core",
+    "wavegraph-remote",
     "wavegraph-sample"
 ]
 
@@ -30,11 +31,8 @@ wavegraph-arp = { version = "0.0.0", path = "wavegraph-arp" }
 wavegraph-lfo = { version = "0.0.0", path = "wavegraph-lfo" }
 wavegraph-core = { version = "0.1", path = "wavegraph-core" }
 wavegraph-fx = { version = "0.0.0", path = "wavegraph-fx" }
+wavegraph-remote = { version = "0.0.0", path = "wavegraph-remote", default-features = false }
 wavegraph-sample = { version = "0.1.1", path = "wavegraph-sample", default-features = false }
-
-[patch.crates-io]
-# Use the same I24 type in workspace crates and fm1-audio.
-wavegraph-sample = { path = "wavegraph-sample" }
 
 [workspace.lints.clippy]
 arithmetic_side_effects = "warn"

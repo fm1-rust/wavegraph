@@ -908,6 +908,28 @@ implementation chart][tb03-midi]
 [tb03-midi]: https://static.roland.com/assets/media/pdf/TB-03_MIDI_Imple_e01_W.pdf
 [redrum]: https://docs.reasonstudios.com/rackplugin12/redrum-drum-computer
 
+## Remote control and graph discovery
+
+The optional [`wr` CLI](../wavegraph-remote/README.md) controls this firmware over
+the same USB MIDI connection. Install it from the workspace root with
+`cargo install --path wavegraph-remote --features cli --locked`, then run `wr`
+for a stateful prompt or `wr graph` to inspect the active graph.
+
+`nodes` lists the current instrument aliases and channel assignments;
+`select tb303` selects the channel currently assigned that alias. `note 36`,
+`cc 74 90`, `play` and `stop` send ordinary MIDI messages. MIDI Start restarts
+the sequencer from the beginning, and Stop stops it; Continue is not supported.
+Start/Stop use the panel's transport owner and are ignored while a save is in
+progress, matching the panel's save guard.
+
+Graph discovery returns a coherent snapshot of the nine native audio processes,
+their ordered ports and the actual active signal bytecode after audio output
+accepts that configuration. It includes current instrument assignment generations
+and optional output trim. Internal DSP inside each native process remains opaque.
+The library also exposes the snapshot and a transport-independent MIDI client
+without terminal dependencies. See the [remote guide](../wavegraph-remote/README.md)
+for feature flags, command syntax, protocol bounds and current limitations.
+
 ## Audio overloads and USB log
 
 A seven-pixel dot in the upper-right corner turns amber on a missed audio

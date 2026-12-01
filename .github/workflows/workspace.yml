@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - run: cargo check --workspace --locked
 
   test-cross:
@@ -31,7 +32,9 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cross
-      - run: cross test --workspace --all-features --locked --target armv7-unknown-linux-gnueabihf
+      # Exercise the portable remote client separately from native USB-MIDI.
+      - run: cross test --workspace --exclude wavegraph-remote --all-features --locked --target armv7-unknown-linux-gnueabihf
+      - run: cross test -p wavegraph-remote --no-default-features --features std --locked --target armv7-unknown-linux-gnueabihf
 
   msrv:
     runs-on: ubuntu-latest
@@ -41,11 +44,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" nightly --profile minimal --no-self-update
       - name: Resolve minimal dependency versions
         run: |
           rm Cargo.lock
           cargo +nightly generate-lockfile -Z minimal-versions
+          # alsa-sys permits pkg-config 0.3.0, which predates stable Rust.
+          # Keep every other dependency at its declared minimum version.
+          cargo update -p pkg-config --precise 0.3.34
       - run: cargo build --workspace --all-features --locked
 
   clippy:
@@ -56,6 +63,7 @@ jobs:
         with:
           toolchain: 1.100.0
           components: clippy
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - run: cargo clippy --workspace --all-features --lib --bins --tests -- -Dwarnings
 
   rustfmt:
