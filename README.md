@@ -23,7 +23,7 @@ application, or https://wavegraph.org for firmware releases and emulator.
 | [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | [crates.io](https://crates.io/crates/wavegraph-fm1-core) | [Build an app](wavegraph-fm1-core/README.md) | [![Build status][fm1-build]][fm1-ci] |
 | [`wavegraph-fx`](wavegraph-fx/) | Channel mixing and audio effects | [crates.io](https://crates.io/crates/wavegraph-fx) | [Effects guide](wavegraph-fx/README.md) | [![Build status][fx-build]][fx-ci] |
 | [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | [crates.io](https://crates.io/crates/wavegraph-lfo) | [LFO guide](wavegraph-lfo/README.md) | [![Build status][lfo-build]][lfo-ci] |
-| [`wavegraph-remote`](wavegraph-remote/) | Transport-independent MIDI client, live graph discovery and optional `wr` CLI | Unpublished | [Library and CLI guide](wavegraph-remote/README.md) | [![Build status][remote-build]][remote-ci] |
+| [`wavegraph-remote`](wavegraph-remote/) | Transport-independent MIDI client, live graph discovery and optional `wr` CLI | [crates.io](https://crates.io/crates/wavegraph-remote) | [Library and CLI guide](wavegraph-remote/README.md) | [![Build status][remote-build]][remote-ci] |
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [crates.io](https://crates.io/crates/wavegraph-sample) | [Sample guide](wavegraph-sample/README.md) | [![Build status][sample-build]][sample-ci] |
 
 ## Instruments

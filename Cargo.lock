@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-remote"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "clap",
  "fm1-usb",
