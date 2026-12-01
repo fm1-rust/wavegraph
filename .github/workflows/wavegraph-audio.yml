@@ -1,26 +1,51 @@
 name: wavegraph-audio
 
 on:
-  pull_request:
-    paths: &audio-paths
-      - 'wavegraph-audio/**'
-      - 'wavegraph-dsp/**'
-      - 'instruments/wavegraph-monosynth/**'
-      - Cargo.toml
-      - Cargo.lock
-      - .github/workflows/wavegraph-audio.yml
   push:
     branches: [main]
-    paths: *audio-paths
+    paths:
+      - &coreaudio wavegraph-audio/src/coreaudio.rs
+      - &play_example wavegraph-audio/examples/play.rs
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.diff.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+      # GitHub can bypass push path filters for large pushes or a diff timeout.
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          COREAUDIO: *coreaudio
+          PLAY_EXAMPLE: *play_example
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            base=$(git mktree </dev/null)
+          else
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            base=$BEFORE
+          fi
+          files=$(git diff --name-only "$base" "$GITHUB_SHA" -- "$COREAUDIO" "$PLAY_EXAMPLE")
+          if [[ -n "$files" ]]; then
+            echo 'macos=true' >> "$GITHUB_OUTPUT"
+          fi
+
   macos:
+    needs: changes
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      (needs.changes.result == 'success' && needs.changes.outputs.macos == 'true'))
     runs-on: macos-latest
-    if: false # TODO(tarcieri): re-enable after crate releases
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

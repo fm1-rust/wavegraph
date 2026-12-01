@@ -3,11 +3,26 @@ name: Publish to crates.io
 on:
   push:
     tags:
-      - 'wavegraph-dsp/v*'
+      - 'wavegraph-303/v*'
+      - 'wavegraph-808/v*'
+      - 'wavegraph-909/v*'
       - 'wavegraph-adsr/v*'
+      - 'wavegraph-arp/v*'
+      - 'wavegraph-audio/v*'
       - 'wavegraph-core/v*'
+      - 'wavegraph-dsp/v*'
+      - 'wavegraph-fm/v*'
+      - 'wavegraph-fm1-core/v*'
+      - 'wavegraph-fx/v*'
+      - 'wavegraph-hoover/v*'
+      - 'wavegraph-lfo/v*'
       - 'wavegraph-monosynth/v*'
+      - 'wavegraph-organ/v*'
+      - 'wavegraph-remote/v*'
       - 'wavegraph-sample/v*'
+      - 'wavegraph-sampler/v*'
+      - 'wavegraph-supersaw/v*'
+      - 'wavegraph-wavetable/v*'
 
 permissions:
   contents: read
@@ -32,6 +47,10 @@ jobs:
               first(.packages[] | select("\(.name)/v\(.version)" == $tag) | .name)
                 // error("no workspace package matches tag \($tag)")
             ')
+          if [[ "$package" == wavegraph-remote ]]; then
+            sudo apt-get update
+            sudo apt-get install -y pkg-config libasound2-dev
+          fi
           cargo test --locked --all-features --package "$package"
           cargo publish --dry-run --locked --registry crates-io --package "$package"
           echo "package=$package" >> "$GITHUB_OUTPUT"

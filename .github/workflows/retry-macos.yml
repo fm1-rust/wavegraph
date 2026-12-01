@@ -6,7 +6,7 @@ name: Retry macOS runner allocation
 # https://github.com/link-foundation/links-notation/blob/main/.github/workflows/rerun-unacquired.yml
 on:
   workflow_run:
-    workflows: [wavegraph-audio]
+    workflows: [wavegraph-audio, wavegraph-remote]
     types: [completed]
 
 permissions: {}
@@ -14,25 +14,27 @@ permissions: {}
 jobs:
   retry-macos:
     if: >-
-      github.event.workflow_run.path == '.github/workflows/wavegraph-audio.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'cancelled') &&
-      (github.event.workflow_run.event == 'pull_request' ||
-       (github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((github.event.workflow_run.path == '.github/workflows/wavegraph-audio.yml' &&
         (github.event.workflow_run.event == 'workflow_dispatch' ||
-         (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))))
+         (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))) ||
+       (github.event.workflow_run.path == '.github/workflows/wavegraph-remote.yml' &&
+        github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
       checks: read
-      pull-requests: read
     concurrency:
       group: retry-macos-${{ github.event.workflow_run.id }}
       cancel-in-progress: false
     steps:
       - name: Retry an unacquired runner
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          MACOS_JOB: ${{ github.event.workflow_run.path == '.github/workflows/wavegraph-remote.yml' && 'test (macos-latest)' || 'macos' }}
         with:
           script: |
             const run = context.payload.workflow_run;
@@ -46,7 +48,7 @@ jobs:
             });
             const unsuccessful = jobs.filter(job => !['success', 'skipped', 'neutral'].includes(job.conclusion));
             const [job] = unsuccessful;
-            if (unsuccessful.length !== 1 || job.name !== 'macos' ||
+            if (unsuccessful.length !== 1 || job.name !== process.env.MACOS_JOB ||
                 !job.labels?.includes('macos-latest') || job.status !== 'completed' ||
                 !['failure', 'cancelled'].includes(job.conclusion) ||
                 job.runner_id || job.runner_name || job.steps?.length !== 0) {
@@ -68,25 +70,13 @@ jobs:
               return;
             }
 
-            // workflow_run.pull_requests can be empty even for a PR from this repository.
-            if (run.event === 'pull_request') {
-              const pulls = await github.paginate(github.rest.pulls.list, {
-                owner, repo, state: 'open', head: `${head.owner.login}:${run.head_branch}`, per_page: 100
-              });
-              if (!pulls.some(pr => pr.head.repo?.id === head.id && pr.head.ref === run.head_branch &&
-                  pr.head.sha === run.head_sha)) {
-                core.info('The PR has closed or moved to another commit.');
-                return;
-              }
-            }
-
-            // Only a newer run of the audio workflow supersedes a path-filtered push.
+            // An unrelated push may have advanced the branch without scheduling this workflow.
             const recent = await github.paginate(github.rest.actions.listWorkflowRuns, {
               owner, repo, workflow_id: run.workflow_id, branch: run.head_branch, event: run.event,
               created: `>=${run.created_at}`, per_page: 100
             });
             if (recent.some(other => other.head_repository?.id === head.id && other.run_number > run.run_number)) {
-              core.info('A newer audio run exists for this source branch.');
+              core.info('A newer run of this workflow exists for this source branch.');
               return;
             }
 
