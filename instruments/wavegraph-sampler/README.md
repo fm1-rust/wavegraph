@@ -1,5 +1,8 @@
 # wavegraph-sampler
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A one-shot PCM player with one message inlet and one mono signal outlet.
@@ -7,7 +10,7 @@ Each `Sampler` borrows a clip and has its own playback position. A drum kit
 can give each voice a separate output and use `Stop` to choke an open hat.
 
 To record an instrument on the FM-1 and play it back across the keyboard,
-see [Sample a chord into the clipboard](../../wavegraph-fm1/README.md#sample-a-chord-into-the-clipboard).
+see [Sample a chord into the clipboard](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/README.md#sample-a-chord-into-the-clipboard).
 
 `Sampler::from_pcm16le` accepts headerless, signed 16-bit little-endian PCM,
 including bytes in flash from `include_bytes!`. Playback advances one source
@@ -119,13 +122,29 @@ voices on that slot while other bank entries keep sounding.
 
 ## License
 
-The Rust code is available under either the [Apache License, Version 2.0][apache]
-or the [MIT License][mit].
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
 
 [909]: https://github.com/fm1-rust/wavegraph/tree/main/instruments/wavegraph-909
 [hat]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/samples/closed-hat.s16le
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-sampler/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-sampler/LICENSE-MIT
 
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-sampler?logo=rust
+[crate]: https://crates.io/crates/wavegraph-sampler
+[docs-badge]: https://docs.rs/wavegraph-sampler/badge.svg
+[docs]: https://docs.rs/wavegraph-sampler/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-sampler.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-sampler.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd

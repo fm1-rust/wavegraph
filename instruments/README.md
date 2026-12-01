@@ -1,7 +1,7 @@
 # WaveGraph instruments
 
 A WaveGraph instrument is a stateful patch object that generates audio. It
-implements [`wavegraph_core::Process<M, S>`](../wavegraph-core/src/lib.rs),
+implements [`wavegraph_core::Process<M, S>`](https://docs.rs/wavegraph-core/latest/wavegraph_core/trait.Process.html),
 where the patch chooses the message type `M` and sample type `S`. The instruments
 below all take control messages on inlet 0 and write mono audio to
 outlet 0. Each instance keeps its voice state between blocks.
@@ -30,6 +30,14 @@ to both `f32` and the FM-1's signed 24-bit PCM type, `I24`.
 [dependencies]
 wavegraph-core.workspace = true
 wavegraph-sample.workspace = true
+```
+
+For an instrument in its own repository, depend on the published crates instead.
+
+```toml
+[dependencies]
+wavegraph-core = "0.1"
+wavegraph-sample = "0.1"
 ```
 
 This click emits a one-sample pulse. Give it the following `src/lib.rs`.

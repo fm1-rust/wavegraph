@@ -1,5 +1,8 @@
 # wavegraph-303
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A TB-303-inspired instrument for WaveGraph, adapted from the bass voice in
@@ -110,7 +113,11 @@ read the cutoff in Hz, accent sweep in octaves and VCA gain.
 `reverb::Reverb` borrows a delay buffer from the caller. Its `process_add`
 method adds a stereo plate return to an existing mix.
 
-## Credits
+## License
+
+This crate is licensed under the [MIT License][license].
+
+### Credits
 
 The bass voice and plate reverb are adapted from [theotherson's CHOMPI x0x
 DSP source][upstream-dsp]. The [MIT license notice][license] credits CHOMPI Club.
@@ -118,5 +125,11 @@ DSP source][upstream-dsp]. The [MIT license notice][license] credits CHOMPI Club
 [CHOMPI x0x]: https://github.com/theotherson/chompi-x0x
 [upstream-dsp]: https://github.com/theotherson/chompi-x0x/tree/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x
 [license]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-303/LICENSE
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-303?logo=rust
+[crate]: https://crates.io/crates/wavegraph-303
+[docs-badge]: https://docs.rs/wavegraph-303/badge.svg
+[docs]: https://docs.rs/wavegraph-303/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-303.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-303.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd

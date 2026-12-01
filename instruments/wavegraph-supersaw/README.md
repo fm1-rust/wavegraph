@@ -1,5 +1,8 @@
 # wavegraph-supersaw
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A four-note polyphonic instrument inspired by the Roland JP-8000/8080 Super Saw. One note drives a
@@ -68,7 +71,7 @@ voice.process(&mut ProcessContext {
 
 ## License
 
-Licensed under either of
+The Rust code is licensed under either of
 
 - [Apache License, Version 2.0][apache]
 - [MIT License][mit]
@@ -88,5 +91,11 @@ license) under both licenses above, without additional terms or conditions.
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-MIT
 
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-supersaw?logo=rust
+[crate]: https://crates.io/crates/wavegraph-supersaw
+[docs-badge]: https://docs.rs/wavegraph-supersaw/badge.svg
+[docs]: https://docs.rs/wavegraph-supersaw/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-supersaw.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-supersaw.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd

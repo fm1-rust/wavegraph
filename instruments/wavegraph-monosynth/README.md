@@ -1,5 +1,8 @@
 # wavegraph-monosynth
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A monophonic synthesizer for WaveGraph. It has one message inlet for notes,
@@ -26,7 +29,7 @@ let envelope = Message::VcaEnvelope(Adsr {
 });
 ```
 
-The monosynth uses [wavegraph-adsr](../../wavegraph-adsr/) for its VCA.
+The monosynth uses [wavegraph-adsr](https://docs.rs/wavegraph-adsr/) for its VCA.
 Attack rises linearly to peak gain. Decay and release follow quadratic
 curves to sustain and silence. Overlapping notes share a gate. Releasing the
 current note starts the tail at its present level, and a fresh attack can
@@ -42,7 +45,7 @@ The [engine example][engine] plays the synth from a compiled patch.
 
 ## License
 
-Licensed under either of
+The Rust code is licensed under either of
 
 - [Apache License, Version 2.0][apache]
 - [MIT License][mit]
@@ -65,5 +68,11 @@ license) under both licenses above, without additional terms or conditions.
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-MIT
 
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-monosynth?logo=rust
+[crate]: https://crates.io/crates/wavegraph-monosynth
+[docs-badge]: https://docs.rs/wavegraph-monosynth/badge.svg
+[docs]: https://docs.rs/wavegraph-monosynth/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
