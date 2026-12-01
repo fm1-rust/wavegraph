@@ -53,13 +53,13 @@ const SIDECHAIN: Insert = Insert::Compressor(BassFx::INITIAL);
 /// Factory tracks first, followed by original sound-design starting points.
 pub(crate) const PRESETS: [Preset; 7] = [
     Preset {
-        name: "DEEP HOUSE",
+        name: "ACID HOUSE",
         spatial: false,
         echo_send: 104,
         echo_steps: StepPattern::ALL,
         slicer: SlicerControls::INITIAL,
         slicer_steps: StepPattern::FIRST_HALF,
-        controls: Controls::DEEP_HOUSE,
+        controls: Controls::ACID_HOUSE,
         waveform: 0,
         inserts: Insert::factory(Part::Bass),
     },
@@ -104,7 +104,7 @@ pub(crate) const PRESETS: [Preset; 7] = [
             ..Controls::INITIAL
         },
         waveform: 0,
-        inserts: [saturation(64, 96, 80, 40), SIDECHAIN],
+        inserts: [saturation(112, 128, 80, 128), SIDECHAIN],
     },
     Preset {
         name: "RUBBER SQR",
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn first_presets_retain_both_factory_voices_and_restore_sidechain() {
-        assert_eq!(PRESETS[0].controls, Controls::DEEP_HOUSE);
+        assert_eq!(PRESETS[0].controls, Controls::ACID_HOUSE);
         assert_eq!(PRESETS[1].controls, Controls::HARMONY);
         assert_eq!(PRESETS[0].waveform, 0);
         assert_eq!(PRESETS[1].waveform, 1);
