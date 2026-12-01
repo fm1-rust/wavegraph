@@ -327,6 +327,7 @@ mod app {
         overload::Overloads,
         panel::{CHANNELS, Channel, EditButton, Navigation, PageButton, View, pattern_press_lamp},
         quick_mix::{self, HoldButton, MUTE_KEYS},
+        remote::{self, Responder, Snapshot, TransportCommand, TransportInbox},
         screen::Screen,
         sequencer::{
             DrumKits, SeqPage, Sequencer,
@@ -434,12 +435,14 @@ mod app {
         desired_gain: bool,
         midi_epoch: u32,
         outbox: OutputQueue,
+        remote_snapshot: Snapshot,
+        remote_transport: TransportInbox,
     }
 
     // RTICX keeps its main frame while interrupt tasks run. Initialize the graph
     // in a separate frame and hand the audio task its permanent SRAM storage.
     #[inline(never)]
-    fn initialize_graph() -> &'static mut Instrument<'static> {
+    fn initialize_graph() -> (&'static mut Instrument<'static>, [remote::Ports; 9]) {
         for sample in &crate::clipboard::PCM {
             sample.store(0, core::sync::atomic::Ordering::Relaxed);
         }
@@ -502,6 +505,7 @@ mod app {
         let inserts = INSERTS.init_with(|| ChannelInserts::new(RATE_HZ, kernels));
         let nodes =
             NODES.init_with(|| [one, two, three, four, mixer, reverb, delay, inserts, master]);
+        let ports = remote::catalog(nodes);
         static INSTRUMENT: StaticCell<Instrument<'static>> = StaticCell::new();
         let instrument = INSTRUMENT.init_with(|| {
             programs
@@ -513,7 +517,7 @@ mod app {
                 .set_half_gain(half)
                 .expect("both fixed routes fit");
         }
-        instrument
+        (instrument, ports)
     }
 
     #[init]
@@ -554,7 +558,7 @@ mod app {
         static BUSES: ConstStaticCell<[[I24; OUTPUT_FRAMES]; BUS_COUNT]> = ConstStaticCell::new(
             [[wavegraph_sample::types::i24::EQUILIBRIUM; OUTPUT_FRAMES]; BUS_COUNT],
         );
-        let instrument = initialize_graph();
+        let (instrument, ports) = initialize_graph();
         // SAFETY: the reset prefix clears this linker-reserved SRAM, including
         // the StaticCell flag, before main. The unique slot moves between tasks.
         #[unsafe(link_section = ".wavegraph.job")]
@@ -619,6 +623,8 @@ mod app {
                 desired_gain: false,
                 midi_epoch: 0,
                 outbox: OutputQueue::default(),
+                remote_snapshot: Snapshot::default(),
+                remote_transport: TransportInbox::default(),
             },
             TaskInits {
                 save_patterns: SavePatterns { writer: patterns },
@@ -687,6 +693,7 @@ mod app {
                     clock,
                     midi: midi_out,
                     outbound,
+                    remote: Responder::new(ports),
                 },
                 draw: Draw {
                     updates,
@@ -709,7 +716,7 @@ mod app {
 
     // The upper seven keys share an LED line with the velocity probe. End its
     // 100 µs column slot on time even when the audio graph is rendering.
-    #[task(binds = TIMER5, priority = 5, shared = [leds, motion, timing, battery_low, help_visible, save_phase])]
+    #[task(binds = TIMER5, priority = 5, shared = [leds, motion, timing, battery_low, help_visible, save_phase, remote_transport])]
     struct Panel {
         draw_wake: Sender<'static, (), 1>,
         timer: Timer5,
@@ -780,6 +787,11 @@ mod app {
                     .timing
                     .lock(|t| t.visible = scan.is_down(Button::Save));
                 let _ = self.draw_wake.try_send(());
+            }
+            // This task owns the sequencer. Publishing through its ordinary
+            // snapshot keeps remote transport changes across every later scan.
+            if let Some(command) = self.shared().remote_transport.lock(TransportInbox::take) {
+                command.apply(&mut self.seq);
             }
             if self.seq.save != SaveStatus::Saving && scan.pressed(Button::Play) {
                 self.seq.transport.toggle();
@@ -1724,7 +1736,7 @@ mod app {
         }
     }
 
-    #[task(binds = ALNK0, priority = 4, shared = [settings, overloads, timing, motion, bumper, outbox, stream, save_phase])]
+    #[task(binds = ALNK0, priority = 4, shared = [settings, overloads, timing, motion, bumper, outbox, stream, save_phase, remote_snapshot])]
     struct Audio {
         draw_wake: Sender<'static, (), 1>,
         playback: Option<Playback>,
@@ -1881,6 +1893,13 @@ mod app {
                         self.pending_edit = None;
                     }
                     let settings = &block.settings;
+                    shared.remote_snapshot.lock(|snapshot| {
+                        snapshot.publish(
+                            settings.tracks.each_ref().map(|track| track.assignment),
+                            block.half_gain,
+                            job.first_frame(),
+                        );
+                    });
                     let motion_changed = shared.motion.lock(|old| {
                         let changed = block.motion.display_changed(old, settings.nav);
                         *old = block.motion;
@@ -2107,12 +2126,13 @@ mod app {
         }
     }
 
-    #[async_task(priority = 3, shared = [overloads, settings, midi_epoch, outbox, timing])]
+    #[async_task(priority = 3, shared = [overloads, settings, midi_epoch, outbox, timing, remote_snapshot, remote_transport])]
     struct Usb {
         device: Option<Cpu0<MidiDevice>>,
         clock: Clock,
         midi: Sender<'static, MidiEvent, MIDI_EVENTS>,
         outbound: Receiver<'static, (), 1>,
+        remote: Responder,
     }
     impl RticAsyncTask for Usb {
         type SpawnInput = ();
@@ -2127,13 +2147,20 @@ mod app {
             let mut logged = Some(0);
             let mut session = None;
             let mut epoch = 0_u32;
+            let mut log_requested = false;
+            let mut remote_turn = false;
             loop {
                 if session.is_some() {
                     // Wake on the first outgoing block as well as on incoming USB.
                     // Poll frame progress periodically for cable pulls without an IRQ.
                     let poll = {
+                        let interval = if self.remote.pending() {
+                            1.millis()
+                        } else {
+                            100.millis()
+                        };
                         let activity = pin!(Clock::timeout_after(
-                            100.millis(),
+                            interval,
                             device.wait_for_activity(&mut self.clock)
                         ));
                         let output = pin!(self.outbound.recv());
@@ -2152,6 +2179,25 @@ mod app {
                     self.shared().outbox.lock(|q| q.connect(active.is_some()));
                     epoch = epoch.wrapping_add(1);
                     self.shared().midi_epoch.lock(|current| *current = epoch);
+                    self.shared()
+                        .remote_transport
+                        .lock(|inbox| inbox.connect(active));
+                    self.remote.reset();
+                    log_requested = false;
+                    remote_turn = false;
+                }
+                if let Some(session) = active {
+                    let snapshot = self.shared().remote_snapshot.lock(|snapshot| *snapshot);
+                    for &packet in packets {
+                        self.remote.receive(packet, snapshot, session);
+                        if let Some(command) = TransportCommand::decode(packet) {
+                            // Keep the latest intent. A burst must never drop its
+                            // final Stop because a command queue was full.
+                            self.shared()
+                                .remote_transport
+                                .lock(|inbox| inbox.receive(command));
+                        }
+                    }
                 }
                 if !packets.is_empty() {
                     let assignments = self.shared().settings.lock(|s| s.settings.nav.assignments);
@@ -2175,6 +2221,7 @@ mod app {
                     }
                 }
                 if packets.contains(&[0x07, 0xf0, 0x7d, 0xf7]) {
+                    log_requested = true;
                     let t = self.shared().timing.lock(|t| *t);
                     if t.visible || t.boot != 1 {
                         let line = crate::overload::timing_line(
@@ -2198,12 +2245,41 @@ mod app {
                         }
                     }
                 }
-                log.service(&mut device, packets);
-                if active.is_some() {
+                if !self.remote.frame_open() {
+                    // UsbLog records fit one transfer. Defer requests while a
+                    // longer graph record is awaiting its terminating F7.
+                    let request = [0x07, 0xf0, 0x7d, 0xf7];
+                    log.service(
+                        &mut device,
+                        if core::mem::take(&mut log_requested) {
+                            core::slice::from_ref(&request)
+                        } else {
+                            &[]
+                        },
+                    );
+                }
+                if active.is_some() && (self.remote.frame_open() || remote_turn) {
+                    let count = self.remote.packets(&mut tx);
+                    let sent = device.send(&tx[..count]);
+                    self.remote.sent(sent);
+                    if sent != 0 {
+                        remote_turn = false;
+                    }
+                }
+                if active.is_some() && !self.remote.frame_open() {
                     let (revision, count) = self.shared().outbox.lock(|q| q.peek(&mut tx));
                     if count != 0 {
                         let sent = device.send(&tx[..count]);
                         self.shared().outbox.lock(|q| q.sent(revision, sent));
+                        if sent != 0 {
+                            remote_turn = true;
+                        }
+                    }
+                    let count = self.remote.packets(&mut tx);
+                    let sent = device.send(&tx[..count]);
+                    self.remote.sent(sent);
+                    if sent != 0 {
+                        remote_turn = false;
                     }
                 }
             }
