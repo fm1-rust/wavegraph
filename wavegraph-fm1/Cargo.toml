@@ -49,7 +49,7 @@ wavegraph-wavetable.workspace = true
 
 [target.'cfg(target_os = "none")'.dependencies]
 fm1 = { workspace = true, optional = true, features = ["usb-audio-capture"] }
-wavegraph-fm1-core = { path = "../wavegraph-fm1-core" }
+wavegraph-fm1-core.workspace = true
 wavegraph-fx = { workspace = true, features = ["fm1-ram-code"] }
 wavegraph-303 = { workspace = true, features = ["fm1-ram-code"] }
 futures-util = { version = "0.3", default-features = false }
