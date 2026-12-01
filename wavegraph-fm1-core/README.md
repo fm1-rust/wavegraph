@@ -32,10 +32,10 @@ and these entries in your workspace root manifest for the example.
 fm1-audio = "0.2.1"
 fm1-rticx = "0.2.1"
 static_cell = "2.1.1"
-wavegraph-dsp = { path = "../wavegraph/wavegraph-dsp" }
-wavegraph-fm1-core = { path = "../wavegraph/wavegraph-fm1-core" }
-wavegraph-monosynth = { path = "../wavegraph/instruments/wavegraph-monosynth" }
-wavegraph-sample = { path = "../wavegraph/wavegraph-sample" }
+wavegraph-dsp = "0.1"
+wavegraph-fm1-core = "0.1"
+wavegraph-monosynth = "0.1"
+wavegraph-sample = "0.1"
 
 [profile.firmware]
 inherits = "release"
