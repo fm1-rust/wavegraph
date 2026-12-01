@@ -154,10 +154,6 @@ impl Envelopes {
         }
     }
 
-    pub(super) fn sounding(&self) -> bool {
-        self.gate || self.amplitude > 0.0001
-    }
-
     pub(super) fn coefficients(&mut self, p: &VoiceParams) -> Coefficients {
         let sample_rate = self.sample_rate;
         Coefficients {

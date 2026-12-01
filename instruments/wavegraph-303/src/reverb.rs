@@ -1,8 +1,28 @@
-use crate::{
-    LengthMismatch, StereoFrame,
-    dsp::{fast_exp2, fast_sin, tau_to_coef},
-};
+//! Stereo plate reverb used by the FM-1 bass patches.
+
+use crate::dsp::{fast_exp2, fast_sin, tau_to_coef};
 use core::{f32::consts::PI, mem};
+
+/// A pair of left and right audio samples.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StereoFrame {
+    /// Left channel.
+    pub left: f32,
+    /// Right channel.
+    pub right: f32,
+}
+
+/// The mono input and stereo output have different frame counts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LengthMismatch;
+
+impl core::fmt::Display for LengthMismatch {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("audio buffers have different frame counts")
+    }
+}
+
+impl core::error::Error for LengthMismatch {}
 
 // Delay lengths in samples at the Dattorro reference rate.
 const RATE: f32 = 29_761.0;

@@ -1,10 +1,10 @@
-use crate::Envelopes;
+use crate::Waveform;
 use crate::dsp::{clamp, fast_exp2, fast_tanh, midi_to_hz, tau_to_coef};
-use crate::envelopes::CachedCoefficient;
+use crate::envelopes::{CachedCoefficient, Envelopes};
 
 const STAGE_POLES: [f32; 4] = [0.128, 1.0382, 2.3254, 3.2356];
 
-/// Voice calibration and panel settings in the units of the upstream DSP.
+/// Voice calibration and panel settings for the TB-303.
 /// Supply positive cutoff and ladder input gain, resonance and accent in
 /// 0..=1, and pulse width in 0.05..=0.95.
 #[derive(Debug, Clone, Copy)]
@@ -27,8 +27,8 @@ pub struct VoiceParams {
     pub tuning_st: f32,
     /// Slide time in seconds.
     pub slide_s: f32,
-    /// Select the pulse waveform. The voice crossfades when this changes.
-    pub square: bool,
+    /// Oscillator waveform. The voice crossfades when this changes.
+    pub waveform: Waveform,
     /// Pulse duty cycle, normally 0.05 to 0.95.
     pub pulse_width: f32,
     /// Ladder feedback gain at full resonance.
@@ -55,7 +55,7 @@ impl Default for VoiceParams {
             accent: 0.5,
             tuning_st: 0.0,
             slide_s: 0.06,
-            square: false,
+            waveform: Waveform::Sawtooth,
             pulse_width: 0.5,
             max_loop_gain: 16.5,
             stage_drive: 0.75,
@@ -85,7 +85,7 @@ struct DiodeLadder {
 
 /// Monophonic oscillator, resonant ladder, envelopes, accent circuit and glide.
 #[derive(Debug)]
-pub struct Voice {
+pub(crate) struct Voice {
     sr: f32,
     phase: f32,
     square_mix: f32,
@@ -130,7 +130,7 @@ fn stock_stage(x: f32) -> f32 {
 impl Voice {
     /// Initialize at the host's physical sample rate, in Hz.
     #[must_use]
-    pub fn new(sample_rate: f32) -> Self {
+    pub(crate) fn new(sample_rate: f32) -> Self {
         Self {
             sr: sample_rate,
             phase: 0.0,
@@ -217,7 +217,7 @@ impl DiodeLadder {
             if self.stage_recip.is_finite() {
                 y * self.stage_recip
             } else {
-                // Preserve the original behavior for tiny positive raw API drives.
+                // A subnormal drive can overflow its reciprocal.
                 y / self.stage_drive
             }
         } else {
@@ -232,8 +232,7 @@ impl DiodeLadder {
         y
     }
 
-    // The FM-1 uses a positive drive with a finite reciprocal. Keep the raw
-    // API's bypass and tiny-drive division fallback outside the SRAM renderer.
+    // Keep bypass and the tiny-drive division fallback outside the SRAM renderer.
     #[inline(never)]
     fn exceptional_stages(&mut self, input: f32) -> f32 {
         let a = Self::stage(self.saturate(input), self.coeff[0], &mut self.state[0]);
@@ -312,7 +311,7 @@ impl Voice {
     }
 
     /// Reset oscillator phase, gates and envelopes as in the upstream transport reset.
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.phase = 0.0;
         self.ladder.reset();
         self.until_cutoff = 0;
@@ -322,12 +321,8 @@ impl Voice {
     }
 
     /// Trigger a MIDI note. A slide from an open gate carries the envelopes across.
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "MIDI notes fit exactly in f32; the raw API accepts the same i32 range."
-    )]
-    pub fn note_on(&mut self, note: i32, accent: bool, slide: bool) {
-        self.target = note as f32;
+    pub(crate) fn note_on(&mut self, note: u8, accent: bool, slide: bool) {
+        self.target = f32::from(note);
         self.sliding = slide && self.envelopes.gate;
         if !self.sliding {
             self.pitch = self.target;
@@ -336,24 +331,12 @@ impl Voice {
     }
 
     /// Release the gate.
-    pub fn note_off(&mut self) {
+    pub(crate) fn note_off(&mut self) {
         self.envelopes.note_off();
     }
 
-    /// Whether the gate is open.
-    #[must_use]
-    pub fn gate(&self) -> bool {
-        self.envelopes.gate
-    }
-
-    /// Whether the upstream gate or envelope is active.
-    #[must_use]
-    pub fn sounding(&self) -> bool {
-        self.envelopes.sounding()
-    }
-
-    /// Add mono samples to the output, keeping oscillator and filter history between calls.
-    pub fn render_add(&mut self, p: &VoiceParams, out: &mut [f32]) {
+    #[cfg(test)]
+    fn render_add(&mut self, p: &VoiceParams, out: &mut [f32]) {
         self.render_with(p, out, |dst, sample| *dst += sample);
     }
 
@@ -404,6 +387,7 @@ impl Voice {
         let fixed_inc = self
             .tuned_increment
             .get(note, || midi_to_hz(note) / sample_rate);
+        let square = f32::from(p.waveform == Waveform::Square);
         let mut last_cycle = None;
         for (frame, sample) in out.iter_mut().enumerate() {
             let inc = if self.sliding {
@@ -422,8 +406,7 @@ impl Voice {
             } else {
                 self.until_cutoff = self.until_cutoff.saturating_sub(1);
             }
-            self.square_mix +=
-                ((if p.square { 1.0 } else { 0.0 }) - self.square_mix) * self.waveform_slew;
+            self.square_mix += (square - self.square_mix) * self.waveform_slew;
             self.phase += inc;
             if self.phase >= 1.0 {
                 self.phase -= 1.0;
@@ -484,7 +467,7 @@ mod tests {
     use super::*;
 
     // Keep the original four independent saturate calls as the reference for
-    // both normal scaling and the raw API's bypass/division paths.
+    // both normal scaling and the bypass/division paths.
     fn original_ladder_process(ladder: &mut DiodeLadder, x: f32, k: f32) -> f32 {
         let [a, b, c, d] = ladder.sigma_weights;
         let sigma =
@@ -618,7 +601,11 @@ mod tests {
                 // Include continuous resonance modulation while other inputs
                 // remain fixed, and return to previously cached settings.
                 p.resonance = [0.0, 0.3, 0.6, 0.9, 1.0, 0.9, 0.6, 0.3][block % 8];
-                p.square = block % 29 >= 14;
+                p.waveform = if block % 29 >= 14 {
+                    Waveform::Square
+                } else {
+                    Waveform::Sawtooth
+                };
                 for voice in [&mut cached, &mut original] {
                     match block % 30 {
                         0 => voice.note_on(36, false, false),
@@ -674,7 +661,7 @@ mod tests {
             let p = VoiceParams {
                 stage_drive: drive,
                 resonance: 0.95,
-                square: true,
+                waveform: Waveform::Square,
                 ..VoiceParams::default()
             };
             for v in [&mut a, &mut b] {

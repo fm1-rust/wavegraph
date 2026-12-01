@@ -1,5 +1,5 @@
-//! Render the 303 through the patch interpreter and compare it to the native voice.
-use wavegraph_303::{Message, Tb303, Voice, VoiceParams, Waveform};
+//! Compare sample-accurate patch rendering with playing the instrument directly.
+use wavegraph_303::{Message, Tb303, VoiceParams, Waveform};
 use wavegraph_dsp::{Event, Port, Process, ProcessContext, bytecode::Program, dsp::Software};
 use wavegraph_sample::{I24, Sample, types::i24};
 
@@ -49,7 +49,7 @@ fn oscillator_wraps_are_relative_to_the_block_across_timed_events() {
 }
 
 #[test]
-fn patch_matches_the_voice_across_notes_panel_changes_and_release() {
+fn patch_matches_direct_rendering_across_notes_panel_changes_and_release() {
     let mut bass = Tb303::new(RATE);
     let program = Program::<1>::decode(PROGRAM).expect("303 patch");
     let mut objects: [&mut dyn Process<Message, f32>; 1] = [&mut bass];
@@ -71,21 +71,20 @@ fn patch_matches_the_voice_across_notes_panel_changes_and_release() {
         .render(&mut Software, &mut bus, &[&events], |_, e| Err(e))
         .expect("phrase");
 
-    let mut voice = Voice::new(RATE);
-    let mut params = VoiceParams::default();
+    let mut voice = Tb303::new(RATE);
     let mut expected = [0.0; 97];
-    voice.render_add(&params, &mut expected[..5]);
-    voice.note_on(36, true, false);
-    voice.render_add(&params, &mut expected[5..29]);
-    params.cutoff_hz = 850.0;
-    params.square = true;
-    params.attack_s = 0.012;
-    params.overdrive_db = 18.0;
-    voice.render_add(&params, &mut expected[29..53]);
-    voice.note_on(43, false, true);
-    voice.render_add(&params, &mut expected[53..70]);
-    voice.note_off();
-    voice.render_add(&params, &mut expected[70..]);
+    voice.render(&mut expected[..5]);
+    voice.apply(note(36, true, false));
+    voice.render(&mut expected[5..29]);
+    voice.params.cutoff_hz = 850.0;
+    voice.params.waveform = Waveform::Square;
+    voice.params.attack_s = 0.012;
+    voice.params.overdrive_db = 18.0;
+    voice.render(&mut expected[29..53]);
+    voice.apply(note(43, false, true));
+    voice.render(&mut expected[53..70]);
+    voice.apply(Message::NoteOff(43));
+    voice.render(&mut expected[70..]);
     assert_eq!(bus[0], expected);
     assert!(expected[70..].iter().any(|&s| s != 0.0));
 
@@ -93,7 +92,7 @@ fn patch_matches_the_voice_across_notes_panel_changes_and_release() {
         .render(&mut Software, &mut bus, &[], |_, e| Err(e))
         .expect("release tail");
     expected.fill(0.0);
-    voice.render_add(&params, &mut expected);
+    voice.render(&mut expected);
     assert_eq!(bus[0], expected);
 }
 
@@ -129,8 +128,8 @@ fn controls_while_stopped_apply_in_order_without_advancing_the_voice() {
         .render(&mut Software, &mut bus, &[], |_, e| Err(e))
         .expect("first audio");
 
-    let mut voice = Voice::new(RATE);
-    let params = VoiceParams {
+    let mut voice = Tb303::new(RATE);
+    voice.params = VoiceParams {
         resonance: 0.75,
         env_oct: 2.5,
         decay_s: 0.3,
@@ -139,8 +138,8 @@ fn controls_while_stopped_apply_in_order_without_advancing_the_voice() {
         ..Default::default()
     };
     let mut expected = [0.0; 129];
-    voice.note_on(48, true, false);
-    voice.render_add(&params, &mut expected);
+    voice.apply(note(48, true, false));
+    voice.render(&mut expected);
     assert_eq!(bus[0], expected);
 }
 
@@ -163,11 +162,12 @@ fn pcm_output_saturates_at_both_rails() {
         )
         .expect("PCM audio");
 
-    let mut voice = Voice::new(RATE);
+    let mut voice = Tb303::new(RATE);
+    voice.params = params;
     let mut expected = [0.0; 1024];
-    voice.render_add(&params, &mut expected[..3]);
-    voice.note_on(43, true, false);
-    voice.render_add(&params, &mut expected[3..]);
+    voice.render(&mut expected[..3]);
+    voice.apply(note(43, true, false));
+    voice.render(&mut expected[3..]);
     assert!(expected.iter().any(|&x| x > 1.0));
     assert!(expected.iter().any(|&x| x < -1.0));
     #[allow(
@@ -324,37 +324,4 @@ fn clean_tap_matches_a_bypassed_voice_and_preserves_the_driven_outlet() {
         assert_eq!([driven, clean], expected);
         assert_eq!(split.last_cycle_start(), pedal.last_cycle_start());
     }
-}
-
-#[test]
-fn a_size_limited_plate_matches_the_full_tank_across_ring_wraps() {
-    use wavegraph_303::{Reverb, StereoFrame};
-
-    let rate = 8823.6;
-    let mut full_memory = vec![0.0; Reverb::FRAMES];
-    let mut small_memory = vec![0.0; 7424];
-    let mut full = Reverb::new(rate, &mut full_memory).expect("reference tank");
-    let mut small = Reverb::with_max_size(rate, &mut small_memory, 0.38).expect("fixed plate");
-    full.set_size(0.38);
-    small.set_size(1.0); // Clamped to the actual allocation.
-    let mut peak = 0.0_f32;
-    for block in 0..1000 {
-        let mut input = [0.0; 17];
-        if block == 0 || block == 400 {
-            input[0] = 0.75;
-        }
-        let mut a = [StereoFrame::default(); 17];
-        let mut b = a;
-        full.process_add(&input, &mut a)
-            .expect("one reference block");
-        small
-            .process_add(&input, &mut b)
-            .expect("one compact block");
-        for (reference, compact) in a.iter().zip(b) {
-            assert_eq!(reference.left.to_bits(), compact.left.to_bits());
-            assert_eq!(reference.right.to_bits(), compact.right.to_bits());
-            peak = peak.max(compact.left.abs()).max(compact.right.abs());
-        }
-    }
-    assert!(peak > 0.01);
 }

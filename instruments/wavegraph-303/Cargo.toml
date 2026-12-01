@@ -1,6 +1,6 @@
 [package]
 name = "wavegraph-303"
-description = "WaveGraph instrument inspired by the iconic Roland TB-303"
+description = "Roland TB-303 emulation for WaveGraph, adapted from CHOMPI x0x"
 version = "0.1.0"
 edition = "2024"
 rust-version.workspace = true
@@ -8,7 +8,6 @@ license = "MIT"
 repository = "https://github.com/fm1-rust/wavegraph"
 
 [dependencies]
-libm = { version = "0.2.16", default-features = false, optional = true }
 micromath = { version = "2.2", default-features = false }
 wavegraph-core.workspace = true
 wavegraph-sample.workspace = true
@@ -19,7 +18,6 @@ wavegraph-dsp.workspace = true
 [features]
 # The FM-1 startup copies .data to executable SRAM before the first audio interrupt.
 fm1-ram-code = []
-raw = ["dep:libm"]
 
 [lints]
 workspace = true

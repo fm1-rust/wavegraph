@@ -1502,7 +1502,6 @@ dependencies = [
 name = "wavegraph-303"
 version = "0.1.0"
 dependencies = [
- "libm",
  "micromath",
  "wavegraph-core",
  "wavegraph-dsp",
