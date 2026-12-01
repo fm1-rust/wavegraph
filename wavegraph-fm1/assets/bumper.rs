@@ -7,7 +7,7 @@ mod patterns;
 use boot_timing::{ACCENT_A, FIRST_KNOCK, HIGH_D, SLIDE_C};
 
 use std::{env, fs, path::PathBuf};
-use wavegraph_303::{Voice, VoiceParams};
+use wavegraph_303::{Message, Tb303, VoiceParams};
 use wavegraph_909::{Samples, SnareDrum};
 
 // Nearest whole Hz to the FM-1's 24 MHz / 544 audio clock.
@@ -21,17 +21,9 @@ fn frame(ms: u16) -> usize {
     (usize::from(ms) * usize::from(RATE) + 500) / 1000
 }
 
-enum Gate {
-    Accent(u8),
-    Pluck(u8),
-    Slide(u8, bool),
-    Off,
-}
-
 fn acid(mix: &mut [f32]) {
-    use Gate::{Accent, Off, Pluck, Slide};
-    let mut voice = Voice::new(f32::from(RATE));
-    let params = VoiceParams {
+    let mut bass = Tb303::new(f32::from(RATE)).with_output_gain(0.09);
+    bass.params = VoiceParams {
         cutoff_hz: 315.0,
         resonance: 0.88,
         env_oct: 3.0,
@@ -44,34 +36,40 @@ fn acid(mix: &mut [f32]) {
     // End times in ms. Quote the factory bass's two low Ds and A–C slide,
     // then climb G–A–D. Hold the accented fifth into the high tonic so the
     // pitch slews under one continuous filter envelope.
+    let pluck = |note| Message::NoteOn {
+        note,
+        accent: false,
+        slide: false,
+    };
+    let accent = |note| Message::NoteOn {
+        note,
+        accent: true,
+        slide: false,
+    };
+    let slide = |note, accent| Message::NoteOn {
+        note,
+        accent,
+        slide: true,
+    };
     let mut start = 0;
-    for (end_ms, gate) in [
-        (75, Accent(38)),
-        (109, Off),
-        (168, Pluck(38)),
-        (ACCENT_A, Off),
-        (SLIDE_C, Accent(45)),
-        (329, Slide(48, false)),
-        (FIRST_KNOCK, Off),
-        (426, Pluck(43)),
-        (451, Off),
-        (HIGH_D, Accent(45)),
-        (680, Slide(50, true)),
-        (750, Off),
+    for (end_ms, message) in [
+        (75, accent(38)),
+        (109, Message::NoteOff(38)),
+        (168, pluck(38)),
+        (ACCENT_A, Message::NoteOff(38)),
+        (SLIDE_C, accent(45)),
+        (329, slide(48, false)),
+        (FIRST_KNOCK, Message::NoteOff(48)),
+        (426, pluck(43)),
+        (451, Message::NoteOff(43)),
+        (HIGH_D, accent(45)),
+        (680, slide(50, true)),
+        (750, Message::NoteOff(50)),
     ] {
-        match gate {
-            Accent(n) => voice.note_on(i32::from(n), true, false),
-            Pluck(n) => voice.note_on(i32::from(n), false, false),
-            Slide(n, accent) => voice.note_on(i32::from(n), accent, true),
-            Off => voice.note_off(),
-        }
         let end = frame(end_ms);
-        voice.render_add(&params, &mut mix[start..end]);
+        bass.apply(message);
+        bass.render(&mut mix[start..end]);
         start = end;
-    }
-    // Trim the driven ladder before adding the drums.
-    for sample in &mut mix[..start] {
-        *sample *= 0.09;
     }
 }
 

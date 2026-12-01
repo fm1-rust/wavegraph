@@ -3023,7 +3023,7 @@ mod tests {
                 .with_dry_headroom(DRY_HEADROOM),
         );
         let mut echo_storage = vec![0; crate::bass::space::echo_samples(rate_hz)];
-        let mut plate_storage = vec![0.0; wavegraph_303::Reverb::FRAMES];
+        let mut plate_storage = vec![0.0; wavegraph_303::reverb::Reverb::FRAMES];
         let mut master = Master::new(rate_hz, &mut echo_storage, &mut plate_storage, kernels);
         let mut storage = [0_i32; wavegraph_fx::REVERB_SAMPLES];
         let mut reverb = FxNode(Reverb::new(&mut storage));

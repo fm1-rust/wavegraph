@@ -30,7 +30,7 @@ application, or https://wavegraph.org for firmware releases and emulator.
 
 | Crate | Description | crates.io | Documentation | Build status |
 | --- | --- | --- | --- | --- |
-| [`wavegraph-303`](instruments/wavegraph-303/) | Monophonic 303 bass synth with accent and slide | [crates.io](https://crates.io/crates/wavegraph-303) | [Instrument guide](instruments/wavegraph-303/README.md) | [![Build status][303-build]][303-ci] |
+| [`wavegraph-303`](instruments/wavegraph-303/) | Roland TB-303 emulation adapted from CHOMPI x0x | [crates.io](https://crates.io/crates/wavegraph-303) | [Instrument guide](instruments/wavegraph-303/README.md) | [![Build status][303-build]][303-ci] |
 | [`wavegraph-808`](instruments/wavegraph-808/) | Synthesized 808 kick, snare and shared-source hats with individual outputs | [crates.io](https://crates.io/crates/wavegraph-808) | [Instrument guide](instruments/wavegraph-808/README.md) | [![Build status][808-build]][808-ci] |
 | [`wavegraph-909`](instruments/wavegraph-909/) | Six-voice hybrid 909 with a mono mix and individual outputs | [crates.io](https://crates.io/crates/wavegraph-909) | [Instrument guide](instruments/wavegraph-909/README.md) | [![Build status][909-build]][909-ci] |
 | [`wavegraph-fm`](instruments/wavegraph-fm/) | Four-voice, two-operator FM electric piano, bell and bass | [crates.io](https://crates.io/crates/wavegraph-fm) | [Instrument guide](instruments/wavegraph-fm/README.md) | [![Build status][fm-build]][fm-ci] |

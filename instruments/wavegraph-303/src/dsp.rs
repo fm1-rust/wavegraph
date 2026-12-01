@@ -30,23 +30,6 @@ pub(crate) fn fast_exp2(mut x: f32) -> f32 {
     p * f32::from_bits(exponent << 23)
 }
 
-// Both filters clamp to a positive frequency below 0.45 times their internal
-// rate. Reduce to [0, π/4] and evaluate the [7/6] Padé approximant for tan.
-// A split π/2 preserves the residual in the reciprocal branch.
-pub(crate) fn filter_tan(x: f32) -> f32 {
-    const HALF_PI_HI: f32 = f32::from_bits(0x3fc9_0fda); // π/2 rounded down
-    const HALF_PI_LO: f32 = 7.549_789_4e-8;
-    let reciprocal = x > core::f32::consts::FRAC_PI_4;
-    let y = if reciprocal {
-        (HALF_PI_HI - x) + HALF_PI_LO
-    } else {
-        x
-    };
-    let (p, q) = tan_terms(y);
-    let t = p / q;
-    if reciprocal { 1.0 / t } else { t }
-}
-
 fn tan_terms(y: f32) -> (f32, f32) {
     let z = y * y;
     let p = 135_135.0 + z * (-17_325.0 + z * (378.0 - z));
@@ -106,57 +89,9 @@ pub(crate) fn fast_sin(mut phase: f32) -> f32 {
     0.225 * (y * y.abs() - y) + y
 }
 
-pub(crate) fn fast_log2(x: f32) -> f32 {
-    let bits = x.to_bits();
-    let exponent = f32::from(((bits >> 23) & 255) as i16) - 127.0;
-    let m = f32::from_bits((bits & 0x007f_ffff) | 0x3f80_0000);
-    exponent + (-0.344_848_42 * m + 2.024_665_8) * m - 1.674_877_6
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct BitCrusher {
-    pub(crate) held: f32,
-    remaining: i32,
-}
-
-pub(crate) struct CrushSettings {
-    levels: Option<f32>,
-    hold: i32,
-}
-
-impl BitCrusher {
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "The sample-and-hold period is measured in whole frames."
-    )]
-    pub(crate) fn settings(bits: f32, rate: f32) -> CrushSettings {
-        CrushSettings {
-            levels: (bits > 0.005).then(|| fast_exp2(15.0 - 12.0 * bits)),
-            hold: (31.0 * rate * rate) as i32,
-        }
-    }
-
-    pub(crate) fn sample(&mut self, sample: f32, settings: &CrushSettings) -> f32 {
-        if settings.levels.is_none() && settings.hold == 0 {
-            return sample;
-        }
-        if self.remaining == 0 {
-            self.remaining = settings.hold;
-            self.held = if let Some(levels) = settings.levels {
-                micromath::F32Ext::floor(sample.clamp(-1.0, 1.0) * levels + 0.5) / levels
-            } else {
-                sample
-            };
-        } else {
-            self.remaining = self.remaining.saturating_sub(1);
-        }
-        self.held
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{filter_tan, tau_to_coef};
+    use super::tau_to_coef;
     use micromath::F32Ext;
 
     #[test]
@@ -208,12 +143,9 @@ mod tests {
         let sweep = (1..=8192u16).map(|i| upper * f32::from(i) / 8192.0);
         for x in core::iter::once(f32::from_bits(0x392c_2fcb)).chain(sweep) {
             let exact = x.tan();
-            let approx = filter_tan(x);
             let reference = exact / (1.0 + exact);
-            for coefficient in [approx / (1.0 + approx), super::ladder_coefficient(x)] {
-                let error = (coefficient - reference).abs();
-                assert!(error <= 2e-7 && error / reference <= 4e-7, "x = {x}");
-            }
+            let error = (super::ladder_coefficient(x) - reference).abs();
+            assert!(error <= 2e-7 && error / reference <= 4e-7, "x = {x}");
         }
     }
 }

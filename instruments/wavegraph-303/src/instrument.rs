@@ -1,4 +1,4 @@
-use crate::{Muffler, Voice, VoiceParams};
+use crate::{Muffler, VoiceParams, voice::Voice};
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::I24;
 
@@ -139,14 +139,15 @@ impl Tb303 {
         }
     }
 
-    fn apply(&mut self, message: Message) {
+    /// Apply a note or control change at the current frame, without advancing time.
+    pub fn apply(&mut self, message: Message) {
         match message {
             Message::NoteOn {
                 note,
                 accent,
                 slide,
             } if note <= 127 => {
-                self.voice.note_on(i32::from(note), accent, slide);
+                self.voice.note_on(note, accent, slide);
                 self.held_note = Some(note);
             }
             Message::NoteOff(note) if self.held_note == Some(note) => {
@@ -176,7 +177,7 @@ impl Tb303 {
             Message::Modulate(target, value) if (-1.0..=1.0).contains(&value) => {
                 self.modulation = (target, value);
             }
-            Message::Waveform(shape) => self.params.square = shape == Waveform::Square,
+            Message::Waveform(shape) => self.params.waveform = shape,
             Message::Reset => {
                 self.voice.reset();
                 self.muffler.reset();
@@ -237,6 +238,12 @@ impl Tb303 {
         self.last_cycle_start
     }
 
+    /// Fill a mono block with floating-point samples. To schedule changes within
+    /// a block, use the WaveGraph [`Process`] implementation.
+    pub fn render(&mut self, output: &mut [f32]) {
+        self.process_block(output, &mut [], &[]);
+    }
+
     // SAFETY: the FM-1 linker places .data in executable SRAM and startup copies it before use.
     #[cfg_attr(
         all(target_os = "none", feature = "fm1-ram-code"),
@@ -247,7 +254,7 @@ impl Tb303 {
         clippy::arithmetic_side_effects,
         reason = "The span offset never exceeds the valid output slice length."
     )]
-    fn render<S: OutputSample>(&mut self, output: &mut [S], clean: &mut [S], start: usize) {
+    fn render_span<S: OutputSample>(&mut self, output: &mut [S], clean: &mut [S], start: usize) {
         if output.is_empty() {
             return;
         }
@@ -307,12 +314,12 @@ impl Tb303 {
         for event in events {
             let span = &mut output[start..event.frame];
             let (tap, rest) = clean.split_at_mut(span.len().min(clean.len()));
-            self.render(span, tap, start);
+            self.render_span(span, tap, start);
             clean = rest;
             self.apply(event.message);
             start = event.frame;
         }
-        self.render(&mut output[start..], clean, start);
+        self.render_span(&mut output[start..], clean, start);
     }
 
     // Keep the released overdrive's tail loop in cached flash. Duplicating its

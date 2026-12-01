@@ -1,7 +1,7 @@
 //! A silent reference phrase for comparing the filter, accent sweep and VCA.
 
 use super::Controls;
-use wavegraph_303::{EnvelopeLevels, Envelopes};
+use wavegraph_303::envelopes::{EnvelopeLevels, Envelopes};
 
 pub(crate) const WIDTH: usize = 192;
 pub(crate) const HEIGHT: u8 = 40;
