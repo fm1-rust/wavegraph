@@ -18,7 +18,7 @@ fm1-assets.workspace = true
 fm1-rticx = { workspace = true, features = ["audio", "cpu1-probe"] }
 heapless.workspace = true
 static_cell = "2.1.1"
-wavegraph-audio = { version = "0.0.0", path = "../wavegraph-audio", features = ["fm1"] }
+wavegraph-audio = { workspace = true, features = ["fm1"] }
 
 [target.'cfg(target_os = "none")'.dev-dependencies]
 wavegraph-monosynth.workspace = true
