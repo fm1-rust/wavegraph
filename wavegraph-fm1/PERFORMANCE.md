@@ -281,7 +281,7 @@ The FM-1 uses `Tb303::with_compact_ladder()` for the stock 0.75 stage drive.
 Its input and first-stage clippers share a static transfer curve. The other
 three stages use the stock clipper's rational transfer function with the
 fixed drive folded into its coefficients. All four filter states advance
-twice per sample. The pedal ramps controls over 64 frames.
+twice per sample. The overdrive ramps controls over 64 frames.
 An earlier comparison against the previous square-wave build measured a stereo
 difference of −83.3 dB RMS on four bars of accented cutoff sweeps at 144 BPM.
 It covered the isolated 303 and its returns including the tail.

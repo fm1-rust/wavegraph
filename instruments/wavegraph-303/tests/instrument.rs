@@ -62,7 +62,7 @@ fn patch_matches_direct_rendering_across_notes_panel_changes_and_release() {
         at(29, Message::CutoffHz(850.0)),
         at(29, Message::Waveform(Waveform::Square)),
         at(29, Message::AttackSeconds(0.012)),
-        at(29, Message::OverdriveDb(18.0)),
+        at(29, Message::FilterDriveDb(18.0)),
         at(53, note(43, false, true)),
         at(54, Message::NoteOff(36)),
         at(70, Message::NoteOff(43)),
@@ -79,7 +79,7 @@ fn patch_matches_direct_rendering_across_notes_panel_changes_and_release() {
     voice.params.cutoff_hz = 850.0;
     voice.params.waveform = Waveform::Square;
     voice.params.attack_s = 0.012;
-    voice.params.overdrive_db = 18.0;
+    voice.params.filter_drive_db = 18.0;
     voice.render(&mut expected[29..53]);
     voice.apply(note(43, false, true));
     voice.render(&mut expected[53..70]);
@@ -116,8 +116,8 @@ fn controls_while_stopped_apply_in_order_without_advancing_the_voice() {
         Message::Resonance(2.0),
         Message::AttackSeconds(-0.01),
         Message::AttackSeconds(f32::NAN),
-        Message::OverdriveDb(-1.0),
-        Message::OverdriveDb(37.0),
+        Message::FilterDriveDb(-1.0),
+        Message::FilterDriveDb(37.0),
     ]
     .map(|message| at(0, message));
     patch
@@ -193,7 +193,7 @@ fn output_gain_preserves_hot_voice_shape_before_pcm_saturation() {
     let params = VoiceParams {
         cutoff_hz: 1200.0,
         resonance: 0.94,
-        overdrive_db: 28.0,
+        filter_drive_db: 28.0,
         accent: 0.9,
         ..VoiceParams::default()
     };
@@ -293,8 +293,8 @@ fn clean_tap_matches_a_bypassed_voice_and_preserves_the_driven_outlet() {
             .with_output_gain(0.0625)
             .with_idle_suspension()
     };
-    let (mut split, mut pedal, mut dry) = (new(), new(), new());
-    let drive = at(5, Message::PedalDrive(2.0 / 3.0));
+    let (mut split, mut overdrive, mut dry) = (new(), new(), new());
+    let drive = at(5, Message::Overdrive(2.0 / 3.0));
     for block in 0..240 {
         let changes = match block {
             0 => vec![at(11, note(41, true, false))],
@@ -309,7 +309,7 @@ fn clean_tap_matches_a_bypassed_voice_and_preserves_the_driven_outlet() {
         let mut expected = [[I24::default(); 128]; 2];
         for (out, (instrument, events)) in expected
             .iter_mut()
-            .zip([(&mut pedal, &driven_events), (&mut dry, &changes)])
+            .zip([(&mut overdrive, &driven_events), (&mut dry, &changes)])
         {
             instrument.process(&mut ProcessContext {
                 frames: out.len(),
@@ -322,6 +322,6 @@ fn clean_tap_matches_a_bypassed_voice_and_preserves_the_driven_outlet() {
         let [mut driven, mut clean] = [[I24::default(); 128]; 2];
         split.process_with_clean_tap(&mut driven, &mut clean, &driven_events);
         assert_eq!([driven, clean], expected);
-        assert_eq!(split.last_cycle_start(), pedal.last_cycle_start());
+        assert_eq!(split.last_cycle_start(), overdrive.last_cycle_start());
     }
 }

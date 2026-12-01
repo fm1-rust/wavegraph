@@ -1369,7 +1369,7 @@ impl Process<Message, I24> for Node<'_> {
             if self.parallel_bass {
                 node.process_with_clean_tap(signal[0], auxiliary[0], &events);
                 self.bass_tone
-                    .mix(signal[0], auxiliary[0], node.pedal_drive());
+                    .mix(signal[0], auxiliary[0], node.overdrive());
             } else {
                 auxiliary[0].fill(I24::default());
                 node.process(&mut ProcessContext {
@@ -1855,7 +1855,7 @@ pub(super) fn routing(half_gain: bool) -> &'static [u8] {
         1, 5, 1, 1, 15, // CALL reverb -> 17
         1, 6, 1, 1, 16, // CALL delay -> 18
         1, 8, 8, 2, 14, 17, 18, 1, 3, 5, 7,
-        12, // CALL stereo master: dry, returns, four pedal taps and Hoover side -> 19,20
+        12, // CALL stereo master: dry, returns, four overdrive taps and Hoover side -> 19,20
         2, 19, 64, 2, 20, 64, // GAIN optional output trim on both channels -> 21,22
     ];
     const FULL_LEN: usize = ROUTE.len() - 6;
@@ -3673,7 +3673,7 @@ mod tests {
             ),
             (
                 Control::Knob(Knob::Overdrive),
-                BassMessage::PedalDrive(1.0 / 36.0),
+                BassMessage::Overdrive(1.0 / 36.0),
             ),
             (
                 Control::Muffler,
@@ -3734,7 +3734,7 @@ mod tests {
 
     #[test]
     #[allow(clippy::arithmetic_side_effects)]
-    fn pump_panel_routes_only_its_pedal_through_the_stereo_master() -> Result<(), Error> {
+    fn pump_panel_routes_only_its_overdrive_through_the_stereo_master() -> Result<(), Error> {
         const RATE: u32 = 12_000;
         for selected in Channel::ALL {
             with_instrument(RATE, |instrument| {
@@ -4682,7 +4682,7 @@ mod tests {
                 at(BassMessage::TuningSemitones(12.0)),
                 at(BassMessage::AttackSeconds(0.06)),
                 at(BassMessage::Accent(1.0)),
-                at(BassMessage::PedalDrive(1.0)),
+                at(BassMessage::Overdrive(1.0)),
                 at(BassMessage::Waveform(wavegraph_303::Waveform::Square)),
                 at(BassMessage::NoteOn {
                     note: 48,

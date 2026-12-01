@@ -82,13 +82,13 @@ pub(crate) const PRESETS: [Preset; 7] = [
         slicer: SlicerControls::INITIAL,
         slicer_steps: StepPattern::FIRST_HALF,
         controls: Controls {
-            // A pedal after the VCA retains the resonant filter's sweep before clipping.
+            // The post-VCA overdrive retains the resonant filter's sweep before clipping.
             // 500 Hz, 86% resonance, 3 octaves, 450 ms, 92% accent, 67% OD.
             values: [18, 86, 36, 45, 120, 5, 92, 24],
             ..Controls::INITIAL
         },
         waveform: 1,
-        // Drive the centered bass into a hard knee. The stereo send taps the pedal earlier.
+        // Drive the centered bass into a hard knee. The stereo send taps the overdriven signal earlier.
         inserts: [saturation(120, 128, 88, 128), Insert::None],
     },
     Preset {

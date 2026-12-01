@@ -1,4 +1,4 @@
-use crate::{Muffler, VoiceParams, voice::Voice};
+use crate::{Muffler, VoiceParams, overdrive::Overdrive, voice::Voice};
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::I24;
 
@@ -30,16 +30,16 @@ pub enum Destination {
     /// Accent amount.
     Accent,
     /// Drive into the ladder filter.
+    FilterDrive,
+    /// Post-VCA overdrive, independent of the oscillator's filter input gain.
     Overdrive,
-    /// Post-VCA pedal drive, independent of the oscillator's filter input gain.
-    PedalDrive,
 }
 
 impl Destination {
     // Called at control boundaries. Keep destination mapping out of the
     // FM-1 SRAM section reserved for the sample renderer.
     #[inline(never)]
-    fn apply(self, p: &mut VoiceParams, pedal: &mut f32, amount: f32) {
+    fn apply(self, p: &mut VoiceParams, overdrive: &mut f32, amount: f32) {
         match self {
             Self::Pitch => p.tuning_st += 2.0 * amount,
             Self::Cutoff => {
@@ -51,8 +51,10 @@ impl Destination {
             Self::Decay => p.decay_s = (p.decay_s + 1.95 * amount).clamp(0.05, 2.0),
             Self::Attack => p.attack_s = (p.attack_s + 0.060 * amount).clamp(0.0, 0.060),
             Self::Accent => p.accent = (p.accent + amount).clamp(0.0, 1.0),
-            Self::Overdrive => p.overdrive_db = (p.overdrive_db + 36.0 * amount).clamp(0.0, 36.0),
-            Self::PedalDrive => *pedal = (*pedal + amount).clamp(0.0, 1.0),
+            Self::FilterDrive => {
+                p.filter_drive_db = (p.filter_drive_db + 36.0 * amount).clamp(0.0, 36.0)
+            }
+            Self::Overdrive => *overdrive = (*overdrive + amount).clamp(0.0, 1.0),
         }
     }
 }
@@ -82,14 +84,14 @@ pub enum Message {
     DecaySeconds(f32),
     /// Set the VCA attack time constant in seconds (nonnegative and finite).
     AttackSeconds(f32),
-    /// Set the oscillator overdrive into the resonant filter, in dB (0..=36).
-    OverdriveDb(f32),
-    /// Select bass-preserving clipping after the VCA and before the pedal.
+    /// Set the oscillator gain into the resonant filter, in dB (0..=36).
+    FilterDriveDb(f32),
+    /// Select bass-preserving clipping after the VCA and before the overdrive.
     Muffler(Muffler),
     /// Set the compact post-VCA overdrive amount in 0..=1.
     /// Zero returns to exact dry bypass after a short crossfade. This is an
-    /// approximation, independent of [`Self::OverdriveDb`]'s filter input gain.
-    PedalDrive(f32),
+    /// approximation, independent of [`Self::FilterDriveDb`]'s filter input gain.
+    Overdrive(f32),
     /// Set the accent amount in 0..=1.
     Accent(f32),
     /// Set the tuning offset in semitones (finite).
@@ -116,9 +118,9 @@ pub struct Tb303 {
     last_cycle_start: Option<usize>,
     suspend_idle: bool,
     output_gain: f32,
-    pedal_drive: f32,
+    overdrive_amount: f32,
     muffler: crate::muffler::Stage,
-    pedal: crate::pedal::Pedal,
+    overdrive: Overdrive,
 }
 
 impl Tb303 {
@@ -133,9 +135,9 @@ impl Tb303 {
             last_cycle_start: None,
             suspend_idle: false,
             output_gain: 1.0,
-            pedal_drive: 0.0,
+            overdrive_amount: 0.0,
             muffler: crate::muffler::Stage::new(sample_rate),
-            pedal: crate::pedal::Pedal::new(sample_rate),
+            overdrive: Overdrive::new(sample_rate),
         }
     }
 
@@ -165,10 +167,12 @@ impl Tb303 {
             Message::AttackSeconds(seconds) if seconds >= 0.0 && seconds.is_finite() => {
                 self.params.attack_s = seconds
             }
-            Message::OverdriveDb(db) if (0.0..=36.0).contains(&db) => self.params.overdrive_db = db,
+            Message::FilterDriveDb(db) if (0.0..=36.0).contains(&db) => {
+                self.params.filter_drive_db = db
+            }
             Message::Muffler(mode) => self.muffler.select(mode),
-            Message::PedalDrive(amount) if (0.0..=1.0).contains(&amount) => {
-                self.pedal_drive = amount;
+            Message::Overdrive(amount) if (0.0..=1.0).contains(&amount) => {
+                self.overdrive_amount = amount;
             }
             Message::Accent(value) if (0.0..=1.0).contains(&value) => self.params.accent = value,
             Message::TuningSemitones(semitones) if semitones.is_finite() => {
@@ -181,7 +185,7 @@ impl Tb303 {
             Message::Reset => {
                 self.voice.reset();
                 self.muffler.reset();
-                self.pedal.reset();
+                self.overdrive.reset();
                 self.held_note = None;
             }
             _ => {}
@@ -205,11 +209,11 @@ impl Tb303 {
         self
     }
 
-    /// Attenuate the voice after its filter, Muffler and pedal, before output conversion.
+    /// Attenuate the voice after its filter, Muffler and overdrive, before output conversion.
     ///
     /// The default gain is `1.0`. A smaller gain reserves mixing headroom and
     /// avoids clipping a hot resonant voice at the [`I24`] rails; it leaves the
-    /// filter and pedal drive unchanged. The same gain applies to
+    /// filter drive and post-VCA overdrive unchanged. The same gain applies to
     /// native `f32` output. A gain of `0.0` mutes the output while the voice runs.
     ///
     /// # Panics
@@ -224,10 +228,10 @@ impl Tb303 {
         self
     }
 
-    /// Stored post-VCA pedal amount, before any modulation offset.
+    /// Stored post-VCA overdrive amount, before any modulation offset.
     #[must_use]
-    pub fn pedal_drive(&self) -> f32 {
-        self.pedal_drive
+    pub fn overdrive(&self) -> f32 {
+        self.overdrive_amount
     }
 
     /// Zero-based frame of the last oscillator wrap in the most recent process block,
@@ -259,16 +263,16 @@ impl Tb303 {
             return;
         }
         let mut effective;
-        let mut pedal_amount = self.pedal_drive;
+        let mut overdrive = self.overdrive_amount;
         let (target, amount) = self.modulation;
         let params = if amount == 0.0 {
             &self.params
         } else {
             effective = self.params;
-            target.apply(&mut effective, &mut pedal_amount, amount);
+            target.apply(&mut effective, &mut overdrive, amount);
             &effective
         };
-        self.pedal.set_amount(pedal_amount);
+        self.overdrive.set_amount(overdrive);
         let gain = self.output_gain;
         let voice_sleeping = self.suspend_idle && self.voice.skip_silence(params, output.len());
         if voice_sleeping {
@@ -281,13 +285,13 @@ impl Tb303 {
             if let Some(sample) = tap.next() {
                 S::write(sample, x * gain);
             }
-            S::write(dst, self.pedal.sample(x) * gain);
+            S::write(dst, self.overdrive.sample(x) * gain);
         }) {
             self.last_cycle_start = start.checked_add(frame);
         }
     }
 
-    /// Render the driven voice and its post-Muffler, pre-pedal signal into equally sized
+    /// Render the driven voice and its post-Muffler, pre-overdrive signal into equally sized
     /// Q23 buffers. Both taps share one oscillator, envelope and output gain.
     /// Events have the same sample offsets as on the normal message inlet.
     ///
@@ -333,19 +337,19 @@ impl Tb303 {
                 if let Some(clean) = tap.next() {
                     S::write(clean, dry * self.output_gain);
                 }
-                S::write(sample, self.pedal.sample(dry) * self.output_gain);
+                S::write(sample, self.overdrive.sample(dry) * self.output_gain);
             }
             return;
         }
         for sample in clean {
             S::write(sample, 0.0);
         }
-        let sleeping = self.pedal.skip_silence(output.len());
+        let sleeping = self.overdrive.skip_silence(output.len());
         for sample in output {
             let value = if sleeping {
                 0.0
             } else {
-                self.pedal.sample(0.0)
+                self.overdrive.sample(0.0)
             };
             S::write(sample, value * self.output_gain);
         }

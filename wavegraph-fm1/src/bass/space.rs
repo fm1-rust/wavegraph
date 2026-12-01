@@ -17,7 +17,7 @@ pub(crate) const fn echo_samples(rate: u32) -> usize {
     2 * (rate as usize).div_ceil(DIVISOR) + 1
 }
 
-/// Combine the pedal with the clean post-VCA bass. The pedal inverts the low band.
+/// Combine the overdrive with the clean post-VCA bass. The overdrive inverts the low band.
 #[derive(Default)]
 pub(crate) struct Tone {
     low: f32,
@@ -51,9 +51,9 @@ impl Tone {
         let send_gain = 1.0 - (1.0 - 0.6302) * blend;
         for (direct, send) in driven.iter_mut().zip(clean) {
             self.low += self.coefficient * (send.inner() as f32 - self.low);
-            let pedal = direct.inner() as f32;
-            *direct = I24::from_pcm_f32(pedal - bass * self.low);
-            *send = I24::from_pcm_f32(pedal * send_gain);
+            let overdrive = direct.inner() as f32;
+            *direct = I24::from_pcm_f32(overdrive - bass * self.low);
+            *send = I24::from_pcm_f32(overdrive * send_gain);
         }
     }
 }
@@ -91,7 +91,7 @@ impl Filter {
     }
 }
 
-/// One shared linear return. Only the pedal taps of selected strips feed it.
+/// One shared linear return. Only the overdrive taps of selected strips feed it.
 pub(crate) struct Space<'a> {
     rate: u32,
     plate: Reverb<'a>,

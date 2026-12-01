@@ -27,11 +27,11 @@ fn accent_slide_and_release() {
 }
 
 #[test]
-fn vca_attack_and_filter_overdrive_shape_the_onset() {
-    fn onset(attack_s: f32, overdrive_db: f32) -> [f32; 512] {
+fn vca_attack_and_filter_drive_shape_the_onset() {
+    fn onset(attack_s: f32, filter_drive_db: f32) -> [f32; 512] {
         let mut voice = Tb303::new(48_000.0);
         voice.apply(Message::AttackSeconds(attack_s));
-        voice.apply(Message::OverdriveDb(overdrive_db));
+        voice.apply(Message::FilterDriveDb(filter_drive_db));
         let mut samples = [0.0; 512];
         voice.apply(note_on(48, false, false));
         voice.render(&mut samples);

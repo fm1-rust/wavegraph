@@ -4,14 +4,14 @@
 use crate::dsp::tau_to_coef;
 
 // The native resonant voice has intentional headroom above +/-1. Normalize it
-// to a fixed pedal reference, independently of Tb303's final output attenuation.
+// to a fixed overdrive reference, independently of Tb303's final output attenuation.
 const INPUT_REFERENCE: f32 = 0.0625;
 const OUTPUT_REFERENCE: f32 = 16.0 * 0.14;
 const RAMP: u8 = 64;
 const QUIET: f32 = 1e-10;
 
 #[derive(Debug)]
-pub(crate) struct Pedal {
+pub(crate) struct Overdrive {
     pre: f32,
     tone: f32,
     dc: f32,
@@ -26,10 +26,10 @@ pub(crate) struct Pedal {
     remaining: u8,
 }
 
-impl Pedal {
+impl Overdrive {
     pub(crate) fn new(rate: f32) -> Self {
         // A bass-tightened preamp, smooth clip and restrained tone retain the
-        // earlier pedal's midrange drive with three states and one clip. The
+        // earlier overdrive's midrange drive with three states and one clip. The
         // output coupling also removes the DC produced by asymmetric waveforms.
         // Frequencies/gain were calibrated against dry 303 phrases, not inferred
         // from an undocumented TB-03 algorithm.
@@ -139,7 +139,7 @@ impl Pedal {
     }
 
     // The compact state fits directly in the voice's output closure. There is
-    // no second audio pass or per-sample out-of-line pedal call.
+    // no second audio pass or per-sample out-of-line overdrive call.
     #[inline(always)]
     pub(crate) fn sample(&mut self, dry: f32) -> f32 {
         if self.remaining != 0 {
@@ -194,15 +194,15 @@ mod tests {
 
     #[test]
     fn silence_has_no_bias_at_any_amount_and_bypass_is_exact() {
-        let mut pedal = Pedal::new(44_118.0);
+        let mut overdrive = Overdrive::new(44_118.0);
         for amount in [0.0, 0.01, 0.5, 1.0, 0.0] {
-            pedal.set_amount(amount);
+            overdrive.set_amount(amount);
             for _ in 0..256 {
-                assert_eq!(pedal.sample(0.0), 0.0);
+                assert_eq!(overdrive.sample(0.0), 0.0);
             }
         }
         for sample in [-100.0, -0.0, 0.0, 0.125, 3.0, 100.0] {
-            assert_eq!(pedal.sample(sample).to_bits(), sample.to_bits());
+            assert_eq!(overdrive.sample(sample).to_bits(), sample.to_bits());
         }
     }
 
@@ -228,35 +228,35 @@ mod tests {
     #[test]
     fn constant_inputs_settle_without_dc_or_stuck_filter_tails() {
         for rate in [8000.0, 44_118.0, 96_000.0] {
-            let mut pedal = Pedal::new(rate);
-            pedal.set_amount(1.0);
-            assert!(pedal.skip_silence(64));
+            let mut overdrive = Overdrive::new(rate);
+            overdrive.set_amount(1.0);
+            assert!(overdrive.skip_silence(64));
             for input in [-128.0, -1.0, 0.25, 128.0] {
                 for _ in 0..8192 {
-                    let output = pedal.sample(input);
+                    let output = overdrive.sample(input);
                     assert!(output.is_finite());
                     assert!(output.abs() <= 4.49);
                 }
-                assert!(pedal.sample(input).abs() < 1e-4);
+                assert!(overdrive.sample(input).abs() < 1e-4);
             }
             for _ in 0..8192 {
-                pedal.sample(0.0);
+                overdrive.sample(0.0);
             }
-            assert!(pedal.skip_silence(128));
-            assert_eq!(pedal.sample(0.0), 0.0);
+            assert!(overdrive.skip_silence(128));
+            assert_eq!(overdrive.sample(0.0), 0.0);
         }
     }
 
     #[test]
     fn initialized_and_reset_bypass_preserve_signed_zero_and_overrange() {
-        let mut pedal = Pedal::new(44_118.0);
-        pedal.set_amount(0.0);
+        let mut overdrive = Overdrive::new(44_118.0);
+        overdrive.set_amount(0.0);
         for reset in [false, true] {
             if reset {
-                pedal.reset();
+                overdrive.reset();
             }
             for input in [-f32::MAX, -0.0, 0.0, 100.0, f32::MAX] {
-                assert_eq!(pedal.sample(input).to_bits(), input.to_bits());
+                assert_eq!(overdrive.sample(input).to_bits(), input.to_bits());
             }
         }
     }

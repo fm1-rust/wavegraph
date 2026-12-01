@@ -145,7 +145,7 @@ impl Knob {
             Message::TuningSemitones(_) => 104,
             Message::AttackSeconds(_) => 73,
             Message::Accent(_) => 16,
-            Message::PedalDrive(_) => 17,
+            Message::Overdrive(_) => 17,
             Message::Waveform(_) => CC_WAVE,
             _ => return None,
         })
@@ -165,7 +165,7 @@ impl Knob {
             Self::Tuning => Message::TuningSemitones(f32::from(controls.tuning_cents()) / 100.0),
             Self::Attack => Message::AttackSeconds(f32::from(controls.attack_us()) / 1_000_000.0),
             Self::Accent => Message::Accent(value / 100.0),
-            Self::Overdrive => Message::PedalDrive(value / 36.0),
+            Self::Overdrive => Message::Overdrive(value / 36.0),
         }
     }
 
@@ -476,7 +476,7 @@ pub(super) fn midi_parameter(cc: u8, value: u8) -> Option<Message> {
         ),
         73 => Message::AttackSeconds(unit * 0.060),
         16 => Message::Accent(unit),
-        17 => Message::PedalDrive(unit),
+        17 => Message::Overdrive(unit),
         CC_WAVE => Message::Waveform(if value < 64 {
             Waveform::Sawtooth
         } else {

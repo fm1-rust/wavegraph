@@ -1,4 +1,4 @@
-//! Post-VCA pedal controls, timing, silence, and independent output attenuation.
+//! Post-VCA overdrive controls, timing, silence, and independent output attenuation.
 
 use wavegraph_303::{Destination, Message, Muffler, Tb303};
 use wavegraph_core::{Event, Process, ProcessContext};
@@ -33,10 +33,10 @@ fn render(bass: &mut Tb303, events: &[Event<Message>], samples: &mut [f32]) {
 }
 
 #[test]
-fn pedal_off_retains_the_legacy_filter_drive_bit_for_bit() {
+fn overdrive_off_retains_the_legacy_filter_drive_bit_for_bit() {
     let mut dry = Tb303::new(RATE);
     let mut wet = Tb303::new(RATE);
-    let controls = [at(0, Message::OverdriveDb(24.0)), at(0, note(38))];
+    let controls = [at(0, Message::FilterDriveDb(24.0)), at(0, note(38))];
     let mut a = [0.0; 4096];
     let mut b = [0.0; 4096];
     render(&mut dry, &controls, &mut a);
@@ -44,11 +44,11 @@ fn pedal_off_retains_the_legacy_filter_drive_bit_for_bit() {
     assert_eq!(a, b);
 
     render(&mut dry, &[], &mut a);
-    render(&mut wet, &[at(0, Message::PedalDrive(0.75))], &mut b);
+    render(&mut wet, &[at(0, Message::Overdrive(0.75))], &mut b);
     assert_ne!(a, b);
-    assert_eq!(wet.params.overdrive_db, 24.0);
+    assert_eq!(wet.params.filter_drive_db, 24.0);
     render(&mut dry, &[], &mut a);
-    render(&mut wet, &[at(0, Message::PedalDrive(0.0))], &mut b);
+    render(&mut wet, &[at(0, Message::Overdrive(0.0))], &mut b);
     assert_eq!(a[64..], b[64..]);
     render(&mut dry, &[], &mut a);
     render(&mut wet, &[], &mut b);
@@ -56,7 +56,7 @@ fn pedal_off_retains_the_legacy_filter_drive_bit_for_bit() {
 }
 
 #[test]
-fn pedal_changes_and_reset_do_not_create_audio_from_silence() {
+fn overdrive_changes_and_reset_do_not_create_audio_from_silence() {
     for suspend in [false, true] {
         let mut bass = Tb303::new(RATE);
         if suspend {
@@ -66,13 +66,13 @@ fn pedal_changes_and_reset_do_not_create_audio_from_silence() {
         for amount in [0.01, 1.0, 0.25, 0.0, 0.7] {
             render(
                 &mut bass,
-                &[at(0, Message::PedalDrive(amount))],
+                &[at(0, Message::Overdrive(amount))],
                 &mut samples,
             );
             assert!(samples.iter().all(|&sample| sample == 0.0));
             render(&mut bass, &[at(0, Message::Reset)], &mut samples);
             assert!(samples.iter().all(|&sample| sample == 0.0));
-            assert_eq!(bass.pedal_drive(), amount);
+            assert_eq!(bass.overdrive(), amount);
         }
     }
 }
@@ -80,13 +80,13 @@ fn pedal_changes_and_reset_do_not_create_audio_from_silence() {
 #[test]
 fn timed_changes_and_ramps_are_independent_of_block_partitioning() {
     let events = [
-        at(0, Message::OverdriveDb(18.0)),
+        at(0, Message::FilterDriveDb(18.0)),
         at(0, note(38)),
-        at(17, Message::PedalDrive(0.7)),
+        at(17, Message::Overdrive(0.7)),
         at(43, Message::Muffler(Muffler::Two)),
         at(61, Message::Muffler(Muffler::One)),
         at(79, Message::CutoffHz(1200.0)),
-        at(129, Message::PedalDrive(0.2)),
+        at(129, Message::Overdrive(0.2)),
         at(
             200,
             Message::NoteOn {
@@ -95,14 +95,14 @@ fn timed_changes_and_ramps_are_independent_of_block_partitioning() {
                 slide: true,
             },
         ),
-        at(277, Message::PedalDrive(0.95)),
+        at(277, Message::Overdrive(0.95)),
         at(321, Message::Muffler(Muffler::Off)),
-        at(399, Message::Modulate(Destination::PedalDrive, -0.2)),
-        at(512, Message::Modulate(Destination::PedalDrive, 0.0)),
-        at(600, Message::PedalDrive(0.0)),
+        at(399, Message::Modulate(Destination::Overdrive, -0.2)),
+        at(512, Message::Modulate(Destination::Overdrive, 0.0)),
+        at(600, Message::Overdrive(0.0)),
         at(704, Message::Reset),
         at(704, note(50)),
-        at(750, Message::PedalDrive(0.667)),
+        at(750, Message::Overdrive(0.667)),
         at(920, Message::NoteOff(50)),
     ];
     let mut expected = [0.0; 1280];
@@ -126,21 +126,21 @@ fn timed_changes_and_ramps_are_independent_of_block_partitioning() {
 }
 
 #[test]
-fn muffler_feeds_both_taps_before_the_pedal_and_returns_to_exact_dry() {
+fn muffler_feeds_both_taps_before_the_overdrive_and_returns_to_exact_dry() {
     let mut original = Tb303::new(RATE).with_output_gain(0.0625);
     let mut bass = Tb303::new(RATE).with_output_gain(0.0625);
     let mut reference = [I24::default(); 4096];
     let mut spare = reference;
     let mut clean = reference;
     let mut driven = reference;
-    for (mode, pedal) in [
+    for (mode, overdrive) in [
         (Muffler::One, 0.0),
         (Muffler::Two, 0.7),
         (Muffler::Off, 0.0),
     ] {
         let controls = [
             at(0, Message::Reset),
-            at(0, Message::OverdriveDb(12.0)),
+            at(0, Message::FilterDriveDb(12.0)),
             at(0, note(38)),
         ];
         original.process_with_clean_tap(&mut spare, &mut reference, &controls);
@@ -149,19 +149,19 @@ fn muffler_feeds_both_taps_before_the_pedal_and_returns_to_exact_dry() {
             &mut [],
             &[
                 at(0, Message::Muffler(mode)),
-                at(0, Message::PedalDrive(pedal)),
+                at(0, Message::Overdrive(overdrive)),
             ],
         );
         bass.process_with_clean_tap(&mut driven, &mut clean, &controls);
         assert_eq!(clean == reference, mode == Muffler::Off);
-        assert_eq!(driven == clean, pedal == 0.0);
+        assert_eq!(driven == clean, overdrive == 0.0);
     }
 }
 
 #[test]
 fn releasing_the_muffler_switch_restores_the_dry_voice_mid_note() {
     let mut bass = Tb303::new(RATE);
-    let controls = [at(0, Message::OverdriveDb(18.0)), at(0, note(38))];
+    let controls = [at(0, Message::FilterDriveDb(18.0)), at(0, note(38))];
     let mut reference = [0.0; 4096];
     let mut actual = reference;
     render(&mut Tb303::new(RATE), &controls, &mut reference);
@@ -181,10 +181,10 @@ fn releasing_the_muffler_switch_restores_the_dry_voice_mid_note() {
 }
 
 #[test]
-fn output_headroom_does_not_change_pedal_character() {
+fn output_headroom_does_not_change_overdrive_character() {
     let events = [
-        at(0, Message::OverdriveDb(24.0)),
-        at(0, Message::PedalDrive(0.8)),
+        at(0, Message::FilterDriveDb(24.0)),
+        at(0, Message::Overdrive(0.8)),
         at(0, note(43)),
     ];
     let mut unity = [0.0_f32; 4096];
@@ -213,13 +213,13 @@ fn output_headroom_does_not_change_pedal_character() {
 }
 
 #[test]
-fn pedal_modulation_retains_both_stored_controls_and_invalid_values_are_ignored() {
+fn overdrive_modulation_retains_both_stored_controls_and_invalid_values_are_ignored() {
     let mut bass = Tb303::new(RATE);
     let mut expected = Tb303::new(RATE);
     let controls = [
-        at(0, Message::OverdriveDb(18.0)),
-        at(0, Message::PedalDrive(0.5)),
-        at(0, Message::Modulate(Destination::PedalDrive, 0.25)),
+        at(0, Message::FilterDriveDb(18.0)),
+        at(0, Message::Overdrive(0.5)),
+        at(0, Message::Modulate(Destination::Overdrive, 0.25)),
         at(0, note(48)),
     ];
     let mut actual = [0.0; 512];
@@ -228,23 +228,41 @@ fn pedal_modulation_retains_both_stored_controls_and_invalid_values_are_ignored(
     render(
         &mut expected,
         &[
-            at(0, Message::OverdriveDb(18.0)),
-            at(0, Message::PedalDrive(0.75)),
+            at(0, Message::FilterDriveDb(18.0)),
+            at(0, Message::Overdrive(0.75)),
             at(0, note(48)),
         ],
         &mut reference,
     );
     assert_eq!(actual, reference);
-    assert_eq!(bass.pedal_drive(), 0.5);
-    assert_eq!(bass.params.overdrive_db, 18.0);
+    assert_eq!(bass.overdrive(), 0.5);
+    assert_eq!(bass.params.filter_drive_db, 18.0);
+
+    // Retargeting restores the base overdrive and adds 9 dB at the filter input.
+    render(
+        &mut bass,
+        &[at(0, Message::Modulate(Destination::FilterDrive, 0.25))],
+        &mut actual,
+    );
+    render(
+        &mut expected,
+        &[
+            at(0, Message::Overdrive(0.5)),
+            at(0, Message::FilterDriveDb(27.0)),
+        ],
+        &mut reference,
+    );
+    assert_eq!(actual, reference);
+    assert_eq!(bass.params.filter_drive_db, 18.0);
+
     for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
-        render(&mut bass, &[at(0, Message::PedalDrive(value))], &mut []);
-        assert_eq!(bass.pedal_drive(), 0.5);
+        render(&mut bass, &[at(0, Message::Overdrive(value))], &mut []);
+        assert_eq!(bass.overdrive(), 0.5);
     }
 }
 
 #[test]
-fn accepted_extremes_stay_finite_and_the_engaged_pedal_is_bounded() {
+fn accepted_extremes_stay_finite_and_the_engaged_overdrive_is_bounded() {
     for rate in [8000.0, RATE, 96_000.0] {
         for amount in [0.01, 0.5, 1.0] {
             for (cutoff, resonance, drive, key) in [(63.0, 0.0, 0.0, 0), (8000.0, 1.0, 36.0, 127)] {
@@ -255,8 +273,8 @@ fn accepted_extremes_stay_finite_and_the_engaged_pedal_is_bounded() {
                     &[
                         at(0, Message::CutoffHz(cutoff)),
                         at(0, Message::Resonance(resonance)),
-                        at(0, Message::OverdriveDb(drive)),
-                        at(0, Message::PedalDrive(amount)),
+                        at(0, Message::FilterDriveDb(drive)),
+                        at(0, Message::Overdrive(amount)),
                         at(0, note(key)),
                     ],
                     &mut samples,
@@ -269,15 +287,15 @@ fn accepted_extremes_stay_finite_and_the_engaged_pedal_is_bounded() {
 }
 
 #[test]
-fn released_pedal_tails_settle_before_idle_suspension_and_reset_clears_them() {
+fn released_overdrive_tails_settle_before_idle_suspension_and_reset_clears_them() {
     let mut bass = Tb303::new(RATE).with_idle_suspension();
     let mut samples = [0.0; 512];
     render(
         &mut bass,
         &[
-            at(0, Message::OverdriveDb(18.0)),
+            at(0, Message::FilterDriveDb(18.0)),
             at(0, Message::Muffler(Muffler::Two)),
-            at(0, Message::PedalDrive(1.0)),
+            at(0, Message::Overdrive(1.0)),
             at(0, note(38)),
         ],
         &mut samples,
@@ -292,5 +310,5 @@ fn released_pedal_tails_settle_before_idle_suspension_and_reset_clears_them() {
     assert!(samples.iter().any(|&sample| sample != 0.0));
     render(&mut bass, &[at(0, Message::Reset)], &mut samples);
     assert!(samples.iter().all(|&sample| sample == 0.0));
-    assert_eq!(bass.pedal_drive(), 1.0);
+    assert_eq!(bass.overdrive(), 1.0);
 }

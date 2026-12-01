@@ -51,9 +51,9 @@ patch.render(&mut Software, &mut buses, &[&notes], |_, e| Err(e))?;
 Set `Tb303::params` before binding to customize the voice calibration. During
 playback, messages such as `Message::CutoffHz` and `Message::Resonance` change
 individual controls. `AttackSeconds` sets the VCA attack time constant (1.5 ms
-by default). `OverdriveDb` ranges from stock level (0 dB) to +36 dB. It drives
+by default). `FilterDriveDb` ranges from stock level (0 dB) to +36 dB. It drives
 the oscillator signal into the resonant filter as in the [Devil Fish manual].
-The filter-input drive is independent of `Message::PedalDrive`.
+The filter-input drive is independent of `Message::Overdrive`.
 Floating-point output preserves its headroom and PCM output saturates at the
 signed 24-bit limits.
 
@@ -69,22 +69,22 @@ voice. The [Devil Fish manual], p. 6, describes the behavior that inspired them.
 
 The Muffler starts at `Muffler::Off`. The switch fades between positions over
 64 samples. Settled Off passes the original samples exactly. The Muffler feeds
-both the clean tap and the pedal input, ahead of the final output trim.
+both the clean tap and the overdrive input, ahead of the final output trim.
 `Message::Reset` clears its filter history and retains the selected position.
 
 ## Integrated post-VCA overdrive
 
-`Message::PedalDrive(amount)` controls the mono overdrive after the Muffler,
+`Message::Overdrive(amount)` controls the mono overdrive after the Muffler,
 with an amount in `0.0..=1.0`. It defaults to zero. Zero returns to exact dry
 bypass; enabling, disabling, and changing the amount slew over 64 samples.
-`Tb303::pedal_drive()` returns the retained amount. A bipolar
-`Message::Modulate(Destination::PedalDrive, offset)` temporarily offsets that
+`Tb303::overdrive()` returns the retained amount. A bipolar
+`Message::Modulate(Destination::Overdrive, offset)` temporarily offsets that
 amount without changing it or the filter-input drive.
 
 The compact model has a 330 Hz pre-drive high-pass, one symmetric bounded
 polynomial clip, a 1.8 kHz tone low-pass, and 110 Hz output coupling that removes
 DC. Its quadratic gain range was calibrated against dry 303 phrases and the
-earlier two-stage pedal, retaining bass tightening and strong midrange drive
+earlier two-stage overdrive, retaining bass tightening and strong midrange drive
 with three filter states. It does not create sound when enabled on silence.
 The sample operation is inlined into the voice's output, without a second audio
 pass or temporary sample buffer.
@@ -94,10 +94,10 @@ a measured pedal, or Roland's TB-03 firmware. The fixed gain, frequency response
 and level calibration are our choices. Processing runs at the native sample
 rate; the tone filter reduces bright clipping products but does not eliminate aliasing.
 
-The pedal uses a fixed reference level for the native voice's internal headroom.
-`with_output_gain` still attenuates **after** the pedal, so reserving mixing
+The overdrive uses a fixed reference level for the native voice's internal headroom.
+`with_output_gain` attenuates **after** the overdrive, so reserving mixing
 headroom does not change its distortion. `Message::Reset` clears both voice and
-pedal history while retaining their controls. Idle suspension lets audible pedal
+overdrive history while retaining their controls. Idle suspension lets audible
 filter tails decay before sleeping. Settled bypass returns the original voice
 samples without running the overdrive filters or clipping curve.
 
