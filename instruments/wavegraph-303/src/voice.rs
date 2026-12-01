@@ -20,7 +20,7 @@ pub struct VoiceParams {
     /// VCA attack time constant in seconds.
     pub attack_s: f32,
     /// Oscillator gain into the resonant filter, in dB above stock level (0 to 36).
-    pub overdrive_db: f32,
+    pub filter_drive_db: f32,
     /// Accent amount, from 0 to 1.
     pub accent: f32,
     /// Tuning offset in semitones.
@@ -51,7 +51,7 @@ impl Default for VoiceParams {
             env_oct: 2.0,
             decay_s: 0.6,
             attack_s: 0.0015,
-            overdrive_db: 0.0,
+            filter_drive_db: 0.0,
             accent: 0.5,
             tuning_st: 0.0,
             slide_s: 0.06,
@@ -365,8 +365,8 @@ impl Voice {
         };
         let envelopes = self.envelopes.coefficients(p);
         let input_gain = p.ladder_in
-            * self.oscillator_drive.get(p.overdrive_db, || {
-                fast_exp2(p.overdrive_db / (20.0 * core::f32::consts::LOG10_2))
+            * self.oscillator_drive.get(p.filter_drive_db, || {
+                fast_exp2(p.filter_drive_db / (20.0 * core::f32::consts::LOG10_2))
             });
         let k = p.max_loop_gain * p.resonance;
         self.ladder.set_drive(p.stage_drive);
@@ -618,7 +618,7 @@ mod tests {
                 }
                 p.cutoff_hz = [80.0, 500.0, 1600.0][block / 15 % 3];
                 p.tuning_st = [0.0, -1.0, 0.5][block / 11 % 3];
-                p.overdrive_db = [0.0, 12.0, 36.0][block / 19 % 3];
+                p.filter_drive_db = [0.0, 12.0, 36.0][block / 19 % 3];
                 original.cutoff_octaves = CachedCoefficient::EMPTY;
                 original.tuned_increment = CachedCoefficient::EMPTY;
                 original.oscillator_drive = CachedCoefficient::EMPTY;

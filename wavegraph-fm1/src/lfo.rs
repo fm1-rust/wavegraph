@@ -39,7 +39,7 @@ const BASS: &[Target] = &[
     bass("DECAY", Destination::Decay),
     bass("ACCENT", Destination::Accent),
     bass("ATTACK", Destination::Attack),
-    bass("OD", Destination::PedalDrive),
+    bass("OD", Destination::Overdrive),
 ];
 const MONO: &[Target] = &[knob("CUTOFF", 0, 18)];
 const ORGAN: &[Target] = &[

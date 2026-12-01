@@ -28,7 +28,7 @@ fn acid(mix: &mut [f32]) {
         resonance: 0.88,
         env_oct: 3.0,
         decay_s: 0.25,
-        overdrive_db: 18.0,
+        filter_drive_db: 18.0,
         accent: 0.82,
         slide_s: 0.080,
         ..VoiceParams::default()

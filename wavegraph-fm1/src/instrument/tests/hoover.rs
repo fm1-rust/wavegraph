@@ -120,7 +120,7 @@ fn two_hoovers_share_the_master_with_pump_panel_and_the_boot_cue() -> Result<(),
         }
         assert_eq!(rack.acid_levels, [0, 128, 0, 0]);
         assert_eq!(rack.hoover_levels, [128, 0, 0, 64]);
-        assert!(buses[3].iter().any(|v| v.inner() != 0), "303 pedal tap");
+        assert!(buses[3].iter().any(|v| v.inner() != 0), "303 overdrive tap");
         assert!(buses[1].iter().any(|v| v.inner() != 0));
         assert!(buses[7].iter().any(|v| v.inner() != 0));
         for (i, sample) in buses[12].iter().enumerate() {

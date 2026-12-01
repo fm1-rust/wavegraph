@@ -1825,7 +1825,7 @@ mod tests {
                 matches!(parameter(71), Some(BassMessage::Resonance(v)) if (v-res).abs() < 0.004)
             );
             assert!(
-                matches!(parameter(17), Some(BassMessage::PedalDrive(v)) if (v-drive / 36.0).abs() < 0.005)
+                matches!(parameter(17), Some(BassMessage::Overdrive(v)) if (v-drive / 36.0).abs() < 0.005)
             );
         }
     }

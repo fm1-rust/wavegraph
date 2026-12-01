@@ -275,13 +275,13 @@ fn every_preset_uses_post_vca_od_and_sel_keeps_the_scope_action() -> Result<(), 
         track.bass = preset.controls;
         track.voice.waveform = preset.waveform;
         let events = track.events(Some(before))?;
-        assert!(events.contains(&at(BassMessage::PedalDrive(
+        assert!(events.contains(&at(BassMessage::Overdrive(
             f32::from(track.bass.detent(Knob::Overdrive)) / 36.0,
         ))));
         assert!(
             !events
                 .iter()
-                .any(|event| matches!(event.message, Message::Bass(BassMessage::OverdriveDb(_))))
+                .any(|event| matches!(event.message, Message::Bass(BassMessage::FilterDriveDb(_))))
         );
         assert_eq!(track.bass.readout(Knob::Overdrive).0, b"OD       ");
         assert_eq!(track.bass.readout(Knob::Overdrive).2, b"PCT  ");
@@ -306,33 +306,33 @@ fn automated_od_releases_to_the_recalled_preset_when_sequence_is_muted() -> Resu
             .bass_automation(Channel::One)
             .expect("factory automation");
         let amount = f32::from(owned.get(17).expect("CC17")) / 127.0;
-        assert!(rack.events[0].contains(&at(BassMessage::PedalDrive(amount))));
+        assert!(rack.events[0].contains(&at(BassMessage::Overdrive(amount))));
         assert!(
             !rack.events[0]
                 .iter()
-                .any(|event| matches!(event.message, Message::Bass(BassMessage::OverdriveDb(_))))
+                .any(|event| matches!(event.message, Message::Bass(BassMessage::FilterDriveDb(_))))
         );
 
         nav.turn_algorithm(2);
         tracks[0].sync_panel(nav.bass_presets[0], nav.insert_kinds[0]);
         rack.render(tracks, &mut buses)?;
         assert!(rack.bass_automation(Channel::One).is_some());
-        assert!(!rack.events[0].contains(&at(BassMessage::PedalDrive(24.0 / 36.0))));
+        assert!(!rack.events[0].contains(&at(BassMessage::Overdrive(24.0 / 36.0))));
         rack.sequences[0] = false;
         rack.render(tracks, &mut buses)?;
         assert!(rack.bass_automation(Channel::One).is_none());
-        assert!(rack.events[0].contains(&at(BassMessage::PedalDrive(24.0 / 36.0))));
+        assert!(rack.events[0].contains(&at(BassMessage::Overdrive(24.0 / 36.0))));
         assert!(
             !rack.events[0]
                 .iter()
-                .any(|event| matches!(event.message, Message::Bass(BassMessage::OverdriveDb(_))))
+                .any(|event| matches!(event.message, Message::Bass(BassMessage::FilterDriveDb(_))))
         );
         Ok(())
     })
 }
 
 #[test]
-fn midi_and_lfo_od_use_the_pedal_without_changing_the_saved_amount() -> Result<(), Error> {
+fn midi_and_lfo_od_use_the_overdrive_without_changing_the_saved_amount() -> Result<(), Error> {
     with_instrument(44_100, |rack| {
         let mut tracks = Track::rack(Navigation::INITIAL.assignments);
         let mut buses = [[I24::default(); 128]; BUS_COUNT];
@@ -344,12 +344,12 @@ fn midi_and_lfo_od_use_the_pedal_without_changing_the_saved_amount() -> Result<(
         let saved = tracks[0].bass;
         rack.render(tracks, &mut buses)?;
         assert!(rack.events[0].iter().any(|event| matches!(event.message,
-            Message::Bass(BassMessage::PedalDrive(value)) if (value - 93.0 / 127.0).abs() < 0.000_001)));
-        assert!(rack.events[0].contains(&at(BassMessage::Modulate(Destination::PedalDrive, 1.0))));
+            Message::Bass(BassMessage::Overdrive(value)) if (value - 93.0 / 127.0).abs() < 0.000_001)));
+        assert!(rack.events[0].contains(&at(BassMessage::Modulate(Destination::Overdrive, 1.0))));
         assert_eq!(tracks[0].bass, saved);
         tracks[0].lfo.enabled = false;
         rack.render(tracks, &mut buses)?;
-        assert!(rack.events[0].contains(&at(BassMessage::Modulate(Destination::PedalDrive, 0.0))));
+        assert!(rack.events[0].contains(&at(BassMessage::Modulate(Destination::Overdrive, 0.0))));
         assert_eq!(tracks[0].bass, saved);
         Ok(())
     })

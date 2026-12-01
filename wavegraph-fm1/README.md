@@ -201,9 +201,9 @@ Each key starts its own three envelopes. Both operators follow its pitch bend.
 With no 303 control selected, turn **ALGORITHM** to recall a sound. The readout
 shows its number and name. Each channel remembers its own position in the bank;
 channel 1 boots on **1 ACID HOUSE** and channel 2 on **2 HARMONY**. These retain
-the previous factory voice settings and saw/square waveforms, with OD now using
-the new pedal stage. Both run their
-existing saturator in slot 1 followed by sidechain compression in slot 2,
+the previous factory voice settings and saw/square waveforms. **OD** controls
+the post-VCA overdrive. Both run their existing saturator in slot 1
+followed by sidechain compression in slot 2,
 keyed from **909 KICK**, at 75% depth below 180 Hz.
 
 | Preset | Oscillator and voice | Channel inserts, in order |
@@ -227,7 +227,7 @@ Acid House and Harmony keep their factory Echo sends (104/128 and 112/128).
 ReBirth Bite and Rubber Sqr use lighter
 continuous Echo sends. Acid Pluck echoes only the first sixteenth of each
 beat at 100/128 send. Devil Drive uses downbeat echoes and a 56/128-depth
-Slicer, with two short cuts in each 16-cell cycle. Its pedal drives a fully wet
+Slicer, with two short cuts in each 16-cell cycle. Its overdrive feeds a fully wet
 8× hard-knee saturator at unity output. The 909 kick ducks the low end. The Slicer follows the
 existing BEATS division (3/4 by default); turn it to 4 for a one-bar gate,
 noting that this changes the shared Echo and Flanger timing as well.
@@ -240,12 +240,12 @@ These are original starting points informed by [AudioRealism Bass Line 3][audio-
 for Reason and the ReBirth/modified-303 range in [Transisthor Bass & Rhythm][transisthor].
 They do not import those products' preset files. For **PUMP PANEL**, the reference
 is *Confusion (Pump Panel Reconstruction Mix)*: [Tim Taylor describes a 303
-through an unidentified guitar pedal][pump-panel]. This patch puts the pedal
+through an unidentified guitar pedal][pump-panel]. This patch puts the overdrive
 after the VCA and drives a second clipping stage in the first channel insert.
 The knob values are an approximation.
 
 Select **OD**, then turn **ALGORITHM** to set the amount from 0–100%. All 303
-presets use this post-VCA pedal. Fully left bypasses it after a short smoothing
+presets use this post-VCA overdrive. Fully left bypasses it after a short smoothing
 ramp. The standalone 303 also exposes oscillator-to-filter gain. On the analog
 Devil Fish, **Overdrive** feeds the filter up to 66.6 times the stock oscillator
 level. **Muffler** clips the VCA output, catching loud or accented notes first.
@@ -256,7 +256,7 @@ Turn SELECT two clicks left, then turn ALGORITHM through **OFF**, **1** and **2*
 The ivory slider shows the setting on this channel. Try an accented square
 phrase with OD down first. Position 1 rounds the loudest peaks. Position 2
 catches more of the note and adds a firmer buzz. Both carry the bass around
-the clipper. Raise OD to drive the pedal with that sound. On Pump Panel the
+the clipper. Raise OD to overdrive the resulting signal. On Pump Panel the
 centered bass tap also hears the Muffler. Devil Drive recalls position 2.
 The other six factory presets recall OFF.
 
@@ -272,8 +272,8 @@ algorithm is unpublished, and the other two distortion types are not modeled.
 Pump Panel's original pedal is unidentified, so a TB-03-inspired voicing alone
 does not establish a match to the record.
 
-PUMP PANEL blends the 180 Hz low-passed clean voice back under the pedal.
-The pedal alone feeds a dark stereo eighth-note echo (208 ms at 144 BPM,
+PUMP PANEL blends the 180 Hz low-passed clean voice back under the overdriven signal.
+Only the overdriven signal feeds a dark stereo eighth-note echo (208 ms at 144 BPM,
 27% feedback) and a Dattorro plate with 21 ms of pre-delay and a nominal
 1.1-second decay. The first echo leans left and the second leans right.
 The reinforced lows and each note attack stay centered. Both effects ring

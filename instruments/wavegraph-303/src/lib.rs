@@ -6,7 +6,7 @@ mod dsp;
 pub mod envelopes;
 mod instrument;
 mod muffler;
-mod pedal;
+mod overdrive;
 pub mod reverb;
 mod voice;
 
