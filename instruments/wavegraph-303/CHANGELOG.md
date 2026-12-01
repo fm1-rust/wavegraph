@@ -5,7 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.1.1 (2026-12-01)
+
+### Added
+
+- Play the instrument directly with `Tb303::apply` and `Tb303::render`, or 
+  send frame-stamped messages through WaveGraph's `Process` trait.
+
+
+### Changed
 
 - **[BREAKING]** Rename the post-VCA controls from `Message::PedalDrive`,
   `Destination::PedalDrive`, and `Tb303::pedal_drive()` to `Message::Overdrive`,
@@ -14,11 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must switch to `Destination::FilterDrive`. Rename `Message::OverdriveDb`
   to `Message::FilterDriveDb` and `VoiceParams::overdrive_db` to
   `VoiceParams::filter_drive_db` (0 to +36 dB).
-- Play the instrument directly with `Tb303::apply` and `Tb303::render`, or
-  send frame-stamped messages through WaveGraph's `Process` trait.
-- Remove the `raw` feature, standalone `Voice`, and CHOMPI effects rack.
+
+### Removed
+
+- **[BREAKING]** Remove the `raw` feature, standalone `Voice`, and CHOMPI effects rack.
   Select the oscillator with `VoiceParams::waveform`. The envelope preview
   and plate reverb are available in the `envelopes` and `reverb` modules.
 
-## 0.1.0 (2026-12-01)
+## 0.1.0 (2026-12-01) [YANKED]
 Initial release
