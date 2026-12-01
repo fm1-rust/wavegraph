@@ -1,5 +1,7 @@
 # wavegraph-core
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
 [![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
@@ -50,7 +52,7 @@ assert_eq!(Op::decode(rest), Ok((gain, &[][..])));
 
 ## License
 
-Licensed under either of
+The Rust code is licensed under either of
 
 - [Apache License, Version 2.0][apache]
 - [MIT License][mit]
@@ -63,11 +65,15 @@ Unless you explicitly state otherwise, you license any contribution you
 intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-core?logo=rust
+[crate]: https://crates.io/crates/wavegraph-core
+[docs-badge]: https://docs.rs/wavegraph-core/badge.svg
+[docs]: https://docs.rs/wavegraph-core/
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
-[sample]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-sample/src/lib.rs
+[sample]: https://docs.rs/wavegraph-sample/latest/wavegraph_sample/trait.Sample.html
 [patch]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/tests/patch.rs
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-core/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-core/LICENSE-MIT

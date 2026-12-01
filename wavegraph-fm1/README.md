@@ -1,5 +1,8 @@
 # WaveGraph for the FM-1
 
+[![Firmware release][firmware-badge]][firmware]
+[![Controls guide][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 WaveGraph gives the M-VAVE FM-1 four assignable mixer channels. It opens on
@@ -911,8 +914,8 @@ implementation chart][tb03-midi]
 ## Remote control and graph discovery
 
 The optional [`wr` CLI](../wavegraph-remote/README.md) controls this firmware over
-the same USB MIDI connection. Install it from the workspace root with
-`cargo install --path wavegraph-remote --features cli --locked`, then run `wr`
+the same USB MIDI connection. Install it from crates.io with
+`cargo install wavegraph-remote --features cli --locked`, then run `wr`
 for a stateful prompt or `wr graph` to inspect the active graph.
 
 `nodes` lists the current instrument aliases and channel assignments;
@@ -1465,10 +1468,13 @@ or `assets/fm1.png` and run
 
 ## Build and flash
 
-The [firmware workflow] builds a `wavegraph-fm1` artifact containing
-`wavegraph-fm1.fwsc` for M-Flasher and a raw `wavegraph-fm1.bin` for
-emulators accepting an application image. For a local build, install the host
-packager with your standard Rust toolchain before setting `RUSTC`.
+Download the `.fwsc` file from the [latest firmware release][firmware] and
+flash it with M-Flasher. The release also includes a raw `.bin` for emulators.
+To play it in the browser, open the [WaveGraph browser emulator].
+
+The [firmware workflow] provides development builds as Actions artifacts.
+For a local build, install the host packager with your standard Rust toolchain
+before setting `RUSTC`.
 
 ```sh
 cargo install --locked --no-default-features --version 0.2.1 fm1-cli
@@ -1576,8 +1582,22 @@ and [FM-1 flash layouts][flash-layout].
 
 ## License
 
-The firmware source is available under the [Apache License, Version 2.0](LICENSE-APACHE)
-or the [MIT License](LICENSE-MIT).
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+The firmware also includes [CC0 sample recordings](samples/rave/NOTICE.txt),
+[MIT-licensed AfterBirth patterns](patterns/NOTICE.txt) and
+[Orbitron panel lettering](assets/panel-type/OFL.txt) under the SIL Open Font License.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
 
 [sh101]: https://support.roland.com/hc/en-us/articles/201921519-SH-101-Technical-Specifications
 [tb03]: https://static.roland.com/assets/media/pdf/TB-03_e02_W.pdf
@@ -1586,7 +1606,7 @@ or the [MIT License](LICENSE-MIT).
 [firmware workflow]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml
 [pi32v2-rust 1.100.0-1]: https://github.com/jvitkauskas/pi32v2-rust/releases/tag/pi32v2-1.100.0-1
 [release workflow]: https://github.com/fm1-rust/wavegraph/actions/workflows/release-fm1.yml
-[WaveGraph browser emulator]: https://wavegraph.org/
+[WaveGraph browser emulator]: https://wavegraph.org/fm1/
 [flasher-install]: https://github.com/jvitkauskas/m-flasher/blob/8fbece7348d758ac284325eed455781675ac95ff/src/ops.rs#L360-L405
 [flash-layout]: https://sbegueria.github.io/fm1-dev-wiki/Flash-Storage.html
 [fm1-emu]: https://github.com/joakimeriksson/fm1-emu
@@ -1601,5 +1621,13 @@ or the [MIT License](LICENSE-MIT).
 
 [stock-seq]: https://fuleo.github.io/fm1-guide/sequencer.html
 
+[firmware-badge]: https://img.shields.io/github/v/release/fm1-rust/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
+[firmware]: https://github.com/fm1-rust/wavegraph/releases/latest
+[docs-badge]: https://img.shields.io/badge/docs-controls-blue
+[docs]: #controls
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/LICENSE-MIT

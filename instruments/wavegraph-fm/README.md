@@ -1,5 +1,8 @@
 # wavegraph-fm
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A four-voice, two-operator FM instrument for WaveGraph. A sine modulator shifts
@@ -42,5 +45,28 @@ The processor borrows one tuning table, allocates no heap memory and accepts
 frame-timed messages on inlet zero. Its mono output supports both `f32` and
 `I24`. Poly, Chord and Unison use WaveGraph's four-voice keyboard modes.
 
+## License
+
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-fm?logo=rust
+[crate]: https://crates.io/crates/wavegraph-fm
+[docs-badge]: https://docs.rs/wavegraph-fm/badge.svg
+[docs]: https://docs.rs/wavegraph-fm/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-fm/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-fm/LICENSE-MIT

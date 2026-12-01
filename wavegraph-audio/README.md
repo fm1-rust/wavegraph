@@ -1,5 +1,8 @@
 # wavegraph-audio
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 Route a WaveGraph master to an audio device, or read a selected input into a graph.
@@ -106,5 +109,28 @@ inside SDL, so service them outside a hard-real-time audio callback.
 - [SDL stream copy contract](https://wiki.libsdl.org/SDL3/SDL_PutAudioStreamData)
 - [SDL CoreAudio driver](https://github.com/libsdl-org/SDL/blob/release-3.4.20/src/audio/coreaudio/SDL_coreaudio.m)
 
+## License
+
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-audio?logo=rust
+[crate]: https://crates.io/crates/wavegraph-audio
+[docs-badge]: https://docs.rs/wavegraph-audio/badge.svg
+[docs]: https://docs.rs/wavegraph-audio/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-audio.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-audio.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-audio/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-audio/LICENSE-MIT

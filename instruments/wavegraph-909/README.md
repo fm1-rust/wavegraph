@@ -1,9 +1,12 @@
 # wavegraph-909
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A six-voice TR-909-style percussion group. `Tr909` combines a modeled kick,
-snare and hand clap with three [one-shot PCM cymbals](../wavegraph-sampler/). Pass
+snare and hand clap with three [one-shot PCM cymbals](https://docs.rs/wavegraph-sampler/). Pass
 `Samples::X0XPROC1` for the bundled 44.1 kHz kit, or supply your own mono
 s16le cymbals. `Tr909::with_sample_rate` accepts a rational graph clock, such
 as 24,000,000 / 544 on the FM-1. Supply clips at that rate for native-pitch
@@ -81,7 +84,7 @@ snare and clap on two and four, offbeat open hats, closed hats and ride accents.
 The host plays it at 126 BPM and lets the voices ring out. The three PCM hits
 come from Fugue State Audio's synthesized `x0xproc1` kit. They occupy
 148,124 bytes uncompressed.
-The [sample credits](samples/README.md)
+The [sample credits](https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/samples/README.md)
 give the source WAVs, license and conversion command.
 
 ```sh
@@ -107,9 +110,20 @@ cargo run -q -p wavegraph-909 --example cymbals -- "$HOME/Downloads/TR-909-44.1k
 
 ## License
 
-The Rust code is licensed under either the [Apache License, Version 2.0](LICENSE-APACHE)
-or the [MIT License](LICENSE-MIT), at your option. The bundled samples are
-available under [CC0 1.0](samples/LICENSE-CC0).
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+The bundled cymbal samples are available under [CC0 1.0][cc0].
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
 
 [service]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TR-909_SERVICE_NOTES.pdf#page=5
 [rebirth]: https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=35
@@ -118,5 +132,14 @@ available under [CC0 1.0](samples/LICENSE-CC0).
 [faq]: https://freesound.org/help/faq/#what-sounds-are-legal-to-put-on-freesound
 [clap]: https://www.firstpr.com.au/rwi/tr-909/TR-909-Sound-Mods.pdf#page=9
 
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-909?logo=rust
+[crate]: https://crates.io/crates/wavegraph-909
+[docs-badge]: https://docs.rs/wavegraph-909/badge.svg
+[docs]: https://docs.rs/wavegraph-909/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-909.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-909.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/LICENSE-MIT
+[cc0]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/samples/LICENSE-CC0

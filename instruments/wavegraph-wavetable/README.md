@@ -1,5 +1,8 @@
 # wavegraph-wavetable
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A four-voice wavetable instrument for WaveGraph. Each key has two clocks. The
@@ -52,13 +55,36 @@ The Waldorf WAVE's stepped/smooth control inspired the position modes. The
 FIZMO manual describes a Transwave as ordered frames whose selection can be
 modulated. The timed modes are our own take on that idea. The two supplied
 banks come from WaveEdit Online. [WAVE parameter reference][wave] ·
-[FIZMO User’s Guide, printed pp. 26–27][fizmo] · [Bank sources and importer](banks/README.md).
+[FIZMO User’s Guide, printed pp. 26–27][fizmo] · [Bank sources and importer](https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/banks/README.md).
 
 [wave]: https://unofficial.waldorf-wave.de/os/OS_1-900_WAVE_Sysex_manual.pdf
 [fizmo]: https://synthmanuals.com/manuals/ensoniq/fizmo/owners_manual/fizmoownersmanual.pdf
 
-Code is available under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT).
-The bundled wave data is [CC0-1.0](banks/LICENSE-CC0).
+## License
 
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+The bundled wavetable banks are available under [CC0 1.0][cc0].
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-wavetable?logo=rust
+[crate]: https://crates.io/crates/wavegraph-wavetable
+[docs-badge]: https://docs.rs/wavegraph-wavetable/badge.svg
+[docs]: https://docs.rs/wavegraph-wavetable/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-wavetable.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-wavetable.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/LICENSE-MIT
+[cc0]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/banks/LICENSE-CC0

@@ -1,5 +1,8 @@
 # wavegraph-organ
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A four-voice, heapless, `no_std` house organ for WaveGraph, **inspired by** the
@@ -94,18 +97,32 @@ Benchmark on FM-1 before adding chorus or effects.
 
 ## License
 
-Licensed under either the [Apache License, Version 2.0](LICENSE-APACHE) or the
-[MIT License](LICENSE-MIT), at your option. The sine lookup was adapted from
-`wavegraph-monosynth` and retains the FM-1 Rust Developers' MIT notice.
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+The sine lookup was adapted from `wavegraph-monosynth` and retains the
+FM-1 Rust Developers' [MIT notice][mit].
 
 ### Contribution
 
-Unless you explicitly state otherwise, you license contributions intentionally
-submitted for inclusion in this work under both licenses, without additional
-terms or conditions.
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
 
 [m1-manual]: https://cdn.korg.com/us/support/download/files/e223761dc7dee38a7c3c76983ddf2ea1.pdf
 [m1-preload]: https://www.korg.com/us/support/download/software/1/139/3374/
 
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-organ?logo=rust
+[crate]: https://crates.io/crates/wavegraph-organ
+[docs-badge]: https://docs.rs/wavegraph-organ/badge.svg
+[docs]: https://docs.rs/wavegraph-organ/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-organ.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-organ.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-organ/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-organ/LICENSE-MIT

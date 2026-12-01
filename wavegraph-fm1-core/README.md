@@ -1,20 +1,23 @@
 # wavegraph-fm1-core
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 Run a WaveGraph patch on CPU1 of the M-VAVE FM-1. CPU0 owns RTICX, the DAC,
 and application tasks. Each render covers 128 stereo frames at about 44.1 kHz.
 The runtime transfers one application-owned block between cores without allocation.
 
-The [tone example](examples/tone.rs) is a complete firmware. It binds a
+The [tone example](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/examples/tone.rs) is a complete firmware. It binds a
 monosynth to a one-node bytecode program and plays A4. The
-[WaveGraph app](../wavegraph-fm1/src/firmware.rs) adds panel controls, async
+[WaveGraph app](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/src/firmware.rs) adds panel controls, async
 graph edits, MIDI, scope capture and worker timing to the same driver.
 
 ## Build the tone
 
 Install `fm1-cli` and set `RUSTC`, `PI32V2_BIN` and `PI32V2_TARGET` as
-described in [the demo build instructions](../wavegraph-fm1/README.md#build-and-flash).
+described in [the demo build instructions](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/README.md#build-and-flash).
 From the workspace root run
 
 ```sh
@@ -23,9 +26,11 @@ From the workspace root run
 
 ## Start a separate application
 
-With the WaveGraph checkout and your Cargo project in sibling directories,
-copy `examples/tone.rs` to your project's `src/main.rs`. Use edition 2024
-and these entries in your workspace root manifest for the example.
+Use the published crates for your dependencies. Keep a WaveGraph checkout
+beside your project for the tone example and build script below. Copy
+`wavegraph-fm1-core/examples/tone.rs` from that checkout to your project's
+`src/main.rs`. For a standalone package, use edition 2024 and add these
+entries to `Cargo.toml`.
 
 ```toml
 [dependencies]
@@ -102,5 +107,28 @@ WaveGraph's application linker script sets the bank geometry before including
 the BSP script. Every FM-1 build uses the same reservation and audio pause for
 SEQ saves.
 
+## License
+
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-fm1-core?logo=rust
+[crate]: https://crates.io/crates/wavegraph-fm1-core
+[docs-badge]: https://docs.rs/wavegraph-fm1-core/badge.svg
+[docs]: https://docs.rs/wavegraph-fm1-core/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-MIT

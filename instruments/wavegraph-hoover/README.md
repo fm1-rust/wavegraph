@@ -1,5 +1,8 @@
 # wavegraph-hoover
 
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
 A four-voice, allocation-free Alpha Juno-style instrument. Dominator pairs a chopped PWM saw with a full-level, 25% pulse sub two octaves down. Fast Hoover also layers a PWM pulse at the played pitch. The voices feed a bass-boost/high-pass stage, a resonant four-pole low-pass and a stereo ensemble. One envelope moves pitch, filter and amplitude together. T1, T2 and T3 reach independent levels L1, L2 and L3. L3 holds until key-up. T4 releases from the instantaneous level, even during the initial sweep.
@@ -28,5 +31,28 @@ Two open-source implementations illustrate different choices. June-21 models the
 
 The digital model shares one input history between its two taps and filters each return independently. At the FM-1 sample rate the nominal 3.5 ms center and ±34% clock sweep put the delay at roughly 2.6–5.3 ms. Those endpoints are voicing choices. The wet filters approximate the service circuit's response. The dry oscillator attack stays broadband. Modeling stops at the signal returned by the delays. The chip's individual charge transfers, analog noise and detector-controlled expansion are outside the model. [Panasonic MN3009 data sheet](https://www.ka-electronics.com/images/pdf/Panasonic_BBD.pdf)
 
+## License
+
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-hoover?logo=rust
+[crate]: https://crates.io/crates/wavegraph-hoover
+[docs-badge]: https://docs.rs/wavegraph-hoover/badge.svg
+[docs]: https://docs.rs/wavegraph-hoover/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-hoover.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-hoover.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/df6wwm5Kfd
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-hoover/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-hoover/LICENSE-MIT
