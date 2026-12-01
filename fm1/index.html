@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080f0d">
+  <meta name="description" content="Play the WaveGraph FM-1 groovebox in your browser.">
+  <title>FM-1 emulator · WaveGraph</title>
+  <link rel="stylesheet" href="../site.css">
+</head>
+<body>
+  <header class="shell mast">
+    <a class="brand" href="/" aria-label="WaveGraph home">
+      <svg viewBox="0 0 38 28" width="38" height="28" fill="none" aria-hidden="true">
+        <path d="M1 15h6l3-10 5 20 6-23 5 18 3-7h8" stroke="currentColor" stroke-width="2.5"/>
+      </svg>WaveGraph
+    </a>
+    <nav aria-label="Project links">
+      <a href="https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-fm1">FM-1 guide</a>
+      <a href="https://github.com/fm1-rust/wavegraph/releases">Firmware releases ↗</a>
+    </nav>
+  </header>
+  <main id="player" class="shell">
+    <div class="player-bar">
+      <h1>FM-1 emulator</h1>
+      <a id="firmware-source"></a>
+      <div class="player-actions">
+        <button id="enable-sound" type="button" hidden>Enable sound</button>
+        <button id="power-on" type="button" hidden>Power on</button>
+        <button id="power-off" type="button" hidden>Power off</button>
+      </div>
+    </div>
+    <noscript>Enable JavaScript to play the FM-1 emulator.</noscript>
+    <p id="player-status" role="status"></p>
+    <canvas id="panel" width="1280" height="820" tabindex="0" aria-label="Playable FM-1 front panel" aria-describedby="controls" hidden></canvas>
+    <div class="player-help">
+      <span id="controls">Press PLAY or Space for the pattern. Play notes with A W S E D F. Drag knobs up or down.</span>
+      <a href="https://github.com/joakimeriksson/fm1-emu">fm1-emu by Joakim Eriksson</a>
+    </div>
+  </main>
+  <script type="module" src="../emulator/player.js"></script>
+</body>
+</html>

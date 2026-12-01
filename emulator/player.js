@@ -1,10 +1,9 @@
-const hero = document.querySelector(".scope");
-const player = document.querySelector("#player");
 const canvas = document.querySelector("#panel");
 const display = canvas.getContext("2d", { alpha: false });
 const status = document.querySelector("#player-status");
 const start = document.querySelector("#power-on");
 const stop = document.querySelector("#power-off");
+const sound = document.querySelector("#enable-sound");
 const firmwareLink = document.querySelector("#firmware-source");
 const sampleRate = 44100;
 let session = null;
@@ -30,24 +29,25 @@ function powerOff(message = "") {
   session = null;
   active?.abort.abort();
   active?.worker?.terminate();
+  clearTimeout(active?.silentTimer);
   if (active?.audio) void active.audio.close().catch(() => {});
   held.clear();
   pointers.clear();
   canvas.hidden = true;
-  hero.hidden = !!message;
-  player.hidden = !message;
-  status.hidden = !message;
-  status.textContent = message;
-  stop.textContent = message ? "Dismiss" : "Power off";
+  status.hidden = false;
+  status.textContent = message || "FM-1 powered off.";
+  sound.hidden = true;
+  stop.hidden = true;
   start.hidden = false;
   start.focus({ preventScroll: true });
 }
 
 function requestAudio(s) {
-  if (session !== s || !s.ready || s.pending || s.audio.state !== "running") return;
+  if (session !== s || !s.ready || s.pending) return;
   // Keep three blocks queued. The AudioContext resamples the FM-1's 44.1 kHz
   // stereo output when the device uses a different sample rate.
-  if (s.nextTime - s.audio.currentTime >= 3 * 1024 / sampleRate) return;
+  if (s.audio.state === "running" && s.nextTime - s.audio.currentTime >= 3 * 1024 / sampleRate) return;
+  clearTimeout(s.silentTimer);
   s.pending = true;
   s.worker.postMessage({ type: "render" });
 }
@@ -66,6 +66,22 @@ function draw(s, frame) {
 
 function schedule(s, frame) {
   s.pending = false;
+  if (frame.leds) {
+    draw(s, frame);
+    if (canvas.hidden) {
+      canvas.hidden = false;
+      status.hidden = true;
+      sound.hidden = s.audio.state === "running";
+      if (document.activeElement === document.body) canvas.focus({ preventScroll: true });
+    }
+  }
+  if (s.audio.state !== "running") {
+    // Keep the firmware clock and display running while autoplay is blocked.
+    const now = performance.now();
+    s.silentDeadline = Math.max(now, s.silentDeadline + 1000 * frame.left.length / sampleRate);
+    s.silentTimer = setTimeout(() => requestAudio(s), s.silentDeadline - now);
+    return;
+  }
   const buffer = s.audio.createBuffer(2, frame.left.length, sampleRate);
   buffer.copyToChannel(frame.left, 0);
   buffer.copyToChannel(frame.right, 1);
@@ -78,31 +94,33 @@ function schedule(s, frame) {
   s.nextTime += buffer.duration;
   source.onended = () => { source.disconnect(); requestAudio(s); };
   requestAudio(s);
-  if (frame.leds) draw(s, frame);
+}
+
+function enableSound() {
+  const s = session;
+  if (s?.audio && s.audio.state !== "running") {
+    void s.audio.resume().catch(() => {
+      if (session === s) sound.hidden = false;
+    });
+  }
 }
 
 async function powerOn() {
   if (session) return;
   const s = session = { abort: new AbortController(), nextTime: 0, pending: false, ready: false,
-    clicks: new Int32Array(7), master: 900 };
+    silentDeadline: 0, clicks: new Int32Array(7), master: 900 };
   start.hidden = true;
-  hero.hidden = true;
-  player.hidden = false;
   firmwareLink.textContent = "";
   firmwareLink.removeAttribute("href");
   status.hidden = false;
   status.textContent = "Starting the FM-1…";
-  stop.textContent = "Power off";
-  stop.focus({ preventScroll: true });
-  player.scrollIntoView({ block: "start" });
+  stop.hidden = false;
   try {
-    // Resume during the click, before awaiting downloads (including on iOS).
     s.audio = new AudioContext({ latencyHint: "interactive" });
     const [module, firmware] = await Promise.all([
       fetchAsset("vendor/fm1_web.wasm", s.abort.signal)
         .then(response => response.arrayBuffer()).then(bytes => WebAssembly.compile(bytes)),
       loadFirmware(s.abort.signal),
-      s.audio.resume(),
     ]);
     if (session !== s) return;
     s.panel = (await WebAssembly.instantiate(module, { env: { fm1_jit_compile: () => 0 } })).exports;
@@ -120,15 +138,16 @@ async function powerOn() {
         if (data.type === "error") throw new Error(data.message);
         if (data.type === "ready") {
           s.ready = true;
-          canvas.hidden = false;
-          status.hidden = true;
-          canvas.focus({ preventScroll: true });
           requestAudio(s);
         }
         if (data.type === "audio") schedule(s, data);
       } catch (error) { powerOff(`Couldn’t run the FM-1. ${error.message}`); }
     };
-    s.audio.onstatechange = () => requestAudio(s);
+    s.audio.onstatechange = () => {
+      if (session !== s || !s.ready) return;
+      sound.hidden = s.audio.state === "running";
+      requestAudio(s);
+    };
     s.worker.postMessage({ type: "boot", module, firmware }, [firmware]);
   } catch (error) {
     if (session === s) powerOff(`Couldn’t start the FM-1. ${error.message}`);
@@ -171,6 +190,7 @@ function hit(event) {
 
 canvas.addEventListener("pointerdown", event => {
   if (!session?.ready || event.button !== 0) return;
+  enableSound();
   const control = hit(event);
   if (control < 0) return;
   canvas.focus({ preventScroll: true });
@@ -178,6 +198,7 @@ canvas.addEventListener("pointerdown", event => {
   pointers.set(event.pointerId, { control, y: event.clientY });
   if (control >= 100) press(event.pointerId, control - 100);
 });
+canvas.addEventListener("pointerup", enableSound);
 canvas.addEventListener("pointermove", event => {
   const pointer = pointers.get(event.pointerId);
   if (!pointer || pointer.control > 7) return;
@@ -197,6 +218,7 @@ canvas.addEventListener("keydown", event => {
   const note = notes.indexOf(event.code);
   if (note < 0 && event.code !== "Space") return;
   event.preventDefault();
+  enableSound();
   if (!event.repeat) press(event.code, note < 0 ? 12 : 21 + note);
 });
 canvas.addEventListener("keyup", event => release(event.code));
@@ -207,6 +229,11 @@ function releaseAll() {
 canvas.addEventListener("blur", releaseAll);
 window.addEventListener("blur", releaseAll);
 window.addEventListener("pagehide", () => { if (session) powerOff(); });
-start.addEventListener("click", powerOn);
+window.addEventListener("pageshow", event => { if (event.persisted) powerOn(); });
+sound.addEventListener("click", () => {
+  enableSound();
+  canvas.focus({ preventScroll: true });
+});
+start.addEventListener("click", () => { powerOn(); enableSound(); });
 stop.addEventListener("click", () => powerOff());
-start.hidden = false;
+powerOn();
