@@ -36,8 +36,6 @@ pub enum Destination {
 }
 
 impl Destination {
-    // Called at control boundaries. Keep destination mapping out of the
-    // FM-1 SRAM section reserved for the sample renderer.
     #[inline(never)]
     fn apply(self, p: &mut VoiceParams, overdrive: &mut f32, amount: f32) {
         match self {
@@ -356,19 +354,26 @@ impl Tb303 {
     }
 }
 
-impl<S: OutputSample> Process<Message, S> for Tb303 {
-    fn inlets(&self) -> &[Port] {
-        &[Port::Message]
-    }
+macro_rules! impl_process {
+    ($sample:ty) => {
+        impl Process<Message, $sample> for Tb303 {
+            fn inlets(&self) -> &[Port] {
+                &[Port::Message]
+            }
 
-    fn outlets(&self) -> &[Port] {
-        &[Port::Signal]
-    }
+            fn outlets(&self) -> &[Port] {
+                &[Port::Signal]
+            }
 
-    fn process(&mut self, cx: &mut ProcessContext<'_, '_, Message, S>) {
-        self.process_block(cx.outputs[0], &mut [], cx.events);
-    }
+            fn process(&mut self, cx: &mut ProcessContext<'_, '_, Message, $sample>) {
+                self.process_block(cx.outputs[0], &mut [], cx.events);
+            }
+        }
+    };
 }
+
+impl_process!(f32);
+impl_process!(I24);
 
 trait OutputSample {
     fn write(&mut self, sample: f32);
