@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     if: github.event.created
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     environment: publish
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -54,7 +54,7 @@ jobs:
 
   verify-release:
     needs: [verify, release]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       attestations: read
@@ -78,7 +78,7 @@ jobs:
 
   pages:
     needs: verify-release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     concurrency: wavegraph-fm1-gh-pages
     permissions:
       contents: write

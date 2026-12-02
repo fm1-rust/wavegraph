@@ -38,10 +38,10 @@ jobs:
           fi
 
   macos:
-    needs: changes
     if: >-
       !cancelled() && (github.event_name == 'workflow_dispatch' ||
       (needs.changes.result == 'success' && needs.changes.outputs.macos == 'true'))
+    needs: changes
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
