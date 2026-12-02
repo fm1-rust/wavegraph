@@ -22,7 +22,9 @@ packed-samples = []
 # A/B the master compressor detector on the same board and factory patch.
 short-detector-probe = ["wavegraph-fx/short-detector-probe"]
 # USB MIDI and stereo master capture on the measured FM-1 silicon revision.
-qualified-usb = ["dep:fm1"]
+qualified-usb = ["fm1/usb-audio-capture"]
+# Answer the Firmware Hub's USB queries and accept an update on the qualified board.
+firmware-hub = ["qualified-usb", "fm1/firmware-update"]
 
 [dependencies]
 fm1-assets.workspace = true
@@ -48,7 +50,7 @@ wavegraph-supersaw.workspace = true
 wavegraph-wavetable.workspace = true
 
 [target.'cfg(target_os = "none")'.dependencies]
-fm1 = { workspace = true, optional = true, features = ["usb-audio-capture"] }
+fm1 = { workspace = true, optional = true }
 wavegraph-fm1-core.workspace = true
 wavegraph-fx = { workspace = true, features = ["fm1-ram-code"] }
 wavegraph-303 = { workspace = true, features = ["fm1-ram-code"] }

@@ -424,10 +424,7 @@ pub(crate) mod flash {
         save::SaveStatus,
     };
     use core::mem::MaybeUninit;
-    use fm1_rticx::bsp::{
-        Board, Cpu0,
-        storage::{Error, StoragePort},
-    };
+    use fm1_rticx::bsp::storage::{Error, StoragePort};
     use static_cell::StaticCell;
 
     const fn fingerprint(bytes: &[u8]) -> u32 {
@@ -448,11 +445,11 @@ pub(crate) mod flash {
     }
 
     pub(crate) struct Writer {
-        port: Option<Cpu0<StoragePort>>,
+        mounted: bool,
         work: &'static mut [u8; CAPACITY],
     }
 
-    pub(crate) fn mount(board: &Board) -> Writer {
+    pub(crate) fn mount(port: &mut StoragePort) -> Writer {
         static TAKEN: StaticCell<()> = StaticCell::new();
         #[unsafe(link_section = ".wavegraph.patterns")]
         static mut RAM: MaybeUninit<[[u8; CAPACITY]; 2]> = MaybeUninit::uninit();
@@ -465,7 +462,7 @@ pub(crate) mod flash {
             &mut *ptr
         };
         SAVED.install(&[]);
-        let port = board.take_storage().and_then(|mut port| {
+        let mounted = (|| {
             // SAFETY: the app links fm1-storage.x, both CPU1 loops checkpoint, and
             // CPU0 owns SPI0. The audio, display and USB DMA buffers are in SRAM.
             let len = retry_busy(|| {
@@ -479,9 +476,10 @@ pub(crate) mod flash {
             let (_, tail) = split(&initial[..len])?;
             SAVED.install(tail);
             MOUNTED.store(initial.as_mut_ptr(), Ordering::Release);
-            Some(Cpu0::from(port))
-        });
-        if port.is_none() {
+            Some(())
+        })()
+        .is_some();
+        if !mounted {
             // Raw-image emulators have an XIP window but can lack the raw NOR
             // controller. Copy only the build's exact factory seed, before any
             // renderer or DMA starts. A failed probe never enables flash writes.
@@ -518,18 +516,18 @@ pub(crate) mod flash {
             }
         }
         CLIPS_IN_RAM.store(table, Ordering::Release);
-        Writer { port, work }
+        Writer { mounted, work }
     }
 
     impl Writer {
         pub(crate) fn available(&self) -> bool {
-            self.port.is_some()
+            self.mounted
         }
 
-        pub(crate) fn save(&mut self) -> SaveStatus {
-            let Some(port) = self.port.as_mut() else {
+        pub(crate) fn save(&mut self, port: &mut StoragePort) -> SaveStatus {
+            if !self.mounted {
                 return SaveStatus::Unavailable;
-            };
+            }
             let Some(len) = encode(&EDITS, self.work) else {
                 return SaveStatus::Full;
             };

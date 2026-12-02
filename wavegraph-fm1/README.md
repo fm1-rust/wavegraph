@@ -1477,7 +1477,7 @@ For a local build, install the host packager with your standard Rust toolchain
 before setting `RUSTC`.
 
 ```sh
-cargo install --locked --no-default-features --version 0.2.1 fm1-cli
+cargo install --locked --no-default-features --version '=0.2.3' fm1-cli
 ```
 
 Set `RUSTC` to the `bin/rustc` from [pi32v2-rust 1.100.0-1], which supports
@@ -1493,11 +1493,17 @@ The build runs `fm1 package --storage-seed WGSE:.wavegraph_factory` on the
 linked ELF. Both files are written to `target/pi32v2-none/firmware/` and
 contain the complete factory SEQ bank in writable storage. The packager
 reports the app and asset sizes, the bank's physical range and the free space
-between the assets and the bank. The workspace uses `fm1` 0.2.2 from crates.io
+between the assets and the bank. The workspace uses `fm1` 0.2.3 from crates.io
 for multi-sector storage. `Cargo.lock` selects `fm1-audio` and `fm1-rticx`
 0.2.1, and `fm1-assets`, `fm1-controls` and `fm1-graphics` 0.2.0.
-CI and release builds run the same build script with the compiler, linker
-and host packager supplied by the pinned BSP workflow.
+To build the Hub package locally, run `./wavegraph-fm1/build.sh --firmware-hub "$FM1_PRODUCT_PREFIX"`.
+The script combines the three-digit project prefix with the Cargo version
+(one digit for major, two each for minor and patch). Prereleases of a version
+report the same numeric identity. The build fetches the pinned Felucca loader
+sources, or uses a local clone supplied in `FM1_FELUCCA_BSP`. It requires Git,
+tar and jq. The package carries the loader and the running instrument answers
+the Hub over USB on the qualified FM-1. The ordinary build remains available
+for M-Flasher. PR builds exercise the Hub format with a test identity.
 
 The same firmware runs on the FM-1 and in the WaveGraph browser emulator.
 The default `pi32v2-simd` feature includes both audio backends. At boot,
@@ -1535,11 +1541,16 @@ For a raw sampler comparison with the 909 packed, run
 With both packing features off, the hardware image still packs the zap and
 both stabs to fit alongside the raw 909. Host builds can compare all four raw clips.
 
-To cut a release, update the version in `wavegraph-fm1/Cargo.toml` and
+Set the three-digit `FM1_PRODUCT_PREFIX` variable in the GitHub `publish`
+environment before the first Hub release. To cut a release, update the version in `wavegraph-fm1/Cargo.toml` and
 `Cargo.lock`, then push a `wavegraph-fm1/vX.Y.Z` tag for that commit. The
 [release workflow] checks the tag against the Cargo version, runs the host
-tests and publishes one firmware build in two formats. Flash
-`wavegraph-fm1-X.Y.Z.fwsc` with M-Flasher. The workflow copies the raw
+tests and delegates the tagged build and publication to the Hub's reviewed
+`zvenson/fm1-build` workflow. It attests the final versioned files and
+publishes them together with their SHA-256 checksums. The release job uses
+GitHub's OIDC identity. The subsequent job downloads the release files and
+verifies their signer, tag and source commit. For hardware installation, see
+[the release instructions](INSTALL.md). The workflow copies the raw
 `wavegraph-fm1-X.Y.Z.bin` from the highest stable `wavegraph-fm1` release to
 `gh-pages` and requests a rebuild of the [WaveGraph browser emulator].
 If the push or build request fails, rerun
@@ -1569,7 +1580,7 @@ its writable bank into SRAM before audio starts.
 | From `0x04000` | Application directory and `app.bin` (entry at physical `0x04120`), including the sampler clip directory. The locked BSP still limits the end of `app.bin` to `0x93000`. |
 | Next sector after `app.bin`, up to `0xD2000` | The `assets.bin` file holds the 909 hats and ride, the rave sample bank and its credits, both wavetable banks and their catalog, the boot cue and its seek table, both splash bitmaps, the display font atlases and panel lettering, and the pattern credits. |
 | `0xD2000..0xDC000` | Two five-sector copies of the complete SEQ bank. Each copy has 19,968 usable bytes. The installer seeds the first with all 80 MIDI clips and erases the second. |
-| `0xDC000..0x100000` | Outside the package, including the final unit-specific MAC sector. |
+| `0xDC000..0x100000` | Outside the installed application image. During a Hub update the running firmware uses `0xE0000..0xE5000` to stage the incoming loader. The final unit-specific MAC sector stays reserved. |
 
 M-Flasher installs through the end of the SEQ bank. A first install can
 overwrite stock settings or Felucca projects, samples, and presets in that range.
