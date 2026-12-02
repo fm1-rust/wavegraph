@@ -4,5 +4,6 @@
   "play": "https://wavegraph.org/fm1/",
   "cheat": "https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/README.md",
   "image": "wavegraph-fm1/assets/tb-303.png",
-  "sounds": "licensed: Freesound, Producer Space, WaveGraph factory samples, Fugue State Audio cymbals and WaveEdit Online banks (CC0). AfterBirth MIDI patterns by verytired (MIT). Original WaveGraph boot cue and patterns (MIT or Apache-2.0)."
+  "sounds": "licensed: Freesound, Producer Space, WaveGraph factory samples, Fugue State Audio cymbals and WaveEdit Online banks (CC0). AfterBirth MIDI patterns by verytired (MIT). Original WaveGraph boot cue and patterns (MIT or Apache-2.0).",
+  "verify": "hub-aae9d3fe"
 }
