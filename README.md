@@ -73,7 +73,7 @@ bundled samples, wavetables and firmware assets.
 [workspace-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/workspace.yml/badge.svg?branch=main&event=push
 [workspace-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/workspace.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
-[chat-link]: https://discord.gg/df6wwm5Kfd
+[chat-link]: https://discord.gg/bq8NYQWzm5
 [adsr-version]: https://img.shields.io/crates/v/wavegraph-adsr?logo=rust
 [adsr-crate]: https://crates.io/crates/wavegraph-adsr
 [adsr-docs-badge]: https://docs.rs/wavegraph-adsr/badge.svg
