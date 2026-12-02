@@ -73,7 +73,7 @@ jobs:
             gh attestation verify "$file" --repo "$GH_REPO" \
               --source-ref "$GITHUB_REF" --source-digest "$SOURCE" \
               --signer-workflow zvenson/fm1-build/.github/workflows/build.yml \
-              --signer-digest 85a003ab455b1c074b0bd6d7c282c096a464b973
+              --signer-digest 5ba8c359b1744cc53c4530b15eff52d0d5c1255b # fm1-build v1 tag object for commit 85a003a
           done
 
   pages:
