@@ -45,7 +45,8 @@ Download the [latest FM-1 firmware][fm1-firmware], play it in the
 | [`wavegraph-supersaw`](instruments/wavegraph-supersaw/) | JP-inspired seven-saw unison with detune and mix | [![crates.io][supersaw-version]][supersaw-crate] | [![docs.rs][supersaw-docs-badge]][supersaw-docs] | [![Build status][supersaw-build]][supersaw-ci] |
 | [`wavegraph-wavetable`](instruments/wavegraph-wavetable/) | Four-voice wavetable scanning with resonant and vocal banks | [![crates.io][wavetable-version]][wavetable-crate] | [![docs.rs][wavetable-docs-badge]][wavetable-docs] | [![Build status][wavetable-build]][wavetable-ci] |
 
-The DSP libraries and the FM-1 audio backend support Rust 1.88 and build without `std` or a heap allocator.
+The DSP libraries support Rust 1.88. `wavegraph-audio`, `wavegraph-fm1-core`, and `wavegraph-fm1` require Rust 1.95.
+The DSP libraries and the FM-1 audio backend build without `std` or a heap allocator.
 To build the API documentation from a checkout, run `cargo doc --workspace --no-deps --open`.
 
 ## Patch example
