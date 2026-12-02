@@ -550,6 +550,9 @@ mod app {
         let usb = port.try_into_midi(identity).ok();
         #[cfg(feature = "qualified-usb")]
         let (usb, usb_capture) = crate::usb_midi::start(port, identity);
+        #[cfg(feature = "qualified-usb")]
+        static USB_STAGING: ConstStaticCell<fm1_audio::OutputBlock> =
+            ConstStaticCell::new([[0; 2]; OUTPUT_FRAMES]);
         let mut timers = board.timers.with_panel_scan_rate();
         // Draw and USB can each have a coarse timeout outstanding. The cold
         // CPU1 handshake is the only high-resolution waiter.
@@ -651,6 +654,8 @@ mod app {
                     gated: false,
                     #[cfg(feature = "qualified-usb")]
                     usb_capture,
+                    #[cfg(feature = "qualified-usb")]
+                    usb_staging: USB_STAGING.take(),
                     wake_usb: usb.as_ref().map(|_| wake_usb),
                     playback: None,
                     tap,
@@ -1774,6 +1779,8 @@ mod app {
         pending_edit: Option<Revision>,
         #[cfg(feature = "qualified-usb")]
         usb_capture: Option<fm1::usb_midi::CaptureWriter>,
+        #[cfg(feature = "qualified-usb")]
+        usb_staging: &'static mut fm1_audio::OutputBlock,
         wake_usb: Option<Sender<'static, (), 1>>,
         tap: Sender<'static, ScopeBlock, 2>,
         scope_updates: ScopeUpdates,
@@ -1830,7 +1837,9 @@ mod app {
                 });
                 if result == Refill::Written {
                     #[cfg(feature = "qualified-usb")]
-                    super::render::capture_usb(self.usb_capture.as_mut(), None, output.block());
+                    if let Some(writer) = &mut self.usb_capture {
+                        writer.write_q23(output.block());
+                    }
                     if parked && self.silent_half && other_half {
                         shared.save_phase.lock(|s| *s = Phase::Muted);
                     }
@@ -1855,17 +1864,34 @@ mod app {
             let Some(driver) = &mut playback.driver else {
                 if output.render(master, |_| {}) == Refill::Written {
                     #[cfg(feature = "qualified-usb")]
-                    super::render::capture_usb(self.usb_capture.as_mut(), None, output.block());
+                    if let Some(writer) = &mut self.usb_capture {
+                        writer.write_q23(output.block());
+                    }
                 }
                 return;
             };
             // Timestamp the DAC commit before spending any interrupt time on
             // USB. CPU0 still owns the pre-MASTER buses until driver.request.
             let mut committed_at = None;
-            let refill = driver.refill_with_tap(output, master, |_job, _dac| {
+            #[cfg(feature = "qualified-usb")]
+            let mut usb_tail: &[[i32; 2]] = &[];
+            // A just-late result can still reach the free DAC half. Leave the
+            // deliberate fault probe immediate so it can exercise silence recovery.
+            let wait_ticks = if self.gated {
+                0
+            } else {
+                fm1_audio::BLOCK_TICKS / 4
+            };
+            let refill = driver.refill_with_ready_wait(output, master, wait_ticks, |_job, _dac| {
                 committed_at = Some(cycles());
                 #[cfg(feature = "qualified-usb")]
-                super::render::capture_usb(self.usb_capture.as_mut(), _job, _dac);
+                if let Some(writer) = &mut self.usb_capture {
+                    if let Some(job) = _job {
+                        usb_tail = job.stage_capture(self.usb_staging, writer);
+                    } else {
+                        writer.write_q23(_dac);
+                    }
+                }
             });
             let refill_ended = committed_at.unwrap_or_else(cycles);
             let Refilled {
@@ -2002,6 +2028,12 @@ mod app {
                 block.issued_at = cycles();
                 revision
             });
+            #[cfg(feature = "qualified-usb")]
+            if !usb_tail.is_empty()
+                && let Some(writer) = &mut self.usb_capture
+            {
+                writer.write_q23(usb_tail);
+            }
             let previous = self.last_start.replace(started);
             let service_miss = self.stats.record_with_refill(started, refill_ended, result);
             if !resuming && (service_miss || silence || dma_gap) {

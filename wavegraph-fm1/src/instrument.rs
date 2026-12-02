@@ -1733,6 +1733,12 @@ fn master_frames<'a>(left: &'a [I24], right: &'a [I24]) -> impl ExactSizeIterato
     left.iter().zip(right).map(|(l, r)| [l.inner(), r.inner()])
 }
 
+// CPU0 reads these planes on every DAC half while CPU1 also needs the flash cache.
+#[cfg_attr(
+    target_os = "none",
+    unsafe(link_section = ".data.wavegraph_audio"),
+    inline(never)
+)]
 pub(super) fn write_master<const N: usize>(
     buses: &[[I24; N]; BUS_COUNT],
     half_gain: bool,
@@ -1748,34 +1754,21 @@ pub(super) fn write_master<const N: usize>(
     }
 }
 
-/// Offer one real frame first so a closed or full USB FIFO costs no bulk copy.
+/// Offer one frame to the USB FIFO. If accepted, retain the remaining stereo
+/// frames on CPU0 so it can release the graph buses before publishing them.
 #[cfg(any(all(target_os = "none", feature = "qualified-usb"), test))]
-#[inline(never)]
-pub(super) fn capture_master<const N: usize>(
+pub(super) fn stage_capture<'a, const N: usize>(
     buses: &[[I24; N]; BUS_COUNT],
     half_gain: bool,
-    mut write: impl FnMut(&[[i32; 2]]) -> usize,
-) {
+    staging: &'a mut [[i32; 2]; N],
+    write_first: impl FnOnce(&[[i32; 2]]) -> usize,
+) -> &'a [[i32; 2]] {
     let [left, right] = master_channels(buses, half_gain);
-    let mut pcm = master_frames(left, right);
-    let Some(first) = pcm.next() else { return };
-    if write(core::slice::from_ref(&first)) == 0 {
-        return;
+    if N == 0 || write_first(&[[left[0].inner(), right[0].inner()]]) == 0 {
+        return &[];
     }
-    let mut batch = [[0; 2]; 32];
-    loop {
-        let n = pcm.len().min(batch.len());
-        if n == 0 {
-            break;
-        }
-        let frames = &mut batch[..n];
-        for (dst, frame) in frames.iter_mut().zip(&mut pcm) {
-            *dst = frame;
-        }
-        if write(frames) < n {
-            break;
-        }
-    }
+    write_master(buses, half_gain, staging);
+    &staging[1..]
 }
 
 impl Channel {
@@ -2639,6 +2632,18 @@ mod tests {
         dynamics_enabled: false,
         ..Fx::INITIAL
     };
+
+    fn capture_master<const N: usize>(
+        buses: &[[I24; N]; BUS_COUNT],
+        half_gain: bool,
+        mut write: impl FnMut(&[[i32; 2]]) -> usize,
+    ) {
+        let mut staging = [[0; 2]; N];
+        let tail = stage_capture(buses, half_gain, &mut staging, &mut write);
+        if !tail.is_empty() {
+            write(tail);
+        }
+    }
 
     fn select_instrument(nav: &mut Navigation, target: Part) {
         use crate::panel::PageButton;

@@ -263,6 +263,23 @@ impl<B: AudioBlock, P: Copy> Driver<B, P> {
         master: MasterLevel,
         tap: impl FnOnce(Option<&B>, &fm1_audio::OutputBlock),
     ) -> Result<Option<Refilled<'_, B>>, Fault> {
+        self.refill_with_ready_wait(output, master, 0, tap)
+    }
+
+    /// Refill and tap as in [`Self::refill_with_tap`], allowing a current worker to
+    /// finish after IRQ entry. The inactive DMA half remains writable until the
+    /// following boundary. The wait includes time already spent in this call and
+    /// is capped at a quarter of a half period, in TIMER4 ticks.
+    ///
+    /// # Errors
+    /// Returns the same worker faults as [`Self::refill_with_tap`].
+    pub fn refill_with_ready_wait(
+        &mut self,
+        output: &mut Output,
+        master: MasterLevel,
+        wait_ticks: u32,
+        tap: impl FnOnce(Option<&B>, &fm1_audio::OutputBlock),
+    ) -> Result<Option<Refilled<'_, B>>, Fault> {
         let started = cycles();
         let healthy = peer::healthy();
         let mut done = None;
@@ -272,6 +289,16 @@ impl<B: AudioBlock, P: Copy> Driver<B, P> {
             dma_gap = self.handoff.observe(interval);
             if healthy {
                 done = self.first.take().or_else(|| self.done.try_recv());
+                if done.is_none() && !dma_gap && self.missing_since.is_none() && wait_ticks != 0 {
+                    let limit = wait_ticks.min(fm1_audio::BLOCK_TICKS / 4);
+                    while cycles().wrapping_sub(started) < limit {
+                        done = self.done.try_recv();
+                        if done.is_some() {
+                            break;
+                        }
+                        core::hint::spin_loop();
+                    }
+                }
                 current = self.handoff.fill(out, done.as_ref());
             }
         });

@@ -41,23 +41,18 @@ pub(super) struct RenderBlock {
     pub(super) stack_free: Option<u32>,
 }
 
-/// Publish the pre-MASTER job, or the committed DAC silence when the worker
-/// missed its deadline or stopped. CPU0 still owns the render slot here.
-#[cfg(feature = "qualified-usb")]
-pub(super) fn capture_usb(
-    writer: Option<&mut fm1::usb_midi::CaptureWriter>,
-    job: Option<&RenderBlock>,
-    dac: &fm1_audio::OutputBlock,
-) {
-    let Some(writer) = writer else { return };
-    if let Some(job) = job {
-        crate::instrument::capture_master(job.buses, job.half_gain, |pcm| writer.write_q23(pcm));
-    } else {
-        writer.write_q23(dac);
-    }
-}
-
 impl RenderBlock {
+    #[cfg(feature = "qualified-usb")]
+    pub(super) fn stage_capture<'a>(
+        &self,
+        staging: &'a mut fm1_audio::OutputBlock,
+        writer: &mut fm1::usb_midi::CaptureWriter,
+    ) -> &'a [[i32; 2]] {
+        crate::instrument::stage_capture(self.buses, self.half_gain, staging, |first| {
+            writer.write_q23(first)
+        })
+    }
+
     pub(super) fn new(buses: &'static mut [[I24; OUTPUT_FRAMES]; BUS_COUNT]) -> Self {
         Self {
             settings: Settings::INITIAL,
