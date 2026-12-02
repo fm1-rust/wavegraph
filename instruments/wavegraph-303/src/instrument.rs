@@ -36,8 +36,20 @@ pub enum Destination {
 }
 
 impl Destination {
+    /// Borrow the stored voice settings unless this destination needs an edited copy.
     #[inline(never)]
-    fn apply(self, p: &mut VoiceParams, overdrive: &mut f32, amount: f32) {
+    fn apply<'a>(
+        self,
+        stored: &'a VoiceParams,
+        effective: &'a mut Option<VoiceParams>,
+        overdrive: &mut f32,
+        amount: f32,
+    ) -> &'a VoiceParams {
+        if self == Self::Overdrive {
+            *overdrive = (*overdrive + amount).clamp(0.0, 1.0);
+            return stored;
+        }
+        let p = effective.insert(*stored);
         match self {
             Self::Pitch => p.tuning_st += 2.0 * amount,
             Self::Cutoff => {
@@ -52,8 +64,9 @@ impl Destination {
             Self::FilterDrive => {
                 p.filter_drive_db = (p.filter_drive_db + 36.0 * amount).clamp(0.0, 36.0)
             }
-            Self::Overdrive => *overdrive = (*overdrive + amount).clamp(0.0, 1.0),
+            Self::Overdrive => {}
         }
+        p
     }
 }
 
@@ -266,9 +279,8 @@ impl Tb303 {
         let params = if amount == 0.0 {
             &self.params
         } else {
-            effective = self.params;
-            target.apply(&mut effective, &mut overdrive, amount);
-            &effective
+            effective = None;
+            target.apply(&self.params, &mut effective, &mut overdrive, amount)
         };
         self.overdrive.set_amount(overdrive);
         let gain = self.output_gain;
@@ -390,5 +402,22 @@ impl OutputSample for I24 {
     #[inline(always)]
     fn write(&mut self, sample: f32) {
         *self = I24::from_pcm_f32(sample * 8_388_608.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overdrive_modulation_borrows_the_stored_voice_settings() {
+        let stored = VoiceParams::default();
+        let mut effective = None;
+        let mut overdrive = 0.5;
+        let params = Destination::Overdrive.apply(&stored, &mut effective, &mut overdrive, 0.25);
+
+        assert!(core::ptr::eq(params, &stored));
+        assert!(effective.is_none());
+        assert_eq!(overdrive, 0.75);
     }
 }
