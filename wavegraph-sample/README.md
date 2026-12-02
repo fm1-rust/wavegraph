@@ -51,7 +51,7 @@ license) under both licenses above, without additional terms or conditions.
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-sample.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-sample.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
-[chat-link]: https://discord.gg/df6wwm5Kfd
+[chat-link]: https://discord.gg/bq8NYQWzm5
 [source]: https://github.com/RustAudio/dasp/tree/d0892971a3b72dee9b3ff0d16f94b0962605e858/dasp_sample
 [stable]: https://github.com/RustAudio/dasp/pull/184
 [release]: https://github.com/RustAudio/dasp/issues/187

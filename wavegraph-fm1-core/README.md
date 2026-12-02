@@ -129,6 +129,6 @@ license) under both licenses above, without additional terms or conditions.
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
-[chat-link]: https://discord.gg/df6wwm5Kfd
+[chat-link]: https://discord.gg/bq8NYQWzm5
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-MIT
