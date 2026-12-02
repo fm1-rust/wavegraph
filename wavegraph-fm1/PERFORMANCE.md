@@ -448,3 +448,43 @@ On the same two-bar channel 1 phrase with both 909s playing, the post-insert
 strip measured −13.1 LUFS for Devil Drive and −14.5 LUFS for Pump Panel.
 The full stereo mix measured −9.6 and −9.8 LUFS respectively at the same
 faders and master gain.
+
+## Pump Panel during USB recording on v0.1.2
+
+The physical FM-1 showed 20 silent halves, 10 discarded jobs and zero CPU0
+overruns, then 56, 28 and zero. The worst ordinary ready margin was −380 µs.
+The instrument log was `XR60 T168360 W243 G2900 DSP`. CPU0 serviced that
+interrupt in 243 µs, 2,900 µs after the previous one. The worker had missed
+the first check of its completion mailbox.
+
+CPU0 now gives a current job up to one quarter of a DMA period (725 µs from
+refill entry) to arrive while the other half plays. The BSP still checks the
+DMA half and the time remaining before writing. When recording, CPU0 stages
+the pre-MASTER stereo audio, issues the next job, then publishes the remaining
+127 frames to USB. The stereo interleave runs from SRAM. A closed FIFO costs
+one frame probe.
+
+The 7.85 s replay used the factory rack at 122 BPM, PLAY at 1.8 s and two
+ALGORITHM detents on channel 1 at 2.5 s. The 240 MHz dual-core emulator
+serviced stereo USB IN every millisecond. At its standard instruction costs
+the released firmware stayed clean. Increasing CPU1 instruction and stall
+costs by 20% brought the baseline peak worker time to 2,861 µs, close to the
+board. This is a sensitivity test. The virtual WL82 completes its copies
+immediately and does not model physical DMA bus contention.
+
+| CPU1 cost | USB recording | Silent halves, baseline → patched | Discarded jobs, baseline → patched |
+| --- | --- | ---: | ---: |
+| +20% | Closed | 30 → 0 | 15 → 0 |
+| +20% | Open | 62 → 0 | 31 → 0 |
+| +23% | Open | 152 → 2 | 76 → 1 |
+
+These pairs used a local rebuild of v0.1.2 and the patched build with the
+same panel input. All six runs had zero CPU0 overruns. The patched recordings
+had zero USB packet underruns. In the +20% recording, 263,389 consecutive
+stereo frames across the switch matched the patched recording at standard
+instruction costs sample for sample.
+
+In a 29.5 s replay at +20%, playback started before the host opened capture
+at 2.4 s. Two separate detents at 2.50 and 2.57 s selected Pump Panel. Silent
+halves fell from 386 to zero and discards from 193 to zero. Both captures
+delivered 27,098 packets with zero USB underruns.

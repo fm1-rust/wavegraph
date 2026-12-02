@@ -1297,7 +1297,9 @@ pages, change a pattern and turn a knob before reading the display.
   until the next nominal refill, on ordinary jobs and jobs that scan the stack
   watermark. CPU1 takes the timestamp before publishing. The estimate includes
   dispatch and scanning, uses CPU0's interrupt entry as the deadline anchor,
-  and excludes the final mailbox send. Negative values indicate lateness.
+  and excludes the final mailbox send. A negative value means the worker missed
+  the nominal IRQ entry. CPU0 can wait up to 725 µs while the inactive DAC half
+  is still writable. **SILENCES** counts blocks that actually used the fallback.
   The cold priming job is excluded from these three measurements.
 
 CPU0 opens the timing page when it detects a boot timeout, invalid context
