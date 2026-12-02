@@ -345,6 +345,7 @@ mod app {
         bsp::{
             Board, Cpu0,
             display::{DisplayPort, SpiClock, on_spi1_interrupt},
+            storage::StoragePort,
             time::{Timers, cycles, ticks},
             usb_midi::{Identity, MidiDevice, PacketBuffer, UsbLog, on_usb0_interrupt},
         },
@@ -429,7 +430,8 @@ mod app {
         help_visible: bool,
         overloads: Overloads,
         timing: Timing,
-        stream: Option<Playback>,
+        stream: (AudioState, Option<Playback>),
+        flash: Option<Cpu0<StoragePort>>,
         save_phase: Phase,
         motion: Motion,
         desired_gain: bool,
@@ -535,7 +537,10 @@ mod app {
         };
         #[cfg(feature = "qualified-usb")]
         let board = crate::usb_midi::recover(board, identity);
-        let patterns = flash::mount(&board);
+        let mut storage = board.take_storage().expect("one flash port");
+        let patterns = flash::mount(&mut storage);
+        #[cfg(feature = "firmware-hub")]
+        let power = board.take_power().expect("one power controller");
         let mut seq = Sequencer::INITIAL;
         if !patterns.available() {
             seq.save = SaveStatus::Unavailable;
@@ -617,7 +622,8 @@ mod app {
                     boot,
                     ..Timing::default()
                 },
-                stream: None,
+                stream: (AudioState::Idle, None),
+                flash: Some(storage.into()),
                 save_phase: Phase::Idle,
                 motion: Motion::default(),
                 desired_gain: false,
@@ -690,6 +696,8 @@ mod app {
                 },
                 usb: Usb {
                     device: usb.map(Cpu0::from),
+                    #[cfg(feature = "firmware-hub")]
+                    power: power.into(),
                     clock,
                     midi: midi_out,
                     outbound,
@@ -1676,7 +1684,7 @@ mod app {
         }
     }
 
-    #[async_task(priority = 1, shared = [save_phase])]
+    #[async_task(priority = 1, shared = [save_phase, flash])]
     struct SavePatterns {
         writer: flash::Writer,
     }
@@ -1686,7 +1694,12 @@ mod app {
             let start = cycles();
             let result = loop {
                 if self.shared().save_phase.lock(|s| *s == Phase::Muted) {
-                    break self.writer.save();
+                    let Some(mut flash) = self.shared().flash.lock(Option::take) else {
+                        break SaveStatus::Failed;
+                    };
+                    let result = self.writer.save(&mut flash);
+                    self.shared().flash.lock(|slot| *slot = Some(flash));
+                    break result;
                 }
                 if cycles().wrapping_sub(start) > Timers::CRYSTAL_HZ {
                     break SaveStatus::Failed;
@@ -1699,8 +1712,15 @@ mod app {
         }
     }
 
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub enum AudioState {
+        Idle,
+        Playing,
+        StopRequested,
+    }
+
     pub struct Playback {
-        output: &'static mut Output,
+        output: &'static mut Option<Output>,
         driver: Option<Driver<RenderBlock, bool>>,
     }
 
@@ -1723,15 +1743,19 @@ mod app {
                 let _ = self.draw_wake.try_send(());
                 return;
             }
-            static OUTPUT: StaticCell<Output> = StaticCell::new();
+            static OUTPUT: StaticCell<Option<Output>> = StaticCell::new();
             let port = self.port.take().expect("start once").into_inner();
             self.shared().stream.lock(|stream| {
-                let output = OUTPUT
-                    .init_with(|| wavegraph_fm1_core::start_output(port).expect("audio clock"));
-                *stream = Some(Playback {
-                    output,
-                    driver: Some(driver),
+                let output = OUTPUT.init_with(|| {
+                    Some(wavegraph_fm1_core::start_output(port).expect("audio clock"))
                 });
+                *stream = (
+                    AudioState::Playing,
+                    Some(Playback {
+                        output,
+                        driver: Some(driver),
+                    }),
+                );
             });
         }
     }
@@ -1767,10 +1791,25 @@ mod app {
             let playback = self.playback.get_or_insert_with(|| {
                 shared
                     .stream
-                    .lock(Option::take)
+                    .lock(|(_, playback)| playback.take())
                     .expect("DMA started with a primed block")
             });
-            let output = &mut *playback.output;
+            if shared
+                .stream
+                .lock(|(state, _)| *state == AudioState::StopRequested)
+            {
+                if self.gated {
+                    let _ = self.release.try_send(());
+                    self.gated = false;
+                }
+                // Stream::drop stops ALNK0 DMA and acknowledges its pending interrupt.
+                drop(playback.output.take());
+                shared.stream.lock(|(state, _)| *state = AudioState::Idle);
+                return;
+            }
+            let Some(output) = playback.output.as_mut() else {
+                return;
+            };
             let phase = shared.save_phase.lock(|phase| *phase);
             if matches!(phase, Phase::Muting | Phase::Muted) {
                 if !self.paused
@@ -2126,9 +2165,11 @@ mod app {
         }
     }
 
-    #[async_task(priority = 3, shared = [overloads, settings, midi_epoch, outbox, timing, remote_snapshot, remote_transport])]
+    #[async_task(priority = 3, shared = [overloads, settings, midi_epoch, outbox, timing, remote_snapshot, remote_transport, flash, stream])]
     struct Usb {
         device: Option<Cpu0<MidiDevice>>,
+        #[cfg(feature = "firmware-hub")]
+        power: Cpu0<fm1::power::Power>,
         clock: Clock,
         midi: Sender<'static, MidiEvent, MIDI_EVENTS>,
         outbound: Receiver<'static, (), 1>,
@@ -2149,6 +2190,8 @@ mod app {
             let mut epoch = 0_u32;
             let mut log_requested = false;
             let mut remote_turn = false;
+            #[cfg(feature = "firmware-hub")]
+            let mut update = fm1::usb_midi::update::FirmwareUpdate::new();
             loop {
                 if session.is_some() {
                     // Wake on the first outgoing block as well as on incoming USB.
@@ -2172,7 +2215,6 @@ mod app {
                 } else {
                     device.wait_for_activity(&mut self.clock).await;
                 }
-                let packets = device.receive(&mut rx);
                 let active = device.session();
                 if session != active {
                     session = active;
@@ -2185,6 +2227,53 @@ mod app {
                     self.remote.reset();
                     log_requested = false;
                     remote_turn = false;
+                }
+                // Finish any outgoing remote SysEx before the BSP can send an
+                // identity reply. Leave unread RX packets on the endpoint meanwhile.
+                #[cfg(feature = "firmware-hub")]
+                if active.is_some() && self.remote.frame_open() {
+                    let count = self.remote.packets(&mut tx);
+                    self.remote.sent(device.send(&tx[..count]));
+                    if self.remote.frame_open() {
+                        continue;
+                    }
+                }
+                let packets = device.receive(&mut rx);
+                #[cfg(feature = "firmware-hub")]
+                if update.service(&mut device, packets)
+                    && let Some(mut flash) = self.shared().flash.lock(Option::take)
+                {
+                    let running = self.shared().stream.lock(|(state, _)| {
+                        if *state == AudioState::Playing {
+                            *state = AudioState::StopRequested;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if running {
+                        let start = cycles();
+                        while self
+                            .shared()
+                            .stream
+                            .lock(|(state, _)| *state != AudioState::Idle)
+                        {
+                            if cycles().wrapping_sub(start) >= Timers::CRYSTAL_HZ {
+                                self.power.reboot();
+                            }
+                            Clock::delay(1.millis()).await;
+                        }
+                    }
+                    // SAFETY: START authorizes the connected host. CPU0 holds the
+                    // only flash port, ALNK0 is stopped, and CPU1 checkpoints
+                    // between jobs. USB and any in-flight SPI1 DMA use SRAM.
+                    // The linked bank ends at 0xdc000, below the BSP's staging
+                    // area, and wavegraph-runtime.x reserves the reset mailbox.
+                    // This synchronous task outranks Draw and StartAudio.
+                    let _ = unsafe { update.install(&mut device, &mut flash, || {}) };
+                    // A successful handoff resets in the BSP. Restart the
+                    // installed instrument if the host disconnects or cancels.
+                    self.power.reboot();
                 }
                 if let Some(session) = active {
                     let snapshot = self.shared().remote_snapshot.lock(|snapshot| *snapshot);

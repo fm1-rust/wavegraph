@@ -421,9 +421,9 @@ dependencies = [
 
 [[package]]
 name = "fm1"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4066d86dac8bba33aa498f8ddde218a3657b88dd5439b979238123bf2c7ef101"
+checksum = "65ca5224a621aad25ae28960e1cbff32ae65874d0f9e0d533f54bc8231c3ba89"
 dependencies = [
  "critical-section",
  "embedded-hal",
