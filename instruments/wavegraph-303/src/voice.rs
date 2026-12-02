@@ -187,6 +187,14 @@ impl DiodeLadder {
         self.stage_recip = if drive > 0.0 { 1.0 / drive } else { 0.0 };
     }
 
+    fn set_cutoff(&mut self, wc_hz: f32, k: f32) {
+        // The span already applied k. Only a new cutoff can change gamma.
+        if self.cutoff_hz != wc_hz {
+            self.update_cutoff_coefficients(wc_hz);
+            self.set_feedback(k);
+        }
+    }
+
     // SAFETY: The FM-1 startup copies this section into executable SRAM.
     #[cfg_attr(
         all(target_os = "none", feature = "fm1-ram-code"),
@@ -194,11 +202,7 @@ impl DiodeLadder {
         unsafe(link_section = ".data.wavegraph_audio"),
         inline(never)
     )]
-    fn set_cutoff(&mut self, wc_hz: f32, k: f32) {
-        if self.cutoff_hz == wc_hz {
-            self.set_feedback(k);
-            return;
-        }
+    fn update_cutoff_coefficients(&mut self, wc_hz: f32) {
         self.cutoff_hz = wc_hz;
         for (coeff, pole) in self.coeff.iter_mut().zip(STAGE_POLES) {
             let f = clamp(wc_hz * pole, 10.0, 0.45 * self.rate);
@@ -208,7 +212,6 @@ impl DiodeLadder {
         let cd = c * d;
         self.gamma = (a * b) * cd;
         self.sigma_weights = [b * cd * (1.0 - a), cd * (1.0 - b), d * (1.0 - c), 1.0 - d];
-        self.set_feedback(k);
     }
 
     fn saturate(&self, x: f32) -> f32 {
@@ -693,19 +696,33 @@ mod tests {
     }
 
     #[test]
-    fn feedback_reciprocal_tracks_resonance_between_cutoff_updates() {
-        let mut p = VoiceParams::default();
+    fn feedback_reciprocal_tracks_resonance_and_cutoff_changes() {
+        let mut p = VoiceParams {
+            env_oct: 0.0,
+            ..VoiceParams::default()
+        };
         let mut voice = Voice::new(44_118.0);
-        voice.note_on(36, true, false);
+        voice.note_on(36, false, false);
         voice.render_add(&p, &mut [0.0]);
         let gamma = voice.ladder.gamma;
         assert_eq!(voice.until_cutoff, 3);
         p.resonance = 0.93;
-        voice.render_add(&p, &mut [0.0]);
+        voice.render_add(&p, &mut [0.0; 3]);
         assert_eq!(voice.ladder.gamma, gamma);
         let k = p.max_loop_gain * p.resonance;
         assert_eq!(voice.ladder.feedback_recip, 1.0 / (1.0 + k * gamma));
+
+        // Change the loop gain on the frame that checks the same cutoff again.
+        assert_eq!(voice.until_cutoff, 0);
+        p.max_loop_gain = 8.0;
+        voice.render_add(&p, &mut [0.0]);
+        let k = p.max_loop_gain * p.resonance;
+        assert_eq!(voice.ladder.gamma, gamma);
+        assert_eq!(voice.ladder.feedback_recip, 1.0 / (1.0 + k * gamma));
+
+        p.cutoff_hz = 2000.0;
         voice.render_add(&p, &mut [0.0; 4]);
+        assert_ne!(voice.ladder.gamma, gamma);
         assert_eq!(
             voice.ladder.feedback_recip,
             1.0 / (1.0 + k * voice.ladder.gamma)
