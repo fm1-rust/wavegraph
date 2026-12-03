@@ -2,13 +2,19 @@
 
 Open the [FM-1 emulator](https://wavegraph.org/fm1/). It boots on page load.
 Press **Space** or click **PLAY** for the factory arrangement. Playing the
-panel also enables sound if the browser initially blocks it. For a local
-preview, serve this branch with a static HTTP server and open `/fm1/`.
+panel also enables sound if the browser initially blocks it.
 
-The [firmware release workflow](https://github.com/fm1-rust/wavegraph/blob/main/.github/workflows/release-fm1.yml)
-updates `emulator/firmware/` with the raw image from the highest stable
-`wavegraph-fm1` release. The [firmware manifest](emulator/firmware/current.json)
-identifies the image and the source link displayed in the player.
+The [Pages workflow](.github/workflows/pages.yml) publishes on pushes to
+`gh-pages` and after the [firmware release workflow](https://github.com/fm1-rust/wavegraph/blob/main/.github/workflows/release-fm1.yml)
+verifies a release. It downloads the highest stable FM-1 release from GitHub,
+verifies the raw image's attestation, and packages the image and its manifest
+with the site. The emulator fetches both from wavegraph.org on startup.
+Set the repository's Pages publishing source to **GitHub Actions** to enable
+artifact deployments.
+
+For a local preview, run `.github/scripts/fetch-firmware.sh` from the repository
+root with an authenticated GitHub CLI, Bash, jq and GNU sort. Then serve the
+checkout with a static HTTP server and open `/fm1/`.
 
 The web core and panel come from [fm1-emu 736aded](https://github.com/joakimeriksson/fm1-emu/tree/736aded65c8e2e9d652cf595fca248734483a877).
 The worker places the application at XIP offset `0x120` and boots it at
