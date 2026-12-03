@@ -830,6 +830,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "207d755f4cb882d20c4da58d707ca9130a0c9bc5061f657a4f299b8e36362b7a"
 
 [[package]]
+name = "miniline"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f0d1afef188373ea79a5f69d4e92126032157ead81a3e7d1da53607ace1e9be"
+
+[[package]]
 name = "mio"
 version = "1.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1774,6 +1780,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "fm1-usb",
+ "miniline",
  "wavegraph-core",
 ]
 

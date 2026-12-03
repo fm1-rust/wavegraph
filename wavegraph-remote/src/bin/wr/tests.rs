@@ -84,9 +84,9 @@ fn session(transport: MockTransport) -> io::Result<Session<MockTransport>> {
 #[test]
 fn repl_recovers_from_bad_input_and_releases_original_channels() -> io::Result<()> {
     let mut session = session(MockTransport::default())?;
-    let mut input = &b"on 60\nchannel 2\non 64\ncc 74 128\ncc 74 90\noff 64\nquit\n"[..];
+    let input = &b"on 60\nchannel 2\non 64\ncc 74 128\ncc 74 90\noff 64\nquit\n"[..];
     let mut output = Vec::new();
-    session.repl(&mut input, &mut output, false)?;
+    session.repl_stream(input, &mut output)?;
     session.release_notes()?;
     assert_eq!(
         session.client.into_transport().sent,
@@ -109,8 +109,8 @@ fn repl_recovers_from_bad_input_and_releases_original_channels() -> io::Result<(
 #[test]
 fn panic_is_scoped_to_the_selected_channel() -> io::Result<()> {
     let mut session = session(MockTransport::default())?;
-    let mut input = &b"on 60\nchannel 2\non 64\npanic\n"[..];
-    session.repl(&mut input, &mut Vec::new(), false)?;
+    let input = &b"on 60\nchannel 2\non 64\npanic\n"[..];
+    session.repl_stream(input, &mut Vec::new())?;
     session.release_notes()?;
     assert_eq!(
         session.client.into_transport().sent,
@@ -127,8 +127,10 @@ fn panic_is_scoped_to_the_selected_channel() -> io::Result<()> {
 #[test]
 fn a_control_only_session_does_not_stop_other_notes_on_exit() -> io::Result<()> {
     let mut session = session(MockTransport::default())?;
-    let mut input = &b"cc 74 42\nquit\n"[..];
-    session.repl(&mut input, &mut Vec::new(), false)?;
+    let input = &b"cc 74 42\nquit\n"[..];
+    let mut output = Vec::new();
+    session.repl_stream(input, &mut output)?;
+    assert!(output.is_empty());
     session.release_notes()?;
     assert_eq!(
         session.client.into_transport().sent,
@@ -169,8 +171,8 @@ fn alias_selection_queries_the_live_channel_each_time() -> io::Result<()> {
         graph_channels: VecDeque::from([2, 1]),
         ..MockTransport::default()
     })?;
-    let mut input = &b"select bass\non 60\nselect bass\non 64\nquit\n"[..];
-    session.repl(&mut input, &mut Vec::new(), false)?;
+    let input = &b"select bass\non 60\nselect bass\non 64\nquit\n"[..];
+    session.repl_stream(input, &mut Vec::new())?;
     session.release_notes()?;
     let transport = session.client.into_transport();
     assert!(transport.graph_channels.is_empty());
