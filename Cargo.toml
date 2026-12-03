@@ -30,6 +30,7 @@ heapless = { version = "0.9.4", default-features = false }
 wavegraph-adsr = { version = "0.1", path = "wavegraph-adsr" }
 wavegraph-arp = { version = "0.1", path = "wavegraph-arp" }
 wavegraph-audio = { version = "0.1", path = "wavegraph-audio" }
+wavegraph-compiler = { version = "0.0.0", path = "wavegraph-compiler" }
 wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
 wavegraph-core = { version = "0.1", path = "wavegraph-core" }
 wavegraph-dsp = { version = "0.1", path = "wavegraph-dsp" }

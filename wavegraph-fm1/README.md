@@ -1304,6 +1304,13 @@ startup, graph handoff and DAC deadlines. The instruments, MIDI, mixer and
 panel tasks live here. For a smaller starting point, see the
 [one-oscillator firmware](../wavegraph-fm1-core/examples/tone.rs).
 
+The [rack graph](assets/rack/graph.wg) wires the four assignable players
+through the inserts, mixer, send effects and stereo master. The build script
+compiles it twice with [wavegraph-compiler](../wavegraph-compiler/), appending
+either the [full-gain](assets/rack/full.wg) or [half-gain](assets/rack/half.wg)
+output section. The firmware renders the selected bytecode and reports that
+same graph through `wr graph`.
+
 ## Audio timing and stack measurements
 
 Outside SEQ, hold **SAVE** to read measurements since boot. Release it to return to the page

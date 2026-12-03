@@ -238,7 +238,8 @@ impl Responder {
             }
             return;
         };
-        let code = routing(reply.applied.half_gain);
+        let route = routing(reply.applied.half_gain);
+        let code = route.code;
         let mut alias = String::<32>::new();
         let message = match reply.stage {
             Stage::Begin => {
@@ -251,11 +252,7 @@ impl Responder {
                         nodes: u8::try_from(NODES).expect("nine graph objects"),
                         code_len: u16::try_from(code.len()).expect("small built-in graph"),
                     },
-                    outputs: if reply.applied.half_gain {
-                        &[21, 22]
-                    } else {
-                        &[19, 20]
-                    },
+                    outputs: &route.outputs,
                 }
             }
             Stage::Node(id) => {
@@ -535,7 +532,7 @@ mod tests {
                 _ => panic!("snapshot record"),
             }
         }
-        assert_eq!(code, routing(false));
+        assert_eq!(code, routing(false).code);
         assert_eq!(nodes.len(), NODES);
         assert_ne!(nodes[0].1, "hoover");
         query(&mut target, current, 43);
@@ -645,7 +642,7 @@ mod tests {
             let graph = client.graph(Duration::from_secs(1)).expect("live graph");
             assert_eq!(graph.session, 9);
             assert_eq!(graph.first_frame, first_frame);
-            assert_eq!(graph.program, routing(half_gain));
+            assert_eq!(graph.program, routing(half_gain).code);
             assert_eq!(
                 graph
                     .nodes
