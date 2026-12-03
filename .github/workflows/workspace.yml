@@ -107,12 +107,18 @@ jobs:
         if: steps.checker.outputs.cache-hit != 'true'
       - name: Check API compatibility against crates.io
         run: |
+          # wavegraph-fm1 ships as firmware. Its crates.io entry reserves the name.
+          exclusions=(--exclude wavegraph-fm1)
+          # Resume monosynth checks once a stable release supersedes the exhaustive 0.1.0 Message enum.
+          releases=$(curl -fsS https://index.crates.io/wa/ve/wavegraph-monosynth)
+          if jq -se 'all(.[]; .yanked or .vers == "0.1.0" or (.vers | test("^[^+]*-")))' <<< "$releases" >/dev/null; then
+            exclusions+=(--exclude wavegraph-monosynth)
+          fi
           # The polysynth gains a baseline when its first release reaches the index.
           index=https://index.crates.io/wa/ve/wavegraph-polysynth
           status=$(curl -sS --head -o /dev/null -w '%{http_code}' "$index")
-          exclusions=()
           if [[ "$status" == 404 ]]; then
-            exclusions=(--exclude wavegraph-polysynth)
+            exclusions+=(--exclude wavegraph-polysynth)
           fi
           cargo semver-checks --workspace --all-features "${exclusions[@]}"
 

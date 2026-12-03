@@ -60,7 +60,6 @@ use viewport::{PanelDisplay, Viewport};
 use envelope_plot::Plot;
 use selector::{ChannelHud, Menu, Selector};
 
-const TOP: u16 = (SIZE - HEIGHT as u16) / 2;
 // The timing monitor uses the original green CRT.
 const STYLE: WaveformStyle = style::MONO.scope;
 const LANE_X: u16 = 42;
@@ -313,9 +312,14 @@ impl Screen {
         controls: EnvelopeControls,
     ) -> Result<(), Error> {
         let focus = labels.focus;
-        let show_mode_hint = focus == Part::Wavetable
-            && target == EnvelopeTarget::Modulation
-            && labels.wave.scan.mode != wavegraph_wavetable::Mode::Envelope;
+        let alternate_source = target == EnvelopeTarget::Modulation
+            && match focus {
+                Part::Mono | Part::Polysynth => {
+                    labels.filter_source == wavegraph_monosynth::FilterEnvelopeSource::Amp
+                }
+                Part::Wavetable => labels.wave.scan.mode != wavegraph_wavetable::Mode::Envelope,
+                _ => false,
+            };
         let cents = if target == EnvelopeTarget::Pitch {
             labels.fm.patch.pitch_cents
         } else {
@@ -326,7 +330,7 @@ impl Screen {
             focus,
             target,
             controls,
-            show_mode_hint,
+            alternate_source,
             cents,
         );
         let previous = self.page.replace(page);
@@ -334,11 +338,7 @@ impl Screen {
             let entering = !matches!(previous, Some(Page::Envelope(_, part, ..)) if part == focus);
             let style = theme.scope;
             let (face, label, ink, unit) = (theme.face, theme.ink, theme.accent, theme.muted);
-            let header = if matches!(focus, Part::Organ | Part::Mono) {
-                16
-            } else {
-                32
-            };
+            let header = if focus == Part::Organ { 16 } else { 32 };
             if entering {
                 self.change_view(theme.panel());
             }
@@ -362,9 +362,23 @@ impl Screen {
                     .await?;
             }
             if entering
-                || !matches!(previous, Some(Page::Envelope(_, _, old, _, hint, depth)) if old == target && hint == show_mode_hint && depth == cents)
+                || !matches!(previous, Some(Page::Envelope(_, _, old, _, source, depth)) if old == target && source == alternate_source && depth == cents)
             {
                 match focus {
+                    Part::Mono | Part::Polysynth => {
+                        let (title, hint) = if target == EnvelopeTarget::Amp {
+                            (b"AMP ENVELOPE    ", b"SEL NEXT            ")
+                        } else {
+                            let title = if alternate_source {
+                                b"FILTER: AMP ADSR"
+                            } else {
+                                b"FILTER: OWN ADSR"
+                            };
+                            (title, b"ALG SOURCE  SEL NEXT")
+                        };
+                        self.text.text(0, 0, title, ink);
+                        self.text.text(0, 1, hint, label);
+                    }
                     Part::Sampler => {
                         let title = if target == EnvelopeTarget::Amp {
                             b"SAMPLER AMP ENV"
@@ -393,7 +407,7 @@ impl Screen {
                         }
                     }
                     Part::Wavetable => {
-                        microwave::envelope_header(lcd, clock, self.strip, target, show_mode_hint)
+                        microwave::envelope_header(lcd, clock, self.strip, target, alternate_source)
                             .await?
                     }
                     Part::Supersaw => {
@@ -612,6 +626,7 @@ impl Screen {
         );
         let title: &[u8] = match part {
             Part::Mono => b"SEQ MONO",
+            Part::Polysynth => b"SEQ POLY",
             Part::Organ => b"SEQ M1 ORG",
             Part::Bass if seq.channel == Channel::Two => b"SEQ 303 HI ",
             Part::Bass => b"SEQ 303 LOW",
@@ -1079,12 +1094,14 @@ impl Screen {
                     return self.paint_bass_envelope(lcd, clock, &labels, theme).await;
                 }
                 Part::Mono
+                | Part::Polysynth
                 | Part::Organ
                 | Part::Supersaw
                 | Part::Wavetable
                 | Part::Fm
                 | Part::Sampler => {
                     let (target, controls) = match labels.focus {
+                        Part::Mono | Part::Polysynth => (labels.envelope_target, labels.envelope),
                         Part::Organ => (EnvelopeTarget::Amp, labels.organ.envelope),
                         Part::Sampler => {
                             let p = labels.sampler.timbre;
@@ -1105,7 +1122,7 @@ impl Screen {
                         Part::Wavetable if labels.envelope_target == EnvelopeTarget::Modulation => {
                             (labels.envelope_target, labels.wave.position_envelope)
                         }
-                        _ => (EnvelopeTarget::Amp, labels.voice_envelope),
+                        _ => (EnvelopeTarget::Amp, labels.envelope),
                     };
                     let mut page =
                         pin!(self.paint_envelope(lcd, clock, &labels, theme, target, controls));
@@ -1189,7 +1206,7 @@ impl Screen {
         } else if organ {
             frame.trace.map(|y| (36 + u16::from(y) * 7 / 8) as u8)
         } else {
-            frame.trace.map(|y| y + TOP as u8)
+            fit_trace(&frame.trace, &(32..SIZE - 32))
         };
         let (header, footer) = if sampler {
             (56, 80)
@@ -1204,7 +1221,7 @@ impl Screen {
         } else if organ {
             (16, 32)
         } else {
-            (16, 16)
+            (32, 32)
         };
         if changed_page {
             self.dot_background = self.selector.shade(theme.face);
@@ -1403,9 +1420,18 @@ impl Screen {
             };
             (voicing.as_slice(), b"ORG")
         } else {
-            self.text.text(0, 0, b"CUT", muted);
-            self.text.number(4, 0, 5, u32::from(voice.cutoff_hz()), ink);
-            self.text.text(9, 0, b"HZ", muted);
+            self.text.text(0, 0, labels.focus.name(), ink);
+            self.text.text(0, 1, b"1 CUTOFF", muted);
+            self.text.number(9, 1, 5, u32::from(voice.cutoff_hz()), ink);
+            self.text.text(15, 1, b"HZ", muted);
+            self.text.text(0, 13, b"2 ENV", muted);
+            self.text
+                .number(5, 13, 3, u32::from(labels.filter_depth), bright);
+            self.text.text(8, 13, b"%", muted);
+            self.text.text(10, 13, b"3 SHP", muted);
+            self.text
+                .number(16, 13, 3, u32::from(labels.osc_shape), bright);
+            self.text.text(19, 13, b"%", muted);
             (voice.mono_waveform().1, b"VCA")
         };
         self.text.text(
@@ -1415,9 +1441,9 @@ impl Screen {
             muted,
         );
         self.text
-            .text(16, 0, if labels.voice_tap { tap } else { b"DAC" }, muted);
+            .text(17, 0, if labels.voice_tap { tap } else { b"DAC" }, muted);
         self.text.text(0, 14, name, ink);
-        self.text.text(8, 14, voice.note_name(), bright);
+        self.text.text(9, 14, voice.note_name(), bright);
         self.text.text(16, 14, b"V", muted);
         let velocity = voice.gate.note.map_or(0, |note| u32::from(note.velocity));
         self.text.number(17, 14, 3, velocity, ink);

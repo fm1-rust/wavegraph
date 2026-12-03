@@ -1,6 +1,6 @@
 //! Check pitch, waveform levels and note handling at exact frame offsets.
 use wavegraph_core::{Event, Process, ProcessContext};
-use wavegraph_monosynth::{Adsr, Message, Monosynth, Tuning, Waveform};
+use wavegraph_monosynth::{Adsr, FilterEnvelopeSource, Message, Monosynth, Tuning, Waveform};
 use wavegraph_sample::I24;
 
 fn render<const FRAMES: usize>(
@@ -86,6 +86,99 @@ fn cutoff_changes_on_its_frame_and_continues_across_blocks() {
         render::<16>(&mut split, &[at(0, Message::NoteOff(69))]),
         [0; 16]
     );
+}
+
+#[test]
+fn shared_filter_uses_the_live_amp_contour_across_legato_and_release() {
+    let tuning = Tuning::new(48_000, 1).expect("audio clock");
+    let adsr = Adsr {
+        attack_us: 4_000,
+        decay_us: 2_000,
+        sustain_percent: 15,
+        release_us: 6_000,
+    };
+    let configure = |source, filter, depth| {
+        let mut voice = Monosynth::new(&tuning);
+        render::<256>(
+            &mut voice,
+            &[
+                at(0, Message::Waveform(Waveform::Sawtooth)),
+                at(0, Message::CutoffHz(150)),
+                at(0, Message::VcaEnvelope(adsr)),
+                at(0, Message::FilterEnvelope(filter)),
+                at(0, Message::FilterEnvelopeSource(source)),
+                at(0, Message::FilterEnvelopeDepth(depth)),
+            ],
+        );
+        voice
+    };
+    let note = |note, velocity| Message::NoteOn { note, velocity };
+    let keys = [
+        at(11, note(64, 99)),
+        at(122, note(71, 32)),
+        at(138, Message::NoteOff(64)),
+        at(320, Message::NoteOff(71)),
+    ];
+    let shared = render::<512>(
+        &mut configure(FilterEnvelopeSource::Amp, Adsr::GATE, 100),
+        &keys,
+    );
+    let matched = render::<512>(
+        &mut configure(FilterEnvelopeSource::Filter, adsr, 100),
+        &keys,
+    );
+    let independent = render::<512>(
+        &mut configure(FilterEnvelopeSource::Filter, Adsr::GATE, 100),
+        &keys,
+    );
+    let static_cutoff = render::<512>(&mut configure(FilterEnvelopeSource::Amp, adsr, 0), &keys);
+    assert_eq!(shared, matched);
+    assert_ne!(shared[12..122], independent[12..122]);
+    assert_ne!(shared[321..], independent[321..]);
+    assert_ne!(shared, static_cutoff);
+}
+
+#[test]
+fn changing_filter_source_while_a_key_is_held_preserves_the_independent_contour() {
+    let tuning = Tuning::new(48_000, 1).expect("audio clock");
+    let mut held = Monosynth::new(&tuning);
+    let filter = Adsr {
+        sustain_percent: 0,
+        decay_us: 3_000,
+        ..Adsr::GATE
+    };
+    render::<512>(
+        &mut held,
+        &[
+            at(0, Message::Waveform(Waveform::Sawtooth)),
+            at(0, Message::CutoffHz(160)),
+            at(0, Message::FilterEnvelope(filter)),
+            at(0, Message::FilterEnvelopeDepth(100)),
+            at(
+                0,
+                Message::NoteOn {
+                    note: 72,
+                    velocity: 96,
+                },
+            ),
+        ],
+    );
+
+    // The amp gate is fully open and the filter envelope has already decayed to zero.
+    // Switching to the latter must sound identical to returning to the base cutoff.
+    let select_filter = at(
+        37,
+        Message::FilterEnvelopeSource(FilterEnvelopeSource::Filter),
+    );
+    let expected = render::<256>(
+        &mut held.clone(),
+        &[at(37, Message::FilterEnvelopeDepth(0))],
+    );
+    let unchanged = render::<256>(&mut held.clone(), &[]);
+    let switched = render::<256>(&mut held, &[select_filter]);
+    assert_eq!(switched, expected);
+    assert_eq!(switched[..37], unchanged[..37]);
+    assert_ne!(switched[37..], unchanged[37..]);
 }
 
 #[test]

@@ -43,6 +43,7 @@ wavegraph-fm.workspace = true
 wavegraph-fx.workspace = true
 wavegraph-monosynth.workspace = true
 wavegraph-organ.workspace = true
+wavegraph-polysynth.workspace = true
 wavegraph-remote.workspace = true
 wavegraph-sample.workspace = true
 wavegraph-sampler = { workspace = true, features = ["ima-adpcm", "packed-pcm", "recording"] }

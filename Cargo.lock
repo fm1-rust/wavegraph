@@ -1603,6 +1603,7 @@ dependencies = [
  "wavegraph-lfo",
  "wavegraph-monosynth",
  "wavegraph-organ",
+ "wavegraph-polysynth",
  "wavegraph-remote",
  "wavegraph-sample 0.1.1",
  "wavegraph-sampler",

@@ -61,7 +61,7 @@ impl Slot {
             (Part::Bass, Channel::Two) => 7,
             // Share factory clips while keeping recorded edits keyed by instrument.
             (Part::Hoover, _) => Part::Supersaw as usize,
-            (Part::Fm, _) => Part::Organ as usize,
+            (Part::Fm | Part::Polysynth, _) => Part::Organ as usize,
             _ => part as usize,
         };
         super::bank::clip(bank * SLOTS + usize::from(self.0))

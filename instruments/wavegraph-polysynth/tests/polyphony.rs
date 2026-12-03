@@ -2,7 +2,7 @@
 
 use wavegraph_core::{Event, Process, ProcessContext};
 use wavegraph_monosynth::Monosynth;
-use wavegraph_polysynth::{Adsr, Message, Polysynth, Tuning, Waveform};
+use wavegraph_polysynth::{Adsr, FilterEnvelopeSource, Message, Polysynth, Tuning, Waveform};
 use wavegraph_sample::{I24, types::i24};
 
 fn at(frame: usize, message: Message) -> Event<Message> {
@@ -61,17 +61,65 @@ fn chord_matches_two_monosynths_through_live_edits_and_release() {
     let square = at(113, Message::Waveform(Waveform::Square));
     let last = at(149, on(67, 0));
 
+    let filter = at(
+        0,
+        Message::FilterEnvelope(Adsr {
+            attack_us: 1_000,
+            release_us: 4_000,
+            ..Adsr::GATE
+        }),
+    );
+    let depth = at(51, Message::FilterEnvelopeDepth(75));
+    let independent = at(
+        106,
+        Message::FilterEnvelopeSource(FilterEnvelopeSource::Filter),
+    );
     let left = pcm::<257>(
         &mut Monosynth::new(&tuning),
-        &[shape, env, first, cutoff, lift, edit, square],
+        &[
+            filter,
+            shape,
+            env,
+            first,
+            cutoff,
+            depth,
+            lift,
+            independent,
+            edit,
+            square,
+        ],
     );
     let right = pcm::<257>(
         &mut Monosynth::new(&tuning),
-        &[shape, env, cutoff, second, edit, square, last],
+        &[
+            filter,
+            shape,
+            env,
+            cutoff,
+            depth,
+            second,
+            independent,
+            edit,
+            square,
+            last,
+        ],
     );
     let actual = pcm::<257>(
         &mut Polysynth::<2>::new(&tuning),
-        &[shape, env, first, cutoff, second, lift, edit, square, last],
+        &[
+            filter,
+            shape,
+            env,
+            first,
+            cutoff,
+            depth,
+            second,
+            lift,
+            independent,
+            edit,
+            square,
+            last,
+        ],
     );
     assert_eq!(
         actual,

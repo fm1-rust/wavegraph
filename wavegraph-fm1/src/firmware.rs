@@ -23,6 +23,7 @@ use crate::{
 };
 use fm1_audio::MasterLevel;
 use wavegraph_arp::Chord;
+use wavegraph_monosynth::FilterEnvelopeSource;
 
 // Publish the chord and its settings under one lock. Only changed, armed
 // channels copy chord storage between the input and audio tasks.
@@ -87,6 +88,7 @@ impl Settings {
     fn labels(&self, half_gain: bool) -> Labels {
         let channel = self.nav.focus;
         let track = self.tracks[channel.index()];
+        let synth = track.synth_controls();
         Labels {
             channel,
             quick_mix: self.quick_mix,
@@ -130,7 +132,17 @@ impl Settings {
             mixer: self.mixer,
             seq: self.seq,
             fx: self.fx,
-            voice_envelope: track.voice_envelope,
+            envelope: if matches!(track.assignment.part, Part::Mono | Part::Polysynth)
+                && track.envelope_target == EnvelopeTarget::Modulation
+                && synth.source == FilterEnvelopeSource::Filter
+            {
+                synth.envelope
+            } else {
+                track.voice_envelope
+            },
+            filter_source: synth.source,
+            filter_depth: synth.depth,
+            osc_shape: synth.shape,
             half_gain,
             voice_tap: track.voice_tap,
         }
@@ -164,7 +176,12 @@ impl Settings {
             View::Envelope
                 if matches!(
                     self.nav.part(),
-                    Part::Supersaw | Part::Wavetable | Part::Fm | Part::Sampler
+                    Part::Mono
+                        | Part::Polysynth
+                        | Part::Supersaw
+                        | Part::Wavetable
+                        | Part::Fm
+                        | Part::Sampler
                 ) =>
             {
                 self.tracks[self.nav.focus.index()].envelope_target != EnvelopeTarget::Amp
@@ -218,7 +235,10 @@ pub(super) struct Labels {
     pub(super) mixer: Mixer,
     pub(super) seq: Sequencer,
     pub(super) fx: Fx,
-    pub(super) voice_envelope: EnvelopeControls,
+    pub(super) envelope: EnvelopeControls,
+    pub(super) filter_source: FilterEnvelopeSource,
+    pub(super) filter_depth: u8,
+    pub(super) osc_shape: u8,
     pub(super) half_gain: bool,
     pub(super) voice_tap: bool,
 }

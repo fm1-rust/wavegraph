@@ -32,6 +32,7 @@ faders. Let go and you’re back at the dial you were editing.
 All four patterns start enabled. To change a channel’s instrument, hold **EDIT**
 on its instrument screen or in either GLO mixer view. Each channel can host
 any instrument, including the [monosynth](../instruments/wavegraph-monosynth/),
+[four-voice polysynth](../instruments/wavegraph-polysynth/),
 [M1-inspired organ](../instruments/wavegraph-organ/),
 [Hoover](../instruments/wavegraph-hoover/),
 [two-operator FM synth](../instruments/wavegraph-fm/),
@@ -141,16 +142,16 @@ to the same control. Put mix-wide edits on a visibly global page.
 | PRESETS encoder | Each detent moves to the next channel immediately. On the instrument screen, the selected row and large channel number show the destination. Both clear together 750 ms after the last detent. New notes go to that channel. Held keys keep theirs. |
 | Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first four white keys trigger drums on the 808 and the first six on the 909. Each pressed key lights up. |
 | OCT− / OCT+ | Lower or raise the piano roll by one octave, up to three either way. The setting follows you across presets and pages. Held keys keep their pitch. The button for the active direction blinks slowly at one octave, blinks faster at two and stays lit at three. |
-| ALGORITHM encoder | Change mono waveform, switch organ House/Analog harmonic recipes, load a 303 sound preset with channel inserts and Beat FX settings, select a wavetable bank, load the next FM or Hoover program, or choose a sampler clip. While a 303 dial or waveform switch is selected, ALGORITHM adjusts that control. |
-| SELECT encoder on the scope | Transpose the monosynth, FM, Hoover, organ, Super Saw, wavetable or sampler by ±12 semitones, or cycle through the eight 303 knobs and its SAW/SQR switch. |
-| Knob 1 on the monosynth scope | Sweep the low-pass cutoff from 10 Hz to 20 kHz. Six detents span an octave. The header shows the cutoff in Hz. |
+| ALGORITHM encoder | Change the monosynth or polysynth waveform, switch organ House/Analog harmonic recipes, load a 303 sound preset with channel inserts and Beat FX settings, select a wavetable bank, load the next FM or Hoover program, or choose a sampler clip. While a 303 dial or waveform switch is selected, ALGORITHM adjusts that control. |
+| SELECT encoder on the scope | Transpose the monosynth, polysynth, FM, Hoover, organ, Super Saw, wavetable or sampler by ±12 semitones, or cycle through the eight 303 knobs and its SAW/SQR switch. |
+| Knobs 1–3 on the monosynth or polysynth scope | K1 sets the low-pass cutoff from 10 Hz to 20 kHz, at six detents per octave. K2 sets filter envelope depth (0–100%). K3 varies oscillator shape (0–100%). |
 | Knobs 1–4 on the organ scope | Tone, key percussion, transient decay (5–500 ms), release (0–1000 ms). The charcoal panel shows the last-touched value. |
 | Knobs 1–4 on the FM synth | Modulator-to-carrier frequency ratio, modulation index, modulator envelope decay (0–10 s), and modulator feedback. Harder strikes sound brighter. |
 | Knobs 1–4 on the wavetable | Set START, END, one-way TIME and scan MODE. In ENV mode knob 3 sets position attack. |
 | Knobs 1–4 on the Super Saw | Set low-pass cutoff (10 Hz–20 kHz), resonance, detune and side-saw mix. |
 | EDIT on the sampler | Open or close the sample region and keyboard tracking controls. |
 | ENV | Open or close the focused instrument’s envelope or drum shaping page. ENV stays lit while the page is open. |
-| Knobs 1–4 in monosynth, FM, organ, Super Saw, wavetable or sampler ENV | Adjust attack, decay, sustain and release. Turn SELECT or press SEL to choose the envelope on FM (carrier, modulator, pitch), Super Saw or sampler (amp, filter), or wavetable (amp, position). |
+| Knobs 1–4 in monosynth, polysynth, FM, organ, Super Saw, wavetable or sampler ENV | Adjust attack, decay, sustain and release. Turn SELECT or press SEL to choose the envelope on FM (carrier, modulator, pitch), monosynth, polysynth, Super Saw or sampler (amp, filter), or wavetable (amp, position). |
 | Knobs 1–4 on the 303 | Adjust Cutoff, Resonance, Env Mod and Decay, including while ALGORITHM edits another knob. |
 | HOME while editing a 303 control | Clear the selection and turn off the HOME lamp. ALGORITHM browses sound presets again. |
 | MASTER | Set the volume of the stereo mix (independent of the mixer faders). |
@@ -346,7 +347,7 @@ Each channel runs its own control-rate LFO. Depth scales a bipolar sweep around 
 
 | Instrument | LFO destinations in knob 4 order |
 | --- | --- |
-| Monosynth | Filter cutoff |
+| Monosynth and polysynth | Filter cutoff, filter envelope depth, oscillator shape |
 | M1 organ | Tone, percussion, click decay, release |
 | TB-303 | Pitch (±2 semitones), cutoff, resonance, env mod, decay, accent, attack, OD |
 | TR-808 | Kick tone, kick decay, snare tone, snappy |
@@ -358,6 +359,24 @@ Each channel runs its own control-rate LFO. Depth scales a bipolar sweep around 
 | Sampler | Filter cutoff, resonance, filter envelope amount, velocity-to-cutoff depth |
 
 On the TR-808, ENV exposes the kick body and transient controls alongside snare tone and wire level. On the TR-909, knobs 1–3 adjust the modeled kick, snare and clap tails from 0–100% of their stock decay times. The factory pattern starts at 55%. Both drum pages show strike and tail activity. The 909 hats and ride play their recorded tails, and closing the hat still chokes the open hat.
+
+## Monosynth and polysynth
+
+The polysynth assigns a monosynth voice to each of up to four notes. Hold a
+chord and release one key to hear that voice enter release while the others
+sustain. Both instruments use the same oscillator, four-pole low-pass filter
+and [envelope controls](#vca-envelope).
+
+Turn ALGORITHM to select sine, triangle, sawtooth or square. Knob 3 adjusts
+the shape of that waveform, following the idea behind [Drift's Oscillator 1
+Shape][drift]. At zero you hear the original waveform. Increasing Shape narrows
+the square pulse from 50% to 12.5%, blends the saw toward a triangle, and
+skews the rising and falling portions of the triangle and sine.
+
+For pulse-width modulation, choose **SQUARE**, set scope knob 3 to **50%**,
+then press **LFO**. Choose a triangle with K1, a slow rate with K2, raise
+depth with K3 and select **SHAPE** with K4. Enable the LFO with **SEL** and
+hold a note to hear the pulse width sweep around its starting point.
 
 ## M1-inspired organ
 
@@ -452,6 +471,15 @@ respond while the keyboard is idle. Press ENV again to return to the scope.
 PRESETS moves to the next channel’s ENV page. The channel label stays visible
 so you can tell two copies of the same instrument apart. Each channel recalls
 its own settings.
+
+On the monosynth and polysynth, turn SELECT or press SEL to switch between
+**AMP** and **FILTER**. On FILTER, turn ALGORITHM right for **AMP ADSR**.
+Each voice's amp envelope then sweeps its own filter, as on the SH-01A.
+Knobs 1–4 edit this shared contour from either page. Turn ALGORITHM left for
+**OWN ADSR** to recall and edit the separate filter contour. Set the sweep
+depth with knob 2 on the scope. To hear the difference, play a sawtooth at
+a low cutoff, raise the depth, then give the filter a short decay and low
+sustain while the amp holds the note.
 
 | Knob | Parameter | Monosynth range (initial) | Organ range (initial) |
 | --- | --- | --- | --- |
@@ -766,7 +794,9 @@ pp. 19–21][rebirth] · [TB-03 owner's manual][tb03-manual]
 Slots 5–8 adapt two demo songs by **verytired** from the MIT-licensed
 AfterBirth AB-3389. Both 303 lines are transposed from C to D to sit alongside
 the factory bassline. The monosynth, M1 organ, Super Saw and wavetable each
-have eight clips, with their own voicings and rhythms. [Pattern sources and kit mappings](patterns/README.md)
+have eight clips, with their own voicings and rhythms. The polysynth starts
+with the organ's eight chord patterns and saves edits in its own bank.
+[Pattern sources and kit mappings](patterns/README.md)
 
 The melodic grid shows note lengths. On a 303, **A** marks an accent and **S**
 a note entered with slide. Three traces show the cutoff, resonance and drive
@@ -1039,7 +1069,7 @@ All four strips use the same dark palette for every instrument assignment.
 PRESETS moves focus in both the **GLO / LEVELS** overview and the **CH 1 / STRIP**
 editor. To replace an instrument, hold EDIT until **CH 1 / ASSIGN** appears
 with your channel number, browse with PRESETS, then tap EDIT to finish.
-Any slot can run any of the ten instruments, including four independent TB-303s.
+Any instrument can occupy any slot, including four independent TB-303s.
 The strip keeps its MIDI channel, activator, fader, sends, inserts and sequence
 mute. Reassigning a 303 also recalls that strip’s last 303 preset.
 
@@ -1614,6 +1644,7 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [sh101]: https://support.roland.com/hc/en-us/articles/201921519-SH-101-Technical-Specifications
+[drift]: https://www.ableton.com/en/live-manual/11/live-instrument-reference/#oscillator-1
 [tb03]: https://static.roland.com/assets/media/pdf/TB-03_e02_W.pdf
 [korg-m1]: https://www.korg.com/us/products/software/kc_m1/
 [fm1-graphics]: https://docs.rs/fm1-graphics/0.2.0/fm1_graphics/
