@@ -1,0 +1,100 @@
+name: wavegraph
+
+on:
+  pull_request:
+    paths: &host-paths
+      - 'wavegraph/**'
+      - 'wavegraph-adsr/**'
+      - 'wavegraph-audio/**'
+      - 'wavegraph-compiler/**'
+      - 'wavegraph-core/**'
+      - 'wavegraph-dsp/**'
+      - 'wavegraph-fx/**'
+      - 'wavegraph-lfo/**'
+      - 'wavegraph-remote/**'
+      - 'wavegraph-sample/**'
+      - 'instruments/wavegraph-303/**'
+      - 'instruments/wavegraph-808/**'
+      - 'instruments/wavegraph-909/**'
+      - 'instruments/wavegraph-sampler/**'
+      - Cargo.toml
+      - Cargo.lock
+      - '.cargo/**'
+      - .github/workflows/wavegraph.yml
+  push:
+    branches: [main]
+    paths: *host-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.diff.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check for changes to the macOS playback path
+        if: github.event_name == 'push'
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            base=$(git mktree </dev/null)
+          else
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            base=$BEFORE
+          fi
+          files=$(git diff --name-only "$base" "$GITHUB_SHA" -- wavegraph/src/audio.rs wavegraph-audio/src/coreaudio.rs)
+          if [[ -n "$files" ]]; then
+            echo 'macos=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p wavegraph
+      - run: cargo build --locked -p wavegraph -p wavegraph-remote --bins --no-default-features --features wavegraph-remote/socket-cli
+      - name: Play the factory rack through the clocked output and query it with wr
+        timeout-minutes: 1
+        run: |
+          socket="$RUNNER_TEMP/wavegraph.sock"
+          target/debug/wavegraph --headless --socket "$socket" &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$pid"
+            if target/debug/wr --socket "$socket" --timeout 1 graph > "$RUNNER_TEMP/graph.txt"; then
+              break
+            fi
+            sleep 0.1
+          done
+          grep -F 'master.out0 -> output0' "$RUNNER_TEMP/graph.txt"
+          grep -F 'master.out1 -> output1' "$RUNNER_TEMP/graph.txt"
+          target/debug/wr --socket "$socket" stop
+          kill -TERM "$pid"
+          wait "$pid"
+          trap - EXIT
+          test ! -e "$socket"
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || needs.test.outputs.macos == 'true'
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: brew install sdl3 pkgconf
+      - run: cargo clippy --locked -p wavegraph --all-targets -- -Dwarnings
+      - run: cargo test --locked -p wavegraph
+      - run: cargo run --locked -p wavegraph -- --list-outputs

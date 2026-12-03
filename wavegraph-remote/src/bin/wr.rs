@@ -16,7 +16,7 @@ use std::{
     process::ExitCode,
     thread,
 };
-use wavegraph_remote::{Channel, Client, Graph, MidiCommand, PortKind, Transport, UsbTransport};
+use wavegraph_remote::{Channel, Client, Graph, MidiCommand, PortKind, Transport};
 
 fn main() -> ExitCode {
     match run(Args::parse()) {
@@ -37,19 +37,39 @@ fn run(args: Args) -> io::Result<()> {
     if matches!(args.command, Some(Command::Quit)) {
         return Ok(());
     }
-    let timeout = Duration::from_secs(args.timeout);
-    let transport = UsbTransport::connect(args.port.as_deref(), timeout)?;
+    #[cfg(unix)]
+    if let Some(path) = &args.socket {
+        let transport =
+            wavegraph_remote::UnixTransport::connect(path, Duration::from_secs(args.timeout))?;
+        return run_session(args, transport, &mut output);
+    }
+    #[cfg(feature = "usb")]
+    {
+        let transport = wavegraph_remote::UsbTransport::connect(
+            args.port.as_deref(),
+            Duration::from_secs(args.timeout),
+        )?;
+        run_session(args, transport, &mut output)
+    }
+    #[cfg(not(feature = "usb"))]
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "supply --socket PATH on Unix, or enable the usb feature for a MIDI device",
+    ))
+}
+
+fn run_session(args: Args, transport: impl Transport, output: &mut impl Write) -> io::Result<()> {
     let mut session = Session {
         client: Client::new(transport),
         channel: Channel::new(args.channel)?,
-        timeout,
+        timeout: Duration::from_secs(args.timeout),
         held: Vec::new(),
     };
     match args.command {
         None | Some(Command::Repl) => {
             let stdin = io::stdin();
-            let interactive = stdin.is_terminal() && stdout.is_terminal();
-            let result = session.repl(&mut stdin.lock(), &mut output, interactive);
+            let interactive = stdin.is_terminal() && io::stdout().is_terminal();
+            let result = session.repl(&mut stdin.lock(), output, interactive);
             let cleanup = session.release_notes();
             match (result, cleanup) {
                 (Ok(()), result) => result,
@@ -59,7 +79,7 @@ fn run(args: Args) -> io::Result<()> {
                 ))),
             }
         }
-        Some(command) => session.execute(command, &mut output).map(|_| ()),
+        Some(command) => session.execute(command, output).map(|_| ()),
     }
 }
 
