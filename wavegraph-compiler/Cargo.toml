@@ -9,6 +9,7 @@ repository = "https://github.com/fm1-rust/wavegraph"
 categories = ["compilers", "multimedia::audio"]
 
 [dependencies]
+peg = { version = "0.8.6", default-features = false }
 wavegraph-core.workspace = true
 
 [dev-dependencies]

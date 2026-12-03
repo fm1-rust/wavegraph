@@ -105,6 +105,53 @@ fn diagnostics_identify_the_source_line_and_offending_binding() {
 }
 
 #[test]
+fn native_atoms_preserve_punctuation_across_unicode_whitespace_and_comments() {
+    let source = concat!(
+        "# stereo source\r\n",
+        "node\u{2003}node osc~ steps=36!+39,42,- custom-key=a=b# inline\r\n",
+        "gain trim node.audio.left +128\r\n",
+        "output left trim.out\r\n",
+        "output right node.audio.right# end of file",
+    );
+    let patch = compile(source, |kind| {
+        (kind == "osc~").then_some(NodeSpec {
+            inputs: &[],
+            outputs: &["audio.left", "audio.right"],
+        })
+    })
+    .expect("valid native patch");
+    assert_eq!(patch.outputs, [2, 1]);
+    assert_eq!(
+        patch.nodes[0].options,
+        [
+            ("steps".into(), "36!+39,42,-".into()),
+            ("custom-key".into(), "a=b".into()),
+        ]
+    );
+}
+
+#[test]
+fn statement_rules_require_word_boundaries_and_consume_the_whole_line() {
+    let base = "node v voice\noutput left v.signal\noutput right v.signal\n";
+    for suffix in [
+        "nodeother voice",
+        "gain trim v.signal 128 extra",
+        "gain trim v.signal\n128",
+    ] {
+        let error = compile(&format!("{base}{suffix}"), catalog).expect_err("invalid statement");
+        assert_eq!(error.line, 4, "{suffix}: {error}");
+    }
+}
+
+#[test]
+fn syntax_errors_report_columns_in_characters() {
+    let error = compile("# comment\r\nnode\u{2003}99 voice", catalog).expect_err("invalid alias");
+    assert_eq!(error.line, 2);
+    assert!(error.to_string().contains("column 6"), "{error}");
+    assert!(error.message.contains("99"), "{error}");
+}
+
+#[test]
 fn last_bus_index_is_valid_and_the_next_bus_is_rejected() {
     use core::fmt::Write;
     let mut source = String::from("node v voice\noutput left v.signal\noutput right g254.out\n");
