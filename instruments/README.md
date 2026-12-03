@@ -9,6 +9,7 @@ outlet 0. Each instance keeps its voice state between blocks.
 | Crate | What to look at |
 | --- | --- |
 | [`wavegraph-monosynth`](wavegraph-monosynth/) | A single oscillator with a filter and a gate-controlled ADSR envelope. |
+| [`wavegraph-polysynth`](wavegraph-polysynth/) | Route frame-timed messages to a fixed number of monosynth voices and mix their output. |
 | [`wavegraph-hoover`](wavegraph-hoover/) | Phase-locked saw, pulse and sub with a multi-stage envelope and dual-tap chorus. |
 | [`wavegraph-fm`](wavegraph-fm/) | Two sine operators per note, velocity-sensitive modulation, feedback and a separate brightness decay. |
 | [`wavegraph-supersaw`](wavegraph-supersaw/) | Seven detuned phase accumulators, a pitch-tracking high-pass and 2× oversampling. |

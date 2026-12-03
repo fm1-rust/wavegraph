@@ -105,7 +105,16 @@ jobs:
         if: steps.checker.outputs.cache-hit != 'true'
       - run: cargo binstall --no-confirm --strategies crate-meta-data "cargo-semver-checks@$SEMVER_CHECKS_VERSION"
         if: steps.checker.outputs.cache-hit != 'true'
-      - run: cargo semver-checks --workspace --all-features
+      - name: Check API compatibility against crates.io
+        run: |
+          # The polysynth gains a baseline when its first release reaches the index.
+          index=https://index.crates.io/wa/ve/wavegraph-polysynth
+          status=$(curl -sS --head -o /dev/null -w '%{http_code}' "$index")
+          exclusions=()
+          if [[ "$status" == 404 ]]; then
+            exclusions=(--exclude wavegraph-polysynth)
+          fi
+          cargo semver-checks --workspace --all-features "${exclusions[@]}"
 
   typos:
     runs-on: ubuntu-latest
