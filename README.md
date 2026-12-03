@@ -10,9 +10,12 @@ interprets a compiled signal graph and processes frame-timed events using
 caller-owned buffers. Each instrument is a separate crate. The
 [instrument guide](instruments/README.md) shows how to implement one as a patch object.
 
-Download the [latest FM-1 firmware][fm1-firmware], play it in the
+Watch the [FM-1 demo on YouTube][fm1-demo], download the
+[latest FM-1 firmware][fm1-firmware], play it in the
 [browser emulator](https://wavegraph.org/fm1/), or see the
 [FM-1 guide](wavegraph-fm1/README.md) for controls and build instructions.
+
+[![Watch WaveGraph running on the M-VAVE FM-1][fm1-demo-thumbnail]][fm1-demo]
 
 ## Crates
 
@@ -104,6 +107,8 @@ bundled samples, wavetables and firmware assets.
 [dsp-docs]: https://docs.rs/wavegraph-dsp/
 [fm1-version]: https://img.shields.io/github/v/release/fm1-rust/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
 [fm1-firmware]: https://github.com/fm1-rust/wavegraph/releases/latest
+[fm1-demo]: https://www.youtube.com/watch?v=Igtve30bLk8
+[fm1-demo-thumbnail]: https://i.ytimg.com/vi/Igtve30bLk8/hq2.jpg
 [fm1-docs-badge]: https://img.shields.io/badge/docs-controls-blue
 [fm1-docs]: wavegraph-fm1/README.md#controls
 [fm1-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml/badge.svg?branch=main&event=push
