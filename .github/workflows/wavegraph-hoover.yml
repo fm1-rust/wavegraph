@@ -4,6 +4,9 @@ on:
   pull_request:
     paths: &wavegraph-hoover-paths
       - 'instruments/wavegraph-hoover/**'
+      - 'instruments/wavegraph-monosynth/**'
+      - 'instruments/wavegraph-polysynth/**'
+      - 'wavegraph-adsr/**'
       - 'wavegraph-core/**'
       - 'wavegraph-fx/**'
       - 'wavegraph-sample/**'

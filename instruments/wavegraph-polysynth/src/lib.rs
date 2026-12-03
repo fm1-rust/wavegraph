@@ -2,23 +2,21 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+mod bank;
+
+pub use bank::{VoiceBank, VoiceState};
 use core::array;
 use wavegraph_core::{Event, Port, Process, ProcessContext};
 use wavegraph_monosynth::Monosynth;
-pub use wavegraph_monosynth::{Adsr, FilterEnvelopeSource, Message, Tuning, Waveform};
+pub use wavegraph_monosynth::{
+    Adsr, FilterEnvelopeSource, FourPoleLowPass, Message, Tuning, Waveform,
+};
 use wavegraph_sample::{FromSample, I24, types::i24};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Key {
-    Unused,
-    Held(u8),
-    Released(u8),
-}
 
 #[derive(Clone, Copy, Debug)]
 struct Slot {
     voice: usize,
-    key: Key,
+    key: VoiceState,
 }
 
 /// A bank of independent monosynth voices with one message inlet and one mono outlet.
@@ -27,8 +25,8 @@ struct Slot {
 pub struct Polysynth<'a, const VOICES: usize> {
     tuning: &'a Tuning,
     voices: [Monosynth<'a>; VOICES],
-    // Oldest assignment or release first. Reorder only the indices and keys.
-    slots: [Slot; VOICES],
+    // Reorder the small slots without moving oscillator and filter state.
+    bank: VoiceBank<Slot, VOICES>,
 }
 
 impl<'a, const VOICES: usize> Polysynth<'a, VOICES> {
@@ -48,43 +46,38 @@ impl<'a, const VOICES: usize> Polysynth<'a, VOICES> {
         Self {
             tuning,
             voices: array::from_fn(|_| voice.clone()),
-            slots: array::from_fn(|voice| Slot {
+            bank: VoiceBank::new(array::from_fn(|voice| Slot {
                 voice,
-                key: Key::Unused,
-            }),
+                key: VoiceState::Idle,
+            })),
         }
-    }
-
-    fn assign(&mut self, index: usize, key: Key) -> &mut Monosynth<'a> {
-        let slot = &mut self.slots[index];
-        slot.key = key;
-        let voice = slot.voice;
-        self.slots[index..].rotate_left(1);
-        &mut self.voices[voice]
     }
 
     fn apply(&mut self, message: Message) {
         match message {
             Message::NoteOff(note) | Message::NoteOn { note, velocity: 0 } => {
-                if let Some(i) = self.slots.iter().position(|s| s.key == Key::Held(note)) {
-                    send(self.assign(i, Key::Released(note)), Message::NoteOff(note));
+                if let Some(i) = self
+                    .bank
+                    .slots()
+                    .iter()
+                    .position(|s| s.key == VoiceState::Held(note))
+                {
+                    // This instrument steals tails in key-up order.
+                    let slot = self.bank.promote(i);
+                    slot.key = VoiceState::Released(note);
+                    send(&mut self.voices[slot.voice], Message::NoteOff(note));
                 }
             }
             Message::NoteOn { note, .. } => {
                 if self.tuning.phase_step(note) == 0 {
                     return;
                 }
-                let Some(i) = (0..VOICES).min_by_key(|&i| match self.slots[i].key {
-                    Key::Held(n) | Key::Released(n) if n == note => 0,
-                    Key::Unused => 1,
-                    Key::Released(_) => 2,
-                    Key::Held(_) => 3,
-                }) else {
+                let Some(slot) = self.bank.assign(note, |s| s.key) else {
                     return;
                 };
-                let previous = self.slots[i].key;
-                let voice = self.assign(i, Key::Held(note));
-                if let Key::Held(old) = previous {
+                let previous = core::mem::replace(&mut slot.key, VoiceState::Held(note));
+                let voice = &mut self.voices[slot.voice];
+                if let VoiceState::Held(old) = previous {
                     // Lower the gate so this strike starts a fresh attack.
                     send(voice, Message::NoteOff(old));
                 }
