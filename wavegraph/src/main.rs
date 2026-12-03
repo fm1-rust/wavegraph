@@ -31,9 +31,13 @@ struct Args {
     /// Clock tempo in beats per minute.
     #[arg(long, default_value_t = 122, value_parser = clap::value_parser!(u16).range(30..=300))]
     tempo: u16,
-    /// Listen for wr clients on this Unix socket.
+    /// Override the per-user Unix socket used by wr.
     #[arg(long)]
     socket: Option<PathBuf>,
+    /// Run without listening for wr clients.
+    #[cfg(unix)]
+    #[arg(long, conflicts_with = "socket")]
+    no_socket: bool,
     /// Run the DSP at playback speed with a clocked null output.
     #[arg(long)]
     headless: bool,
@@ -104,6 +108,14 @@ fn run(args: Args) -> io::Result<()> {
 
     #[cfg(any(unix, windows))]
     {
+        #[cfg(unix)]
+        let socket = if args.no_socket {
+            None
+        } else {
+            Some(wavegraph_remote::socket_path(args.socket.as_deref())?)
+        };
+        #[cfg(windows)]
+        let socket = args.socket;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
@@ -111,7 +123,7 @@ fn run(args: Args) -> io::Result<()> {
                 patch,
                 args.tempo,
                 args.headless,
-                args.socket.as_deref(),
+                socket.as_deref(),
             ))
     }
     #[cfg(not(any(unix, windows)))]

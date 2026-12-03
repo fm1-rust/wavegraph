@@ -21,17 +21,15 @@ list output devices and see the current default. Ctrl-C exits.
 
 ## Control the patch with wr
 
-On Unix, give the host a socket path to enable remote control. In one terminal run
+On Unix, the host listens on a per-user socket by default. In a second
+terminal, run the client from the workspace root.
 
 ```sh
-cargo run --release --locked -p wavegraph -- --socket ./wavegraph.sock wavegraph/patches/3389.wg
+cargo run --release --locked -p wavegraph-remote --bin wr
 ```
 
-In a second terminal in the same directory, run the matching client
-
-```sh
-cargo run --release --locked -p wavegraph-remote --no-default-features --features socket-cli --bin wr -- --socket ./wavegraph.sock
-```
+To run another host, give both it and its client the same `--socket PATH`.
+Use `wavegraph --no-socket` for standalone playback.
 
 At the `wr` prompt, try
 

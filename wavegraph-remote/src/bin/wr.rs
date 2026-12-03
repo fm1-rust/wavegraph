@@ -20,7 +20,12 @@ use std::{
 use wavegraph_remote::{Channel, Client, Graph, MidiCommand, PortKind, Transport};
 
 fn main() -> ExitCode {
-    match run(Args::parse()) {
+    let args = Args::parse();
+    #[cfg(feature = "fm1")]
+    if let Err(error) = args.validate_transport() {
+        error.exit();
+    }
+    match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("wr: {error}");
@@ -38,24 +43,25 @@ fn run(args: Args) -> io::Result<()> {
     if matches!(args.command, Some(Command::Quit)) {
         return Ok(());
     }
-    #[cfg(unix)]
-    if let Some(path) = &args.socket {
-        let transport =
-            wavegraph_remote::UnixTransport::connect(path, Duration::from_secs(args.timeout))?;
-        return run_session(args, transport, &mut output);
-    }
-    #[cfg(feature = "usb")]
-    {
+    #[cfg(feature = "fm1")]
+    if args.fm1 {
         let transport = wavegraph_remote::UsbTransport::connect(
             args.port.as_deref(),
             Duration::from_secs(args.timeout),
         )?;
+        return run_session(args, transport, &mut output);
+    }
+    #[cfg(unix)]
+    {
+        let path = wavegraph_remote::socket_path(args.socket.as_deref())?;
+        let transport =
+            wavegraph_remote::UnixTransport::connect(path, Duration::from_secs(args.timeout))?;
         run_session(args, transport, &mut output)
     }
-    #[cfg(not(feature = "usb"))]
+    #[cfg(not(unix))]
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "supply --socket PATH on Unix, or enable the usb feature for a MIDI device",
+        "local DSP control requires Unix",
     ))
 }
 

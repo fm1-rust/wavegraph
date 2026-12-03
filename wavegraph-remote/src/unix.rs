@@ -2,12 +2,39 @@ use crate::{Transport, protocol::MAX_FRAME};
 use alloc::vec::Vec;
 use core::time::Duration;
 use std::{
+    env,
     io::{self, Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
-    path::Path,
+    path::{Path, PathBuf},
     time::Instant,
 };
+
+/// Resolve an explicit socket path or the per-user default shared by `wavegraph` and `wr`.
+/// The default is `$XDG_RUNTIME_DIR/wavegraph.sock` when the runtime directory
+/// is absolute, or `~/.wavegraph.sock` otherwise.
+///
+/// # Errors
+/// Returns an error if neither a runtime directory nor a home directory is available.
+pub fn socket_path(path: Option<&Path>) -> io::Result<PathBuf> {
+    if let Some(path) = path {
+        return Ok(path.to_owned());
+    }
+    if let Some(dir) = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
+        && dir.is_absolute()
+    {
+        return Ok(dir.join("wavegraph.sock"));
+    }
+    env::home_dir()
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(".wavegraph.sock"))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "cannot locate the default WaveGraph socket. Use --socket PATH",
+            )
+        })
+}
 
 /// Local stream of MIDI messages, each preceded by its length as one byte.
 /// Messages must contain between one and [`MAX_FRAME`] bytes.
@@ -24,7 +51,9 @@ impl UnixTransport {
     /// # Errors
     /// Returns an error if the socket is unavailable or the timeout is zero.
     pub fn connect(path: impl AsRef<Path>, write_timeout: Duration) -> io::Result<Self> {
-        let stream = UnixStream::connect(path)?;
+        let path = path.as_ref();
+        let stream = UnixStream::connect(path)
+            .map_err(|e| io::Error::new(e.kind(), format!("connect to {}: {e}", path.display())))?;
         stream.set_write_timeout(Some(write_timeout))?;
         Ok(Self::from(stream))
     }

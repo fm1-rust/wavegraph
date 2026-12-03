@@ -25,6 +25,6 @@ pub use graph::{Connection, Graph, Node, PortKind};
 #[cfg(feature = "std")]
 pub use midi::{Channel, MidiCommand};
 #[cfg(all(feature = "std", unix))]
-pub use unix::UnixTransport;
+pub use unix::{UnixTransport, socket_path};
 #[cfg(feature = "usb")]
 pub use usb::UsbTransport;
