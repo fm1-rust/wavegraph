@@ -1673,6 +1673,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wavegraph-polysynth"
+version = "0.1.0"
+dependencies = [
+ "wavegraph-core",
+ "wavegraph-monosynth",
+ "wavegraph-sample 0.1.1",
+]
+
+[[package]]
 name = "wavegraph-remote"
 version = "0.1.0"
 dependencies = [

@@ -41,6 +41,7 @@ Download the [latest FM-1 firmware][fm1-firmware], play it in the
 | [`wavegraph-hoover`](instruments/wavegraph-hoover/) | Four-voice PWM synth with a seven-parameter envelope and ensemble chorus | [![crates.io][hoover-version]][hoover-crate] | [![docs.rs][hoover-docs-badge]][hoover-docs] | [![Build status][hoover-build]][hoover-ci] |
 | [`wavegraph-monosynth`](instruments/wavegraph-monosynth/) | Sine, triangle, sawtooth and square monosynth | [![crates.io][monosynth-version]][monosynth-crate] | [![docs.rs][monosynth-docs-badge]][monosynth-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-organ`](instruments/wavegraph-organ/) | Four-voice, modeled M1-inspired house organ | [![crates.io][organ-version]][organ-crate] | [![docs.rs][organ-docs-badge]][organ-docs] | [![Build status][organ-build]][organ-ci] |
+| [`wavegraph-polysynth`](instruments/wavegraph-polysynth/) | A const-generic bank of monosynth voices | [![crates.io][polysynth-version]][polysynth-crate] | [![docs.rs][polysynth-docs-badge]][polysynth-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-sampler`](instruments/wavegraph-sampler/) | Mono PCM one-shots and four-voice chromatic keyboard sampling | [![crates.io][sampler-version]][sampler-crate] | [![docs.rs][sampler-docs-badge]][sampler-docs] · [Record to the FM-1 clipboard](wavegraph-fm1/README.md#sample-a-chord-into-the-clipboard) | [![Build status][sampler-build]][sampler-ci] |
 | [`wavegraph-supersaw`](instruments/wavegraph-supersaw/) | JP-inspired seven-saw unison with detune and mix | [![crates.io][supersaw-version]][supersaw-crate] | [![docs.rs][supersaw-docs-badge]][supersaw-docs] | [![Build status][supersaw-build]][supersaw-ci] |
 | [`wavegraph-wavetable`](instruments/wavegraph-wavetable/) | Four-voice wavetable scanning with resonant and vocal banks | [![crates.io][wavetable-version]][wavetable-crate] | [![docs.rs][wavetable-docs-badge]][wavetable-docs] | [![Build status][wavetable-build]][wavetable-ci] |
@@ -176,6 +177,10 @@ bundled samples, wavetables and firmware assets.
 [organ-docs]: https://docs.rs/wavegraph-organ/
 [organ-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-organ.yml/badge.svg?branch=main&event=push
 [organ-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-organ.yml
+[polysynth-version]: https://img.shields.io/crates/v/wavegraph-polysynth?logo=rust
+[polysynth-crate]: https://crates.io/crates/wavegraph-polysynth
+[polysynth-docs-badge]: https://docs.rs/wavegraph-polysynth/badge.svg
+[polysynth-docs]: https://docs.rs/wavegraph-polysynth/
 [sampler-version]: https://img.shields.io/crates/v/wavegraph-sampler?logo=rust
 [sampler-crate]: https://crates.io/crates/wavegraph-sampler
 [sampler-docs-badge]: https://docs.rs/wavegraph-sampler/badge.svg

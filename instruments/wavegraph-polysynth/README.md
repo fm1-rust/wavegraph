@@ -1,0 +1,71 @@
+# wavegraph-polysynth
+
+[![crates.io][crate-badge]][crate]
+[![docs.rs][docs-badge]][docs]
+[![Build status][ci-badge]][ci]
+[![Project Chat][chat-image]][chat-link]
+
+Play chords with the same oscillator, four-pole filter and VCA envelope as
+[`wavegraph-monosynth`][monosynth]. `Polysynth<'_, N>` holds `N` monosynths
+and borrows one tuning table. Four voices give an SH-01A-inspired setup.
+
+The message inlet accepts the monosynth's own `Message` type. Waveform,
+cutoff and envelope edits reach every voice at the event's frame, including
+voices in release and voices waiting for their first note. The mono outlet
+sums the voices at their original level and clips the final mix to the
+signed 24-bit PCM range. Rendering uses no heap allocation.
+
+```rust
+use wavegraph_core::{Event, Process, ProcessContext};
+use wavegraph_polysynth::{Message, Polysynth, Tuning, Waveform};
+
+let tuning = Tuning::new(48_000, 1).expect("sample clock");
+let mut synth = Polysynth::<4>::new(&tuning);
+let strike = |note| Event {
+    frame: 16, port: 0, message: Message::NoteOn { note, velocity: 96 },
+};
+let events = [
+    Event { frame: 0, port: 0, message: Message::Waveform(Waveform::Sawtooth) },
+    strike(60), strike(64), strike(67),
+];
+let mut audio = [0.0_f32; 128];
+synth.process(&mut ProcessContext {
+    frames: audio.len(), inputs: &[], outputs: &mut [&mut audio],
+    events: &events, emit: &mut Err,
+});
+assert_eq!(audio[..16], [0.0; 16]);
+assert!(audio[16..].iter().any(|&sample| sample != 0.0));
+```
+
+A repeated pitch starts a new attack on its existing voice. A different
+pitch takes an unused voice, then the voice whose key was released first.
+When every key is held, the oldest strike gives up its voice. Note-off and
+zero-velocity note-on release only the matching held key. Its tail rings
+until the envelope finishes or the voice is reassigned.
+
+## License
+
+The Rust code is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[monosynth]: https://docs.rs/wavegraph-monosynth/
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-polysynth?logo=rust
+[crate]: https://crates.io/crates/wavegraph-polysynth
+[docs-badge]: https://docs.rs/wavegraph-polysynth/badge.svg
+[docs]: https://docs.rs/wavegraph-polysynth/
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/bq8NYQWzm5
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-polysynth/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-polysynth/LICENSE-MIT

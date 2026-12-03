@@ -18,6 +18,7 @@ on:
       - 'wavegraph-lfo/v*'
       - 'wavegraph-monosynth/v*'
       - 'wavegraph-organ/v*'
+      - 'wavegraph-polysynth/v*'
       - 'wavegraph-remote/v*'
       - 'wavegraph-sample/v*'
       - 'wavegraph-sampler/v*'
