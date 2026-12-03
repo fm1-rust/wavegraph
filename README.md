@@ -5,7 +5,7 @@
 
 [![WaveGraph boot screen with pink FM-1 lettering over the green waveform](wavegraph-fm1/assets/boot-screen.png)](wavegraph-fm1/)
 
-WaveGraph runs Pure Data-like audio patches on embedded systems. The engine
+WaveGraph runs Pure Data-like audio patches on the FM-1 and macOS. The engine
 interprets a compiled signal graph and processes frame-timed events using
 caller-owned buffers. Each instrument is a separate crate. The
 [instrument guide](instruments/README.md) shows how to implement one as a patch object.
@@ -15,12 +15,17 @@ Watch the [FM-1 demo on YouTube][fm1-demo], download the
 [browser emulator](https://wavegraph.org/fm1/), or see the
 [FM-1 guide](wavegraph-fm1/README.md) for controls and build instructions.
 
+On a Mac, the [desktop host](wavegraph/) plays a text patch through CoreAudio.
+Its included 3389 rack has two 303s, an 808 and a 909 and can be controlled
+from a second terminal with `wr`.
+
 [![Watch WaveGraph running on the M-VAVE FM-1][fm1-demo-thumbnail]][fm1-demo]
 
 ## Crates
 
 | Crate | Description | Release | Documentation | Build status |
 | --- | --- | --- | --- | --- |
+| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CoreAudio playback | Unreleased | [Usage](wavegraph/) | [![Build status][host-build]][host-ci] |
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] | [![Build status][adsr-build]][adsr-ci] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] | [![Build status][arp-build]][arp-ci] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for macOS and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] | [![Build status][audio-build]][audio-ci] |
@@ -50,7 +55,7 @@ Watch the [FM-1 demo on YouTube][fm1-demo], download the
 | [`wavegraph-supersaw`](instruments/wavegraph-supersaw/) | JP-inspired seven-saw unison with detune and mix | [![crates.io][supersaw-version]][supersaw-crate] | [![docs.rs][supersaw-docs-badge]][supersaw-docs] | [![Build status][supersaw-build]][supersaw-ci] |
 | [`wavegraph-wavetable`](instruments/wavegraph-wavetable/) | Four-voice wavetable scanning with resonant and vocal banks | [![crates.io][wavetable-version]][wavetable-crate] | [![docs.rs][wavetable-docs-badge]][wavetable-docs] | [![Build status][wavetable-build]][wavetable-ci] |
 
-The DSP libraries support Rust 1.88. `wavegraph-audio`, `wavegraph-fm1-core`, and `wavegraph-fm1` require Rust 1.95.
+The DSP libraries support Rust 1.88. `wavegraph`, `wavegraph-audio`, `wavegraph-fm1-core`, and `wavegraph-fm1` require Rust 1.95.
 The DSP libraries and the FM-1 audio backend build without `std` or a heap allocator.
 To build the API documentation from a checkout, run `cargo doc --workspace --no-deps --open`.
 
@@ -77,6 +82,8 @@ bundled samples, wavetables and firmware assets.
 
 [workspace-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/workspace.yml/badge.svg?branch=main&event=push
 [workspace-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/workspace.yml
+[host-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
+[host-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [adsr-version]: https://img.shields.io/crates/v/wavegraph-adsr?logo=rust

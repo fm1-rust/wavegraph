@@ -13,6 +13,8 @@ mod client;
 mod graph;
 #[cfg(feature = "std")]
 mod midi;
+#[cfg(all(feature = "std", unix))]
+mod unix;
 #[cfg(feature = "usb")]
 mod usb;
 
@@ -22,5 +24,7 @@ pub use client::{Client, Transport};
 pub use graph::{Connection, Graph, Node, PortKind};
 #[cfg(feature = "std")]
 pub use midi::{Channel, MidiCommand};
+#[cfg(all(feature = "std", unix))]
+pub use unix::UnixTransport;
 #[cfg(feature = "usb")]
 pub use usb::UsbTransport;

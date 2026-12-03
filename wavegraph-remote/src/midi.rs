@@ -81,6 +81,33 @@ pub enum MidiCommand {
 }
 
 impl MidiCommand {
+    /// Decode a complete performance message, normalizing zero-velocity notes.
+    #[must_use]
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [0xfa] => Some(Self::Play),
+            [0xfc] => Some(Self::Stop),
+            &[status, key, value] => {
+                let channel = Channel((status & 0x0f).saturating_add(1));
+                Some(match MidiMessage::decode([status, key, value])? {
+                    MidiMessage::On(note) => Self::NoteOn {
+                        channel,
+                        note: note.number,
+                        velocity: note.velocity,
+                    },
+                    MidiMessage::Off(note) => Self::NoteOff { channel, note },
+                    MidiMessage::Control(123, _) => Self::AllNotesOff { channel },
+                    MidiMessage::Control(controller, value) => Self::ControlChange {
+                        channel,
+                        controller,
+                        value,
+                    },
+                })
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn encode(self, bytes: &mut [u8; 3]) -> io::Result<usize> {
         let (channel, message) = match self {
             Self::Play => {

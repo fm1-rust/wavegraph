@@ -6,26 +6,25 @@
 [![Project Chat][chat-image]][chat-link]
 
 A Rust client and optional `wr` command for MIDI control and live graph discovery.
-The library has no terminal interface. `fm1-usb` is the first transport adapter;
-the `Transport` trait also accepts in-process or future local IPC implementations.
+The same client operates an FM-1 over USB MIDI or a local
+[`wavegraph` host](../wavegraph/) over a Unix socket.
 
 This first version sends MIDI notes, controllers, Start and Stop, and queries a
 coherent snapshot of the graph most recently accepted by the FM-1 audio output.
 Graph discovery and Start/Stop require the matching `wavegraph-fm1` firmware in
 this workspace. Ordinary note and CC commands also work with earlier MIDI firmware.
-The macOS audio backend does not yet expose this remote protocol.
 
 ## Features
 
 | Features | Contents |
 | --- | --- |
 | `usb` (default) | `UsbTransport`, `fm1-usb`, and the host client |
-| `std` with default features disabled | Transport-independent host client, with no native MIDI dependencies |
-| `cli` | `wr`, its argument parser and the USB adapter |
+| `std` with default features disabled | Transport-independent host client and `UnixTransport` on Unix |
+| `cli` | `wr` with both USB and local socket support on Unix |
+| `socket-cli` with default features disabled | `wr` for local sockets on Unix, with no native MIDI dependencies |
 | No features | Bounded, allocation-free `no_std` protocol types and codecs for firmware |
 
-The binary has `required-features = ["cli"]`. Terminal I/O, REPL state and note
-audition timing live under `src/bin/`; the library does not depend on the CLI.
+Terminal I/O, REPL state and note audition timing live under `src/bin/`.
 
 ## CLI
 
@@ -45,6 +44,20 @@ By default, `wr` discovers the attached FM-1 using `fm1-usb`. Use
 `wr --port "WaveGraph FM-1"` to select a MIDI port by name or an unambiguous
 substring. `--timeout 2` sets the graph response timeout in seconds. `wr --help`
 and `wr help` work without a device.
+
+For a local host, pass `--socket` to both processes with the same path. From a
+workspace checkout, the socket-only client can inspect the patch and play it
+without opening a MIDI device.
+
+```sh
+cargo install --path wavegraph-remote --no-default-features --features socket-cli --locked
+wr --socket "$TMPDIR/wavegraph.sock" graph
+wr --socket "$TMPDIR/wavegraph.sock" play
+```
+
+The socket carries one complete MIDI message per frame. A one-byte length
+prefix counts the following 1 through 112 bytes. Notes, controllers, transport
+commands and graph discovery use the same MIDI bytes as the USB endpoint.
 
 With no command, `wr` opens a line-oriented REPL. For example, after `nodes`
 shows an instance named `tb303`:
@@ -179,8 +192,8 @@ returning a partial graph. Current bounds are 80 decoded payload bytes per
 record, 4,096 signal-bytecode bytes per snapshot and 16 physical outputs.
 
 This version provides snapshots, MIDI parameter/event control and a stateful CLI.
-Graph editing/upload, host compilation of a text patch language, automatic
-reconnect, subscriptions and Unix socket/CoreAudio endpoints are future work.
+The local host compiles its text patch at startup. Graph editing, automatic
+reconnect and subscriptions remain future work.
 Snapshot identities and revisions provide a starting point for change
 notifications; v1 does not claim persistent identity, replay or pub/sub semantics.
 

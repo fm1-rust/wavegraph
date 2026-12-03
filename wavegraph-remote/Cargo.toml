@@ -13,7 +13,8 @@ categories = ["multimedia::audio", "command-line-utilities"]
 default = ["usb"]
 std = ["dep:wavegraph-core"]
 usb = ["std", "dep:fm1-usb"]
-cli = ["usb", "dep:clap"]
+cli = ["usb", "socket-cli"]
+socket-cli = ["std", "dep:clap"]
 
 [dependencies]
 wavegraph-core = { workspace = true, optional = true }
@@ -23,7 +24,7 @@ clap = { version = "4.5", features = ["derive"], optional = true }
 [[bin]]
 name = "wr"
 path = "src/bin/wr.rs"
-required-features = ["cli"]
+required-features = ["socket-cli"]
 
 [lints]
 workspace = true

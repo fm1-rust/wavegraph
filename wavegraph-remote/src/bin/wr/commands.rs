@@ -3,13 +3,20 @@
 use clap::{Parser, Subcommand};
 use std::io;
 
-/// Connect to a running WaveGraph over USB MIDI.
+/// Connect to a running WaveGraph over USB MIDI or a local socket.
 #[derive(Debug, Parser)]
 #[command(name = "wr", version, disable_help_subcommand = true)]
 pub(super) struct Args {
     /// USB MIDI port name or substring. Ambiguous matches are rejected.
+    #[cfg(feature = "usb")]
     #[arg(long, global = true)]
     pub port: Option<String>,
+
+    /// Connect to a WaveGraph host at this Unix-domain socket.
+    #[cfg(unix)]
+    #[arg(long, global = true)]
+    #[cfg_attr(feature = "usb", arg(conflicts_with = "port"))]
+    pub socket: Option<std::path::PathBuf>,
 
     /// Initial MIDI channel, numbered 1 through 16.
     #[arg(long, short, global = true, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=16))]

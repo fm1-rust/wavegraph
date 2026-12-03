@@ -1,0 +1,103 @@
+# wavegraph
+
+Play a WaveGraph text patch on macOS. The included [3389 patch](patches/3389.wg)
+has two TB-303s, a TR-808 and a TR-909. Its four channels each have two insert
+slots and beat effects. The isolated 909 kick feeds the sidechain inputs.
+The mixer routes the dry mix, reverb and delay to a stereo master.
+
+## Play on a Mac
+
+From the workspace root, install SDL3 and its build dependency, then start
+the host. The first step of the patch sounds as soon as playback starts.
+
+```sh
+brew install sdl3 pkgconf
+cargo run --release --locked -p wavegraph -- wavegraph/patches/3389.wg
+```
+
+Omit the filename to play the bundled copy of 3389. Use `--tempo 128`
+to change the tempo from the default 122 BPM, or `--list-outputs` to
+list CoreAudio devices and see the current default. Ctrl-C exits.
+
+## Control the patch with wr
+
+Give the host a socket path to enable remote control. In one terminal run
+
+```sh
+cargo run --release --locked -p wavegraph -- --socket ./wavegraph.sock wavegraph/patches/3389.wg
+```
+
+In a second terminal in the same directory, run the matching client
+
+```sh
+cargo run --release --locked -p wavegraph-remote --no-default-features --features socket-cli --bin wr -- --socket ./wavegraph.sock
+```
+
+At the `wr` prompt, try
+
+```text
+graph
+select acid
+cc 74 95
+select strip1
+cc 84 127
+stop
+play
+```
+
+CC 74 changes the first 303's cutoff. CC 84 enables the first strip's slicer.
+`play` restarts the sequences on step one. The patch keeps playing when a
+client disconnects. See the [effect controls](effects.md) and the
+[wr guide](../wavegraph-remote/) for the other commands.
+
+## Write a patch
+
+This patch plays four sixteenth-note steps on a 303 and sends its output to
+both speakers at half gain.
+
+```text
+node acid tb303 ch=1 wave=square steps=38!,-,45,-
+gain trim acid.out 64
+output left trim.out
+output right trim.out
+```
+
+Each comma advances one sixteenth. A dash is a rest. An exclamation mark
+accents a bass note or 808 hit. A drum step can combine hits, for example
+`36+42`. A node with `ch=1` through `ch=16` accepts MIDI on that channel.
+The [compiler grammar](../wavegraph-compiler/) describes signal connections,
+gains, mixes and stereo output selection.
+
+The FM-1 builds its [factory graph](../wavegraph-fm1/assets/rack/graph.wg)
+with the same compiler. Each host supplies its own native objects. The FM-1
+binds four assignable channel players and one insert rack. The desktop patch
+names each instrument and strip separately. For remote discovery, use
+alphanumeric node aliases of up to 32 characters.
+
+Pass `--check FILE.wg` to compile and bind the patch without opening an audio
+device. On Unix, `--headless` runs the DSP and remote controls at playback
+speed with a clocked null output. Restart the host to pick up edits to a file.
+
+## DSP and CoreAudio
+
+The DSP thread owns the bound program, instruments, effects and signal buses.
+It renders 128 stereo Q23 frames at 44.1 kHz, the source rate of the 909
+cymbals. The sequencer places note events at sample offsets within each block.
+Live MIDI commands enter at the next render boundary.
+
+A Tokio current-thread runtime owns the Unix listener, SDL event pump and
+audio device on the process's main thread. A bounded channel holds two
+rendered blocks. When CoreAudio's queue fills, the host retains the pending
+block and the DSP thread waits once the channel fills. The same backpressure
+pauses the sample clock if the output goes offline.
+
+[`wavegraph-audio`](../wavegraph-audio/) handles the SDL3 stream, follows the
+Mac's default output, and lets SDL convert to the device format and sample
+rate. The host publishes the graph to `wr` after the output accepts its first
+block. Each native object reports its actual ports, and the graph includes
+the compiled program and both output bus bindings.
+
+## License
+
+Licensed under either [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT License](LICENSE-MIT) at your option.

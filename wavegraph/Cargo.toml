@@ -1,0 +1,33 @@
+[package]
+name = "wavegraph"
+version = "0.0.0"
+description = "Run text patches as a remotely controlled WaveGraph audio engine"
+edition = "2024"
+rust-version = "1.95"
+license.workspace = true
+repository = "https://github.com/fm1-rust/wavegraph"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+heapless.workspace = true
+wavegraph-303.workspace = true
+wavegraph-808.workspace = true
+wavegraph-909.workspace = true
+wavegraph-audio.workspace = true
+wavegraph-compiler.workspace = true
+wavegraph-core.workspace = true
+wavegraph-dsp.workspace = true
+wavegraph-fx.workspace = true
+wavegraph-lfo.workspace = true
+wavegraph-remote = { workspace = true, features = ["std"] }
+wavegraph-sample.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+tokio = { version = "1.48", features = ["rt", "net", "io-util", "macros", "signal", "sync", "time"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sdl3 = { version = "0.22.1", features = ["use-pkg-config"] }
+wavegraph-audio = { workspace = true, features = ["coreaudio"] }
+
+[lints]
+workspace = true
