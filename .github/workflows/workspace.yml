@@ -114,12 +114,13 @@ jobs:
           if jq -se 'all(.[]; .yanked or .vers == "0.1.0" or (.vers | test("^[^+]*-")))' <<< "$releases" >/dev/null; then
             exclusions+=(--exclude wavegraph-monosynth)
           fi
-          # The polysynth gains a baseline when its first release reaches the index.
-          index=https://index.crates.io/wa/ve/wavegraph-polysynth
-          status=$(curl -sS --head -o /dev/null -w '%{http_code}' "$index")
-          if [[ "$status" == 404 ]]; then
-            exclusions+=(--exclude wavegraph-polysynth)
-          fi
+          # Check each new crate once its first release reaches the index.
+          for crate in wavegraph-compiler wavegraph-polysynth; do
+            status=$(curl -sS --head -o /dev/null -w '%{http_code}' "https://index.crates.io/wa/ve/$crate")
+            if [[ "$status" == 404 ]]; then
+              exclusions+=(--exclude "$crate")
+            fi
+          done
           cargo semver-checks --workspace --all-features "${exclusions[@]}"
 
   typos:

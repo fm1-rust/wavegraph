@@ -24,6 +24,7 @@ Watch the [FM-1 demo on YouTube][fm1-demo], download the
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] | [![Build status][adsr-build]][adsr-ci] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] | [![Build status][arp-build]][arp-ci] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for macOS and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] | [![Build status][audio-build]][audio-ci] |
+| [`wavegraph-compiler`](wavegraph-compiler/) | Compile named signal connections to patch bytecode | [![crates.io][compiler-version]][compiler-crate] | [![docs.rs][compiler-docs-badge]][compiler-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [![crates.io][core-version]][core-crate] | [![docs.rs][core-docs-badge]][core-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | [![crates.io][dsp-version]][dsp-crate] | [![docs.rs][dsp-docs-badge]][dsp-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-fm1`](wavegraph-fm1/) | Graphical FM-1 firmware with a user interface built on top of WaveGraph | [![Firmware release][fm1-version]][fm1-firmware] | [![controls][fm1-docs-badge]][fm1-docs]| [![Build status][fm1-build]][fm1-ci] |
@@ -96,6 +97,10 @@ bundled samples, wavetables and firmware assets.
 [audio-docs]: https://docs.rs/wavegraph-audio/
 [audio-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-audio.yml/badge.svg?branch=main&event=push
 [audio-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-audio.yml
+[compiler-version]: https://img.shields.io/crates/v/wavegraph-compiler?logo=rust
+[compiler-crate]: https://crates.io/crates/wavegraph-compiler
+[compiler-docs-badge]: https://docs.rs/wavegraph-compiler/badge.svg
+[compiler-docs]: https://docs.rs/wavegraph-compiler/
 [core-version]: https://img.shields.io/crates/v/wavegraph-core?logo=rust
 [core-crate]: https://crates.io/crates/wavegraph-core
 [core-docs-badge]: https://docs.rs/wavegraph-core/badge.svg
