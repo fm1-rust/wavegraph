@@ -54,11 +54,12 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BEFORE"
             base=$BEFORE
           fi
-          files=$(git diff --name-only "$base" "$GITHUB_SHA" -- wavegraph/src/audio.rs wavegraph-audio/src/coreaudio.rs)
+          files=$(git diff --name-only "$base" "$GITHUB_SHA" -- wavegraph/src/audio.rs)
           if [[ -n "$files" ]]; then
             echo 'macos=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - run: cargo test --locked -p wavegraph
       - run: cargo build --locked -p wavegraph -p wavegraph-remote --bins --no-default-features --features wavegraph-remote/socket-cli
       - name: Play the factory rack through the clocked output and query it with wr
@@ -83,6 +84,16 @@ jobs:
           trap - EXIT
           test ! -e "$socket"
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p wavegraph
+      - run: cargo run --locked -p wavegraph -- --check
+
   macos:
     if: github.event_name == 'workflow_dispatch' || needs.test.outputs.macos == 'true'
     needs: test
@@ -94,7 +105,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - run: brew install sdl3 pkgconf
       - run: cargo clippy --locked -p wavegraph --all-targets -- -Dwarnings
       - run: cargo test --locked -p wavegraph
       - run: cargo run --locked -p wavegraph -- --list-outputs

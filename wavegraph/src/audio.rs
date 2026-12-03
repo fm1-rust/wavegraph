@@ -1,4 +1,4 @@
-//! Main-thread SDL event handling and queued playback through macOS CoreAudio.
+//! Service the default desktop output and follow device changes on the control thread.
 
 use core::{num::NonZeroU32, time::Duration};
 use std::io;
@@ -8,7 +8,7 @@ use tokio::{
 };
 use wavegraph_audio::{
     Block, DeviceHost as _, Direction, Playback as _, Submission,
-    coreaudio::{Host, Output, Route, Status},
+    cpal::{Host, Output, Route, Status},
 };
 
 pub(crate) fn devices() -> io::Result<()> {
@@ -35,9 +35,6 @@ pub(crate) async fn play(
     accepted: watch::Sender<Option<u64>>,
 ) -> io::Result<()> {
     let host = Host::new()?;
-    let mut events = sdl3::init()
-        .and_then(|sdl| sdl.event_pump())
-        .map_err(io::Error::other)?;
     let mut output = Output::new(rate);
     let mut scan = time::interval(Duration::from_millis(250));
     scan.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -67,10 +64,8 @@ pub(crate) async fn play(
 
         tokio::select! {
             biased;
-            _ = scan.tick() => {
-                if events.poll_iter().any(|e| matches!(e, sdl3::event::Event::Quit { .. })) {
-                    return Ok(());
-                }
+            // WASAPI invalidates the stream when its default endpoint changes.
+            _ = scan.tick(), if !cfg!(windows) || !online => {
                 match host.devices() {
                     Ok(devices) => match output.sync(&host, &devices, Route::Default) {
                         Ok(Status::Opened) => {
@@ -99,7 +94,7 @@ pub(crate) async fn play(
                 Some(block) => pending = Some(block),
                 None => return Ok(()),
             },
-            // SDL has a bounded queue and provides no writable notification.
+            // Retry when the device callback has had time to consume queued PCM.
             _ = time::sleep(Duration::from_millis(1)), if online && pending.is_some() => (),
         }
     }
@@ -107,7 +102,7 @@ pub(crate) async fn play(
 
 fn warn(last: &mut Option<time::Instant>, detail: impl core::fmt::Display) {
     if last.is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
-        eprintln!("CoreAudio: {detail}, retrying");
+        eprintln!("Audio: {detail}, retrying");
         *last = Some(time::Instant::now());
     }
 }

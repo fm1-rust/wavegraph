@@ -5,9 +5,9 @@
 
 [![WaveGraph boot screen with pink FM-1 lettering over the green waveform](wavegraph-fm1/assets/boot-screen.png)](wavegraph-fm1/)
 
-WaveGraph runs Pure Data-like audio patches on the FM-1 and macOS. The engine
-interprets a compiled signal graph and processes frame-timed events using
-caller-owned buffers. Each instrument is a separate crate. The
+WaveGraph runs Pure Data-like audio patches on the FM-1, macOS, 64-bit Linux and
+Windows. The engine interprets a compiled signal graph and processes frame-timed
+events using caller-owned buffers. Each instrument is a separate crate. The
 [instrument guide](instruments/README.md) shows how to implement one as a patch object.
 
 Watch the [FM-1 demo on YouTube][fm1-demo], download the
@@ -15,9 +15,9 @@ Watch the [FM-1 demo on YouTube][fm1-demo], download the
 [browser emulator](https://wavegraph.org/fm1/), or see the
 [FM-1 guide](wavegraph-fm1/README.md) for controls and build instructions.
 
-On a Mac, the [desktop host](wavegraph/) plays a text patch through CoreAudio.
-Its included 3389 rack has two 303s, an 808 and a 909 and can be controlled
-from a second terminal with `wr`.
+The [desktop host](wavegraph/) plays a text patch through the system's default
+output. Its included 3389 rack has two 303s, an 808 and a 909. On Unix, control
+the rack from a second terminal with `wr`.
 
 [![Watch WaveGraph running on the M-VAVE FM-1][fm1-demo-thumbnail]][fm1-demo]
 
@@ -25,10 +25,10 @@ from a second terminal with `wr`.
 
 | Crate | Description | Release | Documentation | Build status |
 | --- | --- | --- | --- | --- |
-| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CoreAudio playback | Unreleased | [Usage](wavegraph/) | [![Build status][host-build]][host-ci] |
+| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CPAL playback | Unreleased | [Usage](wavegraph/) | [![Build status][host-build]][host-ci] |
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] | [![Build status][adsr-build]][adsr-ci] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] | [![Build status][arp-build]][arp-ci] |
-| [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for macOS and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] | [![Build status][audio-build]][audio-ci] |
+| [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] | [![Build status][audio-build]][audio-ci] |
 | [`wavegraph-compiler`](wavegraph-compiler/) | Compile named signal connections to patch bytecode | [![crates.io][compiler-version]][compiler-crate] | [![docs.rs][compiler-docs-badge]][compiler-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [![crates.io][core-version]][core-crate] | [![docs.rs][core-docs-badge]][core-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | [![crates.io][dsp-version]][dsp-crate] | [![docs.rs][dsp-docs-badge]][dsp-docs] | [![Build status][dsp-build]][dsp-ci] |

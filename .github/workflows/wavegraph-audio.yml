@@ -1,30 +1,37 @@
 name: wavegraph-audio
 
 on:
+  pull_request:
+    paths: &audio-paths
+      - 'wavegraph-audio/**'
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/wavegraph-audio.yml
   push:
     branches: [main]
-    paths:
-      - &coreaudio wavegraph-audio/src/coreaudio.rs
-      - &play_example wavegraph-audio/examples/play.rs
+    paths: *audio-paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  changes:
-    if: github.event_name == 'push'
+  linux:
     runs-on: ubuntu-latest
     outputs:
       macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
-      # GitHub can bypass push path filters for large pushes or a diff timeout.
+        with:
+          persist-credentials: false
       - id: diff
+        if: github.event_name == 'push'
         env:
           BEFORE: ${{ github.event.before }}
-          COREAUDIO: *coreaudio
-          PLAY_EXAMPLE: *play_example
         run: |
           if [[ "$BEFORE" =~ ^0+$ ]]; then
             base=$(git mktree </dev/null)
@@ -32,28 +39,38 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BEFORE"
             base=$BEFORE
           fi
-          files=$(git diff --name-only "$base" "$GITHUB_SHA" -- "$COREAUDIO" "$PLAY_EXAMPLE")
+          files=$(git diff --name-only "$base" "$GITHUB_SHA" -- wavegraph-audio/src/cpal.rs wavegraph-audio/src/cpal/ wavegraph-audio/examples/play.rs)
           if [[ -n "$files" ]]; then
             echo 'macos=true' >> "$GITHUB_OUTPUT"
           fi
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - name: Test playback and capture through ALSA
+        env:
+          ALSA_CONFIG_PATH: ${{ runner.temp }}/wavegraph-asound.conf
+        run: |
+          echo 'pcm.!default { type null hint { show on description "WaveGraph virtual device" } }' > "$ALSA_CONFIG_PATH"
+          cargo test --locked -p wavegraph-audio --features cpal -- --include-ignored
 
-  macos:
-    if: >-
-      !cancelled() && (github.event_name == 'workflow_dispatch' ||
-      (needs.changes.result == 'success' && needs.changes.outputs.macos == 'true'))
-    needs: changes
-    runs-on: macos-latest
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-      cancel-in-progress: true
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p wavegraph-audio --features cpal --all-targets
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || needs.linux.outputs.macos == 'true'
+    needs: linux
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - run: brew install sdl3 pkgconf
       - run: cargo clippy --locked -p wavegraph-audio --features coreaudio --all-targets -- -Dwarnings
-      - run: cargo build --locked -p wavegraph-audio --features coreaudio --example play
-      - run: cargo test --locked -p wavegraph-audio --features coreaudio -- --include-ignored
-        env:
-          SDL_AUDIO_DRIVER: dummy
+      - run: cargo test --locked -p wavegraph-audio --features cpal --all-targets
