@@ -3,19 +3,23 @@
 use clap::{Parser, Subcommand};
 use std::io;
 
-/// Connect to a running WaveGraph over USB MIDI or a local socket.
+/// Control WaveGraph. By default, connect to the local DSP host.
 #[derive(Debug, Parser)]
 #[command(name = "wr", version, disable_help_subcommand = true)]
 pub(super) struct Args {
-    /// USB MIDI port name or substring. Ambiguous matches are rejected.
-    #[cfg(feature = "usb")]
+    /// Connect to an FM-1 over USB MIDI.
+    #[cfg(feature = "fm1")]
+    #[arg(long, global = true)]
+    pub fm1: bool,
+
+    /// With --fm1, select a MIDI port by name or unambiguous substring.
+    #[cfg(feature = "fm1")]
     #[arg(long, global = true)]
     pub port: Option<String>,
 
-    /// Connect to a WaveGraph host at this Unix-domain socket.
+    /// Override the local DSP host's Unix socket path.
     #[cfg(unix)]
     #[arg(long, global = true)]
-    #[cfg_attr(feature = "usb", arg(conflicts_with = "port"))]
     pub socket: Option<std::path::PathBuf>,
 
     /// Initial MIDI channel, numbered 1 through 16.
@@ -29,6 +33,28 @@ pub(super) struct Args {
     /// Omit the command to open an interactive session.
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+#[cfg(feature = "fm1")]
+impl Args {
+    // clap merges global options from both sides of a subcommand after it
+    // validates that subcommand. Check transport options on the merged args.
+    pub(super) fn validate_transport(&self) -> Result<(), clap::Error> {
+        use clap::{CommandFactory as _, error::ErrorKind};
+
+        if self.port.is_some() && !self.fm1 {
+            return Err(
+                Self::command().error(ErrorKind::MissingRequiredArgument, "--port requires --fm1")
+            );
+        }
+        #[cfg(unix)]
+        if self.fm1 && self.socket.is_some() {
+            return Err(
+                Self::command().error(ErrorKind::ArgumentConflict, "--fm1 conflicts with --socket")
+            );
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Parser)]
@@ -176,6 +202,33 @@ fn words(line: &str) -> io::Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "fm1")]
+    #[test]
+    fn fm1_is_explicit_even_when_compiled_in() -> Result<(), clap::Error> {
+        assert!(!Args::try_parse_from(["wr", "graph"])?.fm1);
+        let args = Args::try_parse_from(["wr", "graph", "--port", "FM-1"])?;
+        assert!(args.validate_transport().is_err());
+        let args = Args::try_parse_from(["wr", "--fm1", "graph", "--port", "FM-1"])?;
+        args.validate_transport()?;
+        assert!(args.fm1);
+        assert_eq!(args.port.as_deref(), Some("FM-1"));
+        #[cfg(unix)]
+        {
+            let args = Args::try_parse_from(["wr", "--socket", "host.sock", "graph", "--fm1"])?;
+            assert!(args.validate_transport().is_err());
+        }
+        Ok(())
+    }
+
+    #[cfg(not(feature = "fm1"))]
+    #[test]
+    fn fm1_options_are_absent_from_local_builds() {
+        for option in ["--fm1", "--port"] {
+            let error = Args::try_parse_from(["wr", option]).expect_err("unknown FM-1 option");
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
+    }
 
     #[test]
     fn rejects_out_of_range_midi_before_connecting() {

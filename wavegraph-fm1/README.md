@@ -944,9 +944,9 @@ implementation chart][tb03-midi]
 ## Remote control and graph discovery
 
 The optional [`wr` CLI](../wavegraph-remote/README.md) controls this firmware over
-the same USB MIDI connection. Install it from crates.io with
-`cargo install wavegraph-remote --features cli --locked`, then run `wr`
-for a stateful prompt or `wr graph` to inspect the active graph.
+the same USB MIDI connection. From the workspace root, install it with
+`cargo install --path wavegraph-remote --features fm1 --locked`, then run
+`wr --fm1` for a stateful prompt or `wr --fm1 graph` to inspect the active graph.
 
 `nodes` lists the current instrument aliases and channel assignments;
 `select tb303` selects the channel currently assigned that alias. `note 36`,
@@ -1309,7 +1309,7 @@ through the inserts, mixer, send effects and stereo master. The build script
 compiles it twice with [wavegraph-compiler](../wavegraph-compiler/), appending
 either the [full-gain](assets/rack/full.wg) or [half-gain](assets/rack/half.wg)
 output section. The firmware renders the selected bytecode and reports that
-same graph through `wr graph`.
+same graph through `wr --fm1 graph`.
 
 ## Audio timing and stack measurements
 

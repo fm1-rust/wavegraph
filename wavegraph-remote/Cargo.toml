@@ -10,11 +10,12 @@ keywords = ["audio", "midi", "wavegraph", "repl"]
 categories = ["multimedia::audio", "command-line-utilities"]
 
 [features]
-default = ["usb"]
+default = ["cli"]
 std = ["dep:wavegraph-core"]
 usb = ["std", "dep:fm1-usb"]
-cli = ["usb", "socket-cli"]
-socket-cli = ["std", "dep:clap", "dep:miniline"]
+cli = ["std", "dep:clap", "dep:miniline"]
+fm1 = ["cli", "usb"]
+socket-cli = ["cli"]
 
 [dependencies]
 wavegraph-core = { workspace = true, optional = true }
@@ -25,7 +26,7 @@ miniline = { version = "0.1", default-features = false, optional = true }
 [[bin]]
 name = "wr"
 path = "src/bin/wr.rs"
-required-features = ["socket-cli"]
+required-features = ["cli"]
 
 [lints]
 workspace = true

@@ -9,27 +9,31 @@ A Rust client and optional `wr` command for MIDI control and live graph discover
 The same client operates an FM-1 over USB MIDI or a local
 [`wavegraph` host](../wavegraph/) over a Unix socket.
 
-This first version sends MIDI notes, controllers, Start and Stop, and queries a
-coherent snapshot of the graph most recently accepted by the FM-1 audio output.
-Graph discovery and Start/Stop require the matching `wavegraph-fm1` firmware in
-this workspace. Ordinary note and CC commands also work with earlier MIDI firmware.
+The client sends MIDI notes, controllers, Start and Stop, and queries the
+running graph. On the FM-1, graph discovery and Start/Stop require the matching
+`wavegraph-fm1` firmware in this workspace. Ordinary note and CC commands also
+work with earlier MIDI firmware.
 
 ## Features
 
 | Features | Contents |
 | --- | --- |
-| `usb` (default) | `UsbTransport`, `fm1-usb`, and the host client |
-| `std` with default features disabled | Transport-independent host client and `UnixTransport` on Unix |
-| `cli` | `wr` with both USB and local socket support on Unix |
-| `socket-cli` with default features disabled | `wr` for local sockets on Unix, with no native MIDI dependencies |
+| `cli` (default) | `wr` and the host client, with local socket support on Unix |
+| `fm1` | Adds `wr --fm1` and the `fm1-usb` MIDI transport |
+| `std` | Transport-independent host client and `UnixTransport` on Unix |
+| `usb` | Adds `UsbTransport` to the host library |
+| `socket-cli` | Alias for `cli` |
 | No features | Bounded, allocation-free `no_std` protocol types and codecs for firmware |
 
 Terminal I/O, REPL state and note audition timing live under `src/bin/`.
 
 ## CLI
 
+On Unix, start the local [DSP host](../wavegraph/), then install and run
+`wr` from a workspace checkout.
+
 ```sh
-cargo install wavegraph-remote --features cli --locked
+cargo install --path wavegraph-remote --locked
 wr play
 wr stop
 wr graph
@@ -37,31 +41,31 @@ wr --channel 3 note 36 100 250
 wr
 ```
 
-On Debian/Ubuntu, install `pkg-config` and `libasound2-dev` before building the USB adapter.
-macOS uses CoreMIDI through `fm1-usb`.
+Both processes use `$XDG_RUNTIME_DIR/wavegraph.sock` when the runtime directory
+is absolute, otherwise `~/.wavegraph.sock`. Pass `--socket PATH` to both to
+select a different socket.
 
-By default, `wr` discovers the attached FM-1 using `fm1-usb`. Use
-`wr --port "WaveGraph FM-1"` to select a MIDI port by name or an unambiguous
-substring. `--timeout 2` sets the graph response timeout in seconds. `wr --help`
-and `wr help` work without a device.
-
-For a local host, pass `--socket` to both processes with the same path. From a
-workspace checkout, the socket-only client can inspect the patch and play it
-without opening a MIDI device.
+To control an FM-1, build with the `fm1` feature and pass `--fm1`. On
+Debian/Ubuntu, install `pkg-config` and `libasound2-dev` before building
+this feature. macOS uses CoreMIDI.
 
 ```sh
-cargo install --path wavegraph-remote --no-default-features --features socket-cli --locked
-wr --socket "$TMPDIR/wavegraph.sock" graph
-wr --socket "$TMPDIR/wavegraph.sock" play
+cargo install --path wavegraph-remote --features fm1 --locked
+wr --fm1 graph
+wr --fm1 --port "WaveGraph FM-1"
 ```
 
-The socket carries one complete MIDI message per frame. A one-byte length
+`--fm1` discovers an attached device. Add `--port` to select a MIDI port by
+name or an unambiguous substring. With either transport, `--timeout 2` sets
+the graph response timeout in seconds. `wr --help` and `wr help` work offline.
+
+The local socket carries one complete MIDI message per frame. A one-byte length
 prefix counts the following 1 through 112 bytes. Notes, controllers, transport
 commands and graph discovery use the same MIDI bytes as the USB endpoint.
 
 With no command, `wr` opens a REPL. Use Up and Down to recall commands from
 the current terminal session, and Left and Right to edit before pressing Enter.
-This example selects the `tb303` instance listed by `nodes`.
+This FM-1 session selects the `tb303` instance listed by `nodes`.
 
 ```text
 wr[ch1]> nodes
@@ -141,11 +145,10 @@ for edge in graph.connections()? {
 ```
 
 `Client<T>` owns any implementation of `Transport`. Its two operations send a
-complete MIDI message and receive a complete message with a bounded wait. A
-future Unix socket adapter can frame the same messages with lengths; it does not
-need to implement terminal behavior. Disable default features and enable `std`
-to use the client without `fm1-usb`. The transport's framing, connection lifetime
-and receive timeout remain its responsibility.
+complete MIDI message and receive a complete message with a bounded wait.
+Disable default features and enable `std` for the library alone, or `usb`
+to include the FM-1 transport. Each transport handles its own framing,
+connection lifetime and receive timeout.
 
 ## What a snapshot describes
 
