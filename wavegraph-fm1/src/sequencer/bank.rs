@@ -6,7 +6,7 @@
     reason = "The directory has 80 entries, each bank is under 32 KiB, and address fields are validated before indexing."
 )]
 use super::{
-    edit::{Address, Edits, Step},
+    edit::{Address, Edits, HOUSE_M7_BANK, Step},
     pattern::{BAR, Clip, SLOTS, Timed},
 };
 use crate::{instrument::Part, panel::Channel};
@@ -23,7 +23,9 @@ static WAVEGRAPH_FACTORY_BANK: [u8; FACTORY_BYTES.len()] =
     *include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
 const TAIL: usize = CAPACITY - FACTORY_BYTES.len();
 const PACKED_BAR: u16 = 0x8000;
-const BARS: usize = 4 * 11 * SLOTS * 4;
+const EDIT_BANKS: usize = Part::BANK_ORDER.len() + 1;
+const BARS: usize = crate::panel::CHANNELS * EDIT_BANKS * SLOTS * 4;
+const _: () = assert!(EDIT_BANKS <= 16);
 const _: () = assert!(TAIL < PACKED_BAR as usize && TAIL > 0);
 
 fn word(bytes: &[u8], at: usize) -> Option<usize> {
@@ -159,15 +161,19 @@ fn decode_clip(index: usize) -> Clip {
     }
 }
 
+/// Decode the instrument nibble in ascending order when writing or mounting a bank.
+fn bank_part(index: usize) -> Option<(Part, bool)> {
+    let house_m7 = usize::from(HOUSE_M7_BANK);
+    if index == house_m7 {
+        return Some((Part::Sampler, true));
+    }
+    let part = *Part::BANK_ORDER.get(index - usize::from(index > house_m7))?;
+    Some((part, false))
+}
+
 fn address(id: u16) -> Option<Address> {
     let channel = *Channel::ALL.get(usize::from(id >> 12))?;
-    let instrument = usize::from((id >> 8) & 15);
-    let house_m7 = instrument == 10;
-    let part = if house_m7 {
-        Part::Sampler
-    } else {
-        *Part::BANK_ORDER.get(instrument)?
-    };
+    let (part, house_m7) = bank_part(usize::from((id >> 8) & 15))?;
     let slot = super::pattern::Slot::KEYS
         .get(usize::from(((id >> 4) & 15).checked_sub(1)?))?
         .1;
@@ -183,7 +189,7 @@ fn address(id: u16) -> Option<Address> {
 }
 
 fn bar_index(at: Address) -> usize {
-    ((at.channel.index() * 11 + usize::from(at.bank_part())) * SLOTS
+    ((at.channel.index() * EDIT_BANKS + usize::from(at.bank_part())) * SLOTS
         + usize::from(at.slot.number() - 1))
         * 4
         + usize::from(at.bar)
@@ -358,11 +364,7 @@ pub(super) fn encode(edits: &Edits, buffer: &mut [u8]) -> Option<usize> {
     let start = output.pos;
     for channel in Channel::ALL {
         // Stable numeric order for the serialized bar identities.
-        for (part, house_m7) in Part::BANK_ORDER
-            .into_iter()
-            .map(|part| (part, false))
-            .chain([(Part::Sampler, true)])
-        {
+        for (part, house_m7) in (0..EDIT_BANKS).filter_map(bank_part) {
             for (_, slot) in super::pattern::Slot::KEYS {
                 for bar in 0..slot.factory_clip(part, channel, house_m7).bars {
                     let at = Address {
@@ -570,6 +572,20 @@ mod tests {
         saved.install(tail);
         pool.saved();
         len
+    }
+
+    #[test]
+    fn old_house_chord_edits_and_polysynth_edits_keep_distinct_bank_ids() {
+        // Slot 1 on channel 1. Existing records use bank 10 for the sampler's
+        // House m7 clips, even though Polysynth is now instrument 10.
+        for (id, part, house_m7) in [
+            (0x0a10, Part::Sampler, true),
+            (0x0b10, Part::Polysynth, false),
+        ] {
+            let at = address(id).expect("valid bank ID");
+            assert_eq!((at.part, at.house_m7), (part, house_m7));
+            assert_eq!(at.bar_id(), id);
+        }
     }
 
     #[test]

@@ -6,15 +6,33 @@
 [![Project Chat][chat-image]][chat-link]
 
 A monophonic synthesizer for WaveGraph. It has one message inlet for notes,
-velocity, waveform, filter cutoff and VCA envelope, and one mono signal outlet. Sine, triangle,
+velocity, waveform, filter cutoff and envelopes, and one mono signal outlet. Sine, triangle,
 sawtooth and square share a continuous 32-bit phase accumulator. Events take
 effect at their frame offset. The oscillator keeps advancing through note-off.
+
+`Message::OscillatorShape(0)` selects each waveform's original shape.
+Increasing it toward 100 narrows the square's duty cycle from 50% to 12.5%,
+shortens the rising portion of the sine and triangle, or bends the second
+half of the saw into a shark-tooth shoulder. Shape changes preserve pitch
+and oscillator phase.
 
 Send `Message::CutoffHz(1_000)` to set the cutoff to 1 kHz. A sine wave at
 that frequency drops by about 3 dB. The [SH-101]-inspired filter uses four
 cascaded poles with resonance fixed at zero. It starts fully open and smooths
 cutoff changes. The VCA scales the filtered signal by strike velocity and
 envelope gain.
+
+To open the filter with the amp ADSR, set a low base cutoff and send
+`Message::FilterEnvelopeDepth(75)`. The cutoff follows the voice's amp
+envelope independently of strike velocity. Depth ranges from 0 (the base
+cutoff) to 100 (fully open at the peak of the envelope). Intermediate levels
+interpolate the filter's pole coefficient.
+
+For a separate cutoff contour, send `Message::FilterEnvelope(adsr)` and
+`Message::FilterEnvelopeSource(FilterEnvelopeSource::Filter)`. Both ADSRs
+track the key through legato and release, so switching between sources during
+a note preserves each contour's progress. The initial source is
+`FilterEnvelopeSource::Amp` with zero depth.
 
 Use a VCA envelope message for a quick attack and a short tail.
 

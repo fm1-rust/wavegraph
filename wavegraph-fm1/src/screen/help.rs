@@ -49,7 +49,20 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
         View::Scope => {
             let local = match labels.focus {
                 Part::Bass | Part::Hoover | Part::Fm => "ALGO      Recall a sound",
-                Part::Mono => "ALGO      Oscillator waveform",
+                Part::Mono | Part::Polysynth => {
+                    return (
+                        labels.focus.name(),
+                        &[
+                            "K1        Filter cutoff",
+                            "K2        Filter envelope depth",
+                            "K3        Oscillator shape",
+                            "ALGO      Oscillator waveform",
+                            "SELECT    Transpose",
+                            "ENV       Amp and filter envelopes",
+                            "Hold EDIT to assign an instrument",
+                        ],
+                    );
+                }
                 Part::Organ => "ALGO      Organ registration",
                 Part::Wavetable => "ALGO      Wavetable bank",
                 Part::Sampler => "ALGO      Sample or clipboard",
@@ -209,6 +222,16 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                 "K1-4          Edit shown parameters",
                 "PRESETS       Choose channel",
                 "ENV           Return to instrument",
+            ],
+        ),
+        View::Envelope if matches!(labels.focus, Part::Mono | Part::Polysynth) => (
+            "AMP AND FILTER ENVELOPES",
+            &[
+                "SELECT / SEL  Amp or filter",
+                "ALGO on filter: left own, right amp",
+                "K1-4      Edit the displayed ADSR",
+                "K2 on scope   Filter envelope depth",
+                "ENV       Return to instrument",
             ],
         ),
         View::Envelope => (

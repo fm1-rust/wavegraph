@@ -308,6 +308,7 @@ fn node<'a>(
                 Part::Fm => ("fm", "wavegraph-fm"),
                 Part::Sampler => ("sampler", "wavegraph-sampler"),
                 Part::Hoover => ("hoover", "wavegraph-hoover"),
+                Part::Polysynth => ("polysynth", "wavegraph-polysynth"),
             };
             (name, kind, assignment.generation, Some(id))
         } else {

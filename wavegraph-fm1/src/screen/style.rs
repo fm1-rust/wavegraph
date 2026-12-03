@@ -224,7 +224,7 @@ pub(super) fn mix(a: Color, b: Color) -> Color {
 impl InstrumentStyle {
     pub(super) fn for_part(part: Part) -> &'static Self {
         match part {
-            Part::Mono => &MONO,
+            Part::Mono | Part::Polysynth => &MONO,
             Part::Organ => &ORGAN,
             Part::Bass => &TB303,
             Part::Tr808 => &TR808,

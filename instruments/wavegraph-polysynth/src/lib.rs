@@ -5,7 +5,7 @@
 use core::array;
 use wavegraph_core::{Event, Port, Process, ProcessContext};
 use wavegraph_monosynth::Monosynth;
-pub use wavegraph_monosynth::{Adsr, Message, Tuning, Waveform};
+pub use wavegraph_monosynth::{Adsr, FilterEnvelopeSource, Message, Tuning, Waveform};
 use wavegraph_sample::{FromSample, I24, types::i24};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,9 +35,19 @@ impl<'a, const VOICES: usize> Polysynth<'a, VOICES> {
     /// Create silent voices borrowing the same tuning table.
     #[must_use]
     pub fn new(tuning: &'a Tuning) -> Self {
+        Self::from_voice(tuning, Monosynth::new(tuning))
+    }
+
+    /// Create voices that suspend oscillator and filter processing while idle, retaining phase.
+    #[must_use]
+    pub fn new_with_idle_suspension(tuning: &'a Tuning) -> Self {
+        Self::from_voice(tuning, Monosynth::new(tuning).with_idle_suspension())
+    }
+
+    fn from_voice(tuning: &'a Tuning, voice: Monosynth<'a>) -> Self {
         Self {
             tuning,
-            voices: array::from_fn(|_| Monosynth::new(tuning)),
+            voices: array::from_fn(|_| voice.clone()),
             slots: array::from_fn(|voice| Slot {
                 voice,
                 key: Key::Unused,
@@ -80,9 +90,9 @@ impl<'a, const VOICES: usize> Polysynth<'a, VOICES> {
                 }
                 send(voice, message);
             }
-            Message::Waveform(_) | Message::CutoffHz(_) | Message::VcaEnvelope(_) => {
+            control => {
                 for voice in &mut self.voices {
-                    send(voice, message);
+                    send(voice, control);
                 }
             }
         }

@@ -41,7 +41,11 @@ const BASS: &[Target] = &[
     bass("ATTACK", Destination::Attack),
     bass("OD", Destination::Overdrive),
 ];
-const MONO: &[Target] = &[knob("CUTOFF", 0, 18)];
+const SYNTH: &[Target] = &[
+    knob("CUTOFF", 0, 18),
+    knob("ENV DEPTH", 1, 50),
+    knob("SHAPE", 2, 50),
+];
 const ORGAN: &[Target] = &[
     knob("TONE", 0, 64),
     knob("PERCUSSION", 1, 64),
@@ -94,7 +98,7 @@ impl Part {
     pub(super) const fn lfo_targets(self) -> &'static [Target] {
         match self {
             Self::Bass => BASS,
-            Self::Mono => MONO,
+            Self::Mono | Self::Polysynth => SYNTH,
             Self::Organ => ORGAN,
             Self::Tr808 => TR808,
             Self::Tr909 => TR909,

@@ -12,6 +12,8 @@ const EDITED: u8 = 1 << 7;
 const GENERATED: u8 = 1 << 6;
 const BARS: usize = 16;
 const GATE: u16 = 6; // eighths of one sixteenth
+/// The alternate sampler bank predates the Polysynth and keeps its on-flash ID.
+pub(super) const HOUSE_M7_BANK: u8 = 10;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Address {
@@ -25,10 +27,13 @@ pub(crate) struct Address {
 
 impl Address {
     pub(super) fn bank_part(self) -> u8 {
+        let part = self.part as u8;
         if self.part == Part::Sampler && self.house_m7 {
-            10
+            HOUSE_M7_BANK
+        } else if part >= HOUSE_M7_BANK {
+            part.saturating_add(1)
         } else {
-            self.part as u8
+            part
         }
     }
 

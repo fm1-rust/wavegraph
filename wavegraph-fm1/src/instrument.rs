@@ -36,8 +36,11 @@ use wavegraph_fx::{
     MixerMessage, Slicer, SlicerControls, StepPattern,
 };
 use wavegraph_hoover::{Hoover, Message as HooverMessage, Patch as HooverPatch};
-use wavegraph_monosynth::{Message as MonoMessage, Monosynth, Tuning, Waveform};
+use wavegraph_monosynth::{
+    FilterEnvelopeSource, Message as MonoMessage, Monosynth, Tuning, Waveform,
+};
 use wavegraph_organ::{Message as OrganMessage, Organ, POLYPHONY, Voicing};
+use wavegraph_polysynth::Polysynth;
 use wavegraph_sample::I24;
 use wavegraph_sampler::{PitchedMessage as SampleMessage, PitchedSampler};
 use wavegraph_supersaw::{Message as SawMessage, Supersaw};
@@ -79,10 +82,11 @@ pub(super) enum Part {
     Fm,
     Sampler,
     Hoover,
+    Polysynth,
 }
 
 impl Part {
-    pub(super) const BANK_ORDER: [Self; 10] = [
+    pub(super) const BANK_ORDER: [Self; 11] = [
         Self::Mono,
         Self::Organ,
         Self::Bass,
@@ -93,14 +97,16 @@ impl Part {
         Self::Fm,
         Self::Sampler,
         Self::Hoover,
+        Self::Polysynth,
     ];
 
     /// Keep the GLO instrument list in alphabetical order by its on-screen name.
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Fm,
         Self::Hoover,
         Self::Organ,
         Self::Mono,
+        Self::Polysynth,
         Self::Sampler,
         Self::Supersaw,
         Self::Bass,
@@ -114,7 +120,7 @@ impl Part {
     }
 
     pub(super) const fn is_polyphonic(self) -> bool {
-        self.has_voice_modes() || matches!(self, Self::Sampler)
+        self.has_voice_modes() || matches!(self, Self::Sampler | Self::Polysynth)
     }
 
     pub(super) const fn has_voice_modes(self) -> bool {
@@ -141,7 +147,7 @@ impl Part {
                 number: note,
                 velocity,
             })),
-            Self::Mono => MonoMessage::NoteOn { note, velocity }.into(),
+            Self::Mono | Self::Polysynth => MonoMessage::NoteOn { note, velocity }.into(),
             Self::Organ => OrganMessage::NoteOn { note, velocity }.into(),
             Self::Wavetable => WaveMessage::NoteOn { note, velocity }.into(),
             Self::Fm => FmMessage::NoteOn { note, velocity }.into(),
@@ -160,7 +166,7 @@ impl Part {
     pub(super) fn note_off(self, note: u8) -> Message {
         match self {
             Self::Sampler => Message::Sampler(SampleMessage::NoteOff(note)),
-            Self::Mono => MonoMessage::NoteOff(note).into(),
+            Self::Mono | Self::Polysynth => MonoMessage::NoteOff(note).into(),
             Self::Organ => OrganMessage::NoteOff(note).into(),
             Self::Wavetable => WaveMessage::NoteOff(note).into(),
             Self::Fm => FmMessage::NoteOff(note).into(),
@@ -211,6 +217,7 @@ impl Part {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Mono => "MONOSYNTH",
+            Self::Polysynth => "POLYSYNTH",
             Self::Organ => "M1 ORGAN",
             Self::Bass => "TB-303",
             Self::Tr909 => "TR-909",
@@ -264,7 +271,7 @@ impl Voice {
     pub(super) fn turn_waveform(&mut self, part: Part, detents: i8) {
         let position = self.waveform.wrapping_add_signed(detents);
         self.waveform = match part {
-            Part::Mono => position % 4,
+            Part::Mono | Part::Polysynth => position % 4,
             Part::Sampler => {
                 let slots =
                     i16::try_from(crate::assets::SAMPLE_NAMES.len()).expect("small catalog");
@@ -333,9 +340,27 @@ pub(super) struct SawControls {
     pub(super) filter_envelope: EnvelopeControls,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct SynthControls {
+    pub(super) envelope: EnvelopeControls,
+    pub(super) source: FilterEnvelopeSource,
+    pub(super) depth: u8,
+    pub(super) shape: u8,
+}
+
+impl SynthControls {
+    const INITIAL: Self = Self {
+        envelope: EnvelopeControls::new(wavegraph_monosynth::Adsr::GATE),
+        source: FilterEnvelopeSource::Amp,
+        depth: 0,
+        shape: 0,
+    };
+}
+
 // Only the assigned instrument uses this storage. Every channel snapshot carries a copy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Bank {
+    Synth(SynthControls),
     Hoover(HooverPatch, HooverPage),
     None,
     Kit(DrumHits),
@@ -396,7 +421,14 @@ impl Track {
             arp: arp::Controls::INITIAL,
             arp_revision: 0,
             assignment,
-            voice: Voice::INITIAL,
+            voice: match assignment.part {
+                Part::Polysynth => Voice {
+                    waveform: 2,     // Sawtooth
+                    cutoff_step: 34, // 496 Hz
+                    ..Voice::INITIAL
+                },
+                _ => Voice::INITIAL,
+            },
             bass: Controls::INITIAL,
             bass_preset: PresetSelection::FIRST,
             inserts: Insert::factory(assignment.part),
@@ -410,6 +442,17 @@ impl Track {
                 _ => EnvelopeControls::INITIAL,
             },
             bank: match assignment.part {
+                Part::Mono => Bank::Synth(SynthControls::INITIAL),
+                Part::Polysynth => Bank::Synth(SynthControls {
+                    envelope: EnvelopeControls::new(wavegraph_monosynth::Adsr {
+                        attack_us: 2_000,
+                        decay_us: 220_000,
+                        sustain_percent: 20,
+                        release_us: 160_000,
+                    }),
+                    depth: 65,
+                    ..SynthControls::INITIAL
+                }),
                 Part::Hoover => Bank::Hoover(HooverPatch::DOMINATOR, HooverPage::Times),
                 Part::Tr808 | Part::Tr909 => Bank::Kit(DrumHits {
                     panel: HitLog::EMPTY,
@@ -439,6 +482,7 @@ impl Track {
                     | Part::Fm
                     | Part::Hoover
                     | Part::Sampler
+                    | Part::Polysynth
             ),
             drums808: wavegraph_808::Controls::INITIAL,
             decay909: [crate::sequencer::DECAY_909; 3],
@@ -476,6 +520,7 @@ impl Track {
 
     pub(super) const fn factory(channel: Channel, assignment: Assignment) -> Self {
         let harmony = matches!((channel, assignment.part), (Channel::Two, Part::Bass));
+        let track = Self::new(assignment);
         Self {
             bass_preset: if harmony {
                 PresetSelection::SECOND
@@ -488,11 +533,11 @@ impl Track {
                 Controls::ACID_HOUSE
             },
             voice: Voice {
-                waveform: harmony as u8,
-                ..Voice::INITIAL
+                waveform: if harmony { 1 } else { track.voice.waveform },
+                ..track.voice
             },
             organ: OrganControls::DEEP_HOUSE,
-            ..Self::new(assignment)
+            ..track
         }
     }
 
@@ -512,6 +557,13 @@ impl Track {
         }
     }
 
+    pub(super) const fn synth_controls(&self) -> SynthControls {
+        match self.bank {
+            Bank::Synth(filter) => filter,
+            _ => SynthControls::INITIAL,
+        }
+    }
+
     fn pump_panel(&self) -> bool {
         self.assignment.part == Part::Bass && PRESETS[usize::from(self.bass_preset.index)].spatial
     }
@@ -522,6 +574,7 @@ impl Track {
         }
         match self.assignment.part {
             Part::Mono
+            | Part::Polysynth
             | Part::Organ
             | Part::Supersaw
             | Part::Wavetable
@@ -590,6 +643,16 @@ impl Track {
                 }
                 None => (),
             }
+        } else if let Bank::Synth(filter) = &mut self.bank
+            && view == View::Envelope
+        {
+            if self.envelope_target == EnvelopeTarget::Modulation && detents != 0 {
+                filter.source = if detents > 0 {
+                    FilterEnvelopeSource::Amp
+                } else {
+                    FilterEnvelopeSource::Filter
+                };
+            }
         } else if self.assignment.part == Part::Hoover {
             if view == View::Scope && detents != 0 {
                 let program = i16::from(self.voice.waveform)
@@ -616,7 +679,13 @@ impl Track {
 
     pub(super) fn turn_knobs(&mut self, detents: [i8; 4]) {
         match self.assignment.part {
-            Part::Mono => self.voice.turn_cutoff(detents[0]),
+            Part::Mono | Part::Polysynth => {
+                self.voice.turn_cutoff(detents[0]);
+                if let Bank::Synth(filter) = &mut self.bank {
+                    filter.depth = filter.depth.saturating_add_signed(detents[1]).min(100);
+                    filter.shape = filter.shape.saturating_add_signed(detents[2]).min(100);
+                }
+            }
             Part::Supersaw => {
                 let [cutoff, resonance, detune, mix] = detents;
                 self.voice.turn_cutoff(cutoff);
@@ -794,7 +863,20 @@ impl Track {
                 self.turn_knobs(knobs);
                 return;
             }
-            (View::Envelope, Part::Mono) => self.voice_envelope.turn(knobs),
+            (View::Envelope, Part::Mono | Part::Polysynth) => {
+                self.envelope_target = self
+                    .envelope_target
+                    .turn(i16::from(select).saturating_add(i16::from(sel)), false);
+                if self.envelope_target == EnvelopeTarget::Modulation
+                    && let Bank::Synth(filter) = &mut self.bank
+                    && filter.source == FilterEnvelopeSource::Filter
+                {
+                    filter.envelope.turn(knobs);
+                } else {
+                    self.voice_envelope.turn(knobs);
+                }
+                return;
+            }
             (View::Envelope, Part::Organ) => self.organ.envelope.turn_organ(knobs),
             _ => {
                 self.turn_select(select);
@@ -850,6 +932,11 @@ impl Track {
     fn events(self, old: Option<Self>) -> Result<EventBatch, Error> {
         let mut events = match self.assignment.part {
             Part::Mono => self.monophonic_events(old),
+            Part::Polysynth => {
+                let mut events = self.mono_controls(old.as_ref());
+                self.poly_key_events(old.as_ref(), &mut events);
+                events
+            }
             Part::Sampler => self.sampler_events(old),
             Part::Supersaw => {
                 let mut events = self.saw_controls(old);
@@ -919,7 +1006,7 @@ impl Track {
         Ok(events)
     }
 
-    fn mono_controls(self, previous: Option<Self>) -> EventBatch {
+    fn mono_controls(&self, previous: Option<&Self>) -> EventBatch {
         let mono = self.voice;
         let old = previous.map(|track| track.voice);
         let mut events = EventBatch::new();
@@ -934,6 +1021,26 @@ impl Track {
                 &mut events,
                 MonoMessage::VcaEnvelope(self.voice_envelope.adsr()),
             );
+        }
+        let filter = self.synth_controls();
+        let old_filter = previous.map_or(SynthControls::INITIAL, Self::synth_controls);
+        if old_filter.envelope != filter.envelope {
+            push_control(
+                &mut events,
+                MonoMessage::FilterEnvelope(filter.envelope.adsr()),
+            );
+        }
+        if old_filter.source != filter.source {
+            push_control(
+                &mut events,
+                MonoMessage::FilterEnvelopeSource(filter.source),
+            );
+        }
+        if old_filter.depth != filter.depth {
+            push_control(&mut events, MonoMessage::FilterEnvelopeDepth(filter.depth));
+        }
+        if old_filter.shape != filter.shape {
+            push_control(&mut events, MonoMessage::OscillatorShape(filter.shape));
         }
         events
     }
@@ -1012,7 +1119,7 @@ impl Track {
 
     fn monophonic_events(self, previous: Option<Self>) -> EventBatch {
         let part = Part::Mono;
-        let mut events = self.mono_controls(previous);
+        let mut events = self.mono_controls(previous.as_ref());
         let before = previous.and_then(|p| p.voice.sounding());
         let next = self.voice.sounding();
         let fresh = previous.is_some_and(|p| p.voice.gate.phrase != self.voice.gate.phrase);
@@ -1246,7 +1353,7 @@ pub(super) fn push_control<const N: usize>(
     assert!(batch.push(at(message)).is_ok(), "control batch capacity");
 }
 
-// Up to eight polyphonic gate edges, six Super Saw controls and one voice mode.
+// Up to eight polyphonic gate edges, seven synth controls and one assignment.
 const MAX_EVENTS: usize = 16;
 pub(super) type EventBatch = Vec<Event<Message>, MAX_EVENTS>;
 // The 909 accepts nine MIDI pitches across six voices. Clip strikes on alternate
@@ -1263,6 +1370,7 @@ pub(super) type RoutedEvents = Vec<Event<Message>, MAX_ROUTED_EVENTS>;
 enum Player<'a> {
     Empty,
     Mono(Monosynth<'a>),
+    Polysynth(Polysynth<'a, POLYPHONY>),
     Supersaw(Supersaw<'a>),
     Fm(Fm<'a>),
     Hoover(Hoover<'a>),
@@ -1304,12 +1412,21 @@ impl<'a> Node<'a> {
         }
     }
 
-    // Instrument construction needs a large temporary Player. Release that
-    // stack frame before rendering instead of keeping it below every voice.
     #[cold]
     #[inline(never)]
     fn assign(&mut self, part: Part) {
         self.parallel_bass = false;
+        // These voice banks each need a different construction workspace.
+        // Dispatch before reserving the scratch frame for the other engines.
+        match part {
+            Part::Polysynth => self.assign_polysynth(),
+            Part::Supersaw => self.assign_supersaw(),
+            _ => self.assign_other(part),
+        }
+    }
+
+    #[inline(never)]
+    fn assign_other(&mut self, part: Part) {
         self.player = match part {
             Part::Mono => Player::Mono(Monosynth::new(self.tuning).with_idle_suspension()),
             Part::Organ => Player::Organ(self.organ.clone()),
@@ -1319,7 +1436,6 @@ impl<'a> Node<'a> {
             ),
             Part::Fm => Player::Fm(Fm::new(self.tuning)),
             Part::Hoover => Player::Hoover(Hoover::new(self.tuning)),
-            Part::Supersaw => Player::Supersaw(self.kernels.supersaw(self.tuning)),
             Part::Sampler => Player::Sampler(
                 PitchedSampler::at_sample_rate(&crate::assets::RAVE_BANK, self.sample_rate)
                     .expect("factory sample bank and audio clock"),
@@ -1332,7 +1448,18 @@ impl<'a> Node<'a> {
                     .with_idle_suspension(),
             ),
             part @ (Part::Tr909 | Part::Tr808) => Player::Drums(self.drums.assign(part)),
+            Part::Polysynth | Part::Supersaw => unreachable!("voice bank has its own constructor"),
         };
+    }
+
+    #[inline(never)]
+    fn assign_polysynth(&mut self) {
+        self.player = Player::Polysynth(Polysynth::new_with_idle_suspension(self.tuning));
+    }
+
+    #[inline(never)]
+    fn assign_supersaw(&mut self) {
+        self.player = Player::Supersaw(self.kernels.supersaw(self.tuning));
     }
 }
 
@@ -1351,6 +1478,15 @@ impl Process<Message, I24> for Node<'_> {
         {
             self.assign(assignment.part);
         }
+        self.render(cx);
+    }
+}
+
+impl Node<'_> {
+    // Event translation needs its own scratch frame. Keep it off the DSP stack
+    // until any instrument constructor above has returned.
+    #[inline(never)]
+    fn render(&mut self, cx: &mut ProcessContext<'_, '_, Message, I24>) {
         if let Player::Drums(node) = &mut self.player {
             return node.process(cx);
         }
@@ -1407,10 +1543,8 @@ impl Process<Message, I24> for Node<'_> {
         };
         match &mut self.player {
             Player::Empty => cx.outputs[0].fill(I24::default()),
-            Player::Mono(node) => dispatch(node, cx, |m| match m {
-                Message::Mono(m) => Some(m),
-                _ => None,
-            }),
+            Player::Mono(node) => dispatch(node, cx, synth_message),
+            Player::Polysynth(node) => dispatch(node, cx, synth_message),
             Player::Fm(node) => dispatch(node, cx, |m| match m {
                 Message::Fm(m) => Some(m),
                 _ => None,
@@ -1655,6 +1789,13 @@ fn dispatch<M>(
         events: &events,
         emit: &mut |e| Err(e), // The instrument nodes have only a signal outlet.
     });
+}
+
+fn synth_message(message: Message) -> Option<MonoMessage> {
+    match message {
+        Message::Mono(message) => Some(message),
+        _ => None,
+    }
 }
 
 fn unpack_events<M>(
@@ -3252,6 +3393,85 @@ mod tests {
             parts[0].monophonic_events(Some(legato[0])).as_slice(),
             &[play(60)]
         );
+    }
+
+    #[test]
+    fn filter_page_routes_edits_to_the_selected_envelope() -> Result<(), Error> {
+        for part in [Part::Mono, Part::Polysynth] {
+            let mut track = Track::factory(Channel::One, Assignment::new(part));
+            let initial = track;
+            track.turn_knobs([0, 1, 2, 0]);
+            assert_eq!(
+                track.events(Some(initial))?.as_slice(),
+                &[
+                    at(MonoMessage::FilterEnvelopeDepth(
+                        initial.synth_controls().depth + 1
+                    )),
+                    at(MonoMessage::OscillatorShape(2)),
+                ]
+            );
+            track.edit_panel(View::Envelope, 1, [0; 4], false);
+            track.turn_algorithm(View::Envelope, None, -1);
+            track.edit_panel(View::Envelope, 0, [1, 0, -5, 0], false);
+            let independent = track;
+            assert_ne!(
+                independent.synth_controls().envelope,
+                initial.synth_controls().envelope
+            );
+            assert_eq!(independent.voice_envelope, initial.voice_envelope);
+            assert_eq!(
+                independent.synth_controls().source,
+                FilterEnvelopeSource::Filter
+            );
+            track.turn_algorithm(View::Envelope, None, 1);
+            track.edit_panel(View::Envelope, 0, [1, 0, -5, 0], false);
+            assert_eq!(
+                track.synth_controls().envelope,
+                independent.synth_controls().envelope
+            );
+            assert_eq!(
+                track.events(Some(independent))?.as_slice(),
+                &[
+                    at(MonoMessage::VcaEnvelope(track.voice_envelope.adsr())),
+                    at(MonoMessage::FilterEnvelopeSource(FilterEnvelopeSource::Amp)),
+                ]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn polysynth_sustains_a_second_midi_note_when_the_first_is_released() -> Result<(), Error> {
+        with_instrument(8_000, |rack| {
+            let mut tracks = Track::TEST_TRACKS;
+            let mut keys = Keys::<2>::new();
+            let mut buses = [[I24::default(); 128]; BUS_COUNT];
+            let channel = Channel::One;
+            tracks[0] = Track::factory(channel, Assignment::new(Part::Polysynth));
+            tracks[0].voice_envelope = EnvelopeControls::new(wavegraph_monosynth::Adsr::GATE);
+            for n in [60, 67] {
+                keys.midi(channel, MidiAction::On(note(n, 96)), &mut tracks[0]);
+            }
+            keys.snapshot(channel, &mut tracks[0]);
+            rack.render(tracks, &mut buses)?;
+            for n in [60, 67] {
+                assert!(rack.events[0].contains(&at(MonoMessage::NoteOn {
+                    note: n,
+                    velocity: 96
+                })));
+            }
+            for n in [60, 67] {
+                keys.midi(channel, MidiAction::Off(n), &mut tracks[0]);
+                keys.snapshot(channel, &mut tracks[0]);
+                rack.render(tracks, &mut buses)?;
+                assert_eq!(rack.events[0].as_slice(), &[at(MonoMessage::NoteOff(n))]);
+                assert_eq!(
+                    buses[channel.source_bus()].iter().any(|s| s.inner() != 0),
+                    n == 60
+                );
+            }
+            Ok(())
+        })
     }
 
     #[test]

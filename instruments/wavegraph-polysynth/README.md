@@ -15,6 +15,11 @@ voices in release and voices waiting for their first note. The mono outlet
 sums the voices at their original level and clips the final mix to the
 signed 24-bit PCM range. Rendering uses no heap allocation.
 
+Set `FilterEnvelopeDepth` to open each filter with its own voice's amp ADSR.
+For a separate cutoff contour, set `FilterEnvelope` and choose
+`FilterEnvelopeSource::Filter`. All voices share the source, depth and ADSR
+settings. Each voice tracks its own key's attack and release.
+
 ```rust
 use wavegraph_core::{Event, Process, ProcessContext};
 use wavegraph_polysynth::{Message, Polysynth, Tuning, Waveform};
