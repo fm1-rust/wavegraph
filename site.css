@@ -66,7 +66,10 @@ p { max-width: 64ch; margin: 16px 0 0; color: #b6c6bb; line-height: 1.65; }
 .actions a { gap: 24px; justify-content: space-between; border: 1px solid var(--line); padding: 12px 16px; font: .82rem var(--mono); }
 .actions .primary { background: var(--phosphor); color: #0b1c10; border-color: var(--phosphor); }
 .actions .primary:hover { background: #a2ffb8; }
-.patch { border-top: 1px solid var(--line); margin-bottom: 48px; }
+.demo, .patch { border-top: 1px solid var(--line); margin-bottom: 48px; }
+.demo header { display: flex; align-items: center; justify-content: space-between; }
+.demo a { font: .83rem var(--mono); }
+.demo iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; }
 h2 { margin: 18px 0; color: #b6c6bb; font: .75rem var(--mono); text-transform: uppercase; letter-spacing: .12em; }
 .channels { display: grid; grid-template-columns: repeat(4,1fr); list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); }
 .channels li { padding: 18px; display: grid; gap: 4px; }
