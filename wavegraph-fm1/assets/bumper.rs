@@ -3,6 +3,7 @@
 mod boot_timing;
 mod fonts;
 mod patterns;
+mod rack;
 
 use boot_timing::{ACCENT_A, FIRST_KNOCK, HIGH_D, SLIDE_C};
 
@@ -131,6 +132,7 @@ fn main() {
         pcm.pop();
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    rack::compile_routes(&out);
     patterns::compile_banks(&out);
     #[cfg(feature = "packed-cymbals")]
     pack_cymbals(&out);

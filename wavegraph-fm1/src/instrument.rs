@@ -27,7 +27,7 @@ use wavegraph_303::{Message as BassMessage, Tb303};
 use wavegraph_909::Voice as Drum;
 use wavegraph_dsp::{
     Event, Port, Process, ProcessContext,
-    bytecode::{Error, Patch, Program, VERSION},
+    bytecode::{Error, Patch, Program},
     midi::MidiMessage,
 };
 use wavegraph_fm::{Fm, Message as FmMessage};
@@ -1862,13 +1862,8 @@ fn master_channels<const N: usize>(
     buses: &[[I24; N]; BUS_COUNT],
     half_gain: bool,
 ) -> [&[I24; N]; 2] {
-    // The graph's final four outlets are the full and trimmed stereo pairs.
-    let [.., left, right, half_left, half_right] = buses;
-    if half_gain {
-        [half_left, half_right]
-    } else {
-        [left, right]
-    }
+    let [left, right] = routing(half_gain).outputs;
+    [&buses[usize::from(left)], &buses[usize::from(right)]]
 }
 
 fn master_frames<'a>(left: &'a [I24], right: &'a [I24]) -> impl ExactSizeIterator<Item = [i32; 2]> {
@@ -1977,31 +1972,30 @@ type Plan = Program<'static, 11, 8>;
 pub(super) type AudioProcess<'a> = dyn Process<Message, I24> + Send + 'a;
 pub(super) struct Programs([Plan; 2]);
 
-/// The same bytes drive audio execution and remote graph enumeration.
-pub(super) fn routing(half_gain: bool) -> &'static [u8] {
-    // Each channel provides a mono strip and one instrument-specific auxiliary outlet.
-    const ROUTE: &[u8] = &[
-        VERSION, 1, 0, 0, 2, // CALL channel 1 -> 0, 1
-        1, 1, 0, 2, // CALL channel 2 -> 2, 3
-        1, 2, 0, 2, // CALL channel 3 -> 4, 5
-        1, 3, 0, 2, // CALL channel 4 -> 6, 7
-        1, 7, 8, 6, 0, 1, 2, 3, 4, 5, 6, 7, // CALL inserts -> strips 8..11, side 12, scope 13
-        1, 4, 4, 3, 8, 9, 10, 11, // CALL mixer -> dry 14, reverb send 15, delay send 16
-        1, 5, 1, 1, 15, // CALL reverb -> 17
-        1, 6, 1, 1, 16, // CALL delay -> 18
-        1, 8, 8, 2, 14, 17, 18, 1, 3, 5, 7,
-        12, // CALL stereo master: dry, returns, four overdrive taps and Hoover side -> 19,20
-        2, 19, 64, 2, 20, 64, // GAIN optional output trim on both channels -> 21,22
-    ];
-    const FULL_LEN: usize = ROUTE.len() - 6;
-    if half_gain { ROUTE } else { &ROUTE[..FULL_LEN] }
+pub(super) struct RackRoute {
+    pub(super) code: &'static [u8],
+    pub(super) outputs: [u8; 2],
+}
+
+/// Audio playback, USB capture and remote discovery use the same compiled route.
+pub(super) fn routing(half_gain: bool) -> &'static RackRoute {
+    const OUTPUTS: [[u8; 2]; 2] = include!(concat!(env!("OUT_DIR"), "/rack-outputs.rs"));
+    const FULL: RackRoute = RackRoute {
+        code: include_bytes!(concat!(env!("OUT_DIR"), "/rack-full.wgb")),
+        outputs: OUTPUTS[0],
+    };
+    const HALF: RackRoute = RackRoute {
+        code: include_bytes!(concat!(env!("OUT_DIR"), "/rack-half.wgb")),
+        outputs: OUTPUTS[1],
+    };
+    if half_gain { &HALF } else { &FULL }
 }
 
 impl Programs {
     pub(super) fn decode() -> Result<Self, Error> {
         Ok(Self([
-            Plan::decode(routing(false))?,
-            Plan::decode(routing(true))?,
+            Plan::decode(routing(false).code)?,
+            Plan::decode(routing(true).code)?,
         ]))
     }
 

@@ -6,6 +6,8 @@ on:
       - 'wavegraph-fm1/**'
       - 'wavegraph-fm1-core/**'
       - 'wavegraph-audio/**'
+      - 'wavegraph-compiler/Cargo.toml'
+      - 'wavegraph-compiler/src/**'
       - 'wavegraph-dsp/**'
       - 'instruments/wavegraph-*/**'
       - 'wavegraph-adsr/**'

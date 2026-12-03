@@ -1603,6 +1603,7 @@ dependencies = [
  "wavegraph-909",
  "wavegraph-adsr",
  "wavegraph-arp",
+ "wavegraph-compiler",
  "wavegraph-dsp",
  "wavegraph-fm",
  "wavegraph-fm1-core",

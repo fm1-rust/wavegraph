@@ -1,0 +1,36 @@
+# The four channel players are assignable. Declarations follow native binding order.
+node ch1 channel
+node ch2 channel
+node ch3 channel
+node ch4 channel
+node mixer mixer
+node reverb reverb
+node delay delay
+node inserts inserts
+node master master
+
+# Channel inserts and beat effects share one processor.
+connect ch1.out inserts.ch1
+connect ch1.aux inserts.aux1
+connect ch2.out inserts.ch2
+connect ch2.aux inserts.aux2
+connect ch3.out inserts.ch3
+connect ch3.aux inserts.aux3
+connect ch4.out inserts.ch4
+connect ch4.aux inserts.aux4
+
+connect inserts.strip1 mixer.ch1
+connect inserts.strip2 mixer.ch2
+connect inserts.strip3 mixer.ch3
+connect inserts.strip4 mixer.ch4
+connect mixer.reverbSend reverb.in
+connect mixer.delaySend delay.in
+
+connect mixer.dry master.dry
+connect reverb.out master.reverb
+connect delay.out master.delay
+connect ch1.aux master.acid1
+connect ch2.aux master.acid2
+connect ch3.aux master.acid3
+connect ch4.aux master.acid4
+connect inserts.side master.side
