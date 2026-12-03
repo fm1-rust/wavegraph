@@ -24,8 +24,10 @@ settings. Each voice tracks its own key's attack and release.
 use wavegraph_core::{Event, Process, ProcessContext};
 use wavegraph_polysynth::{Message, Polysynth, Tuning, Waveform};
 
+type Poly4<'a> = Polysynth<'a, 4>;
+
 let tuning = Tuning::new(48_000, 1).expect("sample clock");
-let mut synth = Polysynth::<4>::new(&tuning);
+let mut synth = Poly4::new(&tuning);
 let strike = |note| Event {
     frame: 16, port: 0, message: Message::NoteOn { note, velocity: 96 },
 };

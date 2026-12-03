@@ -24,7 +24,7 @@ struct Slot {
 /// A bank of independent monosynth voices with one message inlet and one mono outlet.
 /// The voice count is fixed at compile time. A zero-voice bank renders silence.
 #[derive(Clone, Debug)]
-pub struct Polysynth<'a, const VOICES: usize = 4> {
+pub struct Polysynth<'a, const VOICES: usize> {
     tuning: &'a Tuning,
     voices: [Monosynth<'a>; VOICES],
     // Oldest assignment or release first. Reorder only the indices and keys.

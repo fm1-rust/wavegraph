@@ -40,11 +40,12 @@ use wavegraph_monosynth::{
     FilterEnvelopeSource, Message as MonoMessage, Monosynth, Tuning, Waveform,
 };
 use wavegraph_organ::{Message as OrganMessage, Organ, POLYPHONY, Voicing};
-use wavegraph_polysynth::Polysynth;
 use wavegraph_sample::I24;
 use wavegraph_sampler::{PitchedMessage as SampleMessage, PitchedSampler};
 use wavegraph_supersaw::{Message as SawMessage, Supersaw};
 use wavegraph_wavetable::{Message as WaveMessage, Scan, Wavetable};
+
+type Polysynth<'a> = wavegraph_polysynth::Polysynth<'a, POLYPHONY>;
 
 const _: () = assert!(wavegraph_wavetable::POLYPHONY == POLYPHONY);
 const _: () = assert!(wavegraph_fm::POLYPHONY == POLYPHONY);
@@ -1370,7 +1371,7 @@ pub(super) type RoutedEvents = Vec<Event<Message>, MAX_ROUTED_EVENTS>;
 enum Player<'a> {
     Empty,
     Mono(Monosynth<'a>),
-    Polysynth(Polysynth<'a, POLYPHONY>),
+    Polysynth(Polysynth<'a>),
     Supersaw(Supersaw<'a>),
     Fm(Fm<'a>),
     Hoover(Hoover<'a>),
