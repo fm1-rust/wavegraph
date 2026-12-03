@@ -1,0 +1,7 @@
+# Monitor the stereo input's mono sum on the left and its dry right channel on the right.
+node input stereo
+gain halfLeft input.left 64
+gain halfRight input.right 64
+mix mono halfLeft.out halfRight.out
+output left mono.out
+output right input.right

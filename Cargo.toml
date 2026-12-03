@@ -6,6 +6,7 @@ members = [
     "wavegraph-arp",
     "wavegraph-lfo",
     "wavegraph-audio",
+    "wavegraph-compiler",
     "wavegraph-core",
     "wavegraph-dsp",
     "wavegraph-fx",
