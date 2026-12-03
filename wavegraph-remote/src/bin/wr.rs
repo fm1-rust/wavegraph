@@ -11,6 +11,7 @@ mod tests;
 use clap::{CommandFactory, Parser};
 use commands::{Args, Command};
 use core::time::Duration;
+use miniline::{Config, DefaultEditor, error::ReadlineError};
 use std::{
     io::{self, BufRead, IsTerminal as _, Write},
     process::ExitCode,
@@ -67,9 +68,7 @@ fn run_session(args: Args, transport: impl Transport, output: &mut impl Write) -
     };
     match args.command {
         None | Some(Command::Repl) => {
-            let stdin = io::stdin();
-            let interactive = stdin.is_terminal() && io::stdout().is_terminal();
-            let result = session.repl(&mut stdin.lock(), output, interactive);
+            let result = session.repl(output);
             let cleanup = session.release_notes();
             match (result, cleanup) {
                 (Ok(()), result) => result,
@@ -93,39 +92,53 @@ struct Session<T: Transport> {
 }
 
 impl<T: Transport> Session<T> {
-    fn repl(
-        &mut self,
-        input: &mut impl BufRead,
-        output: &mut impl Write,
-        interactive: bool,
-    ) -> io::Result<()> {
-        if interactive {
-            writeln!(
-                output,
-                "WaveGraph remote. Type help for commands, quit to leave."
-            )?;
+    fn repl(&mut self, output: &mut impl Write) -> io::Result<()> {
+        let stdin = io::stdin();
+        if !stdin.is_terminal() || !io::stdout().is_terminal() {
+            return self.repl_stream(stdin.lock(), output);
         }
-        let mut line = String::new();
+
+        let config = Config::builder().auto_add_history(true).build();
+        let mut editor = DefaultEditor::with_config(config).map_err(io::Error::other)?;
+        writeln!(
+            output,
+            "WaveGraph remote. Type help for commands, quit to leave."
+        )?;
         loop {
-            if interactive {
-                write!(output, "wr[ch{}]> ", self.channel.number())?;
-                output.flush()?;
-            }
-            line.clear();
-            if input.read_line(&mut line)? == 0 {
+            let prompt = format!("wr[ch{}]> ", self.channel.number());
+            let line = match editor.readline(&prompt) {
+                Ok(line) => line,
+                Err(ReadlineError::Eof | ReadlineError::Interrupted) => return Ok(()),
+                Err(error) => return Err(io::Error::other(error)),
+            };
+            if self.execute_line(&line, output)? {
                 return Ok(());
             }
-            match commands::parse_line(&line) {
-                Ok(None) => (),
-                Ok(Some(Ok(command))) => match self.execute(command, output) {
-                    Ok(true) => return Ok(()),
-                    Ok(false) => (),
-                    Err(error) => writeln!(output, "wr: {error}")?,
-                },
-                Ok(Some(Err(error))) => write!(output, "{error}")?,
-                Err(error) => writeln!(output, "wr: {error}")?,
-            }
         }
+    }
+
+    fn repl_stream(&mut self, mut input: impl BufRead, output: &mut impl Write) -> io::Result<()> {
+        let mut line = String::new();
+        while input.read_line(&mut line)? != 0 {
+            if self.execute_line(&line, output)? {
+                break;
+            }
+            line.clear();
+        }
+        Ok(())
+    }
+
+    fn execute_line(&mut self, line: &str, output: &mut impl Write) -> io::Result<bool> {
+        match commands::parse_line(line) {
+            Ok(None) => (),
+            Ok(Some(Ok(command))) => match self.execute(command, output) {
+                Ok(quit) => return Ok(quit),
+                Err(error) => writeln!(output, "wr: {error}")?,
+            },
+            Ok(Some(Err(error))) => write!(output, "{error}")?,
+            Err(error) => writeln!(output, "wr: {error}")?,
+        }
+        Ok(false)
     }
 
     // A true result means that the user requested a graceful exit.

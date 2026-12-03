@@ -59,8 +59,9 @@ The socket carries one complete MIDI message per frame. A one-byte length
 prefix counts the following 1 through 112 bytes. Notes, controllers, transport
 commands and graph discovery use the same MIDI bytes as the USB endpoint.
 
-With no command, `wr` opens a line-oriented REPL. For example, after `nodes`
-shows an instance named `tb303`:
+With no command, `wr` opens a REPL. Use Up and Down to recall commands from
+the current terminal session, and Left and Right to edit before pressing Enter.
+This example selects the `tb303` instance listed by `nodes`.
 
 ```text
 wr[ch1]> nodes
@@ -99,9 +100,10 @@ Notes and controllers use MIDI numbers 0–127; note-on velocity is 1–127.
 MIDI Continue is not implemented. Ordinary MIDI sends report submission to the
 transport, without a receipt confirming that the DSP applied the event.
 
-On `quit` or EOF, the REPL releases the notes it started, on their original
-channels even if the selection changed. Abrupt process termination does not run
-this cleanup. One-shot `wr on` intentionally leaves the note held for a later
+On `quit`, EOF (Ctrl-D on an empty line), or Ctrl-C at the prompt, the REPL
+releases the notes it started on their original channels even if the selection
+changed. Abrupt process termination does not run this cleanup.
+One-shot `wr on` intentionally leaves the note held for a later
 `wr off` or `wr panic`. Input can also be piped into the REPL; prompts appear only
 on an interactive terminal. Parse or command errors are printed and the REPL
 continues; one-shot failures return a nonzero exit status.

@@ -14,12 +14,13 @@ default = ["usb"]
 std = ["dep:wavegraph-core"]
 usb = ["std", "dep:fm1-usb"]
 cli = ["usb", "socket-cli"]
-socket-cli = ["std", "dep:clap"]
+socket-cli = ["std", "dep:clap", "dep:miniline"]
 
 [dependencies]
 wavegraph-core = { workspace = true, optional = true }
 fm1-usb = { version = "0.2", optional = true }
 clap = { version = "4.5", features = ["derive"], optional = true }
+miniline = { version = "0.1", default-features = false, optional = true }
 
 [[bin]]
 name = "wr"
