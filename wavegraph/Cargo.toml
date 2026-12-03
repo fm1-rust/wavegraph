@@ -22,12 +22,14 @@ wavegraph-lfo.workspace = true
 wavegraph-remote = { workspace = true, features = ["std"] }
 wavegraph-sample.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-tokio = { version = "1.48", features = ["rt", "net", "io-util", "macros", "signal", "sync", "time"] }
+[target.'cfg(any(unix, windows))'.dependencies]
+tokio = { version = "1.48", features = ["rt", "macros", "signal", "sync", "time"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-sdl3 = { version = "0.22.1", features = ["use-pkg-config"] }
-wavegraph-audio = { workspace = true, features = ["coreaudio"] }
+[target.'cfg(unix)'.dependencies]
+tokio = { version = "1.48", features = ["net", "io-util"] }
+
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64"), windows))'.dependencies]
+wavegraph-audio = { workspace = true, features = ["cpal"] }
 
 [lints]
 workspace = true

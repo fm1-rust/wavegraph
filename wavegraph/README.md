@@ -1,27 +1,27 @@
 # wavegraph
 
-Play a WaveGraph text patch on macOS. The included [3389 patch](patches/3389.wg)
-has two TB-303s, a TR-808 and a TR-909. Its four channels each have two insert
-slots and beat effects. The isolated 909 kick feeds the sidechain inputs.
+Play a WaveGraph text patch on macOS, 64-bit Linux or Windows. The included
+[3389 patch](patches/3389.wg) has two TB-303s, a TR-808 and a TR-909. Its four
+channels each have two insert slots and beat effects. The isolated 909 kick feeds the sidechain inputs.
 The mixer routes the dry mix, reverb and delay to a stereo master.
 
-## Play on a Mac
+## Play a patch
 
-From the workspace root, install SDL3 and its build dependency, then start
-the host. The first step of the patch sounds as soon as playback starts.
+On Debian or Ubuntu, install `libasound2-dev` and `pkg-config` before building.
+On macOS 14.2 or later and on Windows, the Rust toolchain and platform SDK
+provide the build dependencies. Run the host from the workspace root.
 
 ```sh
-brew install sdl3 pkgconf
 cargo run --release --locked -p wavegraph -- wavegraph/patches/3389.wg
 ```
 
 Omit the filename to play the bundled copy of 3389. Use `--tempo 128`
 to change the tempo from the default 122 BPM, or `--list-outputs` to
-list CoreAudio devices and see the current default. Ctrl-C exits.
+list output devices and see the current default. Ctrl-C exits.
 
 ## Control the patch with wr
 
-Give the host a socket path to enable remote control. In one terminal run
+On Unix, give the host a socket path to enable remote control. In one terminal run
 
 ```sh
 cargo run --release --locked -p wavegraph -- --socket ./wavegraph.sock wavegraph/patches/3389.wg
@@ -75,25 +75,26 @@ names each instrument and strip separately. For remote discovery, use
 alphanumeric node aliases of up to 32 characters.
 
 Pass `--check FILE.wg` to compile and bind the patch without opening an audio
-device. On Unix, `--headless` runs the DSP and remote controls at playback
-speed with a clocked null output. Restart the host to pick up edits to a file.
+device. `--headless` runs the DSP at playback speed with a clocked null output.
+Restart the host to pick up edits to a file.
 
-## DSP and CoreAudio
+## DSP and device playback
 
 The DSP thread owns the bound program, instruments, effects and signal buses.
 It renders 128 stereo Q23 frames at 44.1 kHz, the source rate of the 909
 cymbals. The sequencer places note events at sample offsets within each block.
 Live MIDI commands enter at the next render boundary.
 
-A Tokio current-thread runtime owns the Unix listener, SDL event pump and
-audio device on the process's main thread. A bounded channel holds two
-rendered blocks. When CoreAudio's queue fills, the host retains the pending
-block and the DSP thread waits once the channel fills. The same backpressure
-pauses the sample clock if the output goes offline.
+A Tokio current-thread runtime services the audio port and optional Unix
+listener. A bounded channel holds two rendered blocks. When the output queue
+fills, the host retains the pending block and the DSP thread waits once the
+channel fills. The same backpressure pauses the sample clock if the output
+goes offline.
 
-[`wavegraph-audio`](../wavegraph-audio/) handles the SDL3 stream, follows the
-Mac's default output, and lets SDL convert to the device format and sample
-rate. The host publishes the graph to `wr` after the output accepts its first
+[`wavegraph-audio`](../wavegraph-audio/) follows the default output and converts
+the graph's PCM to the device format and sample rate. CPAL drives the device
+callback through CoreAudio on macOS, ALSA on Linux and WASAPI on Windows.
+The host publishes the graph to `wr` after the output accepts its first
 block. Each native object reports its actual ports, and the graph includes
 the compiled program and both output bus bindings.
 

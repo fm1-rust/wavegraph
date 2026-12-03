@@ -9,14 +9,17 @@ repository = "https://github.com/fm1-rust/wavegraph"
 categories = ["embedded", "multimedia::audio", "no-std"]
 
 [features]
-coreaudio = ["dep:sdl3"]
+cpal = ["dep:cpal", "dep:rtrb", "dep:rubato"]
+coreaudio = ["cpal"]
 fm1 = ["dep:fm1-audio"]
 
 [dependencies]
 fm1-audio = { workspace = true, optional = true }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-sdl3 = { version = "0.22.1", features = ["use-pkg-config"], optional = true }
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64"), windows))'.dependencies]
+cpal = { version = "0.18.2", optional = true }
+rtrb = { version = "0.3.6", optional = true }
+rubato = { version = "5.1", default-features = false, optional = true }
 
 [dev-dependencies]
 wavegraph-dsp.workspace = true
@@ -25,7 +28,7 @@ wavegraph-sample.workspace = true
 
 [[example]]
 name = "play"
-required-features = ["coreaudio"]
+required-features = ["cpal"]
 
 [lints]
 workspace = true

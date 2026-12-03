@@ -1,18 +1,26 @@
 //! Play a short repeating WaveGraph monosynth phrase. Ctrl-C exits.
 #![forbid(unsafe_code)]
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(
+    target_os = "macos",
+    all(target_os = "linux", target_pointer_width = "64"),
+    windows
+)))]
 fn main() {
-    eprintln!("The CoreAudio example runs on macOS");
+    eprintln!("The audio playback example runs on macOS, 64-bit Linux and Windows");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", target_pointer_width = "64"),
+    windows
+))]
 fn main() -> std::io::Result<()> {
     use core::{num::NonZeroU32, time::Duration};
     use std::{env, io, thread, time::Instant};
     use wavegraph_audio::{
         DeviceHost, Direction, FRAMES, Playback, Submission,
-        coreaudio::{Channels, Host, Output, Route},
+        cpal::{Channels, Host, Output, Route, Status},
     };
     use wavegraph_dsp::{Event, bytecode::Program, dsp::Software};
     use wavegraph_monosynth::{Message, Monosynth, Tuning};
@@ -69,8 +77,6 @@ fn main() -> std::io::Result<()> {
             ));
         }
     };
-    let sdl = sdl3::init().map_err(io::Error::other)?;
-    let mut events = sdl.event_pump().map_err(io::Error::other)?;
     let mut voice = Monosynth::new(&TUNING);
     let program = Program::<2>::decode(&[1, 1, 0, 0, 1, 2, 0, 96])
         .map_err(|e| io::Error::other(format!("{e:?}")))?;
@@ -85,12 +91,8 @@ fn main() -> std::io::Result<()> {
     let mut last_scan = None;
     let mut previous = None;
     loop {
-        if last_scan.is_none_or(|at: Instant| at.elapsed() >= Duration::from_millis(250)) {
-            for event in events.poll_iter() {
-                if matches!(event, sdl3::event::Event::Quit { .. }) {
-                    return Ok(());
-                }
-            }
+        let scan = !cfg!(windows) || !matches!(previous, Some(Status::Opened | Status::Running));
+        if scan && last_scan.is_none_or(|at: Instant| at.elapsed() >= Duration::from_millis(250)) {
             match host.devices() {
                 Ok(next) => {
                     if next != devices {
@@ -143,7 +145,10 @@ fn main() -> std::io::Result<()> {
         });
         match result {
             Ok(Submission::Written) => continue,
-            Err(e) => eprintln!("Playback failed: {e}"),
+            Err(e) => {
+                previous = None;
+                eprintln!("Playback failed: {e}");
+            }
             _ => (),
         }
         thread::sleep(Duration::from_millis(1));

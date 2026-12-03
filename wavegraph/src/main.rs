@@ -3,11 +3,15 @@
 
 extern crate alloc;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", target_pointer_width = "64"),
+    windows
+))]
 mod audio;
 mod effects;
 mod engine;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod host;
 mod nodes;
 #[cfg(unix)]
@@ -36,7 +40,7 @@ struct Args {
     /// Compile the graph and bind all native processors, then exit.
     #[arg(long, conflicts_with_all = ["headless", "socket"])]
     check: bool,
-    /// List CoreAudio output devices, then exit.
+    /// List audio output devices, then exit.
     #[arg(long, conflicts_with_all = ["patch", "headless", "check", "socket"])]
     list_outputs: bool,
 }
@@ -53,12 +57,28 @@ fn main() -> ExitCode {
 
 fn run(args: Args) -> io::Result<()> {
     if args.list_outputs {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(
+            target_os = "macos",
+            all(target_os = "linux", target_pointer_width = "64"),
+            windows
+        ))]
         return audio::devices();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(
+            target_os = "macos",
+            all(target_os = "linux", target_pointer_width = "64"),
+            windows
+        )))]
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "CoreAudio requires macOS",
+            "device enumeration requires macOS, 64-bit Linux or Windows",
+        ));
+    }
+
+    #[cfg(not(unix))]
+    if args.socket.is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "--socket requires Unix",
         ));
     }
 
@@ -82,7 +102,7 @@ fn run(args: Args) -> io::Result<()> {
         .map_err(file_error);
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -94,9 +114,9 @@ fn run(args: Args) -> io::Result<()> {
                 args.socket.as_deref(),
             ))
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "live playback requires a Unix host",
+        "live playback requires macOS, 64-bit Linux or Windows",
     ))
 }

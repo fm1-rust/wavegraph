@@ -2,11 +2,27 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
-#[cfg(all(feature = "coreaudio", target_os = "macos"))]
+#[cfg(all(
+    feature = "cpal",
+    any(
+        target_os = "macos",
+        all(target_os = "linux", target_pointer_width = "64"),
+        windows
+    )
+))]
 extern crate std;
 
 #[cfg(all(feature = "coreaudio", target_os = "macos"))]
-pub mod coreaudio;
+pub use cpal as coreaudio;
+#[cfg(all(
+    feature = "cpal",
+    any(
+        target_os = "macos",
+        all(target_os = "linux", target_pointer_width = "64"),
+        windows
+    )
+))]
+pub mod cpal;
 #[cfg(feature = "fm1")]
 pub mod fm1;
 

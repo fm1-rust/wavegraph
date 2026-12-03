@@ -1,5 +1,5 @@
 //! A dedicated DSP thread produces blocks for the output owned by Tokio's main thread.
-use crate::{engine, rpc};
+use crate::engine;
 use core::time::Duration;
 use std::{io, path::Path, thread};
 use tokio::{
@@ -29,17 +29,25 @@ async fn output(
         }
         return Ok(());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(
+        target_os = "macos",
+        all(target_os = "linux", target_pointer_width = "64"),
+        windows
+    ))]
     return crate::audio::play(
         engine::RATE.try_into().expect("nonzero sample rate"),
         blocks,
         accepted,
     )
     .await;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(
+        target_os = "macos",
+        all(target_os = "linux", target_pointer_width = "64"),
+        windows
+    )))]
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "CoreAudio playback requires macOS; use --headless on this host",
+        "device playback requires macOS, 64-bit Linux or Windows; use --headless on this host",
     ))
 }
 
@@ -82,25 +90,39 @@ pub(crate) async fn run(
             .await
             .map_err(|_| io::Error::other("DSP worker failed to start"))?;
         let (accepted, first) = watch::channel(None);
-        let mut terminate = signal::unix::signal(signal::unix::SignalKind::terminate())?;
-        let server = match socket {
-            Some(path) => {
-                let server = rpc::Server::bind(path, graph, commands, first)?;
-                eprintln!("WaveGraph listening on {}", path.display());
-                Some(server)
+        #[cfg(unix)]
+        let shutdown = {
+            let mut terminate = signal::unix::signal(signal::unix::SignalKind::terminate())?;
+            let server = match socket {
+                Some(path) => {
+                    let server = crate::rpc::Server::bind(path, graph, commands, first)?;
+                    eprintln!("WaveGraph listening on {}", path.display());
+                    Some(server)
+                }
+                None => None,
+            };
+            async move {
+                tokio::select! {
+                    result = async {
+                        match server {
+                            Some(server) => server.run().await,
+                            None => core::future::pending().await,
+                        }
+                    } => result,
+                    result = signal::ctrl_c() => result,
+                    _ = terminate.recv() => Ok(()),
+                }
             }
-            None => None,
+        };
+        #[cfg(windows)]
+        let shutdown = {
+            // The Windows player has no local RPC listener.
+            let _ = (socket, graph, commands, first);
+            signal::ctrl_c()
         };
         tokio::select! {
             result = output(headless, blocks, accepted) => result,
-            result = async {
-                match server {
-                    Some(server) => server.run().await,
-                    None => core::future::pending().await,
-                }
-            } => result,
-            result = signal::ctrl_c() => result,
-            _ = terminate.recv() => Ok(()),
+            result = shutdown => result,
         }
     }
     .await;
