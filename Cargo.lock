@@ -1652,6 +1652,7 @@ version = "0.1.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-fx",
+ "wavegraph-polysynth",
  "wavegraph-sample 0.1.1",
 ]
 

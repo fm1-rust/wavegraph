@@ -50,6 +50,11 @@ When every key is held, the oldest strike gives up its voice. Note-off and
 zero-velocity note-on release only the matching held key. Its tail rings
 until the envelope finishes or the voice is reassigned.
 
+`VoiceBank<V, N>` also supports instruments with their own voices. On a
+strike, the instrument reports each slot as idle, held or released and
+starts its own envelope on the selected slot. Hoover uses its Alpha Juno
+envelope to report that state and mixes its four DCOs in strike order.
+
 ## License
 
 The Rust code is licensed under either of

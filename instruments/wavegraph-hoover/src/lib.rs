@@ -9,6 +9,7 @@ use voice::{Frame, Modulation, Tone, Voice};
 use wavegraph_core::{Event, Port, Process, ProcessContext, midi::Note, polyphony::Keyboard};
 pub use wavegraph_core::{Tuning, polyphony::VoiceMode};
 use wavegraph_fx::{Chorus, ChorusControls};
+use wavegraph_polysynth::VoiceBank;
 use wavegraph_sample::FromSample;
 
 /// Number of simultaneous oscillator and envelope pairs.
@@ -145,7 +146,7 @@ pub enum Message {
 pub struct Hoover<'a> {
     tuning: &'a Tuning,
     keyboard: Keyboard,
-    voices: [Voice; POLYPHONY],
+    voices: VoiceBank<Voice, POLYPHONY>,
     timing: Timing,
     modulation: Modulation,
     tone: Tone,
@@ -162,7 +163,7 @@ impl<'a> Hoover<'a> {
         Self {
             tuning,
             keyboard: Keyboard::EMPTY,
-            voices: [Voice::EMPTY; POLYPHONY],
+            voices: VoiceBank::new([Voice::EMPTY; POLYPHONY]),
             timing: Timing::new(patch.times, patch.levels, period),
             modulation: Modulation::RESET,
             tone: Tone::new(patch, period),
@@ -175,19 +176,16 @@ impl<'a> Hoover<'a> {
         self.tone = Tone::new(p, period);
         self.chorus.set_controls(p.chorus_controls());
     }
-    fn strike(&mut self, i: usize, note: Note, step: u32) {
-        self.voices[i] = Voice::strike(note, step, &self.timing, self.keyboard.mode);
-    }
     fn revoice(&mut self) {
-        for i in 0..POLYPHONY {
+        for (i, voice) in self.voices.slots_mut().iter_mut().enumerate() {
             if let Some(note) = self.keyboard.voice(i) {
                 let step = self.keyboard.step(i, self.tuning.phase_step(note.number));
                 if step != 0 {
-                    self.strike(i, note, step);
+                    *voice = Voice::strike(note, step, &self.timing, self.keyboard.mode);
                     continue;
                 }
             }
-            self.voices[i].env.release(&self.timing);
+            voice.env.release(&self.timing);
         }
     }
 
@@ -204,7 +202,7 @@ impl<'a> Hoover<'a> {
             Message::NoteOff(note) | Message::NoteOn { note, velocity: 0 } => {
                 let newest = self.keyboard.release(note);
                 if self.keyboard.mode == VoiceMode::Poly {
-                    for v in &mut self.voices {
+                    for v in self.voices.slots_mut() {
                         if v.note.number == note {
                             v.env.release(&self.timing);
                         }
@@ -224,15 +222,9 @@ impl<'a> Hoover<'a> {
                 };
                 self.keyboard.press(note);
                 if self.keyboard.mode == VoiceMode::Poly {
-                    let slot = self
-                        .voices
-                        .iter()
-                        .position(|v| !v.env.idle() && v.note.number == note.number)
-                        .or_else(|| self.voices.iter().position(|v| v.env.idle()))
-                        .or_else(|| self.voices.iter().rposition(|v| v.env.releasing()))
-                        .unwrap_or(POLYPHONY - 1);
-                    self.voices[..=slot].rotate_right(1);
-                    self.strike(0, note, step);
+                    if let Some(voice) = self.voices.assign(note.number, Voice::state) {
+                        *voice = Voice::strike(note, step, &self.timing, self.keyboard.mode);
+                    }
                 } else {
                     self.revoice();
                 }
@@ -244,7 +236,7 @@ impl<'a> Hoover<'a> {
     pub fn stereo_frame(&mut self) -> [f32; 2] {
         let frame = self.modulation.frame(&self.tone);
         let mut dry = 0.0;
-        for v in &mut self.voices {
+        for v in self.voices.slots_mut() {
             v.mix(
                 core::slice::from_ref(&frame),
                 core::slice::from_mut(&mut dry),
@@ -294,7 +286,7 @@ impl<'a> Hoover<'a> {
         if out.is_empty() {
             return;
         }
-        if self.voices.iter().all(|v| v.env.idle()) {
+        if self.voices.slots().iter().all(|v| v.env.idle()) {
             self.modulation.advance(out.len(), &self.tone);
             if let Some(side) = side {
                 self.chorus.mid_side_silence(out, side);
@@ -316,7 +308,7 @@ impl<'a> Hoover<'a> {
                 *frame = self.modulation.frame(&self.tone);
             }
             dry.fill(0.0);
-            for v in &mut self.voices {
+            for v in self.voices.slots_mut() {
                 v.mix(frames, dry, &self.tone, &self.timing);
             }
             if let Some(side) = side_chunks.as_mut().and_then(Iterator::next) {

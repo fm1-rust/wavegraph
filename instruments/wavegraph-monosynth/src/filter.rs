@@ -1,9 +1,38 @@
 use micromath::F32;
 
+/// Four cascaded one-pole low-pass sections with a common coefficient.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FourPoleLowPass {
+    stages: [f32; 4],
+}
+
+impl FourPoleLowPass {
+    /// Filter with all sections at rest.
+    pub const ZERO: Self = Self { stages: [0.0; 4] };
+
+    /// Most recent output of the fourth section, for instruments with feedback.
+    #[inline]
+    #[must_use]
+    pub const fn output(&self) -> f32 {
+        self.stages[3]
+    }
+
+    /// Advance all four sections by one sample with a coefficient in `0.0..=1.0`.
+    /// A higher coefficient opens the filter. Zero holds the current state.
+    #[inline]
+    pub fn process(&mut self, mut input: f32, coefficient: f32) -> f32 {
+        for stage in &mut self.stages {
+            *stage += coefficient * (input - *stage);
+            input = *stage;
+        }
+        input
+    }
+}
+
 /// Four identical one-pole low-pass sections, with resonance at zero.
 #[derive(Clone, Debug)]
 pub(super) struct LowPass {
-    stages: [f32; 4],
+    filter: FourPoleLowPass,
     gain: f32,
     base: f32,
     depth: f32,
@@ -12,7 +41,7 @@ pub(super) struct LowPass {
 
 impl LowPass {
     pub(super) const OPEN: Self = Self {
-        stages: [0.0; 4],
+        filter: FourPoleLowPass::ZERO,
         gain: 1.0,
         base: 1.0,
         depth: 0.0,
@@ -56,11 +85,6 @@ impl LowPass {
         // Slew coefficient changes over at most one FM-1 DMA half (128 samples).
         let delta = (self.base + self.span * envelope) - self.gain;
         self.gain += delta.clamp(-1.0 / 128.0, 1.0 / 128.0);
-        let mut sample = oscillator as f32;
-        for stage in &mut self.stages {
-            *stage += self.gain * (sample - *stage);
-            sample = *stage;
-        }
-        sample as i32
+        self.filter.process(oscillator as f32, self.gain) as i32
     }
 }

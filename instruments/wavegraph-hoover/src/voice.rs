@@ -5,6 +5,7 @@ use super::{
     envelope::{Envelope, Timing},
 };
 use wavegraph_core::{midi::Note, polyphony::VoiceMode};
+use wavegraph_polysynth::{FourPoleLowPass, VoiceState};
 
 #[derive(Debug)]
 pub(super) struct Tone {
@@ -175,11 +176,21 @@ pub(super) struct Voice {
     pub(super) env: Envelope,
     phase: u32,
     base_step: f32,
-    filter: [f32; 4],
+    filter: FourPoleLowPass,
     low: f32,
     gain: f32,
 }
 impl Voice {
+    pub(super) fn state(&self) -> VoiceState {
+        if self.env.idle() {
+            VoiceState::Idle
+        } else if self.env.releasing() {
+            VoiceState::Released(self.note.number)
+        } else {
+            VoiceState::Held(self.note.number)
+        }
+    }
+
     pub(super) const EMPTY: Self = Self {
         note: Note {
             number: 0,
@@ -188,7 +199,7 @@ impl Voice {
         env: Envelope::IDLE,
         phase: 0,
         base_step: 0.0,
-        filter: [0.0; 4],
+        filter: FourPoleLowPass::ZERO,
         low: 0.0,
         gain: 0.0,
     };
@@ -243,12 +254,8 @@ impl Voice {
         }
         self.low += tone.hpf_pole * (x - self.low);
         x += tone.hpf_mix * self.low;
-        x -= tone.feedback * self.filter[3];
-        for state in &mut self.filter {
-            *state += g * (x - *state);
-            x = *state;
-        }
-        x
+        x -= tone.feedback * self.filter.output();
+        self.filter.process(x, g)
     }
 
     pub(super) fn mix(&mut self, frames: &[Frame], dry: &mut [f32], tone: &Tone, t: &Timing) {
