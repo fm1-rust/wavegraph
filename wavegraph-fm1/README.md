@@ -1552,11 +1552,11 @@ tests and delegates the tagged build and publication to the Hub's reviewed
 publishes them together with their SHA-256 checksums. The release job uses
 GitHub's OIDC identity. The subsequent job downloads the release files and
 verifies their signer, tag and source commit. For hardware installation, see
-[the release instructions](INSTALL.md). The workflow copies the raw
-`wavegraph-fm1-X.Y.Z.bin` from the highest stable `wavegraph-fm1` release to
-`gh-pages` and requests a rebuild of the [WaveGraph browser emulator].
-If the push or build request fails, rerun
-the `pages` job from the release workflow.
+[the release instructions](INSTALL.md). After verification, the workflow starts
+**Deploy wavegraph.org** on `gh-pages`. That run downloads the raw image from
+the highest stable FM-1 release, verifies it, and includes it in the Pages
+deployment for the [WaveGraph browser emulator]. To republish the site, run
+**Deploy wavegraph.org** from the Actions tab.
 
 The `.fwsc` package contains the application area for the hardware updater.
 For [fm1-emu]'s native `fm1-live`, place the raw application at offset
