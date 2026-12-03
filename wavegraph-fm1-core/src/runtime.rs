@@ -29,7 +29,7 @@ struct Worker<R: Render> {
 macro_rules! dsp_worker {
     ($vis:vis static $name:ident: $renderer:ty) => {
         $vis static $name: $crate::Runtime<$renderer> = $crate::Runtime::new();
-        // SAFETY: the BSP stack switch enters this symbol once on CPU1.
+        // SAFETY: the BSP readiness callback enters this worker once on CPU1.
         #[unsafe(no_mangle)]
         #[unsafe(link_section = ".cpu1.text.wavegraph_worker")]
         extern "C" fn wavegraph_dsp_main() -> ! {

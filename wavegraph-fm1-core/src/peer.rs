@@ -14,7 +14,7 @@ unsafe extern "C" {
 unsafe extern "C" {
     safe fn fm1_core_id() -> u32;
     fn fm1_cli();
-    fn wavegraph_dsp_enter() -> !;
+    fn wavegraph_dsp_main() -> !;
     fn wavegraph_cpu1_usp_free() -> u32;
     fn wavegraph_usp_free() -> u32;
     fn wavegraph_ssp_free() -> u32;
@@ -26,7 +26,8 @@ unsafe extern "C" {
 /// # Safety
 /// CPU0 only, once in RTICX init before Board::take configures TIMER4 and
 /// before enabling interrupts. The BSP reset entry must have held the peer
-/// before the CRT touched static storage.
+/// before the CRT touched static storage. Every CPU1 worker path must fit
+/// within the 12 KiB user stack reserved by `wavegraph-runtime.x`.
 pub unsafe fn start() -> u32 {
     // SAFETY: the caller provides the exclusive early boot context.
     unsafe { fm1_cpu1_probe_run(1) }
@@ -52,11 +53,11 @@ pub(super) fn healthy() -> bool {
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".cpu1.text.wavegraph_ready")]
 extern "C" fn fm1_cpu1_probe_word(challenge: u32) -> ! {
-    // SAFETY: publish the checked response and leave the 1 KiB bootstrap
-    // stack permanently. The next instruction stream is statically linked.
+    // SAFETY: the BSP has installed and checked the final USP and SSP before
+    // this callback. Publish readiness on that stack and enter the fixed worker.
     unsafe {
         fm1_cpu1_audio_ready(challenge.rotate_left(7) ^ 0x000a_c791);
-        wavegraph_dsp_enter()
+        wavegraph_dsp_main()
     }
 }
 

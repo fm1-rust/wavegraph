@@ -1495,9 +1495,10 @@ The build runs `fm1 package --storage-seed WGSE:.wavegraph_factory` on the
 linked ELF. Both files are written to `target/pi32v2-none/firmware/` and
 contain the complete factory SEQ bank in writable storage. The packager
 reports the app and asset sizes, the bank's physical range and the free space
-between the assets and the bank. The workspace uses `fm1` 0.2.3 from crates.io
-for multi-sector storage. `Cargo.lock` selects `fm1-audio` and `fm1-rticx`
-0.2.1, and `fm1-assets`, `fm1-controls` and `fm1-graphics` 0.2.0.
+between the assets and the bank. The workspace uses `fm1` 0.2.4 from crates.io
+for multi-sector storage and CPU1 renderer stack setup. `Cargo.lock` selects
+`fm1-audio` and `fm1-rticx` 0.2.1, and `fm1-assets`, `fm1-controls` and
+`fm1-graphics` 0.2.0.
 To build the Hub package locally, run `./wavegraph-fm1/build.sh --firmware-hub "$FM1_PRODUCT_PREFIX"`.
 The script combines the three-digit project prefix with the Cargo version
 (one digit for major, two each for minor and patch). Prereleases of a version

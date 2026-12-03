@@ -26,15 +26,6 @@ __wrap__start:
     goto 6b
 7:  goto __real__start
 
-/* The BSP ROM trampoline has already checked cnum, USP, SP and SSP on its
-   bootstrap stacks. Switch only the active user stack. No return or unwinding
-   through the bootstrap frame; CPU1 retains its BSP supervisor stack. */
-.section .cpu1.text.wavegraph_entry,"ax",@progbits
-.global wavegraph_dsp_enter
-wavegraph_dsp_enter:
-    sp = __cpu1_ustack_top
-    goto wavegraph_dsp_main
-
 /* Each core measures its own stacks. No Rust reference to live stack memory.
    The four-byte stride and aligned boundaries are fixed by the linker. */
 .section .text.wavegraph_stack,"ax",@progbits
