@@ -1,4 +1,4 @@
-//! Supply the dual-core reset prefix, stack switch, and linker script to the final binary.
+//! Supply the dual-core reset prefix, stack telemetry, and linker script to the final binary.
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
