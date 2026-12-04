@@ -2115,7 +2115,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-fm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
