@@ -193,21 +193,25 @@ impl<'a> Monosynth<'a> {
         }
     }
 
+    /// Render an event-free span. With idle suspension enabled, a voice whose
+    /// two envelopes have finished advances its phase and cutoff slew, leaves
+    /// the buffer untouched and returns `false`. Otherwise it writes every
+    /// sample and returns `true`.
+    #[must_use]
     #[allow(
         clippy::arithmetic_side_effects,
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
         reason = "The velocity product fits in i32. The scaled Q23 level fits exactly in f32 and envelope gain is in 0..=1."
     )]
-    fn render<S: FromSample<i32>>(&mut self, output: &mut [S]) {
+    pub fn render_if_active<S: FromSample<i32>>(&mut self, output: &mut [S]) -> bool {
         if self.suspend_idle && self.amp.envelope.is_idle() && self.filter_env.envelope.is_idle() {
             // Only the low 32 bits of elapsed frames affect the wrapping oscillator.
             self.phase = self
                 .phase
                 .wrapping_add(self.step.wrapping_mul(output.len() as u32));
             self.filter.skip_silent(output.len());
-            output.fill_with(|| S::from_sample_(0));
-            return;
+            return false;
         }
         for sample in output {
             // Preserve the FM-1 demo's Q23 level (about -24 dBFS at full velocity).
@@ -223,6 +227,13 @@ impl<'a> Monosynth<'a> {
             let q23 = (filtered * i32::from(self.velocity)) >> 11;
             *sample = S::from_sample_(((q23 as f32 * amp) as i32) << 8);
             self.phase = self.phase.wrapping_add(self.step);
+        }
+        true
+    }
+
+    fn render<S: FromSample<i32>>(&mut self, output: &mut [S]) {
+        if !self.render_if_active(output) {
+            output.fill_with(|| S::from_sample_(0));
         }
     }
 }

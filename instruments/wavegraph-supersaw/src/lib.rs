@@ -308,19 +308,23 @@ impl Voice {
         clippy::cast_possible_truncation,
         reason = "Phase accumulation wraps modulo 2^32, including when skipping silent frames."
     )]
+    fn advance_idle(&mut self, frames: usize, p: &Params) {
+        let ticks = (frames as u32).wrapping_mul(2);
+        for saw in &mut self.saws {
+            saw.phase = saw.phase.wrapping_add(saw.step.wrapping_mul(ticks));
+        }
+        // A short VCA release can leave the VCF releasing into the next strike.
+        for _ in 0..frames {
+            if self.modulation.filter_env.is_idle() {
+                break;
+            }
+            self.modulation.filter_env.advance(&p.filter_timing);
+        }
+    }
+
     fn render_add(&mut self, output: &mut [f32], p: &Params, scratch: &mut RenderScratch) {
         if self.modulation.amp_env.is_idle() {
-            let ticks = (output.len() as u32).wrapping_mul(2);
-            for saw in &mut self.saws {
-                saw.phase = saw.phase.wrapping_add(saw.step.wrapping_mul(ticks));
-            }
-            // A short VCA release can leave the VCF releasing into the next strike.
-            for _ in 0..output.len() {
-                if self.modulation.filter_env.is_idle() {
-                    break;
-                }
-                self.modulation.filter_env.advance(&p.filter_timing);
-            }
+            self.advance_idle(output.len(), p);
             return;
         }
         let mut high_pass = |mixed: i32| {
@@ -494,6 +498,13 @@ impl<'a> Supersaw<'a> {
     fn render<S: FromSample<f32>>(&mut self, output: &mut [S]) {
         // Skip the workspace when consecutive messages share a frame.
         if output.is_empty() {
+            return;
+        }
+        if self.voices.iter().all(|v| v.modulation.amp_env.is_idle()) {
+            for voice in &mut self.voices {
+                voice.advance_idle(output.len(), &self.params);
+            }
+            output.fill_with(|| S::from_sample_(0.0));
             return;
         }
         let mut scratch = RenderScratch::new();

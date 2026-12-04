@@ -171,7 +171,7 @@ fn amplitude_sustain_and_release_are_independent_of_the_filter() {
 }
 
 #[test]
-fn a_long_filter_release_keeps_time_while_the_amp_is_silent() {
+fn silent_spans_preserve_all_four_stacks_and_their_long_filter_releases() {
     let tuning = Tuning::new(44_000, 1).expect("audio clock");
     let mut whole = Supersaw::new(&tuning);
     let filter = Adsr {
@@ -187,10 +187,16 @@ fn a_long_filter_release_keeps_time_while_the_amp_is_silent() {
             at(0, Message::CutoffHz(330)),
             at(0, Message::Resonance(96)),
             at(0, on(57, 127)),
+            at(11, on(62, 100)),
+            at(41, on(66, 104)),
+            at(83, on(73, 97)),
         ],
     );
-    render::<f32>(&mut whole, &mut [], &[at(0, Message::NoteOff(57))]);
+    let releases = [57, 62, 66, 73].map(|note| at(0, Message::NoteOff(note)));
+    render::<f32>(&mut whole, &mut [], &releases);
     let mut split = whole.clone();
+    // The whole span starts with four VCA tails. After 88 frames the
+    // shorter calls enter the silent fast path with the VCFs still releasing.
     let mut tail = [0.0_f32; 1024];
     render(&mut whole, &mut tail, &[]);
     assert!(tail[88..].iter().all(|&s| s == 0.0));
@@ -199,7 +205,7 @@ fn a_long_filter_release_keeps_time_while_the_amp_is_silent() {
     }
     let mut expected = [0.0_f32; 256];
     let mut actual = expected;
-    let strike = [at(0, on(60, 127))];
+    let strike = [60, 64, 67, 71].map(|note| at(0, on(note, 127)));
     render(&mut whole, &mut expected, &strike);
     render(&mut split, &mut actual, &strike);
     assert_eq!(actual, expected);

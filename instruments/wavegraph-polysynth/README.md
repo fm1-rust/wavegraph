@@ -52,8 +52,9 @@ until the envelope finishes or the voice is reassigned.
 
 `VoiceBank<V, N>` also supports instruments with their own voices. On a
 strike, the instrument reports each slot as idle, held or released and
-starts its own envelope on the selected slot. Hoover uses its Alpha Juno
-envelope to report that state and mixes its four DCOs in strike order.
+starts its own envelope on the selected slot. FM uses the carrier envelope
+and Wavetable uses the amplitude envelope to decide when a slot is free.
+Hoover reports the same states from its Alpha Juno envelope.
 
 ## License
 

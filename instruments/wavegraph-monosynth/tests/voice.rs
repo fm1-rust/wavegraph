@@ -409,3 +409,39 @@ fn suspended_oscillator_keeps_phase_and_wakes_at_the_note_offset() {
     assert!(samples[37..91].iter().any(|v| *v != 0));
     assert_eq!(&samples[91..], &[0; 37]);
 }
+
+#[test]
+fn conditional_render_waits_for_the_filter_release_before_skipping_the_buffer() {
+    let tuning = Tuning::new(1_000, 1).expect("audio clock");
+    let mut voice = Monosynth::new(&tuning).with_idle_suspension();
+    let mut samples = [123_i32; 32];
+    assert!(!voice.render_if_active(&mut samples));
+    assert_eq!(samples, [123; 32]);
+
+    render::<4>(
+        &mut voice,
+        &[
+            at(
+                0,
+                Message::FilterEnvelope(Adsr {
+                    release_us: 10_000,
+                    ..Adsr::GATE
+                }),
+            ),
+            at(
+                0,
+                Message::NoteOn {
+                    note: 60,
+                    velocity: 100,
+                },
+            ),
+        ],
+    );
+    render::<0>(&mut voice, &[at(0, Message::NoteOff(60))]);
+    // The amp is silent, but the independent filter contour still needs time.
+    assert!(voice.render_if_active(&mut samples));
+    assert_eq!(samples, [0; 32]);
+    samples.fill(123);
+    assert!(!voice.render_if_active(&mut samples));
+    assert_eq!(samples, [123; 32]);
+}
