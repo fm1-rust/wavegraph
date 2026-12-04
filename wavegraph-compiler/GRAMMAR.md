@@ -1,10 +1,12 @@
 # WaveGraph Language Grammar Notes
 
 WaveGraph Language (WGL) starts with a graph that a musician can write, a
-reviewer can read one-line-at-- time, and a compiler can resolve against the
+reviewer can read one-line-at-a-time, and a compiler can resolve against the
 host's catalog of DSP objects. The [language reference](README.md#language)
 describes the accepted statements. The [PEG grammar](src/syntax.rs) implements
 their syntax.
+
+[View the PEG grammar here][peg-grammar]
 
 ## Influences
 
@@ -109,4 +111,5 @@ newlines explicitly and keeps their locations for diagnostics.
 [cmajor]: https://cmajor.dev/docs/LanguageReference#connections
 [faust]: https://faustdoc.grame.fr/manual/syntax/#diagram-composition-operations
 [tidal]: https://tidalcycles.org/docs/reference/mini_notation/
-[peg]: https://docs.rs/peg/0.8/peg/
+[peg]: https://docs.rs/peg/
+[peg-grammar]: ./src/syntax.rs#L41-L89
