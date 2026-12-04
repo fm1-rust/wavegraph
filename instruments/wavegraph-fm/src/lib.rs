@@ -9,6 +9,7 @@ pub use wavegraph_adsr::{Adsr, Shape, Time};
 use wavegraph_adsr::{Envelope, Timing};
 use wavegraph_core::{Port, Process, ProcessContext, midi::Note, polyphony::Keyboard, sine_q15};
 pub use wavegraph_core::{Tuning, polyphony::VoiceMode};
+use wavegraph_polysynth::{VoiceBank, VoiceState};
 use wavegraph_sample::FromSample;
 
 /// Maximum number of simultaneous notes, including release tails.
@@ -60,6 +61,30 @@ impl Voice {
         gain: 0.0,
         envelopes: [Envelope::IDLE; 3],
     };
+
+    fn state(&self) -> VoiceState {
+        VoiceState::from_envelope(self.note.number, &self.envelopes[0])
+    }
+
+    fn strike(
+        &mut self,
+        note: Note,
+        step: u32,
+        patch: Patch,
+        pitch_span: f32,
+        timing: &[Timing; 3],
+    ) {
+        *self = Self {
+            note,
+            step,
+            gain: f32::from(note.velocity) / (127.0 * 4.0 * 32768.0),
+            ..Self::EMPTY
+        };
+        self.tune_modulator(patch, pitch_span);
+        for (envelope, timing) in self.envelopes.iter_mut().zip(timing) {
+            envelope.gate_on(timing);
+        }
+    }
 
     #[allow(
         clippy::cast_precision_loss,
@@ -137,7 +162,7 @@ pub struct Fm<'a> {
     pitch_span: f32,
     feedback: i32,
     keyboard: Keyboard,
-    voices: [Voice; POLYPHONY],
+    voices: VoiceBank<Voice, POLYPHONY>,
 }
 
 impl<'a> Fm<'a> {
@@ -153,7 +178,7 @@ impl<'a> Fm<'a> {
             pitch_span: patch::pitch_span(patch.pitch_cents),
             feedback: Self::feedback(patch),
             keyboard: Keyboard::EMPTY,
-            voices: [Voice::EMPTY; POLYPHONY],
+            voices: VoiceBank::new([Voice::EMPTY; POLYPHONY]),
         }
     }
 
@@ -172,7 +197,7 @@ impl<'a> Fm<'a> {
         {
             if old != new {
                 let timing = new.adsr().at_sample_period(self.tuning.sample_period());
-                for v in &mut self.voices {
+                for v in self.voices.slots_mut() {
                     v.envelopes[i].retime(&self.timing[i], &timing);
                 }
                 self.timing[i] = timing;
@@ -182,7 +207,12 @@ impl<'a> Fm<'a> {
             != (self.patch.ratio, self.patch.index, self.patch.pitch_cents)
         {
             self.pitch_span = patch::pitch_span(patch.pitch_cents);
-            for v in self.voices.iter_mut().filter(|v| !v.envelopes[0].is_idle()) {
+            for v in self
+                .voices
+                .slots_mut()
+                .iter_mut()
+                .filter(|v| !v.envelopes[0].is_idle())
+            {
                 v.tune_modulator(patch, self.pitch_span);
             }
         }
@@ -190,30 +220,16 @@ impl<'a> Fm<'a> {
         self.patch = patch;
     }
 
-    fn strike(&mut self, i: usize, note: Note, step: u32) {
-        let v = &mut self.voices[i];
-        *v = Voice {
-            note,
-            step,
-            gain: f32::from(note.velocity) / (127.0 * 4.0 * 32768.0),
-            ..Voice::EMPTY
-        };
-        v.tune_modulator(self.patch, self.pitch_span);
-        for (envelope, timing) in v.envelopes.iter_mut().zip(&self.timing) {
-            envelope.gate_on(timing);
-        }
-    }
-
     fn revoice(&mut self) {
-        for i in 0..POLYPHONY {
+        for (i, voice) in self.voices.slots_mut().iter_mut().enumerate() {
             if let Some(note) = self.keyboard.voice(i) {
                 let step = self.keyboard.step(i, self.tuning.phase_step(note.number));
                 if step != 0 {
-                    self.strike(i, note, step);
+                    voice.strike(note, step, self.patch, self.pitch_span, &self.timing);
                     continue;
                 }
             }
-            self.voices[i].release(&self.timing);
+            voice.release(&self.timing);
         }
     }
 
@@ -229,7 +245,7 @@ impl<'a> Fm<'a> {
             Message::NoteOff(note) | Message::NoteOn { note, velocity: 0 } => {
                 let newest = self.keyboard.release(note);
                 if self.keyboard.mode == VoiceMode::Poly {
-                    for v in &mut self.voices {
+                    for v in self.voices.slots_mut() {
                         if v.note.number == note {
                             v.release(&self.timing);
                         }
@@ -249,15 +265,9 @@ impl<'a> Fm<'a> {
                 };
                 self.keyboard.press(note);
                 if self.keyboard.mode == VoiceMode::Poly {
-                    let slot = self
-                        .voices
-                        .iter()
-                        .position(|v| !v.envelopes[0].is_idle() && v.note.number == note.number)
-                        .or_else(|| self.voices.iter().position(|v| v.envelopes[0].is_idle()))
-                        .or_else(|| self.voices.iter().rposition(|v| !v.envelopes[0].is_gated()))
-                        .unwrap_or(POLYPHONY - 1);
-                    self.voices[..=slot].rotate_right(1);
-                    self.strike(0, note, step);
+                    if let Some(voice) = self.voices.assign(note.number, Voice::state) {
+                        voice.strike(note, step, self.patch, self.pitch_span, &self.timing);
+                    }
                 } else {
                     self.revoice();
                 }
@@ -266,13 +276,13 @@ impl<'a> Fm<'a> {
     }
 
     fn render<S: FromSample<f32>>(&mut self, output: &mut [S]) {
-        if self.voices.iter().all(|v| v.envelopes[0].is_idle()) {
+        if self.voices.slots().iter().all(|v| v.envelopes[0].is_idle()) {
             output.fill_with(|| S::from_sample_(0.0));
             return;
         }
         for sample in output {
             let mut sum = 0.0;
-            for v in &mut self.voices {
+            for v in self.voices.slots_mut() {
                 if !v.envelopes[0].is_idle() {
                     sum += v.sample(&self.timing, self.pitch_span, self.feedback);
                 }

@@ -103,7 +103,9 @@ impl<'a, const VOICES: usize> Polysynth<'a, VOICES> {
             let mut mix = [0_i32; FRAMES];
             let samples = &mut samples[..block.len()];
             for voice in &mut self.voices {
-                process_voice(voice, samples, &[]);
+                if !voice.render_if_active(samples) {
+                    continue;
+                }
                 for (sum, sample) in mix.iter_mut().zip(&*samples) {
                     *sum += sample.inner();
                 }
@@ -137,23 +139,15 @@ impl<S: FromSample<i32>, const VOICES: usize> Process<Message, S> for Polysynth<
 }
 
 fn send(voice: &mut Monosynth<'_>, message: Message) {
-    process_voice(
-        voice,
-        &mut [],
-        &[Event {
+    voice.process(&mut ProcessContext::<_, I24> {
+        frames: 0,
+        inputs: &[],
+        outputs: &mut [&mut []],
+        events: &[Event {
             frame: 0,
             port: 0,
             message,
         }],
-    );
-}
-
-fn process_voice(voice: &mut Monosynth<'_>, output: &mut [I24], events: &[Event<Message>]) {
-    voice.process(&mut ProcessContext {
-        frames: output.len(),
-        inputs: &[],
-        outputs: &mut [output],
-        events,
         emit: &mut Err,
     });
 }

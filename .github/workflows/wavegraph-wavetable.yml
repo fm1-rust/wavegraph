@@ -3,6 +3,8 @@ name: wavegraph-wavetable
 on:
   pull_request:
     paths: &wavegraph-wavetable-paths
+      - 'instruments/wavegraph-monosynth/**'
+      - 'instruments/wavegraph-polysynth/**'
       - 'instruments/wavegraph-wavetable/**'
       - 'wavegraph-adsr/**'
       - 'wavegraph-core/**'

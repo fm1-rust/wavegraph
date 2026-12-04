@@ -2,8 +2,9 @@
 /// these levels in order. Even the highest notes have 32 points per cycle.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Level {
-    offset: usize,
-    bits: u32,
+    offset: u16,
+    shift: u8,
+    mask: u8,
     max_step: u32,
 }
 
@@ -12,10 +13,11 @@ impl Level {
         clippy::arithmetic_side_effects,
         reason = "Every harmonic limit below is positive."
     )]
-    const fn new(offset: usize, bits: u32, harmonics: u32) -> Self {
+    const fn new(offset: u16, bits: u8, harmonics: u32) -> Self {
         Self {
             offset,
-            bits,
+            shift: 24 - bits,
+            mask: u8::MAX >> (8 - bits),
             max_step: (u32::MAX / 2) / harmonics,
         }
     }
@@ -75,12 +77,14 @@ impl<'a> Bank<'a> {
     )]
     pub(super) fn sample(self, level: Level, phase: u32, position: u16) -> i32 {
         let index = usize::from(position >> 8);
-        let point = (phase >> (32 - level.bits)) as usize;
-        let next = (point + 1) & ((1 << level.bits) - 1);
-        let phase_frac = i32::from((phase >> (24 - level.bits)).to_le_bytes()[0]);
+        // Keep the cycle index and eight interpolation bits in one shift.
+        let phase = phase >> level.shift;
+        let point = (phase >> 8) as usize;
+        let next = (point + 1) & usize::from(level.mask);
+        let phase_frac = i32::from(phase.to_le_bytes()[0]);
         let cycle = |frame: &[u8; FRAME_BYTES]| {
             let read = |point: usize| {
-                let sample = level.offset + point;
+                let sample = usize::from(level.offset) + point;
                 let byte = sample + sample / 2;
                 let word = i16::from_le_bytes([frame[byte], frame[byte + 1]]);
                 // Expand the even (low 12 bits) or odd (high 12 bits) sample to Q15.

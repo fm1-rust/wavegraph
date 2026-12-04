@@ -16,6 +16,7 @@ use bank::Level;
 use scan::{Cursor, Travel};
 use wavegraph_adsr::{Envelope, Timing};
 use wavegraph_core::{Port, Process, ProcessContext};
+use wavegraph_polysynth::{VoiceBank, VoiceState};
 use wavegraph_sample::FromSample;
 
 /// Simultaneous voices, each with an independent oscillator and scan clock.
@@ -86,6 +87,31 @@ impl Voice {
             position_envelope: Envelope::IDLE,
         }
     }
+
+    fn state(&self) -> VoiceState {
+        VoiceState::from_envelope(self.note, &self.envelope)
+    }
+
+    fn strike(&mut self, note: Note, step: u32, timing: &Timing, position_timing: Option<&Timing>) {
+        *self = Self {
+            note: note.number,
+            step,
+            level: Level::for_step(step),
+            gain: f32::from(note.velocity.min(127)) / (127.0 * 4.0 * 32768.0),
+            ..Self::idle()
+        };
+        self.envelope.gate_on(timing);
+        if let Some(timing) = position_timing {
+            self.position_envelope.gate_on(timing);
+        }
+    }
+
+    fn release(&mut self, timing: &Timing, position_timing: &Timing) {
+        if self.envelope.is_gated() {
+            self.envelope.gate_off(timing);
+            self.position_envelope.gate_off(position_timing);
+        }
+    }
 }
 
 /// Four voices sharing read-only banks and tuning. The most recent strike
@@ -101,7 +127,7 @@ pub struct Wavetable<'a> {
     timing: Timing,
     position_timing: Timing,
     keyboard: Keyboard,
-    voices: [Voice; POLYPHONY],
+    voices: VoiceBank<Voice, POLYPHONY>,
 }
 
 impl<'a> Wavetable<'a> {
@@ -122,7 +148,7 @@ impl<'a> Wavetable<'a> {
             timing: DEFAULT_ENVELOPE.at_sample_period(tuning.sample_period()),
             position_timing: DEFAULT_POSITION_ENVELOPE.at_sample_period(tuning.sample_period()),
             keyboard: Keyboard::EMPTY,
-            voices: [Voice::idle(); POLYPHONY],
+            voices: VoiceBank::new([Voice::idle(); POLYPHONY]),
         })
     }
 
@@ -132,6 +158,7 @@ impl<'a> Wavetable<'a> {
     pub fn frame(&self) -> u8 {
         let (cursor, level) = self
             .voices
+            .slots()
             .iter()
             .find(|v| !v.envelope.is_idle())
             .map_or((Cursor::default(), 0.0), |v| {
@@ -142,7 +169,7 @@ impl<'a> Wavetable<'a> {
 
     fn scan(&mut self, scan: Scan) {
         let travel = Travel::new(scan, self.bank.last, self.tuning.sample_period());
-        for voice in &mut self.voices {
+        for voice in self.voices.slots_mut() {
             travel.retime(&mut voice.cursor, self.travel);
             if scan.mode == Mode::Envelope && self.scan.mode != Mode::Envelope {
                 voice.position_envelope = Envelope::IDLE;
@@ -155,43 +182,17 @@ impl<'a> Wavetable<'a> {
         self.travel = travel;
     }
 
-    fn release_slot(&mut self, i: usize) {
-        let v = &mut self.voices[i];
-        v.envelope.gate_off(&self.timing);
-        v.position_envelope.gate_off(&self.position_timing);
-    }
-
-    fn strike(&mut self, i: usize, note: Note, step: u32) {
-        self.voices[i] = Voice {
-            note: note.number,
-            phase: 0,
-            step,
-            level: Level::for_step(step),
-            gain: f32::from(note.velocity.min(127)) / (127.0 * 4.0 * 32768.0),
-            cursor: Cursor::default(),
-            envelope: Envelope::IDLE,
-            position_envelope: Envelope::IDLE,
-        };
-        self.voices[i].envelope.gate_on(&self.timing);
-        if self.scan.mode == Mode::Envelope {
-            self.voices[i]
-                .position_envelope
-                .gate_on(&self.position_timing);
-        }
-    }
-
     fn revoice(&mut self) {
-        for i in 0..POLYPHONY {
+        let position_timing = (self.scan.mode == Mode::Envelope).then_some(&self.position_timing);
+        for (i, voice) in self.voices.slots_mut().iter_mut().enumerate() {
             if let Some(note) = self.keyboard.voice(i) {
                 let step = self.keyboard.step(i, self.tuning.phase_step(note.number));
                 if step != 0 {
-                    self.strike(i, note, step);
+                    voice.strike(note, step, &self.timing, position_timing);
                     continue;
                 }
             }
-            if self.voices[i].envelope.is_gated() {
-                self.release_slot(i);
-            }
+            voice.release(&self.timing, &self.position_timing);
         }
     }
 
@@ -206,14 +207,14 @@ impl<'a> Wavetable<'a> {
             }
             Message::Envelope(adsr) => {
                 let timing = adsr.at_sample_period(self.tuning.sample_period());
-                for voice in &mut self.voices {
+                for voice in self.voices.slots_mut() {
                     voice.envelope.retime(&self.timing, &timing);
                 }
                 self.timing = timing;
             }
             Message::PositionEnvelope(adsr) => {
                 let timing = adsr.at_sample_period(self.tuning.sample_period());
-                for voice in &mut self.voices {
+                for voice in self.voices.slots_mut() {
                     voice
                         .position_envelope
                         .retime(&self.position_timing, &timing);
@@ -230,9 +231,9 @@ impl<'a> Wavetable<'a> {
             Message::NoteOff(note) | Message::NoteOn { note, velocity: 0 } => {
                 let newest = self.keyboard.release(note);
                 if self.keyboard.mode == VoiceMode::Poly {
-                    for i in 0..POLYPHONY {
-                        if self.voices[i].note == note && self.voices[i].envelope.is_gated() {
-                            self.release_slot(i);
+                    for voice in self.voices.slots_mut() {
+                        if voice.note == note {
+                            voice.release(&self.timing, &self.position_timing);
                         }
                     }
                 } else if newest {
@@ -250,15 +251,14 @@ impl<'a> Wavetable<'a> {
                 };
                 self.keyboard.press(note);
                 if self.keyboard.mode == VoiceMode::Poly {
-                    let index = self
-                        .voices
-                        .iter()
-                        .position(|v| !v.envelope.is_idle() && v.note == note.number)
-                        .or_else(|| self.voices.iter().position(|v| v.envelope.is_idle()))
-                        .or_else(|| self.voices.iter().rposition(|v| !v.envelope.is_gated()))
-                        .unwrap_or(POLYPHONY - 1);
-                    self.voices[..=index].rotate_right(1);
-                    self.strike(0, note, step);
+                    if let Some(voice) = self.voices.assign(note.number, Voice::state) {
+                        voice.strike(
+                            note,
+                            step,
+                            &self.timing,
+                            (self.scan.mode == Mode::Envelope).then_some(&self.position_timing),
+                        );
+                    }
                 } else {
                     self.revoice();
                 }
@@ -271,13 +271,13 @@ impl<'a> Wavetable<'a> {
         reason = "Interpolated PCM16 fits exactly in f32."
     )]
     fn render<S: FromSample<f32>>(&mut self, output: &mut [S]) {
-        if self.voices.iter().all(|v| v.envelope.is_idle()) {
+        if self.voices.slots().iter().all(|v| v.envelope.is_idle()) {
             output.fill_with(|| S::from_sample_(0.0));
             return;
         }
         for sample in output {
             let mut sum = 0.0;
-            for v in &mut self.voices {
+            for v in self.voices.slots_mut() {
                 if !v.envelope.is_idle() {
                     let level = if self.scan.mode == Mode::Envelope {
                         v.position_envelope.advance(&self.position_timing)

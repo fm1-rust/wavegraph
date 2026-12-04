@@ -11,6 +11,20 @@ pub enum VoiceState {
     Released(u8),
 }
 
+impl VoiceState {
+    /// Classify a pitched voice by its amplitude envelope.
+    #[must_use]
+    pub fn from_envelope(note: u8, envelope: &wavegraph_adsr::Envelope) -> Self {
+        if envelope.is_idle() {
+            Self::Idle
+        } else if envelope.is_gated() {
+            Self::Held(note)
+        } else {
+            Self::Released(note)
+        }
+    }
+}
+
 /// Fixed voice slots in descending priority, with the latest assignment first.
 /// A slot can hold a voice directly or identify a voice stored elsewhere.
 #[derive(Clone, Debug)]
