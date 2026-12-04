@@ -1,0 +1,135 @@
+name: Workspace
+
+on:
+  pull_request:
+    paths-ignore:
+      - README.md
+  push:
+    branches: main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - run: cargo check --workspace --locked
+
+  test-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cross
+      # Exercise the portable remote client separately from native USB-MIDI.
+      - run: cross test --workspace --exclude wavegraph-remote --all-features --locked --target armv7-unknown-linux-gnueabihf
+      - run: cross test -p wavegraph-remote --no-default-features --features std --locked --target armv7-unknown-linux-gnueabihf
+
+  msrv:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.88.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" 1.95.0 nightly --profile minimal --no-self-update
+      - name: Resolve minimal dependency versions
+        run: |
+          rm Cargo.lock
+          cargo +nightly generate-lockfile -Z minimal-versions
+          # alsa-sys permits pkg-config 0.3.0, which predates stable Rust.
+          cargo update -p pkg-config --precise 0.3.34
+          # sharded-slab imports lazy_static! by path, which fails with 1.0.0.
+          cargo update -p lazy_static --precise 1.1.0
+      - name: Build the workspace at its Rust 1.88 and 1.95 baselines
+        run: |
+          cargo metadata --no-deps --locked --format-version 1 |
+            jq -r '.packages[] | select(.rust_version == "1.95") | .name' > "$RUNNER_TEMP/rust-1.95-packages"
+          mapfile -t newer < "$RUNNER_TEMP/rust-1.95-packages"
+          cargo build --workspace --all-features --locked "${newer[@]/#/--exclude=}"
+          cargo +1.95.0 build --all-features --locked "${newer[@]/#/--package=}"
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          components: clippy
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - run: cargo clippy --workspace --all-features --lib --bins --tests -- -Dwarnings
+
+  rustfmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  semver-checks:
+    runs-on: ubuntu-latest
+    env:
+      SEMVER_CHECKS_VERSION: 0.51.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - name: Identify the runner distribution
+        id: distro
+        run: |
+          . /etc/os-release
+          echo "release=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: checker
+        with:
+          path: ~/.cargo/bin/cargo-semver-checks
+          key: cargo-semver-checks-${{ steps.distro.outputs.release }}-${{ runner.arch }}-${{ env.SEMVER_CHECKS_VERSION }}
+      - uses: cargo-bins/cargo-binstall@4d49f1d1ac88532b821c23d8f99c7ead3753d536 # v1.29.0
+        if: steps.checker.outputs.cache-hit != 'true'
+      - run: cargo binstall --no-confirm --strategies crate-meta-data "cargo-semver-checks@$SEMVER_CHECKS_VERSION"
+        if: steps.checker.outputs.cache-hit != 'true'
+      - name: Check API compatibility against crates.io
+        run: |
+          # wavegraph-fm1 ships as firmware. Its crates.io entry reserves the name.
+          exclusions=(--exclude wavegraph-fm1)
+          # In 0.1.0, monosynth had an exhaustive Message enum and remote enabled USB by default.
+          # Resume each check once a new stable release supersedes that baseline.
+          for crate in wavegraph-monosynth wavegraph-remote; do
+            releases=$(curl -fsS "https://index.crates.io/wa/ve/$crate")
+            if jq -se 'all(.[]; .yanked or .vers == "0.1.0" or (.vers | test("^[^+]*-")))' <<< "$releases" >/dev/null; then
+              exclusions+=(--exclude "$crate")
+            fi
+          done
+          # Check each new crate once its first release reaches the index.
+          for crate in wavegraph-compiler wavegraph-polysynth; do
+            status=$(curl -sS --head -o /dev/null -w '%{http_code}' "https://index.crates.io/wa/ve/$crate")
+            if [[ "$status" == 404 ]]; then
+              exclusions+=(--exclude "$crate")
+            fi
+          done
+          cargo semver-checks --workspace --all-features "${exclusions[@]}"
+
+  typos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crate-ci/typos@v1

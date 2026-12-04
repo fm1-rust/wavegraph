@@ -1,0 +1,83 @@
+name: Release wavegraph-fm1
+
+on:
+  push:
+    tags:
+      - 'wavegraph-fm1/v*'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.created
+    runs-on: ubuntu-latest
+    environment: publish
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prefix: ${{ steps.version.outputs.prefix }}
+      source: ${{ steps.version.outputs.source }}
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check the tag against the firmware version
+        id: version
+        shell: bash
+        env:
+          PREFIX: ${{ vars.FM1_PRODUCT_PREFIX }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "wavegraph-fm1") | .version')
+          if [[ "$GITHUB_REF_NAME" != "wavegraph-fm1/v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match wavegraph-fm1 v$version" >&2
+            exit 1
+          fi
+          [[ "$PREFIX" =~ ^[0-9]{3}$ ]] || { echo 'Set FM1_PRODUCT_PREFIX in the publish environment' >&2; exit 1; }
+          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: cargo test --locked -p wavegraph-fm1 -p wavegraph-fm1-core
+
+  release:
+    needs: verify
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      sdk: false
+      build: ./wavegraph-fm1/release.sh ${{ needs.verify.outputs.prefix }}
+      packages: target/hub-release/*
+
+  verify-release:
+    needs: [verify, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Verify the published package and emulator image against the tagged source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          SOURCE: ${{ needs.verify.outputs.source }}
+        run: |
+          set -euo pipefail
+          for ext in fwsc bin; do
+            file="wavegraph-fm1-$VERSION.$ext"
+            gh release download "$GITHUB_REF_NAME" --pattern "$file"
+            gh attestation verify "$file" --repo "$GH_REPO" \
+              --source-ref "$GITHUB_REF" --source-digest "$SOURCE" \
+              --signer-workflow zvenson/fm1-build/.github/workflows/build.yml \
+              --signer-digest 5ba8c359b1744cc53c4530b15eff52d0d5c1255b # fm1-build v1 tag object for commit 85a003a
+          done
+
+  pages:
+    needs: verify-release
+    permissions:
+      actions: write
+    uses: ./.github/workflows/pages.yml

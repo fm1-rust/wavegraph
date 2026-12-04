@@ -1,0 +1,329 @@
+//! Read-only factory assets. The FM-1 maps these bytes directly from upper flash.
+
+#[cfg(not(feature = "packed-cymbals"))]
+use wavegraph_909::Samples;
+use wavegraph_wavetable::{BANKS, Bank};
+
+pub(crate) use fm1_assets::flash_asset;
+
+pub(super) const HOUSE_M7: u8 = 1;
+pub(super) const CLIPBOARD_SLOT: u8 = 8;
+pub(super) const SAMPLE_NAMES: [[u8; 9]; 9] = [
+    *b"AMEN BRK ",
+    *b"MIN7 STAB",
+    *b"RAVE RISE",
+    *b"AIRHORN  ",
+    *b"LASER ZAP",
+    *b"RAVE STAB",
+    *b"OH HO    ",
+    *b"OOH      ",
+    *b"CLIPBOARD",
+];
+
+macro_rules! rave_clip {
+    ($file:literal, $rate:literal, $root:literal, $compact:meta) => {{
+        #[cfg(any(feature = "packed-samples", $compact))]
+        let clip = wavegraph_sampler::Clip::from_delta_pcm1(
+            flash_asset!(
+                u8,
+                include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".pcm1"))
+            ),
+            $rate,
+            $root,
+        );
+        #[cfg(not(any(feature = "packed-samples", $compact)))]
+        let clip = wavegraph_sampler::Clip::from_pcm16le(
+            flash_asset!(
+                u8,
+                include_bytes!(concat!("../samples/rave/", $file, ".s16le"))
+            ),
+            $rate,
+            $root,
+        );
+        clip.expect("valid factory sampler clip")
+    }};
+}
+
+// The lower-rate hits share the Amen's block decoder. Only the selected
+// recording is linked, and the frame count excludes the final block's padding.
+macro_rules! rave_hit {
+    ($file:literal, $root:literal, $master_hz:literal, $hz:literal, $frames:literal) => {{
+        #[cfg(feature = "lofi-samples")]
+        let clip = wavegraph_sampler::Clip::from_ima_adpcm(
+            flash_asset!(
+                u8,
+                include_bytes!(concat!("../samples/rave/", $file, "-lofi.ima"))
+            )
+            .as_slice(),
+            $frames,
+            $hz,
+            $root,
+        )
+        .expect("valid low-rate factory hit");
+        #[cfg(not(feature = "lofi-samples"))]
+        let clip = rave_clip!(
+            $file,
+            $master_hz,
+            $root,
+            all(target_os = "none", not(feature = "packed-cymbals"))
+        );
+        clip
+    }};
+}
+
+// Source-frame boundaries close to zero crossings ahead of the chosen attacks.
+// The compact render has its own rate and rounding at those crossings.
+pub(super) const PAD_NOTES: [u8; 8] = [53, 55, 57, 59, 62, 64, 65, 67];
+#[cfg(all(
+    feature = "packed-samples",
+    feature = "packed-cymbals",
+    not(feature = "lofi-samples")
+))]
+const BOUNDS: [(u32, u32); 8] = [
+    (0, 5_981),
+    (11_981, 18_000),
+    (18_000, 20_978),
+    (20_978, 23_980),
+    (29_985, 35_981),
+    (125_967, 131_955),
+    (137_985, 143_961),
+    (173_963, 192_000),
+];
+#[cfg(not(all(
+    feature = "packed-samples",
+    feature = "packed-cymbals",
+    not(feature = "lofi-samples")
+)))]
+const BOUNDS: [(u32, u32); 8] = [
+    (0, 3_066),
+    (6_138, 9_218),
+    (9_218, 10_748),
+    (10_748, 12_291),
+    (15_370, 18_438),
+    (64_558, 67_624),
+    (70_720, 73_781),
+    (89_168, 98_400),
+];
+pub(super) const AMEN_PADS: [wavegraph_sampler::Slice; 8] = {
+    let mut pads = [wavegraph_sampler::Slice {
+        note: 0,
+        start: 0,
+        end: 0,
+    }; 8];
+    let mut i = 0;
+    while i < pads.len() {
+        pads[i] = wavegraph_sampler::Slice {
+            note: PAD_NOTES[i],
+            start: BOUNDS[i].0,
+            end: BOUNDS[i].1,
+        };
+        i += 1;
+    }
+    pads
+};
+
+// Keep the small clip directory in app.bin. Each recording streams from assets.bin.
+pub(super) static RAVE_BANK: [wavegraph_sampler::Clip<'static>; SAMPLE_NAMES.len()] = [
+    {
+        // The two encodings contain the same sixteen beats. Only one enters the image.
+        #[cfg(all(
+            feature = "packed-samples",
+            feature = "packed-cymbals",
+            not(feature = "lofi-samples")
+        ))]
+        let (bytes, frames, hz) = (
+            flash_asset!(u8, include_bytes!("../samples/rave/amen.ima")).as_slice(),
+            192_000,
+            24_400,
+        );
+        #[cfg(not(all(
+            feature = "packed-samples",
+            feature = "packed-cymbals",
+            not(feature = "lofi-samples")
+        )))]
+        let (bytes, frames, hz) = (
+            flash_asset!(u8, include_bytes!("../samples/rave/amen-compact.ima")).as_slice(),
+            98_400,
+            12_505,
+        );
+        wavegraph_sampler::Clip::from_ima_adpcm(bytes, frames, hz, 60)
+            .expect("validated four-bar Amen break")
+            .with_native_tempo(122)
+            .with_slices(&AMEN_PADS)
+    },
+    rave_hit!("house-m7", 62, 16_000, 8_000, 4_000),
+    wavegraph_sampler::Clip::from_ima_adpcm(
+        flash_asset!(u8, include_bytes!("../samples/rave/rise.ima")),
+        19_404,
+        14_700,
+        60,
+    )
+    .expect("validated rave rise"),
+    rave_clip!("horn", 22_059, 60, any()),
+    rave_hit!("zap", 60, 22_059, 14_706, 11_765),
+    rave_hit!("stab", 43, 14_706, 7_353, 6_471),
+    // Keep both syllables and the natural contour of the complete OH HO cue.
+    // The source clock tunes its first settled vowel to B-flat4.
+    wavegraph_sampler::Clip::from_ima_adpcm(
+        flash_asset!(u8, include_bytes!("../samples/rave/oh-ho.ima")),
+        27_011,
+        21_393,
+        70,
+    )
+    .expect("validated B-flat4 OH HO phrase"),
+    // OOH retains its printed circular crossfade for a sustained vowel texture.
+    wavegraph_sampler::Clip::from_ima_adpcm(
+        flash_asset!(u8, include_bytes!("../samples/rave/diva-ooh.ima")),
+        11_096,
+        21_859,
+        73,
+    )
+    .expect("validated C-sharp5 vowel"),
+    wavegraph_sampler::Clip::from_pcm16le(&[], 44_118, 60).expect("empty session slot"),
+];
+
+#[cfg(target_os = "none")]
+#[used]
+// SAFETY: the linker keeps this immutable text in read-only upper flash.
+#[unsafe(link_section = ".fm1_assets.keep")]
+static RAVE_NOTICE: [u8; include_bytes!("../samples/rave/NOTICE.txt").len()] =
+    *include_bytes!("../samples/rave/NOTICE.txt");
+
+// Keep the upstream notice with standalone firmware and emulator images.
+#[cfg(target_os = "none")]
+#[used]
+// SAFETY: the linker keeps this immutable text in read-only upper flash.
+#[unsafe(link_section = ".fm1_assets.keep")]
+static PATTERN_NOTICE: [u8; include_bytes!("../patterns/NOTICE.txt").len()] =
+    *include_bytes!("../patterns/NOTICE.txt");
+
+#[cfg(target_os = "none")]
+pub(crate) mod fonts {
+    use fm1_graphics::embedded_graphics::{
+        image::ImageRaw,
+        mono_font::{MonoFont, ascii},
+    };
+
+    // The ASCII atlases have 16 glyphs per row. Reuse the upstream font metrics
+    // and glyph mapping with the bitmap stored in the FM-1 asset partition.
+    macro_rules! font {
+        ($name:ident) => {
+            pub(crate) const $name: MonoFont<'static> = MonoFont {
+                image: ImageRaw::new(
+                    super::flash_asset!(
+                        u8,
+                        include_bytes!(concat!(env!("OUT_DIR"), "/", stringify!($name), ".raw"))
+                    ),
+                    16 * ascii::$name.character_size.width,
+                ),
+                ..ascii::$name
+            };
+        };
+    }
+
+    font!(FONT_6X10);
+    font!(FONT_7X13_BOLD);
+    font!(FONT_9X15_BOLD);
+}
+
+#[cfg(not(feature = "packed-cymbals"))]
+const CYMBALS: Samples<'static> = Samples {
+    closed_hat: flash_asset!(u8, Samples::X0XPROC1.closed_hat),
+    open_hat: flash_asset!(u8, Samples::X0XPROC1.open_hat),
+    ride: flash_asset!(u8, Samples::X0XPROC1.ride),
+};
+
+#[cfg(not(feature = "packed-cymbals"))]
+pub(super) fn tr909(rate: (u32, u32), decay: u8) -> Option<wavegraph_909::Tr909<'static>> {
+    wavegraph_909::Tr909::with_decay(CYMBALS, rate.0, rate.1, decay)
+}
+
+#[cfg(feature = "packed-cymbals")]
+pub(super) fn tr909(rate: (u32, u32), decay: u8) -> Option<wavegraph_909::Tr909<'static>> {
+    use fm1_assets::pcm::PackedPcm16;
+    use wavegraph_sampler::Sampler;
+    macro_rules! cymbal {
+        ($file:literal) => {
+            PackedPcm16::parse(flash_asset!(
+                u8,
+                include_bytes!(concat!(env!("OUT_DIR"), "/", $file))
+            ))
+            .expect("built-in PCM1 clip")
+        };
+    }
+    const CLIPS: [PackedPcm16<'static>; 3] = [
+        cymbal!("closed-hat.pcm1"),
+        cymbal!("open-hat.pcm1"),
+        cymbal!("ride.pcm1"),
+    ];
+    wavegraph_909::Tr909::with_cymbals(CLIPS.map(Sampler::from_packed), rate.0, rate.1, decay)
+}
+
+// SAFETY: the catalog contains immutable references to the upper-flash banks.
+#[cfg_attr(target_os = "none", unsafe(link_section = ".fm1_assets"))]
+pub(crate) static WAVETABLES: [Bank<'static>; 2] = [
+    Bank::from_packed12(flash_asset!(u8, BANKS[0].as_packed12())).expect("resonant frames"),
+    Bank::from_packed12(flash_asset!(u8, BANKS[1].as_packed12())).expect("vocal frames"),
+];
+
+// Carry the font copyright and license with the raster assets in standalone images.
+#[cfg(target_os = "none")]
+#[used]
+// SAFETY: the linker keeps this immutable notice in read-only upper flash.
+#[unsafe(link_section = ".fm1_assets.keep")]
+static FONT_NOTICE: [u8; include_bytes!("../assets/panel-type/OFL.txt").len()] =
+    *include_bytes!("../assets/panel-type/OFL.txt");
+
+#[cfg(all(test, feature = "packed-cymbals"))]
+mod tests {
+    use wavegraph_909::{Samples, Tr909, Voice};
+
+    #[test]
+    fn packed_cymbals_play_every_original_pcm_sample() {
+        let clips = Samples::X0XPROC1;
+        for (voice, pcm) in [
+            (Voice::ClosedHat, clips.closed_hat),
+            (Voice::OpenHat, clips.open_hat),
+            (Voice::Ride, clips.ride),
+        ] {
+            let mut kit = super::tr909((44_100, 1), 80).expect("valid packed kit");
+            let stem = Voice::ALL
+                .iter()
+                .position(|&v| v == voice)
+                .expect("voice stem");
+            let (samples, tail) = pcm.as_chunks::<2>();
+            assert!(tail.is_empty());
+            kit.trigger(voice);
+            for (frame, &bytes) in samples.iter().enumerate() {
+                assert_eq!(
+                    kit.next_voices()[stem],
+                    i16::from_le_bytes(bytes),
+                    "{voice:?}, frame {frame}"
+                );
+            }
+            assert!(!kit.voice_active(voice));
+            assert_eq!(kit.next_voices()[stem], 0);
+        }
+    }
+
+    #[test]
+    fn packed_cymbals_match_the_raw_kit_through_chokes_and_retriggers() {
+        let mut packed = super::tr909((44_100, 1), 80).expect("valid packed kit");
+        let mut raw = Tr909::with_decay(Samples::X0XPROC1, 44_100, 1, 80).expect("valid raw kit");
+        for frame in 0..43_000 {
+            let events: &[Voice] = match frame {
+                0 => &[Voice::Ride, Voice::OpenHat],
+                31 | 255 => &[Voice::ClosedHat],
+                32 => &[Voice::OpenHat, Voice::ClosedHat],
+                128 => &[Voice::Ride],
+                _ => &[],
+            };
+            for &voice in events {
+                raw.trigger(voice);
+                packed.trigger(voice);
+            }
+            assert_eq!(raw.next_voices(), packed.next_voices(), "frame {frame}");
+        }
+        assert!(!packed.voice_active(Voice::Ride));
+    }
+}

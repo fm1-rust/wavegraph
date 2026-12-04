@@ -1,0 +1,19 @@
+[package]
+name = "wavegraph-polysynth"
+description = "Polyphonic synthesizer built from a fixed number of WaveGraph monosynth voices"
+version = "0.0.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository = "https://github.com/fm1-rust/wavegraph"
+categories = ["embedded", "multimedia::audio", "no-std"]
+keywords = ["audio", "dsp", "synthesizer", "polyphony"]
+
+[dependencies]
+wavegraph-adsr.workspace = true
+wavegraph-core.workspace = true
+wavegraph-monosynth.workspace = true
+wavegraph-sample.workspace = true
+
+[lints]
+workspace = true

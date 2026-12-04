@@ -1,0 +1,4 @@
+gain leftTrim master.left 64
+gain rightTrim master.right 64
+output left leftTrim.out
+output right rightTrim.out

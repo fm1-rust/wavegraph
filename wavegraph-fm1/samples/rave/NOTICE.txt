@@ -1,0 +1,24 @@
+WaveGraph FM-1 factory sampler recordings
+All eight recordings are CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+DJ Airhorn — neopolitansixth
+https://freesound.org/people/neopolitansixth/sounds/547020/
+
+LASRGun_Retro Laser Zap Synth_Funky Audio_Sonic Spices — Funky_Audio
+https://freesound.org/people/Funky_Audio/sounds/729389/
+
+Synth Stab 1 — Stereo Surgeon
+https://freesound.org/people/Stereo%20Surgeon/sounds/265675/
+
+Amen Break: No Copyright Remake (120BPM) — JapanYoshiTheGamer
+Programmed in FL Studio. Rhythm after Gregory C. Coleman on the Winstons' “Amen, Brother”.
+https://freesound.org/people/JapanYoshiTheGamer/sounds/576561/
+
+House m7 and Rave Rise — original synthesis by WaveGraph contributors.
+
+OH HO and OOH — Producer Space / Creative Nevada Limited, Soulful House Vocals.
+https://producerspace.com/license
+https://archive.org/details/producer-space-cc0-sample-library
+
+Source filenames, hashes, and preparation details are in PREPARATION.md in this directory.

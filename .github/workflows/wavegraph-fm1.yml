@@ -1,0 +1,75 @@
+name: wavegraph-fm1
+
+on:
+  pull_request:
+    paths: &firmware-paths
+      - 'wavegraph-fm1/**'
+      - 'wavegraph-fm1-core/**'
+      - 'wavegraph-audio/**'
+      - 'wavegraph-compiler/Cargo.toml'
+      - 'wavegraph-compiler/src/**'
+      - 'wavegraph-dsp/**'
+      - 'instruments/wavegraph-*/**'
+      - 'wavegraph-adsr/**'
+      - 'wavegraph-arp/**'
+      - 'wavegraph-lfo/**'
+      - 'wavegraph-core/**'
+      - 'wavegraph-remote/**'
+      - 'wavegraph-fx/**'
+      - 'wavegraph-sample/**'
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/wavegraph-fm1.yml
+  push:
+    branches: [main]
+    paths: *firmware-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p wavegraph-fm1 -p wavegraph-fm1-core --locked
+      - run: cargo test -p wavegraph-fm1 --no-default-features --locked
+
+  firmware:
+    uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@c7ca320a36bb0e4c50cc504a0248ad83213f1cbc # fm1-cli/v0.2.3
+    with:
+      script: wavegraph-fm1/build.sh
+      # Exercise the release format with a fixture prefix.
+      args: |
+        --firmware-hub
+        000
+      artifact-name: wavegraph-fm1
+      artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.[bf]*
+
+  tone:
+    uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@c7ca320a36bb0e4c50cc504a0248ad83213f1cbc # fm1-cli/v0.2.3
+    with:
+      script: wavegraph-fm1-core/build-tone.sh
+
+  flash-layout:
+    needs: firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: jvitkauskas/m-flasher
+          ref: 8fbece7348d758ac284325eed455781675ac95ff # 0.12.1
+          path: .ci/m-flasher
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wavegraph-fm1
+          path: dist
+      - run: node wavegraph-fm1/tests/flash-layout.mjs .ci/m-flasher dist/wavegraph-fm1

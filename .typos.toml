@@ -1,0 +1,13 @@
+[default.extend-identifiers]
+# Original Freesound sample title by Funky_Audio.
+LASRGun_Retro = "LASRGun_Retro"
+# WaveEdit Online source filename.
+VOCAL_FO = "VOCAL_FO"
+
+[default.extend-words]
+# Preserve the M-VAVE brand name.
+VAVE = "VAVE"
+
+[type.rust.extend-identifiers]
+# Upstream's macro implements multiple From conversions.
+impl_froms = "impl_froms"

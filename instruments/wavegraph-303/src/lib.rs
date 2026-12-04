@@ -1,0 +1,15 @@
+#![no_std]
+#![deny(unsafe_code)]
+#![doc = include_str!("../README.md")]
+
+mod dsp;
+pub mod envelopes;
+mod instrument;
+mod muffler;
+mod overdrive;
+pub mod reverb;
+mod voice;
+
+pub use instrument::{Destination, Message, Tb303, Waveform};
+pub use muffler::Muffler;
+pub use voice::VoiceParams;

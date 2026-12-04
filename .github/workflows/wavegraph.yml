@@ -1,0 +1,78 @@
+name: wavegraph
+
+on:
+  pull_request:
+    paths: &host-paths
+      - 'wavegraph/**'
+      - 'wavegraph-adsr/**'
+      - 'wavegraph-audio/**'
+      - 'wavegraph-compiler/**'
+      - 'wavegraph-core/**'
+      - 'wavegraph-dsp/**'
+      - 'wavegraph-fx/**'
+      - 'wavegraph-lfo/**'
+      - 'wavegraph-remote/**'
+      - 'wavegraph-sample/**'
+      - 'instruments/wavegraph-303/**'
+      - 'instruments/wavegraph-808/**'
+      - 'instruments/wavegraph-909/**'
+      - 'instruments/wavegraph-sampler/**'
+      - Cargo.toml
+      - Cargo.lock
+      - '.cargo/**'
+      - .github/workflows/wavegraph.yml
+  push:
+    branches: [main]
+    paths: *host-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - run: cargo test --locked -p wavegraph
+      - run: cargo build --locked -p wavegraph -p wavegraph-remote --bins
+      - name: Play the factory rack through the clocked output and query it with wr
+        timeout-minutes: 1
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          socket="$XDG_RUNTIME_DIR/wavegraph.sock"
+          target/debug/wavegraph --headless &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$pid"
+            if target/debug/wr --timeout 1 graph > "$RUNNER_TEMP/graph.txt"; then
+              break
+            fi
+            sleep 0.1
+          done
+          grep -F 'master.out0 -> output0' "$RUNNER_TEMP/graph.txt"
+          grep -F 'master.out1 -> output1' "$RUNNER_TEMP/graph.txt"
+          target/debug/wr --socket "$socket" stop
+          kill -TERM "$pid"
+          wait "$pid"
+          trap - EXIT
+          test ! -e "$socket"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p wavegraph
+      - run: cargo run --locked -p wavegraph -- --check

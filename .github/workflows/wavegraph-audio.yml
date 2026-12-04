@@ -1,0 +1,45 @@
+name: wavegraph-audio
+
+on:
+  pull_request:
+    paths: &audio-paths
+      - 'wavegraph-audio/**'
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/wavegraph-audio.yml
+  push:
+    branches: [main]
+    paths: *audio-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - name: Test playback and capture through ALSA
+        env:
+          ALSA_CONFIG_PATH: ${{ runner.temp }}/wavegraph-asound.conf
+        run: |
+          echo 'pcm.!default { type null hint { show on description "WaveGraph virtual device" } }' > "$ALSA_CONFIG_PATH"
+          cargo test --locked -p wavegraph-audio --features cpal -- --include-ignored
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p wavegraph-audio --features cpal --all-targets

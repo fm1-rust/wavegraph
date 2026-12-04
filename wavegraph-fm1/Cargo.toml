@@ -1,0 +1,78 @@
+[package]
+name = "wavegraph-fm1"
+version = "0.1.3"
+edition = "2024"
+rust-version = "1.95"
+license.workspace = true
+publish = false
+build = "assets/bumper.rs"
+description = "Four assignable WaveGraph channels with synths, 808 and 909 kits, and an oscilloscope for FM-1"
+
+[features]
+default = ["lofi-samples", "packed-cymbals", "packed-samples", "pi32v2-simd", "qualified-usb"]
+# Use the compact Amen and lower-rate IMA versions of the two stabs and zap.
+lofi-samples = []
+late-block-probe = []
+# Include paired-integer kernels alongside portable Rust for runtime selection.
+pi32v2-simd = ["wavegraph-supersaw/pi32v2-simd"]
+# Store the factory 909 cymbals as losslessly packed PCM16.
+packed-cymbals = []
+# Use the same PCM1 format for the chromatic sampler bank.
+packed-samples = []
+# A/B the master compressor detector on the same board and factory patch.
+short-detector-probe = ["wavegraph-fx/short-detector-probe"]
+# USB MIDI and stereo master capture on the measured FM-1 silicon revision.
+qualified-usb = ["fm1/usb-audio-capture"]
+# Answer the Firmware Hub's USB queries and accept an update on the qualified board.
+firmware-hub = ["qualified-usb", "fm1/firmware-update"]
+
+[dependencies]
+fm1-assets.workspace = true
+fm1-audio.workspace = true
+heapless.workspace = true
+micromath = "2.2"
+wavegraph-dsp = { workspace = true, features = ["async"] }
+wavegraph-303.workspace = true
+wavegraph-808.workspace = true
+wavegraph-909.workspace = true
+wavegraph-adsr.workspace = true
+wavegraph-arp.workspace = true
+wavegraph-lfo.workspace = true
+wavegraph-hoover.workspace = true
+wavegraph-fm.workspace = true
+wavegraph-fx.workspace = true
+wavegraph-monosynth.workspace = true
+wavegraph-organ.workspace = true
+wavegraph-polysynth.workspace = true
+wavegraph-remote.workspace = true
+wavegraph-sample.workspace = true
+wavegraph-sampler = { workspace = true, features = ["ima-adpcm", "packed-pcm", "recording"] }
+wavegraph-supersaw.workspace = true
+wavegraph-wavetable.workspace = true
+
+[target.'cfg(target_os = "none")'.dependencies]
+fm1 = { workspace = true, optional = true }
+wavegraph-fm1-core.workspace = true
+wavegraph-fx = { workspace = true, features = ["fm1-ram-code"] }
+wavegraph-303 = { workspace = true, features = ["fm1-ram-code"] }
+futures-util = { version = "0.3", default-features = false }
+fm1-controls = "0.2.0"
+fm1-graphics = { workspace = true, features = ["async-display"] }
+fm1-rticx = { workspace = true, features = ["async-display", "async-usb", "usb-log"] }
+static_cell = "2.1.1"
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+fm1-graphics.workspace = true
+wavegraph-remote = { workspace = true, features = ["std"] }
+
+[build-dependencies]
+fm1-assets = { workspace = true, features = ["encode"] }
+fm1-graphics.workspace = true
+midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
+wavegraph-303.workspace = true
+wavegraph-909.workspace = true
+wavegraph-compiler.workspace = true
+
+[lints]
+workspace = true

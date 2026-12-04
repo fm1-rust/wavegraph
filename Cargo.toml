@@ -1,0 +1,95 @@
+[workspace]
+resolver = "3"
+members = [
+    "instruments/wavegraph-*",
+    "wavegraph",
+    "wavegraph-adsr",
+    "wavegraph-arp",
+    "wavegraph-lfo",
+    "wavegraph-audio",
+    "wavegraph-compiler",
+    "wavegraph-core",
+    "wavegraph-dsp",
+    "wavegraph-fx",
+    "wavegraph-fm1",
+    "wavegraph-fm1-core",
+    "wavegraph-remote",
+    "wavegraph-sample"
+]
+
+[workspace.package]
+rust-version = "1.88"
+license = "Apache-2.0 OR MIT"
+
+[workspace.dependencies]
+fm1 = "0.2.4"
+fm1-assets = { version = "0.2.0", default-features = false }
+fm1-graphics = { version = "0.2.0", features = ["embedded-graphics"] }
+fm1-rticx = "0.2.1"
+fm1-audio = { version = "0.2.1", default-features = false }
+heapless = { version = "0.9.4", default-features = false }
+wavegraph-adsr = { version = "0.1", path = "wavegraph-adsr" }
+wavegraph-arp = { version = "0.1", path = "wavegraph-arp" }
+wavegraph-audio = { version = "0.1", path = "wavegraph-audio" }
+wavegraph-compiler = { version = "0.0.0", path = "wavegraph-compiler" }
+wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
+wavegraph-core = { version = "0.1", path = "wavegraph-core" }
+wavegraph-dsp = { version = "0.1", path = "wavegraph-dsp" }
+wavegraph-fm1-core = { version = "0.1", path = "wavegraph-fm1-core" }
+wavegraph-fx = { version = "0.1", path = "wavegraph-fx" }
+wavegraph-remote = { version = "0.1", path = "wavegraph-remote", default-features = false }
+wavegraph-sample = { version = "0.1.1", path = "wavegraph-sample", default-features = false }
+wavegraph-303 = { version = "0.1.2", path = "instruments/wavegraph-303" }
+wavegraph-808 = { version = "0.1", path = "instruments/wavegraph-808" }
+wavegraph-909 = { version = "0.1", path = "instruments/wavegraph-909" }
+wavegraph-fm = { version = "0.1", path = "instruments/wavegraph-fm" }
+wavegraph-hoover = { version = "0.1", path = "instruments/wavegraph-hoover" }
+wavegraph-monosynth = { version = "0.1", path = "instruments/wavegraph-monosynth" }
+wavegraph-organ = { version = "0.1", path = "instruments/wavegraph-organ" }
+wavegraph-polysynth = { version = "0.0.0", path = "instruments/wavegraph-polysynth" }
+wavegraph-sampler = { version = "0.1", path = "instruments/wavegraph-sampler" }
+wavegraph-supersaw = { version = "0.1", path = "instruments/wavegraph-supersaw" }
+wavegraph-wavetable = { version = "0.1", path = "instruments/wavegraph-wavetable" }
+
+[workspace.lints.clippy]
+arithmetic_side_effects = "warn"
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+manual_assert = "warn"
+map_unwrap_or = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+mod_module_files = "warn"
+must_use_candidate = "warn"
+panic = "warn"
+std_instead_of_alloc = "warn"
+std_instead_of_core = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "warn"
+
+[workspace.lints.rust]
+missing_copy_implementations = "warn"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[profile.firmware]
+inherits = "release"
+# Fit the original-rate sample bank alongside both writable SEQ copies.
+opt-level = "s"
+codegen-units = 1
+lto = true
+panic = "abort"
+
+# Keep the bass voices and mix effects on the fast path between DAC refills.
+[profile.firmware.package.wavegraph-303]
+opt-level = 3
+
+[profile.firmware.package.wavegraph-fx]
+opt-level = 3

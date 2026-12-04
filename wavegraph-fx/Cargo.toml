@@ -1,0 +1,24 @@
+[package]
+name = "wavegraph-fx"
+description = "Allocation-free shared send effects for WaveGraph"
+version = "0.1.0"
+license.workspace = true
+repository = "https://github.com/fm1-rust/wavegraph"
+categories = ["embedded", "multimedia::audio", "no-std"]
+keywords = ["audio", "dsp", "reverb", "no-alloc"]
+edition = "2024"
+rust-version.workspace = true
+
+[features]
+# Link the real-time mixer and return loops into FM-1 executable SRAM.
+fm1-ram-code = []
+short-detector-probe = []
+
+[dependencies]
+libm = "0.2"
+wavegraph-core.workspace = true
+wavegraph-lfo.workspace = true
+wavegraph-sample.workspace = true
+
+[lints]
+workspace = true
