@@ -32,6 +32,13 @@ impl<'a, const STRIDE: usize> History<'a, STRIDE> {
     pub(super) fn capacity(&self) -> usize {
         (self.line.len() - 1) * STRIDE
     }
+
+    // Rotating an empty ring is inaudible, but its averaging window is
+    // anchored to the sample clock even while the input is silent.
+    pub(super) fn skip_empty(&mut self, frames: usize) {
+        self.phase = (self.phase + frames % STRIDE) % STRIDE;
+    }
+
     pub(super) fn push(&mut self, sample: i16) {
         self.sum += i32::from(sample);
         self.phase += 1;

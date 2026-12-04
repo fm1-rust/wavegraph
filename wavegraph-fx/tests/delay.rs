@@ -205,8 +205,8 @@ fn beat_echo_keeps_the_factory_tap_and_reaches_four_beats_at_30_bpm() {
 }
 
 #[test]
-fn longest_tap_drains_across_single_frame_blocks() {
-    fn response<const BLOCK: usize>() -> [i32; 128] {
+fn extended_taps_keep_their_phase_through_silence() {
+    fn response<const BLOCK: usize>(time: u16) -> [i32; 384] {
         let (mut native, mut mid, mut long) = ([0; 16], [0; 12], [0; 5]);
         let mut delay = Delay::new(&mut native, 1000)
             .and_then(|d| d.with_long_taps(&mut mid, &mut long))
@@ -215,22 +215,30 @@ fn longest_tap_drains_across_single_frame_blocks() {
             &mut delay,
             [],
             &[
-                at(0, Message::TimeMs(64)),
+                at(0, Message::TimeMs(time)),
                 at(0, Message::Feedback(0)),
                 at(0, Message::Wet(128)),
             ],
         );
-        let mut output = [0; 128];
-        for (i, span) in output.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
-            let mut input = [0; BLOCK];
-            if i == 0 {
-                input[0] = 1 << 21;
-            }
-            span.copy_from_slice(&render(&mut delay, input, &[]));
+        let mut input = [0; 384];
+        input[7] = 1 << 21;
+        input[203] = -(1 << 21);
+        let mut output = [0; 384];
+        for (span, &data) in output
+            .as_chunks_mut::<BLOCK>()
+            .0
+            .iter_mut()
+            .zip(input.as_chunks::<BLOCK>().0)
+        {
+            span.copy_from_slice(&render(&mut delay, data, &[]));
         }
         output
     }
-    let reference = response::<128>();
-    assert!(reference[65..80].iter().any(|&v| v != 0));
-    assert_eq!(response::<1>(), reference);
+    for time in [32, 64] {
+        let reference = response::<128>(time);
+        let delay = usize::from(time);
+        assert!(reference[delay..delay + 32].iter().any(|&v| v != 0));
+        assert_eq!(response::<1>(time), reference);
+        assert_eq!(response::<16>(time), reference);
+    }
 }

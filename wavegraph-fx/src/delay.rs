@@ -201,6 +201,10 @@ impl<'a> Delay<'a> {
     )]
     fn render(&mut self, input: &[I24], output: &mut [I24]) {
         if self.tail == 0 && input.iter().all(|s| s.inner() == 0) {
+            if let Some((mid, long)) = &mut self.extended {
+                mid.skip_empty(input.len());
+                long.skip_empty(input.len());
+            }
             output.fill(I24::default());
         } else {
             for (out, &sample) in output.iter_mut().zip(input) {
