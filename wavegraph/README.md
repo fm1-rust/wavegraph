@@ -1,5 +1,7 @@
 # wavegraph
 
+[![Build status][ci-badge]][ci]
+
 Play a WaveGraph text patch on macOS, 64-bit Linux or Windows. The included
 [3389 patch](patches/3389.wg) has two TB-303s, a TR-808 and a TR-909. Its four
 channels each have two insert slots and beat effects. The isolated 909 kick feeds the sidechain inputs.
@@ -120,3 +122,6 @@ the compiled program and both output bus bindings.
 
 Licensed under either [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT License](LICENSE-MIT) at your option.
+
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml

@@ -29,11 +29,11 @@ the rack from a second terminal with `wr`.
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] | [![Build status][adsr-build]][adsr-ci] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] | [![Build status][arp-build]][arp-ci] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] | [![Build status][audio-build]][audio-ci] |
-| [`wavegraph-compiler`](wavegraph-compiler/) | Compile named signal connections to patch bytecode | [![crates.io][compiler-version]][compiler-crate] | [![docs.rs][compiler-docs-badge]][compiler-docs] | [![Build status][dsp-build]][dsp-ci] |
-| [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [![crates.io][core-version]][core-crate] | [![docs.rs][core-docs-badge]][core-docs] | [![Build status][dsp-build]][dsp-ci] |
+| [`wavegraph-compiler`](wavegraph-compiler/) | Compile named signal connections to patch bytecode | [![crates.io][compiler-version]][compiler-crate] | [![docs.rs][compiler-docs-badge]][compiler-docs] | [![Build status][compiler-build]][compiler-ci] |
+| [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [![crates.io][core-version]][core-crate] | [![docs.rs][core-docs-badge]][core-docs] | [![Build status][core-build]][core-ci] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | [![crates.io][dsp-version]][dsp-crate] | [![docs.rs][dsp-docs-badge]][dsp-docs] | [![Build status][dsp-build]][dsp-ci] |
 | [`wavegraph-fm1`](wavegraph-fm1/) | Graphical FM-1 firmware with a user interface built on top of WaveGraph | [![Firmware release][fm1-version]][fm1-firmware] | [![controls][fm1-docs-badge]][fm1-docs]| [![Build status][fm1-build]][fm1-ci] |
-| [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | [![crates.io][fm1-core-version]][fm1-core-crate] | [![docs.rs][fm1-core-docs-badge]][fm1-core-docs] | [![Build status][fm1-build]][fm1-ci] |
+| [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | [![crates.io][fm1-core-version]][fm1-core-crate] | [![docs.rs][fm1-core-docs-badge]][fm1-core-docs] | [![Build status][fm1-core-build]][fm1-core-ci] |
 | [`wavegraph-fx`](wavegraph-fx/) | Channel mixing and audio effects | [![crates.io][fx-version]][fx-crate] | [![docs.rs][fx-docs-badge]][fx-docs] | [![Build status][fx-build]][fx-ci] |
 | [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | [![crates.io][lfo-version]][lfo-crate] | [![docs.rs][lfo-docs-badge]][lfo-docs] | [![Build status][lfo-build]][lfo-ci] |
 | [`wavegraph-remote`](wavegraph-remote/) | Transport-independent MIDI client, live graph discovery and optional `wr` CLI | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] | [![Build status][remote-build]][remote-ci] |
@@ -48,9 +48,9 @@ the rack from a second terminal with `wr`.
 | [`wavegraph-909`](instruments/wavegraph-909/) | Six-voice hybrid 909 with a mono mix and individual outputs | [![crates.io][909-version]][909-crate] | [![docs.rs][909-docs-badge]][909-docs] | [![Build status][909-build]][909-ci] |
 | [`wavegraph-fm`](instruments/wavegraph-fm/) | Four-voice, two-operator FM electric piano, bell and bass | [![crates.io][fm-version]][fm-crate] | [![docs.rs][fm-docs-badge]][fm-docs] | [![Build status][fm-build]][fm-ci] |
 | [`wavegraph-hoover`](instruments/wavegraph-hoover/) | Four-voice PWM synth with a seven-parameter envelope and ensemble chorus | [![crates.io][hoover-version]][hoover-crate] | [![docs.rs][hoover-docs-badge]][hoover-docs] | [![Build status][hoover-build]][hoover-ci] |
-| [`wavegraph-monosynth`](instruments/wavegraph-monosynth/) | Sine, triangle, sawtooth and square monosynth | [![crates.io][monosynth-version]][monosynth-crate] | [![docs.rs][monosynth-docs-badge]][monosynth-docs] | [![Build status][dsp-build]][dsp-ci] |
+| [`wavegraph-monosynth`](instruments/wavegraph-monosynth/) | Sine, triangle, sawtooth and square monosynth | [![crates.io][monosynth-version]][monosynth-crate] | [![docs.rs][monosynth-docs-badge]][monosynth-docs] | [![Build status][monosynth-build]][monosynth-ci] |
 | [`wavegraph-organ`](instruments/wavegraph-organ/) | Four-voice, modeled M1-inspired house organ | [![crates.io][organ-version]][organ-crate] | [![docs.rs][organ-docs-badge]][organ-docs] | [![Build status][organ-build]][organ-ci] |
-| [`wavegraph-polysynth`](instruments/wavegraph-polysynth/) | A const-generic bank of monosynth voices | [![crates.io][polysynth-version]][polysynth-crate] | [![docs.rs][polysynth-docs-badge]][polysynth-docs] | [![Build status][dsp-build]][dsp-ci] |
+| [`wavegraph-polysynth`](instruments/wavegraph-polysynth/) | A const-generic bank of monosynth voices | [![crates.io][polysynth-version]][polysynth-crate] | [![docs.rs][polysynth-docs-badge]][polysynth-docs] | [![Build status][polysynth-build]][polysynth-ci] |
 | [`wavegraph-sampler`](instruments/wavegraph-sampler/) | Mono PCM one-shots and four-voice chromatic keyboard sampling | [![crates.io][sampler-version]][sampler-crate] | [![docs.rs][sampler-docs-badge]][sampler-docs] · [Record to the FM-1 clipboard](wavegraph-fm1/README.md#sample-a-chord-into-the-clipboard) | [![Build status][sampler-build]][sampler-ci] |
 | [`wavegraph-supersaw`](instruments/wavegraph-supersaw/) | JP-inspired seven-saw unison with detune and mix | [![crates.io][supersaw-version]][supersaw-crate] | [![docs.rs][supersaw-docs-badge]][supersaw-docs] | [![Build status][supersaw-build]][supersaw-ci] |
 | [`wavegraph-wavetable`](instruments/wavegraph-wavetable/) | Four-voice wavetable scanning with resonant and vocal banks | [![crates.io][wavetable-version]][wavetable-crate] | [![docs.rs][wavetable-docs-badge]][wavetable-docs] | [![Build status][wavetable-build]][wavetable-ci] |
@@ -108,10 +108,14 @@ bundled samples, wavetables and firmware assets.
 [compiler-crate]: https://crates.io/crates/wavegraph-compiler
 [compiler-docs-badge]: https://docs.rs/wavegraph-compiler/badge.svg
 [compiler-docs]: https://docs.rs/wavegraph-compiler/
+[compiler-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-compiler.yml/badge.svg?branch=main&event=push
+[compiler-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-compiler.yml
 [core-version]: https://img.shields.io/crates/v/wavegraph-core?logo=rust
 [core-crate]: https://crates.io/crates/wavegraph-core
 [core-docs-badge]: https://docs.rs/wavegraph-core/badge.svg
 [core-docs]: https://docs.rs/wavegraph-core/
+[core-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-core.yml/badge.svg?branch=main&event=push
+[core-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-core.yml
 [dsp-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
 [dsp-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
 [dsp-version]: https://img.shields.io/crates/v/wavegraph-dsp?logo=rust
@@ -130,6 +134,8 @@ bundled samples, wavetables and firmware assets.
 [fm1-core-crate]: https://crates.io/crates/wavegraph-fm1-core
 [fm1-core-docs-badge]: https://docs.rs/wavegraph-fm1-core/badge.svg
 [fm1-core-docs]: https://docs.rs/wavegraph-fm1-core/
+[fm1-core-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1-core.yml/badge.svg?branch=main&event=push
+[fm1-core-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1-core.yml
 [fx-version]: https://img.shields.io/crates/v/wavegraph-fx?logo=rust
 [fx-crate]: https://crates.io/crates/wavegraph-fx
 [fx-docs-badge]: https://docs.rs/wavegraph-fx/badge.svg
@@ -188,6 +194,8 @@ bundled samples, wavetables and firmware assets.
 [monosynth-crate]: https://crates.io/crates/wavegraph-monosynth
 [monosynth-docs-badge]: https://docs.rs/wavegraph-monosynth/badge.svg
 [monosynth-docs]: https://docs.rs/wavegraph-monosynth/
+[monosynth-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-monosynth.yml/badge.svg?branch=main&event=push
+[monosynth-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-monosynth.yml
 [organ-version]: https://img.shields.io/crates/v/wavegraph-organ?logo=rust
 [organ-crate]: https://crates.io/crates/wavegraph-organ
 [organ-docs-badge]: https://docs.rs/wavegraph-organ/badge.svg
@@ -198,6 +206,8 @@ bundled samples, wavetables and firmware assets.
 [polysynth-crate]: https://crates.io/crates/wavegraph-polysynth
 [polysynth-docs-badge]: https://docs.rs/wavegraph-polysynth/badge.svg
 [polysynth-docs]: https://docs.rs/wavegraph-polysynth/
+[polysynth-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-polysynth.yml/badge.svg?branch=main&event=push
+[polysynth-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-polysynth.yml
 [sampler-version]: https://img.shields.io/crates/v/wavegraph-sampler?logo=rust
 [sampler-crate]: https://crates.io/crates/wavegraph-sampler
 [sampler-docs-badge]: https://docs.rs/wavegraph-sampler/badge.svg

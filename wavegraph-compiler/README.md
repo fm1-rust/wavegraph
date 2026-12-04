@@ -86,8 +86,8 @@ license) under both licenses above, without additional terms or conditions.
 [crate]: https://crates.io/crates/wavegraph-compiler
 [docs-badge]: https://docs.rs/wavegraph-compiler/badge.svg
 [docs]: https://docs.rs/wavegraph-compiler/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-compiler.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-compiler.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/LICENSE-APACHE

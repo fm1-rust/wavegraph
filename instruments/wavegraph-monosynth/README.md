@@ -90,7 +90,7 @@ license) under both licenses above, without additional terms or conditions.
 [crate]: https://crates.io/crates/wavegraph-monosynth
 [docs-badge]: https://docs.rs/wavegraph-monosynth/badge.svg
 [docs]: https://docs.rs/wavegraph-monosynth/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-monosynth.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-monosynth.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5

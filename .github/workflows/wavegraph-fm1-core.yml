@@ -1,0 +1,44 @@
+name: wavegraph-fm1-core
+
+on:
+  pull_request:
+    paths: &wavegraph-fm1-core-paths
+      - 'wavegraph-fm1-core/**'
+      - 'instruments/wavegraph-monosynth/**'
+      - 'wavegraph-adsr/**'
+      - 'wavegraph-audio/**'
+      - 'wavegraph-core/**'
+      - 'wavegraph-dsp/**'
+      - 'wavegraph-sample/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - '.github/workflows/wavegraph-fm1-core.yml'
+  push:
+    branches: [main]
+    paths: *wavegraph-fm1-core-paths
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Host tests
+        run: cargo test -p wavegraph-fm1-core --locked
+
+  tone:
+    uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@c7ca320a36bb0e4c50cc504a0248ad83213f1cbc # fm1-cli/v0.2.3
+    with:
+      script: wavegraph-fm1-core/build-tone.sh
