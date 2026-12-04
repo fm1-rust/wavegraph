@@ -36,28 +36,10 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    outputs:
-      macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Check for changes to the macOS playback path
-        if: github.event_name == 'push'
-        id: diff
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [[ "$BEFORE" =~ ^0+$ ]]; then
-            base=$(git mktree </dev/null)
-          else
-            git fetch --no-tags --depth=1 origin "$BEFORE"
-            base=$BEFORE
-          fi
-          files=$(git diff --name-only "$base" "$GITHUB_SHA" -- wavegraph/src/audio.rs)
-          if [[ -n "$files" ]]; then
-            echo 'macos=true' >> "$GITHUB_OUTPUT"
-          fi
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - run: cargo test --locked -p wavegraph
@@ -94,18 +76,3 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked -p wavegraph
       - run: cargo run --locked -p wavegraph -- --check
-
-  macos:
-    if: github.event_name == 'workflow_dispatch' || needs.test.outputs.macos == 'true'
-    needs: test
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - run: cargo clippy --locked -p wavegraph --all-targets -- -Dwarnings
-      - run: cargo test --locked -p wavegraph
-      - run: cargo run --locked -p wavegraph -- --list-outputs

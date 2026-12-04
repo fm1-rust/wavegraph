@@ -1,0 +1,61 @@
+name: Scheduled macOS
+
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # After merging, create ci/macos once from an up-to-date origin/main:
+      #   anchor=$(git commit-tree 'origin/main^{tree}' -m 'Anchor native macOS CI')
+      #   git push origin "$anchor:refs/heads/ci/macos"
+      # The orphan commit owns the native check. Its job loads the tests from the source SHA.
+      - name: Dispatch and report the native run
+        shell: bash
+        run: |
+          run_id=$(gh api "repos/$GH_REPO/actions/workflows/macos-native.yml/dispatches" \
+            -H 'X-GitHub-Api-Version: 2026-03-10' -f ref=ci/macos \
+            -f "inputs[revision]=$GITHUB_SHA" | jq -er '.workflow_run_id | numbers')
+          run="repos/$GH_REPO/actions/runs/$run_id"
+          url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id"
+          echo "[Native macOS run for $GITHUB_SHA]($url)" >> "$GITHUB_STEP_SUMMARY"
+          while true; do
+            conclusion=$(gh api "$run" --jq '.conclusion // empty')
+            [[ -n "$conclusion" ]] && break
+            sleep 30
+          done
+
+          job=$(gh api "$run/jobs" | jq -ec '
+            select(.total_count == 1) | .jobs[0] | select(.name == "native" and .status == "completed")')
+          if [[ "$conclusion" == success && $(jq -r .conclusion <<< "$job") == success ]]; then
+            echo 'Native macOS checks passed.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # A manual cancellation can also leave a job with no runner and no steps.
+          if [[ "$conclusion" == failure || "$conclusion" == cancelled ]] &&
+            jq -e '(.conclusion == "failure" or .conclusion == "cancelled") and
+              (.labels | index("macos-latest") != null) and (.runner_id // 0) == 0 and
+              (.runner_name // "") == "" and .steps == []' <<< "$job" > /dev/null; then
+            job_id=$(jq -r .id <<< "$job")
+            if gh api --paginate "repos/$GH_REPO/check-runs/$job_id/annotations?per_page=100" | jq -es '
+                [.[][] | select(.annotation_level == "failure") | .message] |
+                length > 0 and all(.[]; startswith("The job was not acquired by Runner of type hosted"))' > /dev/null; then
+              echo "::warning::macOS untested. GitHub could not allocate a runner for $url"
+              echo 'Untested. GitHub could not allocate a macOS runner.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          echo "::error::Native macOS run ended in $conclusion. See $url"
+          exit 1

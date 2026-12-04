@@ -13,11 +13,6 @@ on:
     paths: *wavegraph-remote-paths
   workflow_call:
   workflow_dispatch:
-    inputs:
-      macos:
-        description: Run the host tests on macOS
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -28,11 +23,8 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os:
-          - ${{ github.event_name == 'workflow_dispatch' && inputs.macos && 'macos-latest' || 'ubuntu-latest' }}
+    name: test (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,7 +33,6 @@ jobs:
       - name: Protocol and portable client tests
         run: cargo test -p wavegraph-remote --locked
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
-        if: runner.os == 'Linux'
       - name: USB client and CLI tests
         run: cargo test -p wavegraph-remote --features fm1 --locked
       - name: CLI help without a device
