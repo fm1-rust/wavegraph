@@ -2278,7 +2278,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-wavetable"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
