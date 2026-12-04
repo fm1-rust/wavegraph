@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p wavegraph-fm1 -p wavegraph-fm1-core --locked
+      - run: cargo test -p wavegraph-fm1 --locked
       - run: cargo test -p wavegraph-fm1 --no-default-features --locked
 
   firmware:
@@ -49,11 +49,6 @@ jobs:
         000
       artifact-name: wavegraph-fm1
       artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.[bf]*
-
-  tone:
-    uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@c7ca320a36bb0e4c50cc504a0248ad83213f1cbc # fm1-cli/v0.2.3
-    with:
-      script: wavegraph-fm1-core/build-tone.sh
 
   flash-layout:
     needs: firmware

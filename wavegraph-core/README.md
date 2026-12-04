@@ -69,8 +69,8 @@ license) under both licenses above, without additional terms or conditions.
 [crate]: https://crates.io/crates/wavegraph-core
 [docs-badge]: https://docs.rs/wavegraph-core/badge.svg
 [docs]: https://docs.rs/wavegraph-core/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-core.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-core.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [sample]: https://docs.rs/wavegraph-sample/latest/wavegraph_sample/trait.Sample.html
