@@ -49,7 +49,7 @@ wavegraph-organ = { version = "0.1", path = "instruments/wavegraph-organ" }
 wavegraph-polysynth = { version = "0.1", path = "instruments/wavegraph-polysynth" }
 wavegraph-sampler = { version = "0.1", path = "instruments/wavegraph-sampler" }
 wavegraph-supersaw = { version = "0.1", path = "instruments/wavegraph-supersaw" }
-wavegraph-wavetable = { version = "0.1", path = "instruments/wavegraph-wavetable" }
+wavegraph-wavetable = { version = "0.1.1", path = "instruments/wavegraph-wavetable" }
 
 [workspace.lints.clippy]
 arithmetic_side_effects = "warn"
