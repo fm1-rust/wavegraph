@@ -5,11 +5,10 @@
 [![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
-Compile a Pd-inspired text description of a signal graph to WaveGraph's existing
-bytecode. The caller supplies a catalog of native object types and their named
-signal ports. The compiler returns the bytecode, the native object declarations
-in binding order, and the left and right output bus IDs. It uses `alloc` and
-depends only on `wavegraph-core`.
+Compile a WaveGraph Language (WGL) patch (`.wg`) to signal bytecode. The
+caller supplies a catalog of native object types and their named signal ports.
+The compiler returns the bytecode, the native object declarations in binding
+order, and the left and right output bus IDs. It supports `no_std` with `alloc`.
 
 This patch averages a stereo input on the left output and sends the original
 right channel to the right output. The [render test](tests/render.rs) compiles
@@ -27,9 +26,11 @@ output right input.right
 
 ## Language
 
-A line contains one statement. Whitespace separates tokens and `#` starts a
-comment. Object names start with an ASCII letter and can contain ASCII letters,
-digits and underscores. Object and port names are case-sensitive.
+Write one statement per line. Whitespace separates tokens. A `#` anywhere
+starts a comment that runs to the end of the line. Blank lines are ignored.
+Object aliases start with an ASCII letter and can contain ASCII letters,
+digits and underscores. Aliases and port names are case-sensitive. In a port
+reference, the first dot separates the alias from the catalog's port name.
 
 | Statement | Meaning |
 | --- | --- |
@@ -44,6 +45,15 @@ order. The compiler schedules producers before consumers, breaking ties by
 declaration order. An invalid connection, an undriven inlet, or a signal cycle
 produces a diagnostic with a source line. The bytecode can address 256 native
 objects and 256 signal buses.
+
+On a `node` line, each option occupies one token. Its first `=` separates a
+nonempty key and value. Each key may appear once per node. The compiler passes
+options to the host in source order. For example, the desktop sequencer reads
+`steps=36!+39,42,-` as an accented 36 together with 39, then 42, then a rest.
+Both `left` and `right` outputs must be bound exactly once per patch.
+
+See the [grammar design notes](GRAMMAR.md) for the rationale behind the syntax
+and the PEG parser.
 
 ```rust
 use wavegraph_compiler::{NodeSpec, compile};

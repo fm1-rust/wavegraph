@@ -4,6 +4,8 @@
 
 extern crate alloc;
 
+mod syntax;
+
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     format,
@@ -12,6 +14,7 @@ use alloc::{
     vec::Vec,
 };
 use core::fmt;
+use syntax::{Endpoint, Statement};
 use wavegraph_core::bytecode::{Op, VERSION};
 
 /// Signal inlet and outlet names in the order declared by a native processor.
@@ -125,8 +128,8 @@ struct Object<'a> {
 
 struct Wiring<'a> {
     line: usize,
-    from: &'a str,
-    to: (&'a str, &'a str),
+    from: Endpoint<'a>,
+    to: Endpoint<'a>,
 }
 
 const GAIN: NodeSpec = NodeSpec {
@@ -160,78 +163,63 @@ pub fn compile(
     for (index, text) in source.lines().enumerate() {
         let line = index.saturating_add(1);
         last_line = line;
-        let text = text.split_once('#').map_or(text, |(code, _)| code);
-        let words: Vec<_> = text.split_whitespace().collect();
-        let (alias, spec, instruction) = match words.as_slice() {
-            [] => continue,
-            ["node", alias, kind, options @ ..] => {
+        let Some(statement) = syntax::parse_line(text, line)? else {
+            continue;
+        };
+        let (alias, spec, instruction) = match statement {
+            Statement::Node {
+                alias,
+                kind,
+                options,
+            } => {
                 let id = u8::try_from(nodes.len())
                     .map_err(|_| CompileError::new(line, "patch exceeds 256 native nodes"))?;
                 let spec = catalog(kind).ok_or_else(|| {
                     CompileError::new(line, format!("unknown node type '{kind}'"))
                 })?;
                 spec.validate(kind, line)?;
-                nodes.push(parse_node(line, alias, kind, options)?);
-                (*alias, spec, Instruction::Native(id))
+                nodes.push(bind_node(line, alias, kind, options)?);
+                (alias, spec, Instruction::Native(id))
             }
-            ["gain", alias, from, level] => {
-                let level = level.parse::<u8>().map_err(|_| {
-                    CompileError::new(line, "expected gain level from 0 to 255 (128 is unity)")
-                })?;
+            Statement::Gain { alias, from, level } => {
                 connections.push(Wiring {
                     line,
                     from,
-                    to: (alias, "in"),
+                    to: Endpoint { alias, port: "in" },
                 });
-                (*alias, GAIN, Instruction::Gain(level))
+                (alias, GAIN, Instruction::Gain(level))
             }
-            ["mix", alias, left, right] => {
+            Statement::Mix { alias, left, right } => {
                 connections.push(Wiring {
                     line,
                     from: left,
-                    to: (alias, "left"),
+                    to: Endpoint {
+                        alias,
+                        port: "left",
+                    },
                 });
                 connections.push(Wiring {
                     line,
                     from: right,
-                    to: (alias, "right"),
+                    to: Endpoint {
+                        alias,
+                        port: "right",
+                    },
                 });
-                (*alias, MIX, Instruction::Mix)
+                (alias, MIX, Instruction::Mix)
             }
-            ["connect", from, to] => {
-                connections.push(Wiring {
-                    line,
-                    from,
-                    to: split_port(line, to)?,
-                });
+            Statement::Connect { from, to } => {
+                connections.push(Wiring { line, from, to });
                 continue;
             }
-            ["output", side, from] => {
-                let channel = match *side {
-                    "left" => 0,
-                    "right" => 1,
-                    _ => return Err(CompileError::new(line, "expected output left or right")),
-                };
-                if outputs[channel].replace((line, *from)).is_some() {
+            Statement::Output { side, from } => {
+                let channel = usize::from(side == "right");
+                if outputs[channel].replace((line, from)).is_some() {
                     return Err(CompileError::new(line, format!("duplicate {side} output")));
                 }
                 continue;
             }
-            [keyword, ..] => {
-                return Err(CompileError::new(
-                    line,
-                    format!(
-                        "invalid '{keyword}' statement (expected node, connect, output, gain or mix)"
-                    ),
-                ));
-            }
         };
-        if !valid_alias(alias) {
-            return Err(CompileError::new(
-                line,
-                format!("invalid object alias '{alias}'"),
-            ));
-        }
         if ids.insert(alias, objects.len()).is_some() {
             return Err(CompileError::new(
                 line,
@@ -248,7 +236,7 @@ pub fn compile(
     }
 
     for Wiring { line, from, to } in connections {
-        let source = resolve_port(&objects, &ids, line, split_port(line, from)?, false)?;
+        let source = resolve_port(&objects, &ids, line, from, false)?;
         let inlet = resolve_port(&objects, &ids, line, to, true)?;
         if objects[inlet.object].sources[inlet.port]
             .replace(source)
@@ -256,14 +244,14 @@ pub fn compile(
         {
             return Err(CompileError::new(
                 line,
-                format!("inlet '{}.{}' already connected", to.0, to.1),
+                format!("inlet '{}.{}' already connected", to.alias, to.port),
             ));
         }
     }
     let output_port = |index: usize, side: &str| {
         let (line, port) = outputs[index]
             .ok_or_else(|| CompileError::new(last_line, format!("missing {side} output")))?;
-        resolve_port(&objects, &ids, line, split_port(line, port)?, false)
+        resolve_port(&objects, &ids, line, port, false)
     };
     let stereo = [output_port(0, "left")?, output_port(1, "right")?];
     let (bytecode, bases) = schedule(&objects)?;
@@ -283,28 +271,19 @@ pub fn compile(
     })
 }
 
-fn valid_alias(alias: &str) -> bool {
-    alias
-        .as_bytes()
-        .first()
-        .is_some_and(u8::is_ascii_alphabetic)
-        && alias
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
-fn parse_node(line: usize, alias: &str, kind: &str, args: &[&str]) -> Result<Node, CompileError> {
+fn bind_node(
+    line: usize,
+    alias: &str,
+    kind: &str,
+    options: Vec<(&str, &str)>,
+) -> Result<Node, CompileError> {
     let mut node = Node {
         alias: alias.into(),
         kind: kind.into(),
-        options: Vec::new(),
+        options: Vec::with_capacity(options.len()),
         line,
     };
-    for arg in args {
-        let (key, value) = arg
-            .split_once('=')
-            .filter(|(k, v)| !k.is_empty() && !v.is_empty())
-            .ok_or_else(|| CompileError::new(line, format!("expected key=value, found '{arg}'")))?;
+    for (key, value) in options {
         if node.options.iter().any(|(name, _)| name == key) {
             return Err(CompileError::new(line, format!("duplicate '{key}' option")));
         }
@@ -313,16 +292,11 @@ fn parse_node(line: usize, alias: &str, kind: &str, args: &[&str]) -> Result<Nod
     Ok(node)
 }
 
-fn split_port(line: usize, path: &str) -> Result<(&str, &str), CompileError> {
-    path.split_once('.')
-        .ok_or_else(|| CompileError::new(line, format!("expected node.port, found '{path}'")))
-}
-
 fn resolve_port(
     objects: &[Object<'_>],
     ids: &BTreeMap<&str, usize>,
     line: usize,
-    (alias, name): (&str, &str),
+    Endpoint { alias, port: name }: Endpoint<'_>,
     inlet: bool,
 ) -> Result<PortRef, CompileError> {
     let &object = ids
