@@ -59,9 +59,9 @@ impl Server {
                     let (stream, _) = result?;
                     clients.spawn(connection(stream, Arc::clone(&self.graph), self.commands.clone(), self.accepted.clone()));
                 }
-                Some(result) = clients.join_next(), if !clients.is_empty() => {
-                    if let Err(error) = result.map_err(io::Error::other)? {
-                        eprintln!("wavegraph: socket client: {error}");
+                Some(result) = clients.join_next_with_id(), if !clients.is_empty() => {
+                    if let (client, Err(error)) = result.map_err(io::Error::other)? {
+                        tracing::warn!(%client, %error, "client connection failed");
                     }
                 }
             }
@@ -78,6 +78,7 @@ impl Drop for Server {
     }
 }
 
+#[tracing::instrument(name = "client", skip_all, fields(id = %tokio::task::id()))]
 async fn connection(
     mut stream: UnixStream,
     graph: Arc<Graph>,
@@ -97,6 +98,7 @@ async fn connection(
             .ok_or_else(|| invalid("invalid MIDI frame length"))?;
         stream.read_exact(bytes).await?;
         if let Some(command) = MidiCommand::decode(bytes) {
+            tracing::info!(?command, "received MIDI command");
             commands
                 .send(command)
                 .await
@@ -105,12 +107,19 @@ async fn connection(
             let request = protocol::request_id(bytes).map_err(io::Error::other)?;
             let mut scratch = [0; MAX_PAYLOAD];
             response.clear();
-            match (protocol::decode(bytes, &mut scratch), *accepted.borrow()) {
-                (Ok((_, Message::Query)), Some(first_frame)) => {
-                    snapshot(&graph, first_frame, request, &mut response)?
-                }
-                (Ok((_, Message::Query)), None) => {
-                    append(&mut response, request, Message::Error(ErrorCode::NotReady))?
+            match protocol::decode(bytes, &mut scratch) {
+                Ok((_, Message::Query)) => {
+                    let first_frame = *accepted.borrow();
+                    tracing::info!(
+                        request,
+                        ready = first_frame.is_some(),
+                        "received graph query"
+                    );
+                    if let Some(first_frame) = first_frame {
+                        snapshot(&graph, first_frame, request, &mut response)?;
+                    } else {
+                        append(&mut response, request, Message::Error(ErrorCode::NotReady))?;
+                    }
                 }
                 _ => append(
                     &mut response,

@@ -38,6 +38,9 @@ struct Args {
     #[cfg(unix)]
     #[arg(long, conflicts_with = "socket")]
     no_socket: bool,
+    /// Suppress remote commands and graph queries in the playback log.
+    #[arg(short, long)]
+    quiet: bool,
     /// Run the DSP at playback speed with a clocked null output.
     #[arg(long)]
     headless: bool,
@@ -116,6 +119,16 @@ fn run(args: Args) -> io::Result<()> {
         };
         #[cfg(windows)]
         let socket = args.socket;
+        let _log_guard = init_tracing(args.quiet);
+        tracing::info!(
+            patch = %label,
+            nodes = patch.nodes.len(),
+            bpm = args.tempo,
+            sample_rate = engine::RATE,
+            block_frames = wavegraph_audio::FRAMES,
+            headless = args.headless,
+            "starting playback"
+        );
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
@@ -124,11 +137,48 @@ fn run(args: Args) -> io::Result<()> {
                 args.tempo,
                 args.headless,
                 socket.as_deref(),
-            ))
+            ))?;
+        tracing::info!("playback stopped");
+        Ok(())
     }
     #[cfg(not(any(unix, windows)))]
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "live playback requires macOS, 64-bit Linux or Windows",
     ))
+}
+
+#[cfg(any(unix, windows))]
+fn init_tracing(quiet: bool) -> tracing_appender::non_blocking::WorkerGuard {
+    use std::io::IsTerminal as _;
+    use tracing_subscriber::{
+        EnvFilter,
+        filter::{LevelFilter, Targets},
+        prelude::*,
+    };
+
+    // A slow stderr consumer must not stall audio submission on the Tokio thread.
+    let stderr = io::stderr();
+    let ansi = stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let (writer, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
+        .buffered_lines_limit(1024)
+        .finish(stderr);
+    let filter = EnvFilter::builder()
+        .with_default_directive(LevelFilter::INFO.into())
+        .from_env_lossy();
+    let quiet_rpc = quiet.then(|| {
+        Targets::new()
+            .with_default(LevelFilter::TRACE)
+            .with_target("wavegraph::rpc", LevelFilter::WARN)
+    });
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(quiet_rpc)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(writer)
+                .with_ansi(ansi),
+        )
+        .init();
+    guard
 }
