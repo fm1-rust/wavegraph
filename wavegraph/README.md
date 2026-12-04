@@ -48,6 +48,26 @@ CC 74 changes the first 303's cutoff. CC 84 enables the first strip's slicer.
 client disconnects. See the [effect controls](effects.md) and the
 [wr guide](../wavegraph-remote/) for the other commands.
 
+## Playback logs
+
+By default the host logs playback settings, the socket path and output device
+at `INFO` on stderr. It also logs commands received from `wr` at `INFO`.
+Each connection has its own ID. MIDI events show the decoded command and its
+arguments. Graph queries include the request ID and whether the first audio
+block has been accepted.
+
+Use `-q` or `--quiet` to suppress remote traffic while retaining playback
+status and warnings.
+
+```sh
+cargo run --release --locked -p wavegraph -- -q
+```
+
+`RUST_LOG` controls the overall level and accepts module filters, such as
+`RUST_LOG=warn,wavegraph::audio=info`. The quiet flag also applies when
+`RUST_LOG` enables verbose output. A background thread writes the logs and
+can drop lines if stderr falls behind.
+
 ## Write a patch
 
 This patch plays four sixteenth-note steps on a 303 and sends its output to

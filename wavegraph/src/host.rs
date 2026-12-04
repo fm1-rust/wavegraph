@@ -96,7 +96,7 @@ pub(crate) async fn run(
             let server = match socket {
                 Some(path) => {
                     let server = crate::rpc::Server::bind(path, graph, commands, first)?;
-                    eprintln!("WaveGraph listening on {}", path.display());
+                    tracing::info!(socket = %path.display(), "listening for wr clients");
                     Some(server)
                 }
                 None => None,

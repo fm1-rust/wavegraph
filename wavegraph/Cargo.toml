@@ -24,6 +24,9 @@ wavegraph-sample.workspace = true
 
 [target.'cfg(any(unix, windows))'.dependencies]
 tokio = { version = "1.48", features = ["rt", "macros", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(unix)'.dependencies]
 tokio = { version = "1.48", features = ["net", "io-util"] }

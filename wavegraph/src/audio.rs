@@ -69,7 +69,8 @@ pub(crate) async fn play(
                 match host.devices() {
                     Ok(devices) => match output.sync(&host, &devices, Route::Default) {
                         Ok(Status::Opened) => {
-                            eprintln!("Playing through {}", devices.default_output.as_deref().unwrap_or("the default output"));
+                            let device = devices.default_output.as_deref().unwrap_or("default");
+                            tracing::info!(device, "opened audio output");
                             online = true;
                             last_warning = None;
                         }
@@ -102,7 +103,7 @@ pub(crate) async fn play(
 
 fn warn(last: &mut Option<time::Instant>, detail: impl core::fmt::Display) {
     if last.is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
-        eprintln!("Audio: {detail}, retrying");
+        tracing::warn!(%detail, "retrying audio output");
         *last = Some(time::Instant::now());
     }
 }
