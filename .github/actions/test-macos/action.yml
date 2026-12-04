@@ -1,0 +1,26 @@
+name: Test WaveGraph on macOS
+description: Exercise the desktop host, CoreAudio backend, and remote client
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy
+    - name: Desktop host and output enumeration
+      shell: bash
+      run: |
+        cargo clippy --locked -p wavegraph --all-targets -- -Dwarnings
+        cargo test --locked -p wavegraph
+        cargo run --locked -p wavegraph -- --list-outputs
+    - name: CoreAudio backend
+      shell: bash
+      run: |
+        cargo clippy --locked -p wavegraph-audio --features coreaudio --all-targets -- -Dwarnings
+        cargo test --locked -p wavegraph-audio --features cpal --all-targets
+    - name: Remote client and CoreMIDI
+      shell: bash
+      run: |
+        cargo test -p wavegraph-remote --locked
+        cargo test -p wavegraph-remote --features fm1 --locked
+        cargo run -p wavegraph-remote --features fm1 --locked --bin wr -- --help

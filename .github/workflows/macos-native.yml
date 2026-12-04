@@ -1,0 +1,25 @@
+name: Native macOS tests
+run-name: Native macOS tests for ${{ inputs.revision }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Git commit to test
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    # This wrapper is read from ci/macos. Keep the test steps in the source revision.
+    if: github.ref == 'refs/heads/ci/macos'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: ./.github/actions/test-macos
