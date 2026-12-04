@@ -48,7 +48,7 @@ wavegraph-monosynth = { version = "0.1.1", path = "instruments/wavegraph-monosyn
 wavegraph-organ = { version = "0.1", path = "instruments/wavegraph-organ" }
 wavegraph-polysynth = { version = "0.1", path = "instruments/wavegraph-polysynth" }
 wavegraph-sampler = { version = "0.1", path = "instruments/wavegraph-sampler" }
-wavegraph-supersaw = { version = "0.1", path = "instruments/wavegraph-supersaw" }
+wavegraph-supersaw = { version = "0.1.1", path = "instruments/wavegraph-supersaw" }
 wavegraph-wavetable = { version = "0.1.1", path = "instruments/wavegraph-wavetable" }
 
 [workspace.lints.clippy]
