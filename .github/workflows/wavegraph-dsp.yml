@@ -8,7 +8,6 @@ on:
       - 'wavegraph-compiler/**'
       - 'wavegraph-core/**'
       - 'instruments/wavegraph-monosynth/**'
-      - 'instruments/wavegraph-polysynth/**'
       - 'wavegraph-sample/**'
       - Cargo.toml
       - Cargo.lock
@@ -35,7 +34,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --no-self-update
-      - run: cargo +stable test -p wavegraph-compiler -p wavegraph-dsp -p wavegraph-adsr -p wavegraph-core -p wavegraph-monosynth -p wavegraph-polysynth --all-features --locked
+      - run: cargo +stable test -p wavegraph-compiler -p wavegraph-dsp -p wavegraph-adsr -p wavegraph-core -p wavegraph-monosynth --all-features --locked
 
   thumb:
     name: Build ${{ matrix.target }}
@@ -50,5 +49,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - run: cargo build -p wavegraph-compiler -p wavegraph-dsp -p wavegraph-polysynth --lib --release --no-default-features --locked --target ${{ matrix.target }}
+      - run: cargo build -p wavegraph-compiler -p wavegraph-dsp --lib --release --no-default-features --locked --target ${{ matrix.target }}
       - run: cargo build -p wavegraph-dsp --lib --release --all-features --locked --target ${{ matrix.target }}
