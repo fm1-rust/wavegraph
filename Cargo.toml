@@ -30,7 +30,7 @@ fm1-audio = { version = "0.2.1", default-features = false }
 heapless = { version = "0.9.4", default-features = false }
 wavegraph-adsr = { version = "0.1", path = "wavegraph-adsr" }
 wavegraph-arp = { version = "0.1", path = "wavegraph-arp" }
-wavegraph-audio = { version = "0.1", path = "wavegraph-audio" }
+wavegraph-audio = { version = "0.1.1", path = "wavegraph-audio" }
 wavegraph-compiler = { version = "0.1", path = "wavegraph-compiler" }
 wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
 wavegraph-core = { version = "0.1", path = "wavegraph-core" }
