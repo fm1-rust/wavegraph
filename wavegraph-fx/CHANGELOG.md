@@ -5,5 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.1 (2026-12-04)
+
+### Fixed
+
+- Keep the extended delay taps' 4- and 16-frame averaging windows aligned
+  with the sample clock during silence. Previously, the echo after a silent
+  interval could vary with the host's block size.
+
 ## 0.1.0 (2026-12-01)
 Initial release
