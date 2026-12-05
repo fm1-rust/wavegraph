@@ -5,5 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.1 (2026-12-04)
+
+### Added
+
+- Add `Driver::refill_with_ready_wait` so CPU0 can give CPU1 time to finish
+  the current audio block after the DMA interrupt arrives. The caller chooses
+  a budget in TIMER4 ticks, capped at a quarter of one DMA half-period.
+- Document how to build the `tone` example, follow a block through both cores
+  and use the example as the starting point for a standalone FM-1 firmware.
+
+### Changed
+
+- Raise the minimum supported Rust version from 1.88 to 1.95.
+
+### Fixed
+
+- Use the `fm1` 0.2.4 BSP to install and check CPU1's stacks before its first
+  Rust callback. CPU1 now signals readiness and enters the renderer on the
+  same 12 KiB user stack.
+
 ## 0.1.0 (2026-12-01)
 Initial release
