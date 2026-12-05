@@ -36,7 +36,7 @@ wavegraph-audio = { version = "0.1.1", path = "wavegraph-audio" }
 wavegraph-compiler = { version = "0.1", path = "wavegraph-compiler" }
 wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
 wavegraph-core = { version = "0.1", path = "wavegraph-core" }
-wavegraph-dsp = { version = "0.1", path = "wavegraph-dsp" }
+wavegraph-dsp = { version = "0.1.1", path = "wavegraph-dsp" }
 wavegraph-fm1-core = { version = "0.1.1", path = "wavegraph-fm1-core" }
 wavegraph-fx = { version = "0.1.1", path = "wavegraph-fx" }
 wavegraph-remote = { version = "0.1.1", path = "wavegraph-remote", default-features = false }
