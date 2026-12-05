@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## 0.1.2 (2026-12-05)
+## 0.1.3 (2026-12-05)
 
 ### Added
 
@@ -16,6 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   down. The host duplicates the supplied socket descriptor for remote control.
 - The `cli` feature enables the command-line player by default. Library
   consumers can disable it to omit argument parsing and logging setup.
+
+## 0.1.2 (2026-12-05)
+
+Skipped. The packaged host resolved `wavegraph-remote` 0.1.1, which lacked
+`protocol::is_shutdown`. Verification failed before the upload to crates.io.
+[Failed release job](https://github.com/fm1-rust/wavegraph/actions/runs/47577495710/job/145854059479)
 
 ## 0.1.1 (2026-12-04)
 
