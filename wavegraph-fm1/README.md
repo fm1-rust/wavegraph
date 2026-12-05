@@ -945,9 +945,9 @@ implementation chart][tb03-midi]
 
 ## Remote control and graph discovery
 
-The optional [`wr` CLI](../wavegraph-remote/README.md) controls this firmware over
-the same USB MIDI connection. From the workspace root, install it with
-`cargo install --path wavegraph-remote --features fm1 --locked`, then run
+The [`wr` CLI](../wavegraph-remote/README.md) controls this firmware over the
+same USB MIDI connection. Install it from crates.io with
+`cargo install --locked --features fm1 wavegraph-remote`, then run
 `wr --fm1` for a stateful prompt or `wr --fm1 graph` to inspect the active graph.
 
 `nodes` lists the current instrument aliases and channel assignments;
@@ -1509,9 +1509,12 @@ or `assets/fm1.png` and run
 
 ## Build and flash
 
-Download the `.fwsc` file from the [latest firmware release][firmware] and
-flash it with M-Flasher. The release also includes a raw `.bin` for emulators.
-To play it in the browser, open the [WaveGraph browser emulator].
+Install WaveGraph with the [Firmware Hub browser installer][hub] or download the
+`.fwsc` file from the [latest firmware release][firmware] for M-Flasher.
+Both install all 80 factory clips over the sequencer bank. See the
+[installation guide](INSTALL.md) before flashing.
+The release also includes a raw `.bin` for emulators. To play it in the browser,
+open the [WaveGraph browser emulator].
 
 The [firmware workflow] provides development builds as Actions artifacts.
 For a local build, install the host packager with your standard Rust toolchain
@@ -1645,6 +1648,8 @@ at your option.
 The firmware also includes [CC0 sample recordings](samples/rave/NOTICE.txt),
 [MIT-licensed AfterBirth patterns](patterns/NOTICE.txt) and
 [Orbitron panel lettering](assets/panel-type/OFL.txt) under the SIL Open Font License.
+The [installation guide](INSTALL.md#update-loader-and-boot-area) identifies the
+MPL-2.0 update loader and the notices for the V15 boot area in each release.
 
 ### Contribution
 
@@ -1661,6 +1666,7 @@ license) under both licenses above, without additional terms or conditions.
 [pi32v2-rust 1.100.0-1]: https://github.com/jvitkauskas/pi32v2-rust/releases/tag/pi32v2-1.100.0-1
 [release workflow]: https://github.com/fm1-rust/wavegraph/actions/workflows/release-fm1.yml
 [WaveGraph browser emulator]: https://wavegraph.org/fm1/
+[hub]: https://thefirmwarehub.com/firmware/wavegraphfm1/
 [flasher-install]: https://github.com/jvitkauskas/m-flasher/blob/8fbece7348d758ac284325eed455781675ac95ff/src/ops.rs#L360-L405
 [flash-layout]: https://sbegueria.github.io/fm1-dev-wiki/Flash-Storage.html
 [fm1-emu]: https://github.com/joakimeriksson/fm1-emu

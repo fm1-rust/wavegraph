@@ -1,6 +1,6 @@
 # WaveGraph FM-1
 
-Back up your FM-1 before changing firmware. Installing this package replaces the sequencer bank with all 80 factory clips. The versioned `.fwsc` contains the updater, instrument and sounds. Use M-Flasher or the Firmware Hub browser installer when this release is listed. Hub updates from a running WaveGraph require the USB-enabled FM-1 revision (CHIP_ID 0x6f01). Save your work before starting an update. An unsuccessful loader handoff restarts the instrument.
+Back up your FM-1 before changing firmware. Installing this package replaces the sequencer bank with all 80 factory clips. The versioned `.fwsc` contains the updater, instrument and sounds. Use M-Flasher or the [Firmware Hub browser installer](https://thefirmwarehub.com/firmware/wavegraphfm1/) when this release is listed. Hub updates from a running WaveGraph require the USB-enabled FM-1 revision (CHIP_ID 0x6f01). Save your work before starting an update. An unsuccessful loader handoff restarts the instrument.
 
 The versioned `.bin` is the raw image for the [browser emulator](https://wavegraph.org/fm1/). For controls and sample credits, see the firmware guide in the tagged source.
 

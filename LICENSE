@@ -1,6 +1,8 @@
-WaveGraph code is available under either the Apache License, Version 2.0,
+Most WaveGraph code is available under either the Apache License, Version 2.0,
 or the MIT License, at your option. The license texts are in
 wavegraph-fm1/LICENSE-APACHE and wavegraph-fm1/LICENSE-MIT.
+
+The wavegraph-303 crate uses the MIT License in instruments/wavegraph-303/LICENSE.
 
 The firmware also distributes third-party assets and updater components.
 Their terms and credits are in wavegraph-fm1/README.md under License,
