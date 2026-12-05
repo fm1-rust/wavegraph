@@ -1,0 +1,77 @@
+# frozen_string_literal: true
+
+require "fileutils"
+require "rake/testtask"
+require "rubygems/package"
+require "tmpdir"
+
+WORKSPACE_ROOT = File.expand_path("..", __dir__)
+
+def build_host
+  rustc = IO.popen(["rustc", "-vV"], &:read)
+  target = rustc[/^host: (\S+)$/, 1]
+  case target
+  when /\A(x86_64|aarch64)-apple-darwin\z/
+    cpu = Regexp.last_match(1) == "aarch64" ? "arm64" : "x86_64"
+    platform = Gem::Platform.new("#{cpu}-darwin")
+    library = "libwavegraph.dylib"
+  when /\A(x86_64|aarch64)-unknown-linux-(gnu|musl)\z/
+    cpu, libc = Regexp.last_match.captures
+    platform = Gem::Platform.new([cpu, "linux", libc])
+    library = "libwavegraph.so"
+  else
+    abort "Unsupported native WaveGraph gem target: #{target.inspect}"
+  end
+
+  cargo_options = []
+  if platform.os == "linux" && platform.version == "musl"
+    # Rust's musl targets default to a static CRT, which disables cdylib.
+    cargo_options = ["--config", "target.#{target}.rustflags=['-Ctarget-feature=-crt-static']"]
+  end
+  target_dir = File.expand_path(ENV.fetch("CARGO_TARGET_DIR", "target"), WORKSPACE_ROOT)
+  Dir.chdir(WORKSPACE_ROOT) do
+    sh "cargo", "rustc", *cargo_options, "--locked", "--release", "--target", target,
+      "--target-dir", target_dir, "-p", "wavegraph", "--lib",
+      "--no-default-features", "--features", "ffi", "--crate-type", "cdylib"
+  end
+  [target, platform, File.join(target_dir, target, "release", library)]
+end
+
+desc "Build a platform gem with the WaveGraph audio engine in pkg/"
+task :build do
+  require_relative "tasks/licenses"
+  target, platform, library = build_host
+  spec = Gem::Specification.load(File.join(__dir__, "wavegraph.gemspec"))
+  spec.platform = platform
+  # Earlier RubyGems can select a glibc binary for a musl host.
+  spec.required_rubygems_version = ">= 3.3.22" if platform.os == "linux"
+  pkg = File.join(__dir__, "pkg")
+  FileUtils.mkdir_p(pkg)
+
+  Dir.mktmpdir("wavegraph-gem", pkg) do |stage|
+    spec.files.each do |file|
+      dest = File.join(stage, file)
+      FileUtils.mkdir_p(File.dirname(dest))
+      FileUtils.cp(File.join(__dir__, file), dest)
+    end
+    native = File.join("lib", "wavegraph", "native", File.basename(library))
+    FileUtils.mkdir_p(File.dirname(File.join(stage, native)))
+    FileUtils.cp(library, File.join(stage, native))
+    WaveGraphLicenses.copy(WORKSPACE_ROOT, target, File.join(stage, "licenses"))
+    Dir.chdir(stage) do
+      spec.files += [native] + Dir["licenses/**/*"].select { |path| File.file?(path) }
+      Gem::Package.build(spec)
+      File.rename(spec.file_name, File.join(pkg, spec.file_name))
+    end
+  end
+end
+
+task :test_host do
+  ENV["WAVEGRAPH_LIBRARY"] ||= build_host.last
+end
+
+Rake::TestTask.new(test: :test_host) do |t|
+  t.description = "Run the Ruby tests against libwavegraph"
+  t.pattern = "test/test_*.rb"
+end
+task default: :test

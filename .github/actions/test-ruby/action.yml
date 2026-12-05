@@ -1,0 +1,25 @@
+name: Test the WaveGraph RubyGem
+description: Build a native gem and run its tests against the installed package
+
+inputs:
+  ruby-version:
+    description: Ruby version used to install and exercise the gem
+    default: '4.0'
+
+runs:
+  using: composite
+  steps:
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: ${{ inputs.ruby-version }}
+    - name: Build and install the local gem
+      shell: bash
+      working-directory: wavegraph-ruby
+      run: |
+        gem install --no-document 'rake:~> 13.0' 'minitest:~> 5.0'
+        rake build
+        gem install --no-document pkg/wavegraph-*.gem
+    - name: Exercise the installed gem outside the checkout
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: env -u WAVEGRAPH_LIBRARY ruby "$GITHUB_WORKSPACE/wavegraph-ruby/test/test_wavegraph.rb"
