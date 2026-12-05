@@ -10,14 +10,15 @@ Windows. The engine interprets a compiled signal graph and processes frame-timed
 events using caller-owned buffers. Each instrument is a separate crate. The
 [instrument guide](instruments/README.md) shows how to implement one as a patch object.
 
-Watch the [FM-1 demo on YouTube][fm1-demo], download the
-[latest FM-1 firmware][fm1-firmware], play it in the
-[browser emulator](https://wavegraph.org/fm1/), or see the
-[FM-1 guide](wavegraph-fm1/README.md) for controls and build instructions.
+Watch the [FM-1 demo on YouTube][fm1-demo] or play it in the
+[browser emulator](https://wavegraph.org/fm1/). For hardware, use the
+[Firmware Hub installer][fm1-hub] or download the [latest FM-1 firmware][fm1-firmware].
+The [FM-1 guide](wavegraph-fm1/README.md) covers controls and build instructions.
 
 The [desktop host](wavegraph/) plays a text patch through the system's default
-output. Its included 3389 rack has two 303s, an 808 and a 909. On Unix, control
-the rack from a second terminal with `wr`.
+output. Install it with `cargo install --locked wavegraph`, then run `wavegraph`
+to play the 3389 rack with two 303s, an 808 and a 909. On Unix, the
+[`wr` client](wavegraph-remote/) controls the rack from a second terminal.
 
 [![Watch WaveGraph running on the M-VAVE FM-1][fm1-demo-thumbnail]][fm1-demo]
 
@@ -25,23 +26,23 @@ the rack from a second terminal with `wr`.
 
 | Crate | Description | Release | Documentation | Build status |
 | --- | --- | --- | --- | --- |
-| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CPAL playback | [![crates.io][host-version]][host-crate] | [Usage](wavegraph/) | [![Build status][host-build]][host-ci] |
+| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CPAL playback | [![crates.io][host-version]][host-crate] | [Usage](wavegraph/README.md#play-a-patch) | [![Build status][host-build]][host-ci] |
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] | [![Build status][adsr-build]][adsr-ci] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] | [![Build status][arp-build]][arp-ci] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] | [![Build status][audio-build]][audio-ci] |
 | [`wavegraph-compiler`](wavegraph-compiler/) | Compile named signal connections to patch bytecode | [![crates.io][compiler-version]][compiler-crate] | [![docs.rs][compiler-docs-badge]][compiler-docs] | [![Build status][compiler-build]][compiler-ci] |
 | [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [![crates.io][core-version]][core-crate] | [![docs.rs][core-docs-badge]][core-docs] | [![Build status][core-build]][core-ci] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | [![crates.io][dsp-version]][dsp-crate] | [![docs.rs][dsp-docs-badge]][dsp-docs] | [![Build status][dsp-build]][dsp-ci] |
-| [`wavegraph-fm1`](wavegraph-fm1/) | Graphical FM-1 firmware with a user interface built on top of WaveGraph | [![Firmware release][fm1-version]][fm1-firmware] | [![controls][fm1-docs-badge]][fm1-docs]| [![Build status][fm1-build]][fm1-ci] |
+| [`wavegraph-fm1`](wavegraph-fm1/) | Four-channel instrument and sequencer firmware for the FM-1 | [![Firmware release][fm1-version]][fm1-firmware] | [![controls][fm1-docs-badge]][fm1-docs] | [![Build status][fm1-build]][fm1-ci] |
 | [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | [![crates.io][fm1-core-version]][fm1-core-crate] | [![docs.rs][fm1-core-docs-badge]][fm1-core-docs] | [![Build status][fm1-core-build]][fm1-core-ci] |
 | [`wavegraph-fx`](wavegraph-fx/) | Channel mixing and audio effects | [![crates.io][fx-version]][fx-crate] | [![docs.rs][fx-docs-badge]][fx-docs] | [![Build status][fx-build]][fx-ci] |
 | [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | [![crates.io][lfo-version]][lfo-crate] | [![docs.rs][lfo-docs-badge]][lfo-docs] | [![Build status][lfo-build]][lfo-ci] |
-| [`wavegraph-remote`](wavegraph-remote/) | Transport-independent MIDI client, live graph discovery and optional `wr` CLI | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] | [![Build status][remote-build]][remote-ci] |
+| [`wavegraph-remote`](wavegraph-remote/) | MIDI client and `wr` CLI for live graph discovery and control | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] | [![Build status][remote-build]][remote-ci] |
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [![crates.io][sample-version]][sample-crate] | [![docs.rs][sample-docs-badge]][sample-docs] | [![Build status][sample-build]][sample-ci] |
 
 ## Instruments
 
-| Crate | Description | crates.io | Documentation | Build status |
+| Crate | Description | Release | Documentation | Build status |
 | --- | --- | --- | --- | --- |
 | [`wavegraph-303`](instruments/wavegraph-303/) | Roland TB-303 emulation adapted from CHOMPI x0x | [![crates.io][303-version]][303-crate] | [![docs.rs][303-docs-badge]][303-docs] | [![Build status][303-build]][303-ci] |
 | [`wavegraph-808`](instruments/wavegraph-808/) | Synthesized 808 kick, snare and shared-source hats with individual outputs | [![crates.io][808-version]][808-crate] | [![docs.rs][808-docs-badge]][808-docs] | [![Build status][808-build]][808-ci] |
@@ -55,8 +56,10 @@ the rack from a second terminal with `wr`.
 | [`wavegraph-supersaw`](instruments/wavegraph-supersaw/) | JP-inspired seven-saw unison with detune and mix | [![crates.io][supersaw-version]][supersaw-crate] | [![docs.rs][supersaw-docs-badge]][supersaw-docs] | [![Build status][supersaw-build]][supersaw-ci] |
 | [`wavegraph-wavetable`](instruments/wavegraph-wavetable/) | Four-voice wavetable scanning with resonant and vocal banks | [![crates.io][wavetable-version]][wavetable-crate] | [![docs.rs][wavetable-docs-badge]][wavetable-docs] | [![Build status][wavetable-build]][wavetable-ci] |
 
-The DSP libraries support Rust 1.88. `wavegraph`, `wavegraph-audio`, `wavegraph-fm1-core`, and `wavegraph-fm1` require Rust 1.95.
-The DSP libraries and the FM-1 audio backend build without `std` or a heap allocator.
+Most crates require Rust 1.88. `wavegraph-sample` supports Rust 1.85.
+The desktop host, `wavegraph-audio`, `wavegraph-fm1-core` and `wavegraph-fm1`
+require Rust 1.95. The DSP engine, instruments and FM-1 audio backend run
+without `std` or a heap allocator. The patch compiler uses `alloc`.
 To build the API documentation from a checkout, run `cargo doc --workspace --no-deps --open`.
 
 ## Patch example
@@ -126,6 +129,7 @@ bundled samples, wavetables and firmware assets.
 [dsp-docs]: https://docs.rs/wavegraph-dsp/
 [fm1-version]: https://img.shields.io/github/v/release/fm1-rust/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
 [fm1-firmware]: https://github.com/fm1-rust/wavegraph/releases/latest
+[fm1-hub]: https://thefirmwarehub.com/firmware/wavegraphfm1/
 [fm1-demo]: https://www.youtube.com/watch?v=Igtve30bLk8
 [fm1-demo-thumbnail]: https://i.ytimg.com/vi/Igtve30bLk8/hq2.jpg
 [fm1-docs-badge]: https://img.shields.io/badge/docs-controls-blue

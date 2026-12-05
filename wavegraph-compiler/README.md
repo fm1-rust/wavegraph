@@ -11,8 +11,8 @@ The compiler returns the bytecode, the native object declarations in binding
 order, and the left and right output bus IDs. It supports `no_std` with `alloc`.
 
 This patch averages a stereo input on the left output and sends the original
-right channel to the right output. The [render test](tests/render.rs) compiles
-the [patch file](tests/fixtures/stereo.wg) and checks both channels through the
+right channel to the right output. The [render test][render] compiles
+the [patch file][stereo] and checks both channels through the
 `wavegraph-dsp` interpreter.
 
 ```text
@@ -52,8 +52,13 @@ options to the host in source order. For example, the desktop sequencer reads
 `steps=36!+39,42,-` as an accented 36 together with 39, then 42, then a rest.
 Both `left` and `right` outputs must be bound exactly once per patch.
 
-See the [grammar design notes](GRAMMAR.md) for the rationale behind the syntax
+See the [grammar design notes][grammar] for the rationale behind the syntax
 and the PEG parser.
+
+## Compile a patch in Rust
+
+Add the compiler to your application with `cargo add wavegraph-compiler@0.1`.
+The catalog below defines one object type with a single signal outlet.
 
 ```rust
 use wavegraph_compiler::{NodeSpec, compile};
@@ -82,6 +87,9 @@ Unless you explicitly state otherwise, you license any contribution you
 intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
+[render]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/tests/render.rs
+[stereo]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/tests/fixtures/stereo.wg
+[grammar]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/GRAMMAR.md
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-compiler?logo=rust
 [crate]: https://crates.io/crates/wavegraph-compiler
 [docs-badge]: https://docs.rs/wavegraph-compiler/badge.svg

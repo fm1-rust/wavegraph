@@ -2,13 +2,16 @@
 
 [![crates.io][crate-badge]][crate]
 [![Build status][ci-badge]][ci]
+[![Project Chat][chat-image]][chat-link]
 
 Play a WaveGraph text patch on macOS, 64-bit Linux or Windows. The included
-[3389 patch](patches/3389.wg) has two TB-303s, a TR-808 and a TR-909. Its four
+[3389 patch][3389] has two TB-303s, a TR-808 and a TR-909. Its four
 channels each have two insert slots and beat effects. The isolated 909 kick feeds the sidechain inputs.
 The mixer routes the dry mix, reverb and delay to a stereo master.
 
 The DSP library published as `wavegraph` 0.1.0 now lives in [`wavegraph-core`][core-crate].
+If your code imports `wavegraph::Process`, keep those imports by changing
+the dependency in `Cargo.toml` to `wavegraph = { package = "wavegraph-core", version = "0.1" }`.
 
 ## Play a patch
 
@@ -60,8 +63,8 @@ play
 
 CC 74 changes the first 303's cutoff. CC 84 enables the first strip's slicer.
 `play` restarts the sequences on step one. The patch keeps playing when a
-client disconnects. See the [effect controls](effects.md) and the
-[wr guide](../wavegraph-remote/) for the other commands.
+client disconnects. See the [effect controls][effects] and the
+[`wr` guide][remote] for the other commands.
 
 ## Playback logs
 
@@ -75,7 +78,7 @@ Use `-q` or `--quiet` to suppress remote traffic while retaining playback
 status and warnings.
 
 ```sh
-cargo run --release --locked -p wavegraph -- -q
+wavegraph -q
 ```
 
 `RUST_LOG` controls the overall level and accepts module filters, such as
@@ -98,10 +101,10 @@ output right trim.out
 Each comma advances one sixteenth. A dash is a rest. An exclamation mark
 accents a bass note or 808 hit. A drum step can combine hits, for example
 `36+42`. A node with `ch=1` through `ch=16` accepts MIDI on that channel.
-The [compiler grammar](../wavegraph-compiler/) describes signal connections,
+The [compiler grammar][grammar] describes signal connections,
 gains, mixes and stereo output selection.
 
-The FM-1 builds its [factory graph](../wavegraph-fm1/assets/rack/graph.wg)
+The FM-1 builds its [factory graph][factory-graph]
 with the same compiler. Each host supplies its own native objects. The FM-1
 binds four assignable channel players and one insert rack. The desktop patch
 names each instrument and strip separately. For remote discovery, use
@@ -124,7 +127,7 @@ fills, the host retains the pending block and the DSP thread waits once the
 channel fills. The same backpressure pauses the sample clock if the output
 goes offline.
 
-[`wavegraph-audio`](../wavegraph-audio/) follows the default output and converts
+[`wavegraph-audio`][audio] follows the default output and converts
 the graph's PCM to the device format and sample rate. CPAL drives the device
 callback through CoreAudio on macOS, ALSA on Linux and WASAPI on Windows.
 The host publishes the graph to `wr` after the output accepts its first
@@ -133,11 +136,31 @@ the compiled program and both output bus bindings.
 
 ## License
 
-Licensed under either [Apache License, Version 2.0](LICENSE-APACHE) or
-[MIT License](LICENSE-MIT) at your option.
+The Rust code is licensed under either of
 
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[3389]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/patches/3389.wg
+[effects]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/effects.md
+[remote]: https://crates.io/crates/wavegraph-remote
+[grammar]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/GRAMMAR.md
+[factory-graph]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/assets/rack/graph.wg
+[audio]: https://docs.rs/wavegraph-audio/
 [crate-badge]: https://img.shields.io/crates/v/wavegraph?logo=rust
 [crate]: https://crates.io/crates/wavegraph
 [core-crate]: https://crates.io/crates/wavegraph-core
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml
+[chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
+[chat-link]: https://discord.gg/bq8NYQWzm5
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/LICENSE-MIT

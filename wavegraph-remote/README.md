@@ -5,13 +5,13 @@
 [![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
-A Rust client and optional `wr` command for MIDI control and live graph discovery.
-The same client operates an FM-1 over USB MIDI or a local
-[`wavegraph` host](../wavegraph/) over a Unix socket.
+A Rust client for MIDI control and live graph discovery. It includes the
+`wr` command by default. The same client operates a local [`wavegraph` host][host]
+over a Unix socket or an FM-1 over USB MIDI.
 
 The client sends MIDI notes, controllers, Start and Stop, and queries the
-running graph. On the FM-1, graph discovery and Start/Stop require the matching
-`wavegraph-fm1` firmware in this workspace. Ordinary note and CC commands also
+running graph. On the FM-1, install the [WaveGraph firmware][firmware] for
+graph discovery and Start/Stop. Ordinary note and CC commands also
 work with earlier MIDI firmware.
 
 ## Features
@@ -29,11 +29,11 @@ Terminal I/O, REPL state and note audition timing live under `src/bin/`.
 
 ## CLI
 
-On Unix, start the local [DSP host](../wavegraph/), then install and run
-`wr` from a workspace checkout.
+On Unix, start the local [DSP host][host]. In a second terminal, install
+`wr` from crates.io and run it.
 
 ```sh
-cargo install --path wavegraph-remote --locked
+cargo install --locked wavegraph-remote
 wr play
 wr stop
 wr graph
@@ -50,7 +50,7 @@ Debian/Ubuntu, install `pkg-config` and `libasound2-dev` before building
 this feature. macOS uses CoreMIDI.
 
 ```sh
-cargo install --path wavegraph-remote --features fm1 --locked
+cargo install --locked --features fm1 wavegraph-remote
 wr --fm1 graph
 wr --fm1 --port "WaveGraph FM-1"
 ```
@@ -217,6 +217,8 @@ Unless you explicitly state otherwise, you license any contribution you
 intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
+[host]: https://crates.io/crates/wavegraph
+[firmware]: https://github.com/fm1-rust/wavegraph/releases/latest
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-remote?logo=rust
 [crate]: https://crates.io/crates/wavegraph-remote
 [docs-badge]: https://docs.rs/wavegraph-remote/badge.svg

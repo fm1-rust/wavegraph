@@ -17,6 +17,10 @@ Linux, and WASAPI on Windows. On Debian and Ubuntu, install `libasound2-dev`
 and `pkg-config` before building. On macOS, the Xcode command line tools suffice.
 Existing macOS callers can keep the `coreaudio` feature and module path.
 
+For desktop playback in your application, run
+`cargo add wavegraph-audio@0.1.1 --features cpal`. To try the example
+from a WaveGraph checkout, run the following commands.
+
 ```sh
 cargo run --release --locked -p wavegraph-audio --features cpal --example play -- --list
 cargo run --release --locked -p wavegraph-audio --features cpal --example play

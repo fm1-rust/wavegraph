@@ -20,6 +20,15 @@ For a separate cutoff contour, set `FilterEnvelope` and choose
 `FilterEnvelopeSource::Filter`. All voices share the source, depth and ADSR
 settings. Each voice tracks its own key's attack and release.
 
+## Play a chord
+
+Add the synth and the `wavegraph-core` types used to send events and render
+the audio block.
+
+```sh
+cargo add wavegraph-polysynth@0.1 wavegraph-core@0.1
+```
+
 ```rust
 use wavegraph_core::{Event, Process, ProcessContext};
 use wavegraph_polysynth::{Message, Polysynth, Tuning, Waveform};
