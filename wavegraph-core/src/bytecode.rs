@@ -1,5 +1,9 @@
 //! Portable instructions shared by patch compilers and interpreters.
 //!
+//! [`wavegraph-compiler`] compiles WaveGraph Language (`.wg`) patches into this
+//! format for the interpreter in [`wavegraph_dsp::bytecode`]. It resolves named
+//! signal connections to bus indices and schedules producers before consumers.
+//!
 //! A program starts with [`VERSION`] followed by instructions. Every
 //! instruction appends its outputs to a table of mono signal buffers (buses).
 //! Sources refer to earlier buses. All fields occupy one byte.
@@ -9,6 +13,13 @@
 //! | 1 (call) | object index, signal input count, signal output count, one source bus per signal input | One bus per signal outlet, in order |
 //! | 2 (gain) | source bus, unsigned gain (128 is unity) | One bus |
 //! | 3 (mix) | left bus, right bus | One bus |
+//!
+//! The object index in [`Op::Call`] is the position of a native `node` in
+//! declaration order. The compiler returns that node table and the bus indices
+//! selected by `output left` and `output right` alongside the bytecode.
+//!
+//! [`wavegraph-compiler`]: https://docs.rs/wavegraph-compiler/
+//! [`wavegraph_dsp::bytecode`]: https://docs.rs/wavegraph-dsp/latest/wavegraph_dsp/bytecode/
 
 /// Version byte that precedes a stream of encoded [`Op`]s.
 pub const VERSION: u8 = 1;
