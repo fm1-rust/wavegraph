@@ -1,0 +1,39 @@
+name: wavegraph-ruby
+
+on:
+  pull_request:
+    paths: &ruby-paths
+      - 'wavegraph-ruby/**'
+      - 'wavegraph/**'
+      - 'wavegraph-remote/**'
+      - Cargo.toml
+      - Cargo.lock
+      - '.github/actions/test-ruby/**'
+      - .github/workflows/wavegraph-ruby.yml
+  push:
+    branches: [main]
+    paths: *ruby-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        ruby: ['3.4', '4.0']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - uses: ./.github/actions/test-ruby
+        with:
+          ruby-version: ${{ matrix.ruby }}

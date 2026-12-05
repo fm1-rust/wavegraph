@@ -1,5 +1,5 @@
 name: Test WaveGraph on macOS
-description: Exercise the desktop host, CoreAudio backend, and remote client
+description: Exercise the desktop host, CoreAudio backend, remote client and RubyGem
 
 runs:
   using: composite
@@ -24,3 +24,4 @@ runs:
         cargo test -p wavegraph-remote --locked
         cargo test -p wavegraph-remote --features fm1 --locked
         cargo run -p wavegraph-remote --features fm1 --locked --bin wr -- --help
+    - uses: ./.github/actions/test-ruby
