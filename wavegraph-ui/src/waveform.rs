@@ -1,4 +1,4 @@
-//! Fixed-size, triggered oscilloscope sweeps.
+//! Fixed-size oscilloscope sweeps and peak-preserving display columns.
 
 /// Collects consecutive samples starting on a rising zero crossing. A signal
 /// that never crosses zero starts a free-running sweep after four window lengths.
@@ -62,6 +62,41 @@ impl<T: Copy + Ord + From<i8>, const N: usize> TriggeredSweep<T, N> {
     }
 }
 
+/// Return the minimum and maximum of each consecutive group of samples.
+/// Each output covers the interval between adjacent pixel boundaries on a
+/// linear time axis. Requesting extra columns yields one pair per sample.
+/// An empty input or zero columns yields an empty iterator.
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "The divisor is nonzero and the phase stays below it"
+)]
+pub fn waveform_columns<T: Copy + Ord>(
+    mut samples: &[T],
+    max_columns: usize,
+) -> impl ExactSizeIterator<Item = (T, T)> + '_ {
+    let columns = max_columns.min(samples.len());
+    let divisor = columns.max(1);
+    let width = samples.len() / divisor;
+    let remainder = samples.len() % divisor;
+    let mut phase = 0;
+    (0..columns).map(move |_| {
+        // Carry the fractional part of the width without multiplying sample
+        // indices by the column count or accumulating rounding error.
+        let extra = phase >= divisor - remainder;
+        if extra {
+            phase -= divisor - remainder;
+        } else {
+            phase += remainder;
+        }
+        let (bucket, rest) = samples.split_at(width + usize::from(extra));
+        samples = rest;
+        let first = bucket[0]; // width is at least one for every yielded column
+        bucket[1..]
+            .iter()
+            .fold((first, first), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +126,20 @@ mod tests {
             assert_eq!(sweep.push(level), Some(&[level; 2]));
         }
         assert!(TriggeredSweep::<i8, 0>::new().push(1).is_none());
+    }
+
+    #[test]
+    fn columns_cover_the_last_sample_and_preserve_single_sample_peaks() {
+        let input = [0, 12, 0, -28, 0, 0, 0, -3, 99, 0, -71];
+        let mut cols = waveform_columns(&input, 4);
+        assert_eq!(cols.len(), 4);
+        assert_eq!(cols.next(), Some((0, 12)));
+        assert_eq!(cols.next(), Some((-28, 0)));
+        assert_eq!(cols.next(), Some((-3, 0)));
+        assert_eq!(cols.next(), Some((-71, 99)));
+        assert_eq!(cols.next(), None);
+        assert!(waveform_columns(&[1, 2], 5).eq([(1, 1), (2, 2)]));
+        assert_eq!(waveform_columns(&input, 0).len(), 0);
+        assert_eq!(waveform_columns::<i8>(&[], 8).len(), 0);
     }
 }

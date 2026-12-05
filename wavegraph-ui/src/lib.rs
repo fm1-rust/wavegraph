@@ -10,7 +10,7 @@ pub use dial::{Dial, DialColors, dial_pointer};
 pub mod embedded;
 
 mod waveform;
-pub use waveform::TriggeredSweep;
+pub use waveform::{TriggeredSweep, waveform_columns};
 
 /// A position in logical panel coordinates. Positive x is right and positive y is down.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

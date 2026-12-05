@@ -98,6 +98,18 @@ on a rising zero crossing. Pass it samples at the desired display rate. When
 `push` returns a complete window, the caller can publish it to the display.
 The sampler uses fixed storage and keeps running through silence or DC.
 
+When a sweep contains more samples than the display has columns, use
+`waveform_columns` to find the minimum and maximum in each column. A one-sample
+drum transient is still visible after downsampling. The iterator borrows the
+sweep and needs no allocation. The renderer chooses how to draw each pair.
+
+```rust
+use wavegraph_ui::waveform_columns;
+
+let sweep = [0_i16, 24_000, 0, 0, -12_000, 0];
+assert!(waveform_columns(&sweep, 2).eq([(0, 24_000), (-12_000, 0)]));
+```
+
 ## License
 
 The Rust code is licensed under either of
