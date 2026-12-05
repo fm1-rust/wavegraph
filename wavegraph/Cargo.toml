@@ -7,8 +7,17 @@ rust-version = "1.95"
 license.workspace = true
 repository = "https://github.com/fm1-rust/wavegraph"
 
+[[bin]]
+name = "wavegraph"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:tracing-appender", "dep:tracing-subscriber", "tokio/signal"]
+
 [dependencies]
-clap = { version = "4.5", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"], optional = true }
 heapless.workspace = true
 wavegraph-303.workspace = true
 wavegraph-808.workspace = true
@@ -23,13 +32,10 @@ wavegraph-remote = { workspace = true, features = ["std"] }
 wavegraph-sample.workspace = true
 
 [target.'cfg(any(unix, windows))'.dependencies]
-tokio = { version = "1.48", features = ["rt", "macros", "signal", "sync", "time"] }
+tokio = { version = "1.48", features = ["rt", "macros", "io-util", "net", "sync", "time"] }
 tracing = "0.1"
-tracing-appender = "0.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-
-[target.'cfg(unix)'.dependencies]
-tokio = { version = "1.48", features = ["net", "io-util"] }
+tracing-appender = { version = "0.2", optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
 
 [target.'cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64"), windows))'.dependencies]
 wavegraph-audio = { workspace = true, features = ["cpal"] }

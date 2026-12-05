@@ -1,22 +1,308 @@
-//! A dedicated DSP thread produces blocks for the output owned by Tokio's main thread.
-use crate::engine;
-use core::time::Duration;
-use std::{io, path::Path, thread};
+//! Embed the DSP worker in an application with or without an existing event loop.
+use crate::{CompiledPatch, Graph, MidiCommand, Rpc, engine};
+use alloc::sync::Arc;
+use core::{future::Future, time::Duration};
+use std::{io, sync::mpsc as std_mpsc, thread};
 use tokio::{
-    signal,
+    runtime::{Builder, Handle},
     sync::{mpsc, oneshot, watch},
     time,
 };
 use wavegraph_audio::{Block, FRAMES};
-use wavegraph_compiler::CompiledPatch;
-use wavegraph_remote::MidiCommand;
+
+/// Output that paces the sample clock.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OutputMode {
+    /// Follow the system's default playback device.
+    Device,
+    /// Discard PCM blocks at the patch's nominal sample rate.
+    Headless,
+}
+
+/// Cloneable control endpoint for one bound DSP graph.
+#[derive(Clone, Debug)]
+pub struct Control {
+    pub(crate) graph: Arc<Graph>,
+    pub(crate) commands: mpsc::Sender<MidiCommand>,
+    pub(crate) accepted: watch::Receiver<Option<u64>>,
+}
+
+impl Control {
+    /// The graph bound by the DSP worker, available before output starts.
+    #[must_use]
+    pub fn graph(&self) -> &Graph {
+        &self.graph
+    }
+
+    /// Try to queue a performance command without waiting for the audio thread.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for invalid MIDI data, WouldBlock for a full queue
+    /// or BrokenPipe when the session has ended.
+    pub fn send(&self, command: MidiCommand) -> io::Result<()> {
+        let valid = match command {
+            MidiCommand::NoteOn { note, velocity, .. } => {
+                note < 128 && (1..128).contains(&velocity)
+            }
+            MidiCommand::NoteOff { note, .. } => note < 128,
+            MidiCommand::ControlChange {
+                controller, value, ..
+            } => controller < 128 && value < 128,
+            _ => true,
+        };
+        if !valid {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid MIDI data",
+            ));
+        }
+        self.commands
+            .try_send(command)
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Full(_) => io::ErrorKind::WouldBlock.into(),
+                mpsc::error::TrySendError::Closed(_) => io::ErrorKind::BrokenPipe.into(),
+            })
+    }
+
+    /// Create a protocol endpoint for streams supplied by the application.
+    ///
+    /// # Errors
+    /// Returns an error if this graph exceeds the wire protocol's limits.
+    pub fn rpc(&self) -> io::Result<Rpc> {
+        Rpc::new(self.clone())
+    }
+}
+
+/// A bound graph ready to run on the caller's Tokio runtime.
+///
+/// Creating a session starts its DSP thread. [`Self::run_until`] services
+/// audio output. Dropping the session closes the PCM queue and joins the DSP.
+#[derive(Debug)]
+pub struct Session {
+    mode: OutputMode,
+    control: Control,
+    blocks: mpsc::Receiver<Block>,
+    accepted: watch::Sender<Option<u64>>,
+    dsp: Option<thread::JoinHandle<io::Result<()>>>,
+}
+
+impl Session {
+    /// Bind the compiled patch to native processors at the given tempo.
+    ///
+    /// # Errors
+    /// Returns an error for invalid patch options, tempo or thread creation.
+    pub fn new(patch: CompiledPatch, bpm: u16, mode: OutputMode) -> io::Result<Self> {
+        let (commands, mut events) = mpsc::channel(engine::MAX_COMMANDS);
+        let (pcm, blocks) = mpsc::channel(2);
+        let (ready, startup) = std_mpsc::sync_channel(1);
+        let dsp = thread::Builder::new()
+            .name("wavegraph-dsp".into())
+            .spawn(move || {
+                engine::with_renderer(patch, bpm, |renderer, graph| {
+                    if ready.send(graph).is_err() {
+                        return Ok(());
+                    }
+                    let mut batch = heapless::Vec::<_, { engine::MAX_COMMANDS }>::new();
+                    while !pcm.is_closed() {
+                        batch.clear();
+                        while !batch.is_full() {
+                            let Ok(command) = events.try_recv() else {
+                                break;
+                            };
+                            let _ = batch.push(command);
+                        }
+                        let mut block = [[0; 2]; FRAMES];
+                        renderer.render(&batch, &mut block)?;
+                        if pcm.blocking_send(block).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(())
+                })
+            })?;
+        let graph = match startup.recv() {
+            Ok(graph) => Arc::new(graph),
+            Err(_) => {
+                join(dsp)?;
+                return Err(io::Error::other("DSP exited before binding the graph"));
+            }
+        };
+        let (accepted, first) = watch::channel(None);
+        let control = Control {
+            graph,
+            commands,
+            accepted: first,
+        };
+        Ok(Self {
+            mode,
+            control,
+            blocks,
+            accepted,
+            dsp: Some(dsp),
+        })
+    }
+
+    /// In-process commands and optional RPC for this session.
+    #[must_use]
+    pub fn control(&self) -> &Control {
+        &self.control
+    }
+
+    /// Service audio on the current Tokio runtime until shutdown completes.
+    /// Enable the runtime's time and I/O drivers before calling. Cancelling
+    /// this future also closes the output queue and joins the DSP worker.
+    ///
+    /// # Errors
+    /// Reports DSP, audio and application-supplied shutdown errors.
+    pub async fn run_until(
+        mut self,
+        shutdown: impl Future<Output = io::Result<()>>,
+    ) -> io::Result<()> {
+        let result = tokio::select! {
+            result = output(self.mode, &mut self.blocks, self.accepted.clone()) => result,
+            result = shutdown => result,
+        };
+        self.close()?;
+        result
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        // Wake a producer blocked in blocking_send, including when no audio
+        // device is online or the caller never polled run_until.
+        self.blocks.close();
+        if let Some(worker) = self.dsp.take() {
+            join(worker)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}
+
+/// An embedded session with its own Tokio runtime on a dedicated thread.
+/// Use from a GUI event loop or other synchronous code. Drop stops playback.
+#[derive(Debug)]
+pub struct Host {
+    runtime: Handle,
+    control: Control,
+    stop: Option<oneshot::Sender<()>>,
+    task: Option<thread::JoinHandle<io::Result<()>>>,
+}
+
+impl Host {
+    /// Compile and start a source patch. On return the graph is bound and
+    /// accepts commands. Device output can come online later and follows hotplug.
+    ///
+    /// # Errors
+    /// Reports compile, binding and runtime startup errors.
+    pub fn start(source: &str, bpm: u16, mode: OutputMode) -> io::Result<Self> {
+        let session = Session::new(crate::compile(source)?, bpm, mode)?;
+        let control = session.control().clone();
+        let (stop, stopped) = oneshot::channel();
+        let (ready, startup) = std_mpsc::sync_channel(1);
+        let task = thread::Builder::new()
+            .name("wavegraph-host".into())
+            .spawn(move || {
+                let runtime = Builder::new_current_thread().enable_all().build()?;
+                if ready.send(runtime.handle().clone()).is_err() {
+                    return Ok(());
+                }
+                let result = runtime.block_on(session.run_until(async {
+                    let _ = stopped.await;
+                    Ok(())
+                }));
+                // An application's spawn_blocking task may itself be joining
+                // this thread. Audio and DSP have already stopped.
+                runtime.shutdown_background();
+                result
+            })?;
+        let runtime = match startup.recv() {
+            Ok(handle) => handle,
+            Err(_) => {
+                join(task)?;
+                return Err(io::Error::other("host exited during startup"));
+            }
+        };
+        Ok(Self {
+            runtime,
+            control,
+            stop: Some(stop),
+            task: Some(task),
+        })
+    }
+
+    /// In-process commands and optional RPC for this session.
+    #[must_use]
+    pub fn control(&self) -> &Control {
+        &self.control
+    }
+
+    /// Spawn async I/O on the same runtime that services the audio device.
+    /// Tasks on this current-thread executor must yield and avoid blocking.
+    /// Application-owned blocking tasks can outlive the runtime. Join them
+    /// before releasing application resources they use.
+    #[must_use]
+    pub fn runtime(&self) -> &Handle {
+        &self.runtime
+    }
+
+    /// Whether the host has exited. Retrieve its result with [`Self::shutdown`].
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.task
+            .as_ref()
+            .is_none_or(thread::JoinHandle::is_finished)
+    }
+
+    /// Stop playback and join the runtime and DSP workers.
+    /// Application tasks submitted with `spawn_blocking` may finish later.
+    ///
+    /// # Errors
+    /// Reports any terminal playback or worker error. A call from the host's
+    /// own runtime thread requests shutdown and returns WouldBlock.
+    pub fn shutdown(mut self) -> io::Result<()> {
+        self.close()
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(task) = self.task.take() {
+            if task.thread().id() == thread::current().id() {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "cannot join the host from its own thread",
+                ));
+            }
+            join(task)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}
+
+fn join(thread: thread::JoinHandle<io::Result<()>>) -> io::Result<()> {
+    thread
+        .join()
+        .map_err(|_| io::Error::other("WaveGraph worker panicked"))?
+}
 
 async fn output(
-    headless: bool,
-    mut blocks: mpsc::Receiver<Block>,
+    mode: OutputMode,
+    blocks: &mut mpsc::Receiver<Block>,
     accepted: watch::Sender<Option<u64>>,
 ) -> io::Result<()> {
-    if headless {
+    if mode == OutputMode::Headless {
         let period = Duration::from_secs(FRAMES as u64).div_f64(f64::from(engine::RATE));
         let mut clock = time::interval(period);
         clock.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
@@ -51,82 +337,65 @@ async fn output(
     ))
 }
 
-pub(crate) async fn run(
-    patch: CompiledPatch,
-    tempo: u16,
-    headless: bool,
-    socket: Option<&Path>,
-) -> io::Result<()> {
-    let (commands, mut events) = mpsc::channel::<MidiCommand>(engine::MAX_COMMANDS);
-    let (pcm, blocks) = mpsc::channel(2);
-    let (ready, startup) = oneshot::channel();
-    let dsp = thread::Builder::new()
-        .name("wavegraph-dsp".into())
-        .spawn(move || {
-            engine::with_renderer(patch, tempo, |renderer, graph| {
-                if ready.send(graph).is_err() {
-                    return Ok(());
-                }
-                let mut batch = heapless::Vec::<_, { engine::MAX_COMMANDS }>::new();
-                while !pcm.is_closed() {
-                    batch.clear();
-                    while !batch.is_full() {
-                        let Ok(event) = events.try_recv() else { break };
-                        let _ = batch.push(event);
-                    }
-                    let mut block = [[0; 2]; FRAMES];
-                    renderer.render(&batch, &mut block)?;
-                    if pcm.blocking_send(block).is_err() {
-                        break;
-                    }
-                }
-                Ok(())
-            })
-        })?;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    // Dropping this future's receiver wakes the DSP thread even when its PCM queue is full.
-    let result = async move {
-        let graph = startup
-            .await
-            .map_err(|_| io::Error::other("DSP worker failed to start"))?;
-        let (accepted, first) = watch::channel(None);
-        #[cfg(unix)]
-        let shutdown = {
-            let mut terminate = signal::unix::signal(signal::unix::SignalKind::terminate())?;
-            let server = match socket {
-                Some(path) => {
-                    let server = crate::rpc::Server::bind(path, graph, commands, first)?;
-                    tracing::info!(socket = %path.display(), "listening for wr clients");
-                    Some(server)
-                }
-                None => None,
-            };
-            async move {
-                tokio::select! {
-                    result = async {
-                        match server {
-                            Some(server) => server.run().await,
-                            None => core::future::pending().await,
-                        }
-                    } => result,
-                    result = signal::ctrl_c() => result,
-                    _ = terminate.recv() => Ok(()),
-                }
-            }
-        };
-        #[cfg(windows)]
-        let shutdown = {
-            // The Windows player has no local RPC listener.
-            let _ = (socket, graph, commands, first);
-            signal::ctrl_c()
-        };
-        tokio::select! {
-            result = output(headless, blocks, accepted) => result,
-            result = shutdown => result,
-        }
+    const PATCH: &str = "node acid tb303 ch=1\noutput left acid.out\noutput right acid.out";
+
+    #[test]
+    fn a_blocking_client_can_join_its_host() -> io::Result<()> {
+        let host = Host::start(PATCH, 122, OutputMode::Headless)?;
+        let (done, result) = std_mpsc::channel();
+        let runtime = host.runtime().clone();
+        runtime.spawn_blocking(move || done.send(host.shutdown()));
+        result
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(io::Error::other)?
     }
-    .await;
-    dsp.join()
-        .map_err(|_| io::Error::other("DSP worker panicked"))??;
-    result
+
+    #[test]
+    fn malformed_output_bus_is_rejected_during_binding() -> io::Result<()> {
+        let mut patch = crate::compile(PATCH)?;
+        patch.outputs[0] = 255;
+        assert_eq!(
+            crate::check(patch.clone(), 122)
+                .expect_err("invalid output")
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            Session::new(patch, 122, OutputMode::Headless)
+                .expect_err("invalid output")
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn failed_bind_returns_the_renderer_error_to_the_owner() {
+        let error = Host::start(PATCH, 0, OutputMode::Headless).expect_err("invalid tempo");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("tempo"));
+    }
+
+    #[test]
+    fn dropping_an_unpolled_session_releases_only_its_worker() -> io::Result<()> {
+        let start = || Session::new(crate::compile(PATCH)?, 122, OutputMode::Headless);
+        let first = start()?;
+        let second = start()?;
+        let control = first.control().clone();
+        assert_ne!(control.graph().session, second.control().graph().session);
+        drop(first);
+        assert_eq!(
+            control
+                .send(MidiCommand::Stop)
+                .expect_err("worker exited")
+                .kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        second.control().send(MidiCommand::Play)?;
+        Ok(())
+    }
 }

@@ -1,24 +1,6 @@
 //! Run WaveGraph text patches on the desktop.
 #![forbid(unsafe_code)]
 
-extern crate alloc;
-
-#[cfg(any(
-    target_os = "macos",
-    all(target_os = "linux", target_pointer_width = "64"),
-    windows
-))]
-mod audio;
-mod effects;
-mod engine;
-#[cfg(any(unix, windows))]
-mod host;
-mod nodes;
-#[cfg(unix)]
-mod rpc;
-mod sequencer;
-mod voices;
-
 use clap::Parser;
 use std::{fs, io, path::PathBuf, process::ExitCode};
 
@@ -69,7 +51,7 @@ fn run(args: Args) -> io::Result<()> {
             all(target_os = "linux", target_pointer_width = "64"),
             windows
         ))]
-        return audio::devices();
+        return devices();
         #[cfg(not(any(
             target_os = "macos",
             all(target_os = "linux", target_pointer_width = "64"),
@@ -94,19 +76,17 @@ fn run(args: Args) -> io::Result<()> {
     let file_error = |e: io::Error| io::Error::new(e.kind(), format!("{label}: {e}"));
     let source = match path {
         Some(path) => fs::read_to_string(path).map_err(file_error)?,
-        None => include_str!("../patches/3389.wg").into(),
+        None => wavegraph::RACK_3389.into(),
     };
-    let patch = engine::compile(&source).map_err(file_error)?;
+    let patch = wavegraph::compile(&source).map_err(file_error)?;
     if args.check {
-        return engine::with_renderer(patch, args.tempo, |_, graph| {
-            println!(
-                "{label}: {} native nodes, stereo buses {:?}",
-                graph.nodes.len(),
-                graph.outputs
-            );
-            Ok(())
-        })
-        .map_err(file_error);
+        let graph = wavegraph::check(patch, args.tempo).map_err(file_error)?;
+        println!(
+            "{label}: {} native nodes, stereo buses {:?}",
+            graph.nodes.len(),
+            graph.outputs
+        );
+        return Ok(());
     }
 
     #[cfg(any(unix, windows))]
@@ -117,27 +97,56 @@ fn run(args: Args) -> io::Result<()> {
         } else {
             Some(wavegraph_remote::socket_path(args.socket.as_deref())?)
         };
-        #[cfg(windows)]
-        let socket = args.socket;
         let _log_guard = init_tracing(args.quiet);
         tracing::info!(
             patch = %label,
             nodes = patch.nodes.len(),
             bpm = args.tempo,
-            sample_rate = engine::RATE,
+            sample_rate = wavegraph::SAMPLE_RATE,
             block_frames = wavegraph_audio::FRAMES,
             headless = args.headless,
             "starting playback"
         );
+        let mode = if args.headless {
+            wavegraph::OutputMode::Headless
+        } else {
+            wavegraph::OutputMode::Device
+        };
+        let session = wavegraph::Session::new(patch, args.tempo, mode)?;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(host::run(
-                patch,
-                args.tempo,
-                args.headless,
-                socket.as_deref(),
-            ))?;
+            .block_on(async {
+                #[cfg(unix)]
+                let interrupt = {
+                    let mut term =
+                        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+                    let server = match socket {
+                        Some(path) => {
+                            let server =
+                                wavegraph::UnixServer::bind(&path, session.control().rpc()?)?;
+                            tracing::info!(socket = %path.display(), "listening for wr clients");
+                            Some(server)
+                        }
+                        None => None,
+                    };
+                    async move {
+                        tokio::select! {
+                            result = async {
+                                match server {
+                                    Some(server) => server.run().await,
+                                    None => core::future::pending().await,
+                                }
+                            } => result,
+                            result = tokio::signal::ctrl_c() => result,
+                            _ = term.recv() => Ok(()),
+                        }
+                    }
+                };
+                #[cfg(windows)]
+                let interrupt = tokio::signal::ctrl_c();
+                session.run_until(interrupt).await
+            })?;
         tracing::info!("playback stopped");
         Ok(())
     }
@@ -181,4 +190,29 @@ fn init_tracing(quiet: bool) -> tracing_appender::non_blocking::WorkerGuard {
         )
         .init();
     guard
+}
+
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", target_pointer_width = "64"),
+    windows
+))]
+fn devices() -> io::Result<()> {
+    use wavegraph_audio::{DeviceHost as _, Direction, cpal::Host};
+
+    let devices = Host::new()?.devices()?;
+    for device in devices
+        .endpoints()
+        .iter()
+        .filter(|d| d.direction == Direction::Output)
+    {
+        println!(
+            "{}  {} ({} channels, {} Hz)",
+            device.id, device.name, device.channels, device.rate.0
+        );
+    }
+    if let Some(name) = devices.default_output {
+        println!("Default output: {name}");
+    }
+    Ok(())
 }

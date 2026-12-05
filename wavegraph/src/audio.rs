@@ -7,31 +7,13 @@ use tokio::{
     time::{self, MissedTickBehavior},
 };
 use wavegraph_audio::{
-    Block, DeviceHost as _, Direction, Playback as _, Submission,
+    Block, DeviceHost as _, Playback as _, Submission,
     cpal::{Host, Output, Route, Status},
 };
 
-pub(crate) fn devices() -> io::Result<()> {
-    let devices = Host::new()?.devices()?;
-    for device in devices
-        .endpoints()
-        .iter()
-        .filter(|d| d.direction == Direction::Output)
-    {
-        println!(
-            "{}  {} ({} channels, {} Hz)",
-            device.id, device.name, device.channels, device.rate.0
-        );
-    }
-    if let Some(name) = devices.default_output {
-        println!("Default output: {name}");
-    }
-    Ok(())
-}
-
 pub(crate) async fn play(
     rate: NonZeroU32,
-    mut blocks: mpsc::Receiver<Block>,
+    blocks: &mut mpsc::Receiver<Block>,
     accepted: watch::Sender<Option<u64>>,
 ) -> io::Result<()> {
     let host = Host::new()?;

@@ -6,6 +6,7 @@ use crate::{
     sequencer::Sequence,
     voices::{self, Voice},
 };
+use core::sync::atomic::{AtomicU32, Ordering};
 use std::io;
 use wavegraph_audio::{Block, FRAMES};
 use wavegraph_compiler::CompiledPatch;
@@ -21,7 +22,7 @@ use wavegraph_remote::{Channel, Graph, MidiCommand, Node, PortKind};
 use wavegraph_sample::I24;
 
 /// Source sample rate of the native TR-909 cymbal bank.
-pub(crate) const RATE: u32 = 44_100;
+pub const RATE: u32 = 44_100;
 const MAX_NODES: usize = u8::MAX as usize + 1;
 const MAX_PORTS: usize = 16;
 /// Maximum number of ordered RPC messages accepted in a render job.
@@ -103,10 +104,22 @@ pub(crate) fn with_renderer<R>(
         .collect();
     // The format permits up to 256 output buses. Every host node has a signal outlet.
     let program = Program::<256, MAX_PORTS>::decode(&compiled.bytecode).map_err(dsp_error)?;
+    if compiled
+        .outputs
+        .iter()
+        .any(|&bus| usize::from(bus) >= program.buses())
+    {
+        return Err(invalid(
+            "stereo output selects a bus outside the compiled program",
+        ));
+    }
     let buffers = vec![[I24::default(); FRAMES]; program.buses()];
     let patch = program.bind(&mut objects).map_err(dsp_error)?;
+    // Multiple embedded engines may live in one process. Keep the process ID
+    // for its first session and assign a new epoch on each subsequent bind.
+    static GENERATION: AtomicU32 = AtomicU32::new(0);
     let graph = Graph {
-        session: std::process::id(),
+        session: std::process::id().wrapping_add(GENERATION.fetch_add(1, Ordering::Relaxed)),
         revision: 1,
         first_frame: 0,
         nodes,

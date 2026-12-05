@@ -4,7 +4,8 @@
 [![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
-Play a WaveGraph text patch on macOS, 64-bit Linux or Windows. The included
+Embed the WaveGraph audio engine in a Rust application or run it as a
+standalone player on macOS, 64-bit Linux or Windows. The included
 [3389 patch][3389] has two TB-303s, a TR-808 and a TR-909. Its four
 channels each have two insert slots and beat effects. The isolated 909 kick feeds the sidechain inputs.
 The mixer routes the dry mix, reverb and delay to a stereo master.
@@ -86,6 +87,83 @@ wavegraph -q
 `RUST_LOG` enables verbose output. A background thread writes the logs and
 can drop lines if stderr falls behind.
 
+## Embed the host
+
+Depend on `wavegraph` with `default-features = false` to use the library
+without the command-line parser or logging subscriber. A desktop UI can
+start a host from its main thread and send MIDI directly. The host owns a
+Tokio I/O thread and a dedicated DSP thread.
+
+```rust,no_run
+use wavegraph::{Host, MidiCommand, OutputMode, RACK_3389};
+
+fn main() -> std::io::Result<()> {
+    let host = Host::start(RACK_3389, 122, OutputMode::Device)?;
+    host.control().send(MidiCommand::Stop)?;
+    // Keep `host` for the lifetime of the application.
+    host.shutdown()
+}
+```
+
+The control handle can be cloned. Its `send` method returns
+`WouldBlock` when the DSP command queue is full, so a UI thread can
+choose when to retry.
+
+### Use an existing Tokio runtime
+
+If the application already drives Tokio, create a `Session` on that
+runtime. The application chooses which connections to accept and when to
+stop playback. For example, this function takes an already-bound TCP
+listener and an application shutdown future.
+
+```rust
+use std::io;
+use tokio::net::TcpListener;
+use wavegraph::{OutputMode, RACK_3389, Session, compile};
+
+async fn play_on_tcp(
+    listener: TcpListener,
+    shutdown: impl Future<Output = io::Result<()>>,
+) -> io::Result<()> {
+    let session = Session::new(compile(RACK_3389)?, 122, OutputMode::Device)?;
+    let rpc = session.control().rpc()?;
+    session.run_until(async {
+        tokio::select! {
+            result = rpc.serve_tcp(listener) => result,
+            result = shutdown => result,
+        }
+    }).await
+}
+```
+
+The library opens a listener only when the application requests one.
+Choose a loopback address for local TCP control. TCP carries the same
+unauthenticated, length-prefixed MIDI and graph messages as the Unix
+socket. If the application already has a connected stream, pass it to
+`rpc.serve(stream)`. It accepts any Tokio `AsyncRead + AsyncWrite + Unpin`
+stream, including an in-process `tokio::io::duplex` endpoint.
+
+### Pass a connected Unix socket
+
+A caller can supply one end of an `AF_UNIX` stream socketpair directly.
+This needs neither a socket path nor an accept loop.
+
+```rust,no_run
+#[cfg(unix)]
+fn attach(
+    host: &wavegraph::Host,
+    socket: std::os::fd::OwnedFd,
+) -> std::io::Result<tokio::task::JoinHandle<std::io::Result<()>>> {
+    let rpc = host.control().rpc()?;
+    Ok(host.runtime().spawn(async move { rpc.serve_unix_fd(socket).await }))
+}
+```
+
+The future takes ownership of the connected descriptor, sets it to
+nonblocking mode and closes it when the connection ends. A future C
+wrapper can accept ownership of one socketpair endpoint and turn it into
+an `OwnedFd` at the ABI boundary. The C caller keeps the peer endpoint.
+
 ## Write a patch
 
 This patch plays four sixteenth-note steps on a 303 and sends its output to
@@ -121,8 +199,8 @@ It renders 128 stereo Q23 frames at 44.1 kHz, the source rate of the 909
 cymbals. The sequencer places note events at sample offsets within each block.
 Live MIDI commands enter at the next render boundary.
 
-A Tokio current-thread runtime services the audio port and optional Unix
-listener. A bounded channel holds two rendered blocks. When the output queue
+Tokio services the audio port and any attached remote connections. A bounded
+channel holds two rendered blocks. When the output queue
 fills, the host retains the pending block and the DSP thread waits once the
 channel fills. The same backpressure pauses the sample clock if the output
 goes offline.

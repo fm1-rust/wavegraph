@@ -119,7 +119,16 @@ jobs:
       - run: cargo binstall --no-confirm --strategies crate-meta-data "cargo-semver-checks@$SEMVER_CHECKS_VERSION"
         if: steps.checker.outputs.cache-hit != 'true'
       - name: Check API compatibility against crates.io
-        run: cargo semver-checks --workspace --all-features
+        run: |
+          # The 0.1.1 host shipped only a binary. Resume checking it when a library is published.
+          exclusions=()
+          baseline=$(curl -fsSL --retry 3 -A 'wavegraph CI (https://github.com/fm1-rust/wavegraph)' \
+            https://crates.io/api/v1/crates/wavegraph | \
+            jq -er '.crate.max_stable_version')
+          if [[ "$baseline" == 0.1.1 ]]; then
+            exclusions+=(--exclude wavegraph)
+          fi
+          cargo semver-checks --workspace --all-features "${exclusions[@]}"
 
   typos:
     runs-on: ubuntu-latest

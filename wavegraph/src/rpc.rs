@@ -1,15 +1,15 @@
-//! Serve the same MIDI and graph-discovery messages as the FM-1 over a local stream.
+//! Serve the same MIDI and graph-discovery messages as the FM-1 over a byte stream.
 
-use alloc::sync::Arc;
-use std::{
-    fs, io,
-    os::unix::fs::{MetadataExt as _, PermissionsExt as _},
-    path::{Path, PathBuf},
-};
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+pub use unix::UnixServer;
+
+use crate::Control;
+use std::io;
 use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
-    net::{UnixListener, UnixStream},
-    sync::{mpsc, watch},
+    io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _},
+    net::TcpListener,
     task::JoinSet,
 };
 use wavegraph_remote::{
@@ -17,47 +17,58 @@ use wavegraph_remote::{
     protocol::{self, ErrorCode, MAX_FRAME, MAX_PAYLOAD, Message, NodeRef, SnapshotMeta},
 };
 
-pub(crate) struct Server {
-    listener: UnixListener,
-    path: PathBuf,
-    identity: (u64, u64),
-    graph: Arc<Graph>,
-    commands: mpsc::Sender<MidiCommand>,
-    accepted: watch::Receiver<Option<u64>>,
+/// A remote control endpoint for a running engine. Clones share the same graph and MIDI queue.
+#[derive(Clone, Debug)]
+pub struct Rpc {
+    control: Control,
 }
 
-impl Server {
-    pub(crate) fn bind(
-        path: &Path,
-        graph: Graph,
-        commands: mpsc::Sender<MidiCommand>,
-        accepted: watch::Receiver<Option<u64>>,
-    ) -> io::Result<Self> {
-        graph.connections()?;
-        // Report unsupported frame sizes and aliases before opening the socket.
-        snapshot(&graph, 0, 0, &mut Vec::new())?;
-        let listener = UnixListener::bind(path)
-            .map_err(|e| io::Error::new(e.kind(), format!("bind {}: {e}", path.display())))?;
-        let metadata = fs::symlink_metadata(path)?;
-        let server = Self {
-            listener,
-            path: path.into(),
-            identity: (metadata.dev(), metadata.ino()),
-            graph: Arc::new(graph),
-            commands,
-            accepted,
-        };
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-        Ok(server)
+impl Rpc {
+    pub(crate) fn new(control: Control) -> io::Result<Self> {
+        control.graph().connections()?;
+        // Report unsupported frame sizes and aliases before accepting clients.
+        snapshot(control.graph(), 0, 0, &mut Vec::new())?;
+        Ok(Self { control })
     }
 
-    pub(crate) async fn run(self) -> io::Result<()> {
+    /// Serve one connected stream until EOF or engine shutdown.
+    ///
+    /// Each MIDI message (including graph discovery SysEx) has a one-byte length prefix.
+    /// The caller owns transport setup and can cancel the session by dropping this future.
+    ///
+    /// # Errors
+    /// Reports malformed framing, I/O failures, or a closed MIDI queue during a send.
+    #[tracing::instrument(name = "client", skip_all, fields(id = tokio::task::try_id().map(tracing::field::display)))]
+    pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(&self, stream: S) -> io::Result<()> {
+        tokio::select! {
+            () = self.control.commands.closed() => Ok(()),
+            result = connection(stream, &self.control) => result,
+        }
+    }
+
+    /// Serve clients on a caller-bound TCP listener, up to 32 concurrently.
+    ///
+    /// Returns when the engine stops. Dropping the future closes the listener and its clients.
+    ///
+    /// # Errors
+    /// Reports accept errors and client task panics. A client I/O error ends only its session.
+    pub async fn serve_tcp(&self, listener: TcpListener) -> io::Result<()> {
+        self.listen(|| listener.accept()).await
+    }
+
+    async fn listen<S, A, F>(&self, accept: impl Fn() -> F) -> io::Result<()>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+        F: Future<Output = io::Result<(S, A)>>,
+    {
         let mut clients = JoinSet::new();
         loop {
             tokio::select! {
-                result = self.listener.accept(), if clients.len() < 32 => {
+                () = self.control.commands.closed() => return Ok(()),
+                result = accept(), if clients.len() < 32 => {
                     let (stream, _) = result?;
-                    clients.spawn(connection(stream, Arc::clone(&self.graph), self.commands.clone(), self.accepted.clone()));
+                    let rpc = self.clone();
+                    clients.spawn(async move { rpc.serve(stream).await });
                 }
                 Some(result) = clients.join_next_with_id(), if !clients.is_empty() => {
                     if let (client, Err(error)) = result.map_err(io::Error::other)? {
@@ -69,21 +80,9 @@ impl Server {
     }
 }
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        // Preserve a replacement listener if the path was renamed or unlinked.
-        if fs::symlink_metadata(&self.path).is_ok_and(|m| self.identity == (m.dev(), m.ino())) {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
-}
-
-#[tracing::instrument(name = "client", skip_all, fields(id = %tokio::task::id()))]
-async fn connection(
-    mut stream: UnixStream,
-    graph: Arc<Graph>,
-    commands: mpsc::Sender<MidiCommand>,
-    accepted: watch::Receiver<Option<u64>>,
+async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: S,
+    control: &Control,
 ) -> io::Result<()> {
     let mut frame = [0; MAX_FRAME];
     let mut response = Vec::new();
@@ -99,7 +98,8 @@ async fn connection(
         stream.read_exact(bytes).await?;
         if let Some(command) = MidiCommand::decode(bytes) {
             tracing::info!(?command, "received MIDI command");
-            commands
+            control
+                .commands
                 .send(command)
                 .await
                 .map_err(|_| io::ErrorKind::BrokenPipe)?;
@@ -109,14 +109,14 @@ async fn connection(
             response.clear();
             match protocol::decode(bytes, &mut scratch) {
                 Ok((_, Message::Query)) => {
-                    let first_frame = *accepted.borrow();
+                    let first_frame = *control.accepted.borrow();
                     tracing::info!(
                         request,
                         ready = first_frame.is_some(),
                         "received graph query"
                     );
                     if let Some(first_frame) = first_frame {
-                        snapshot(&graph, first_frame, request, &mut response)?;
+                        snapshot(control.graph(), first_frame, request, &mut response)?;
                     } else {
                         append(&mut response, request, Message::Error(ErrorCode::NotReady))?;
                     }
@@ -128,6 +128,7 @@ async fn connection(
                 )?,
             }
             stream.write_all(&response).await?;
+            stream.flush().await?;
         }
     }
 }
@@ -197,9 +198,10 @@ fn invalid(detail: impl Into<String>) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::sync::Arc;
     use core::time::Duration;
-    use std::env;
-    use wavegraph_remote::{Channel, Client, Node, UnixTransport};
+    use tokio::sync::{mpsc, watch};
+    use wavegraph_remote::{Channel, Node};
 
     fn graph() -> Graph {
         Graph {
@@ -220,19 +222,33 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn wr_queries_accepted_audio_and_sends_midi() -> io::Result<()> {
-        let graph = graph();
-        let (client, server) = std::os::unix::net::UnixStream::pair()?;
-        server.set_nonblocking(true)?;
-        let (commands, mut received) = mpsc::channel(2);
-        let (first_frame, accepted) = watch::channel(None);
-        let running = tokio::spawn(connection(
-            UnixStream::from_std(server)?,
-            Arc::new(graph.clone()),
+    fn endpoint() -> io::Result<(Rpc, mpsc::Receiver<MidiCommand>)> {
+        let (commands, received) = mpsc::channel(2);
+        let (_, accepted) = watch::channel(None);
+        let control = Control {
+            graph: Arc::new(graph()),
             commands,
             accepted,
-        ));
+        };
+        Ok((control.rpc()?, received))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn wr_queries_accepted_audio_and_sends_midi() -> io::Result<()> {
+        use wavegraph_remote::{Client, UnixTransport};
+
+        let graph = graph();
+        let (client, server) = std::os::unix::net::UnixStream::pair()?;
+        let (commands, mut received) = mpsc::channel(2);
+        let (first_frame, accepted) = watch::channel(None);
+        let rpc = Control {
+            graph: Arc::new(graph.clone()),
+            commands,
+            accepted,
+        }
+        .rpc()?;
+        let running = tokio::spawn(async move { rpc.serve_unix_fd(server.into()).await });
         let note = MidiCommand::NoteOn {
             channel: Channel::new(2)?,
             note: 60,
@@ -263,12 +279,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn buffered_stream_flushes_reply_and_stops_mid_frame_with_engine() -> io::Result<()> {
+        let (rpc, received) = endpoint()?;
+        let (mut client, server) = tokio::io::duplex(MAX_FRAME);
+        let session = rpc.serve(tokio::io::BufStream::new(server));
+        let client = async move {
+            let mut query = Vec::new();
+            append(&mut query, 42, Message::Query)?;
+            client.write_all(&query).await?;
+            let mut reply = vec![0; usize::from(client.read_u8().await?)];
+            client.read_exact(&mut reply).await?;
+            assert_eq!(
+                protocol::decode(&reply, &mut [0; MAX_PAYLOAD]).map_err(io::Error::other)?,
+                (42, Message::Error(ErrorCode::NotReady))
+            );
+            client.write_all(&[3, 0x90]).await?;
+            drop(received);
+            assert_eq!(client.read(&mut [0]).await?, 0);
+            Ok(())
+        };
+        tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::try_join!(session, client)
+        })
+        .await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn tcp_accepts_midi_while_another_client_is_idle() -> io::Result<()> {
+        let (rpc, mut received) = endpoint()?;
+        let listener = TcpListener::bind((core::net::Ipv4Addr::LOCALHOST, 0)).await?;
+        let addr = listener.local_addr()?;
+        let running = tokio::spawn(async move { rpc.serve_tcp(listener).await });
+        let _idle = tokio::net::TcpStream::connect(addr).await?;
+        let mut second = tokio::net::TcpStream::connect(addr).await?;
+        second.write_all(&[1, 0xfc]).await?;
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), received.recv()).await?,
+            Some(MidiCommand::Stop)
+        );
+        drop(received);
+        tokio::time::timeout(Duration::from_secs(2), running)
+            .await?
+            .map_err(io::Error::other)??;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn listener_accepts_a_second_client_and_cleans_up_its_socket() -> io::Result<()> {
-        let path = env::temp_dir().join(format!("wavegraph-test-{}.sock", std::process::id()));
-        let (commands, mut received) = mpsc::channel(2);
-        let (_, accepted) = watch::channel(None);
-        let server = Server::bind(&path, graph(), commands.clone(), accepted.clone())?;
-        assert!(Server::bind(&path, graph(), commands, accepted).is_err());
+        use tokio::net::UnixStream;
+
+        let path = std::env::temp_dir().join(format!("wavegraph-test-{}.sock", std::process::id()));
+        let (rpc, mut received) = endpoint()?;
+        let server = UnixServer::bind(&path, rpc.clone())?;
+        assert!(UnixServer::bind(&path, rpc).is_err());
         let running = tokio::spawn(server.run());
         let idle = UnixStream::connect(&path).await?;
         let mut second = UnixStream::connect(&path).await?;
