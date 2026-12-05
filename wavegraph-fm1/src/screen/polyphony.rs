@@ -6,15 +6,11 @@ use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
     text::Alignment,
 };
-use fm1_rticx::{
-    bsp::display::{Display, Error, SIZE},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::{Error, SIZE};
 use wavegraph_organ::VoiceMode;
 
 pub(super) async fn paint(
-    lcd: &mut Display,
-    clock: &mut Clock,
+    lcd: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]; BAND * WIDTH],
     labels: &Labels,
     theme: &InstrumentStyle,
@@ -26,7 +22,6 @@ pub(super) async fn paint(
         VoiceMode::Chord(chord) => (1, chord.name()),
         VoiceMode::Unison => (2, "Four detuned voices"),
     };
-    let mut lcd = lcd.as_async(clock)?;
     for y in (0..SIZE).step_by(BAND) {
         let (x, width) = match previous {
             Some((channel, _)) if channel != labels.channel && (8..24).contains(&y) => (200, 25),
@@ -93,7 +88,7 @@ pub(super) async fn paint(
             }
             _ => (),
         }
-        lcd.write_rect_buffered(x, y, width, BAND as u16, band.pixels.as_flattened())
+        lcd.write_rect(x, y, width, BAND as u16, band.pixels)
             .await?;
     }
     Ok(())

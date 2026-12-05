@@ -10,10 +10,7 @@ use fm1_graphics::embedded_graphics::{
     primitives::{PrimitiveStyle, Rectangle, RoundedRectangle},
     text::Alignment,
 };
-use fm1_rticx::{
-    bsp::display::{Error, SIZE},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::{Error, SIZE};
 use wavegraph_909::Voice;
 
 pub(super) const GRAPHITE: Rgb565 = super::style::TR909.ink;
@@ -241,8 +238,7 @@ impl Envelope {
 
     pub(super) async fn paint(
         self,
-        lcd: &mut fm1_rticx::bsp::display::Display,
-        clock: &mut Clock,
+        lcd: &mut super::PanelDisplay<'_>,
         pixels: &mut [[u8; 2]],
         labels: &crate::firmware::Labels,
         theme: &InstrumentStyle,
@@ -266,7 +262,6 @@ impl Envelope {
                 ("CLAP DECAY", Voice::Clap),
             ]
         };
-        let mut lcd = lcd.as_async(clock)?;
         for y in (0..SIZE).step_by(super::BAND) {
             let row = usize::from(y.saturating_sub(48) / 40);
             let control = (48..208).contains(&y).then(|| controls.get(row)).flatten();
@@ -349,7 +344,7 @@ impl Envelope {
                     theme.ink,
                 );
             }
-            lcd.write_rect_buffered(x, y, width, super::BAND as u16, band.pixels.as_flattened())
+            lcd.write_rect(x, y, width, super::BAND as u16, band.pixels)
                 .await?;
         }
         lcd.flush().await

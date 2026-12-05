@@ -1,4 +1,4 @@
-//! Keep instrument DMA writes inside the visible parts of the faceplate.
+//! Keep page DMA writes inside the visible parts of the screen.
 use super::{WIDTH, lettering::BADGE, selector};
 use crate::scope::Window;
 use fm1_rticx::{
@@ -14,6 +14,7 @@ pub(super) enum Viewport {
     Swap,
     SwapWithPicker,
     ChannelHud,
+    ChannelBadge,
 }
 
 impl Viewport {
@@ -46,8 +47,13 @@ impl Viewport {
         const HUD: Window = selector::ChannelHud::AREA;
         const HUD_RIGHT: usize = HUD.x + HUD.width;
         const HUD_BOTTOM: usize = HUD.y + HUD.height;
+        const BESIDE_BADGE: Window = Window::new(BADGE.width, 0, WIDTH - BADGE.width, BADGE.height);
+        const AROUND_BADGE: [Window; 2] = [
+            BESIDE_BADGE,
+            Window::new(0, BADGE.height, WIDTH, WIDTH - BADGE.height),
+        ];
         const AROUND_HUD: [Window; 5] = [
-            Window::new(BADGE.width, 0, WIDTH - BADGE.width, BADGE.height),
+            BESIDE_BADGE,
             Window::new(0, BADGE.height, WIDTH, HUD.y - BADGE.height),
             Window::new(0, HUD.y, HUD.x, HUD.height),
             Window::new(HUD_RIGHT, HUD.y, WIDTH - HUD_RIGHT, HUD.height),
@@ -56,6 +62,7 @@ impl Viewport {
         let windows: &[_] = match self {
             Self::Full => &[FULL],
             Self::ChannelHud => &AROUND_HUD,
+            Self::ChannelBadge => &AROUND_BADGE,
             Self::Swap => &[BODY],
             Self::SwapWithPicker => &EXPOSED,
         };

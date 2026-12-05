@@ -7,8 +7,7 @@ const STRIPE: Rgb565 = style::HOOVER.accent;
 impl Screen {
     pub(super) async fn paint_hoover_env(
         &mut self,
-        lcd: &mut Display,
-        clock: &mut Clock,
+        lcd: &mut PanelDisplay<'_>,
         labels: &Labels,
     ) -> Result<(), Error> {
         let p = labels.hoover;
@@ -40,7 +39,7 @@ impl Screen {
             (172 - level) as u8
         });
         self.plot
-            .paint(lcd, clock, self.strip, (0, 0), STYLE, &trace)
+            .paint(lcd, self.strip, (0, 0), STYLE, &trace)
             .await?;
         self.text.text(0, 0, b"HOOVER  DCO VCF VCA", LCD);
         self.text.text(0, 1, b"SEL TIME LVL DCO MOD", STRIPE);
@@ -71,7 +70,7 @@ impl Screen {
         for (i, v) in values.into_iter().enumerate() {
             self.text.number(i * 5, 14, 3, u32::from(v), LCD);
         }
-        self.text.paint_async(lcd, clock).await
+        self.text.paint_panel(lcd).await
     }
 }
 

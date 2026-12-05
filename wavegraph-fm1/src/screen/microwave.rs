@@ -10,10 +10,7 @@ use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
     text::{Alignment, Baseline, Text},
 };
-use fm1_rticx::{
-    bsp::display::{Display, Error},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::Error;
 use wavegraph_wavetable::Mode;
 
 pub(super) const FACE: Rgb565 = super::style::MICROWAVE.face;
@@ -203,15 +200,13 @@ fn wordmark(band: &mut Band<'_>, ink: Rgb565) {
 }
 
 pub(super) async fn envelope_header(
-    lcd: &mut Display,
-    clock: &mut Clock,
+    lcd: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]],
     target: EnvelopeTarget,
     show_mode_hint: bool,
 ) -> Result<(), Error> {
     use Alignment::{Center, Left};
     let position = target == EnvelopeTarget::Modulation;
-    let mut lcd = lcd.as_async(clock)?;
     for y in [0, 8, 16, 24] {
         let mut band = Band::new(pixels, 0, y, 224, 8, FACE);
         wordmark(&mut band, PRINT);
@@ -240,8 +235,7 @@ pub(super) async fn envelope_header(
             Center,
             INK,
         );
-        lcd.write_rect_buffered(0, y, 224, 8, band.pixels.as_flattened())
-            .await?;
+        lcd.write_rect(0, y, 224, 8, band.pixels).await?;
     }
     lcd.flush().await
 }

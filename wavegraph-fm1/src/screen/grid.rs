@@ -55,6 +55,15 @@ impl TextGrid {
         }
     }
 
+    /// Restore the SEQ title and transport cells covered by the corner digit.
+    pub(super) fn uncover_channel_badge(&mut self) {
+        let badge = super::lettering::BADGE;
+        let columns = badge.width.div_ceil(usize::from(CELL_W));
+        for row in &mut self.dirty[..badge.height.div_ceil(usize::from(CELL_H))] {
+            *row |= (1 << columns) - 1;
+        }
+    }
+
     /// Update a row of ASCII text, clipping at the right edge. Coordinates
     /// outside the grid are ignored.
     pub fn text(&mut self, x: usize, y: usize, text: impl AsRef<[u8]>, ink: Rgb565) {
@@ -150,11 +159,16 @@ impl TextGrid {
     }
 
     // An error or cancellation leaves the dirty cells pending.
-    pub async fn paint_async(&mut self, lcd: &mut Display, delay: &mut Clock) -> Result<(), Error> {
+    pub(super) async fn paint_async(
+        &mut self,
+        lcd: &mut Display,
+        delay: &mut Clock,
+        viewport: super::Viewport,
+    ) -> Result<(), Error> {
         if self.dirty == [0; ROWS] {
             return Ok(());
         }
-        let mut lcd = super::PanelDisplay::new(lcd, delay, super::Viewport::Full)?;
+        let mut lcd = super::PanelDisplay::new(lcd, delay, viewport)?;
         self.paint_panel(&mut lcd).await
     }
 

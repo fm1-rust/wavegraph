@@ -1,5 +1,5 @@
 //! Envelope plots share the screen's pixel strip. Each keeps only its last trace.
-use super::{BAND, Clock, Display, Error, WaveformStyle};
+use super::{BAND, Error, WaveformStyle};
 use fm1_graphics::embedded_graphics::pixelcolor::raw::ToBytes;
 
 pub(super) struct Plot<const W: usize, const H: usize> {
@@ -28,8 +28,7 @@ impl<const W: usize, const H: usize> Plot<W, H> {
 
     pub(super) async fn paint(
         &mut self,
-        lcd: &mut Display,
-        clock: &mut Clock,
+        lcd: &mut super::PanelDisplay<'_>,
         pixels: &mut [[u8; 2]],
         origin: (u16, u16),
         style: WaveformStyle,
@@ -61,7 +60,6 @@ impl<const W: usize, const H: usize> Plot<W, H> {
             bands.fill((1 << W.div_ceil(Self::TILE)) - 1);
         }
         self.invalidate();
-        let mut lcd = lcd.as_async(clock)?;
         for (band, &mask) in bands.iter().enumerate() {
             let y = band * BAND;
             let h = BAND.min(H - y);
@@ -93,12 +91,12 @@ impl<const W: usize, const H: usize> Plot<W, H> {
                         strip[dy * w + dx] = color.to_be_bytes();
                     }
                 }
-                lcd.write_rect_buffered(
+                lcd.write_rect(
                     origin.0 + x as u16,
                     origin.1 + y as u16,
                     w as u16,
                     h as u16,
-                    strip.as_flattened(),
+                    strip,
                 )
                 .await?;
             }

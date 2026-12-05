@@ -20,10 +20,7 @@ use fm1_graphics::embedded_graphics::{
     text::{Alignment, Baseline, Text, TextStyleBuilder},
 };
 use fm1_graphics::{Rgb565, palette};
-use fm1_rticx::{
-    bsp::display::{Display, Error, SIZE},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::{Error, SIZE};
 use micromath::F32Ext;
 
 pub(super) const BACKGROUND: Rgb565 = Rgb565::new(2, 4, 6);
@@ -166,8 +163,7 @@ impl Surface {
     )]
     pub(super) async fn paint(
         &mut self,
-        lcd: &mut Display,
-        clock: &mut Clock,
+        lcd: &mut super::PanelDisplay<'_>,
         pixels: &mut [[u8; 2]; BAND * WIDTH],
         selector: &mut Selector,
         labels: Labels,
@@ -184,7 +180,6 @@ impl Surface {
             MixerMode::Overview
         };
         let mode_changed = self.strips.is_none() || self.mode != Some(mode);
-        let mut lcd = lcd.as_async(clock)?;
         if mode_changed {
             for y in (0..TOP).step_by(BAND) {
                 let mut band =
@@ -199,8 +194,7 @@ impl Surface {
                     band.label(label, Point::new(x, 9), Alignment::Center, LABEL);
                 }
                 band.compose(selector);
-                lcd.write_rect_buffered(0, y, SIZE, band.height, band.pixels.as_flattened())
-                    .await?;
+                lcd.write_rect(0, y, SIZE, band.height, band.pixels).await?;
             }
         }
         let strips = core::array::from_fn(|i| ChannelStrip {
@@ -216,7 +210,7 @@ impl Surface {
                     let mut band = Band::new(pixels, 0, row, SIZE, BAND as u16, BACKGROUND);
                     band.strip(i, y, strip, peaks[i]);
                     band.compose(selector);
-                    lcd.write_rect_buffered(0, row, SIZE, BAND as u16, band.pixels.as_flattened())
+                    lcd.write_rect(0, row, SIZE, BAND as u16, band.pixels)
                         .await?;
                 }
             } else if peaks[i] != self.peaks[i] {
@@ -230,14 +224,8 @@ impl Surface {
                 );
                 band.meter(y, peaks[i]);
                 band.compose(selector);
-                lcd.write_rect_buffered(
-                    METER_X,
-                    y + METER_Y,
-                    METER_WIDTH,
-                    METER_HEIGHT,
-                    band.pixels.as_flattened(),
-                )
-                .await?;
+                lcd.write_rect(METER_X, y + METER_Y, METER_WIDTH, METER_HEIGHT, band.pixels)
+                    .await?;
             }
         }
         if mode_changed {
@@ -255,8 +243,7 @@ impl Surface {
                     );
                 }
                 band.compose(selector);
-                lcd.write_rect_buffered(0, y, SIZE, band.height, band.pixels.as_flattened())
-                    .await?;
+                lcd.write_rect(0, y, SIZE, band.height, band.pixels).await?;
             }
         }
         lcd.flush().await?;

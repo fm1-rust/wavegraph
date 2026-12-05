@@ -10,10 +10,7 @@ use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
     text::Alignment,
 };
-use fm1_rticx::{
-    bsp::display::{Display, Error, SIZE},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::{Error, SIZE};
 
 pub(super) const FACE: Rgb565 = JP8080.face;
 pub(super) const EDGE: Rgb565 = JP8080.muted;
@@ -161,21 +158,17 @@ impl Panel {
 }
 
 pub(super) async fn envelope_header(
-    lcd: &mut Display,
-    clock: &mut Clock,
+    lcd: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]],
     target: EnvelopeTarget,
     entering: bool,
 ) -> Result<(), Error> {
-    let mut lcd = lcd.as_async(clock)?;
     if entering {
         wordmark(pixels, FACE, AMBER);
-        lcd.write_rect_buffered(7, 2, 100, 16, pixels[..1600].as_flattened())
-            .await?;
+        lcd.write_rect(7, 2, 100, 16, &mut pixels[..1600]).await?;
         let mut band = Band::new(pixels, 0, 18, 108, 14, FACE).with_panel_type(true);
         band.label("ENVELOPES", Point::new(9, 19), Alignment::Left, PRINT);
-        lcd.write_rect_buffered(0, 18, 108, 14, band.pixels.as_flattened())
-            .await?;
+        lcd.write_rect(0, 18, 108, 14, band.pixels).await?;
     }
     for y in [0, 16] {
         let mut band = Band::new(pixels, 110, y, 114, 16, FACE).with_panel_type(true);
@@ -200,8 +193,7 @@ pub(super) async fn envelope_header(
                 if active { JP8080.selected.ink } else { PRINT },
             );
         }
-        lcd.write_rect_buffered(110, y, 114, 16, band.pixels.as_flattened())
-            .await?;
+        lcd.write_rect(110, y, 114, 16, band.pixels).await?;
     }
     lcd.flush().await
 }
