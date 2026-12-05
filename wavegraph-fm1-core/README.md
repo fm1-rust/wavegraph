@@ -117,7 +117,7 @@ fm1-audio = { version = "0.2.1", default-features = false }
 fm1-rticx = "0.2.1"
 static_cell = "2.1.1"
 wavegraph-dsp = "0.1"
-wavegraph-fm1-core = "0.1"
+wavegraph-fm1-core = "0.1.1"
 wavegraph-monosynth = "0.1"
 wavegraph-sample = "0.1"
 
