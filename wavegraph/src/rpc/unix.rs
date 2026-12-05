@@ -27,9 +27,13 @@ impl Rpc {
     /// # Panics
     /// Polling requires a Tokio runtime with I/O enabled.
     pub async fn serve_unix_fd(&self, fd: OwnedFd) -> io::Result<()> {
+        self.serve(Self::unix_stream(fd)?).await
+    }
+
+    pub(crate) fn unix_stream(fd: OwnedFd) -> io::Result<TokioUnixStream> {
         let stream = UnixStream::from(fd);
         stream.set_nonblocking(true)?;
-        self.serve(TokioUnixStream::from_std(stream)?).await
+        TokioUnixStream::from_std(stream)
     }
 }
 

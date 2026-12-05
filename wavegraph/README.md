@@ -160,9 +160,59 @@ fn attach(
 ```
 
 The future takes ownership of the connected descriptor, sets it to
-nonblocking mode and closes it when the connection ends. A future C
-wrapper can accept ownership of one socketpair endpoint and turn it into
-an `OwnedFd` at the ABI boundary. The C caller keeps the peer endpoint.
+nonblocking mode and closes it when the connection ends.
+
+### Start and stop the host from C
+
+On Unix, the optional `ffi` feature exposes the host through
+[`wavegraph.h`][c-header]. Build the shared library and run
+the [C socketpair example][c-example] from the workspace root.
+
+```sh
+cargo rustc --release --locked -p wavegraph --lib --no-default-features --features ffi --crate-type cdylib
+cc -std=c11 -Iwavegraph/include wavegraph/examples/embed.c -Ltarget/release \
+  -lwavegraph -Wl,-rpath,"$PWD/target/release" -o target/embed-c
+target/embed-c
+```
+
+Create a stream socketpair and pass one endpoint to the host. For a
+`.wg` file already read into memory, startup is a single call.
+
+```c
+WavegraphHost *host = NULL;
+WavegraphStatus status = wavegraph_host_start_source(
+    sockets[0], source_bytes, source_length, 122, false, &host);
+close(sockets[0]);
+```
+
+The call duplicates the descriptor and borrows the UTF-8 source for the
+duration of compilation. On success, the DSP is ready, Tokio services
+the peer socket, and audio follows the default playback device. Pass
+`true` for headless output. Use the peer for length-prefixed MIDI and
+graph discovery. Closing the peer ends the connection and playback continues.
+
+To start several engines from one patch, call `wavegraph_compile` once
+and pass its result to `wavegraph_host_start` for each socketpair.
+Each host owns its bound graph. Release the compiled handle with
+`wavegraph_patch_free` after the last startup call. A NULL patch selects
+the bundled 3389 rack. Failed calls provide a UTF-8 diagnostic through
+`wavegraph_last_error()` on the calling thread.
+
+`wavegraph_host_shutdown(&host, timeout_ms)` signals the same session
+shutdown as the [remote shutdown request][remote-protocol].
+The local call works after a disconnect or while the remote stream is
+backed up. The runtime closes the audio queue, wakes and joins the DSP
+worker, and drops its I/O tasks. If the wait expires, the function
+returns `WAVEGRAPH_TIMEOUT` and keeps the handle for another call. Zero
+polls. Once the host finishes its work, the call joins its OS thread
+(including thread-local cleanup) and clears the handle. Call it even
+when the peer initiated shutdown.
+
+The C header is checked in. To regenerate it, use cbindgen 0.29.4.
+
+```sh
+cbindgen --config wavegraph/cbindgen.toml wavegraph/src/ffi.rs --output wavegraph/include/wavegraph.h
+```
 
 ## Write a patch
 
@@ -228,6 +278,9 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [3389]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/patches/3389.wg
+[c-header]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/include/wavegraph.h
+[c-example]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/examples/embed.c
+[remote-protocol]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-remote/README.md#protocol-and-scope
 [effects]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/effects.md
 [remote]: https://crates.io/crates/wavegraph-remote
 [grammar]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/GRAMMAR.md

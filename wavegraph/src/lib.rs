@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
-#![forbid(unsafe_code)]
+#![cfg_attr(not(feature = "ffi"), forbid(unsafe_code))]
+#![deny(unsafe_code)]
 
 extern crate alloc;
 
@@ -11,6 +12,9 @@ extern crate alloc;
 mod audio;
 mod effects;
 mod engine;
+#[cfg(all(unix, feature = "ffi"))]
+#[allow(unsafe_code)]
+mod ffi;
 #[cfg(any(unix, windows))]
 mod host;
 mod nodes;

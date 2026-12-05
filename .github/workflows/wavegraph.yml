@@ -44,6 +44,19 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - run: cargo check --locked -p wavegraph --no-default-features --lib
       - run: cargo test --locked -p wavegraph
+      - run: cargo test --locked -p wavegraph --no-default-features --features ffi
+      - run: cargo install cbindgen --locked --version 0.29.4
+      - name: Verify generated C header
+        run: >-
+          cbindgen --config wavegraph/cbindgen.toml wavegraph/src/ffi.rs
+          --output wavegraph/include/wavegraph.h --verify
+      - name: Embed the shared library from C
+        run: |
+          cargo rustc --locked -p wavegraph --lib --no-default-features --features ffi --crate-type cdylib
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -Iwavegraph/include \
+            wavegraph/examples/embed.c -Ltarget/debug -lwavegraph \
+            -Wl,-rpath,"$PWD/target/debug" -o target/embed-c
+          target/embed-c
       - run: cargo build --locked -p wavegraph -p wavegraph-remote --bins
       - name: Play the factory rack through the clocked output and query it with wr
         timeout-minutes: 1

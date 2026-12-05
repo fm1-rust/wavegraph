@@ -64,6 +64,17 @@ impl<T: Transport> Client<T> {
         self.transport.send(&bytes[..len])
     }
 
+    /// Ask a desktop host to shut down its audio, DSP and remote connections.
+    /// Returns on submission. A host endpoint with shutdown enabled closes the
+    /// connection. FM-1 firmware does not implement engine shutdown.
+    ///
+    /// # Errors
+    /// Reports transport submission failures.
+    pub fn request_shutdown(&mut self) -> io::Result<()> {
+        self.request = self.request.wrapping_add(1);
+        self.transport.send(&protocol::shutdown(self.request))
+    }
+
     /// Query a complete, coherent graph snapshot within a total time budget.
     ///
     /// Unrelated MIDI and replies to other requests are ignored. Missing,
