@@ -33,7 +33,41 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --no-self-update
+      - run: cargo +stable test -p wavegraph-dsp --no-default-features --locked
+      - run: cargo +stable test -p wavegraph-dsp --no-default-features --features ffi --locked
       - run: cargo +stable test -p wavegraph-dsp --all-features --locked
+      - run: cargo +stable install cbindgen --version 0.29.4 --locked
+      - name: Check generated header
+        run: >-
+          cbindgen --config wavegraph-dsp/cbindgen.toml
+          wavegraph-dsp/src/ffi.rs --output wavegraph-dsp/include/wavegraph_dsp.h
+          --verify
+      - name: Compile the header as C++11
+        run: |
+          printf '#include "wavegraph_dsp.h"\n' |
+            c++ -std=c++11 -Wall -Wextra -Werror -pedantic \
+              -Iwavegraph-dsp/include -x c++ -fsyntax-only -
+      - name: Test the static C library
+        run: |
+          cargo +stable rustc -p wavegraph-dsp --lib --release --features ffi,std --locked --crate-type staticlib
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            -Iwavegraph-dsp/include wavegraph-dsp/tests/abi.c \
+            target/release/libwavegraph_dsp.a -ldl -lpthread -lm -lrt -lutil \
+            -o target/wavegraph-c-test
+          ./target/wavegraph-c-test
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            -Iwavegraph-dsp/include wavegraph-dsp/examples/render.c \
+            target/release/libwavegraph_dsp.a -ldl -lpthread -lm -lrt -lutil \
+            -o target/wavegraph-c-example
+          ./target/wavegraph-c-example
+      - name: Test the shared C library
+        run: |
+          cargo +stable rustc -p wavegraph-dsp --lib --release --features ffi,std --locked --crate-type cdylib
+          cc -std=c11 -Wall -Wextra -Werror -pedantic \
+            -Iwavegraph-dsp/include wavegraph-dsp/tests/abi.c \
+            -Ltarget/release -lwavegraph_dsp -Wl,-rpath,"$PWD/target/release" \
+            -o target/wavegraph-c-test-shared
+          ./target/wavegraph-c-test-shared
 
   thumb:
     name: Build ${{ matrix.target }}
@@ -49,4 +83,17 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - run: cargo build -p wavegraph-dsp --lib --release --no-default-features --locked --target ${{ matrix.target }}
-      - run: cargo build -p wavegraph-dsp --lib --release --all-features --locked --target ${{ matrix.target }}
+      - run: cargo build -p wavegraph-dsp --lib --release --no-default-features --features async --locked --target ${{ matrix.target }}
+      - run: cargo build -p wavegraph-dsp --lib --release --no-default-features --features ffi --locked --target ${{ matrix.target }}
+      - run: cargo build -p wavegraph-dsp --lib --release --no-default-features --features async,ffi --locked --target ${{ matrix.target }}
+
+  miri:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - run: cargo miri test -p wavegraph-dsp --test ffi --no-default-features --features ffi --locked

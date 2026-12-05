@@ -11,6 +11,8 @@ rust-version.workspace = true
 
 [features]
 async = ["dep:critical-section"]
+ffi = []
+std = []
 
 [dependencies]
 critical-section = { version = "1.2", optional = true }
@@ -23,6 +25,10 @@ wavegraph-monosynth.workspace = true
 
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
+
+[[test]]
+name = "ffi"
+required-features = ["ffi"]
 
 [lints]
 workspace = true
