@@ -1,5 +1,6 @@
 # wavegraph
 
+[![crates.io][crate-badge]][crate]
 [![Build status][ci-badge]][ci]
 
 Play a WaveGraph text patch on macOS, 64-bit Linux or Windows. The included
@@ -7,11 +8,22 @@ Play a WaveGraph text patch on macOS, 64-bit Linux or Windows. The included
 channels each have two insert slots and beat effects. The isolated 909 kick feeds the sidechain inputs.
 The mixer routes the dry mix, reverb and delay to a stereo master.
 
+The DSP library published as `wavegraph` 0.1.0 now lives in [`wavegraph-core`][core-crate].
+
 ## Play a patch
 
-On Debian or Ubuntu, install `libasound2-dev` and `pkg-config` before building.
+Building the host requires Rust 1.95 or later. On Debian or Ubuntu, install
+`libasound2-dev` and `pkg-config` before building.
 On macOS 14.2 or later and on Windows, the Rust toolchain and platform SDK
-provide the build dependencies. Run the host from the workspace root.
+provide the build dependencies. Install the host from crates.io and start the
+bundled 3389 rack.
+
+```sh
+cargo install --locked wavegraph
+wavegraph
+```
+
+You can also run a patch directly from a workspace checkout.
 
 ```sh
 cargo run --release --locked -p wavegraph -- wavegraph/patches/3389.wg
@@ -24,10 +36,11 @@ list output devices and see the current default. Ctrl-C exits.
 ## Control the patch with wr
 
 On Unix, the host listens on a per-user socket by default. In a second
-terminal, run the client from the workspace root.
+terminal, install and run the client.
 
 ```sh
-cargo run --release --locked -p wavegraph-remote --bin wr
+cargo install --locked wavegraph-remote
+wr
 ```
 
 To run another host, give both it and its client the same `--socket PATH`.
@@ -123,5 +136,8 @@ the compiled program and both output bus bindings.
 Licensed under either [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT License](LICENSE-MIT) at your option.
 
+[crate-badge]: https://img.shields.io/crates/v/wavegraph?logo=rust
+[crate]: https://crates.io/crates/wavegraph
+[core-crate]: https://crates.io/crates/wavegraph-core
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml
