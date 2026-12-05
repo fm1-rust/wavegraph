@@ -24,16 +24,16 @@ impl Viewport {
         const FULL: Window = Window::new(0, 0, WIDTH, WIDTH);
         const BODY: Window = Window::new(
             EDGE,
-            BADGE.height,
+            BADGE.height(),
             WIDTH - 2 * EDGE,
-            WIDTH - EDGE - BADGE.height,
+            WIDTH - EDGE - BADGE.height(),
         );
-        const SIDES_HEIGHT: usize = selector::BOTTOM - BADGE.height;
+        const SIDES_HEIGHT: usize = selector::BOTTOM - BADGE.height();
         const EXPOSED: [Window; 3] = [
-            Window::new(EDGE, BADGE.height, selector::LEFT - EDGE, SIDES_HEIGHT),
+            Window::new(EDGE, BADGE.height(), selector::LEFT - EDGE, SIDES_HEIGHT),
             Window::new(
                 selector::RIGHT,
-                BADGE.height,
+                BADGE.height(),
                 WIDTH - EDGE - selector::RIGHT,
                 SIDES_HEIGHT,
             ),
@@ -47,14 +47,15 @@ impl Viewport {
         const HUD: Window = selector::ChannelHud::AREA;
         const HUD_RIGHT: usize = HUD.x + HUD.width;
         const HUD_BOTTOM: usize = HUD.y + HUD.height;
-        const BESIDE_BADGE: Window = Window::new(BADGE.width, 0, WIDTH - BADGE.width, BADGE.height);
+        const BESIDE_BADGE: Window =
+            Window::new(BADGE.width(), 0, WIDTH - BADGE.width(), BADGE.height());
         const AROUND_BADGE: [Window; 2] = [
             BESIDE_BADGE,
-            Window::new(0, BADGE.height, WIDTH, WIDTH - BADGE.height),
+            Window::new(0, BADGE.height(), WIDTH, WIDTH - BADGE.height()),
         ];
         const AROUND_HUD: [Window; 5] = [
             BESIDE_BADGE,
-            Window::new(0, BADGE.height, WIDTH, HUD.y - BADGE.height),
+            Window::new(0, BADGE.height(), WIDTH, HUD.y - BADGE.height()),
             Window::new(0, HUD.y, HUD.x, HUD.height),
             Window::new(HUD_RIGHT, HUD.y, WIDTH - HUD_RIGHT, HUD.height),
             Window::new(0, HUD_BOTTOM, WIDTH, WIDTH - HUD_BOTTOM),

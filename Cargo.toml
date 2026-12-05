@@ -15,7 +15,8 @@ members = [
     "wavegraph-fm1-core",
     "wavegraph-remote",
     "wavegraph-sample",
-    "wavegraph-ui"
+    "wavegraph-ui",
+    "wavegraph-vibefm"
 ]
 
 [workspace.package]

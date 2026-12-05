@@ -19,7 +19,13 @@ use fm1_graphics::embedded_graphics::{
 };
 use fm1_rticx::bsp::display::Error;
 use heapless::String;
-use wavegraph_ui::{Dial, DialColors, Paint, dial_pointer, embedded::Embedded};
+use wavegraph_ui::{
+    Dial, DialColors, Paint, dial_pointer,
+    embedded::{
+        Embedded,
+        tb303::{GRAPHITE, IVORY, LAMP, METAL, OXIDE, SHADOW},
+    },
+};
 
 const KNOB_ROW: u16 = 32;
 const EXTRA_ROW: u16 = KNOB_ROW + CELL_HEIGHT + 1;
@@ -28,12 +34,6 @@ pub(super) const SCOPE_TOP: u16 = EXTRA_ROW + CELL_HEIGHT + 1;
 const DISPLAY_X: u16 = 79;
 const DISPLAY_WIDTH: u16 = 146;
 const DISPLAY_HEADING: u16 = 64;
-pub(super) const METAL: Rgb565 = TB303.face;
-const GRAPHITE: Rgb565 = TB303.ink;
-const OXIDE: Rgb565 = TB303.accent;
-const SHADOW: Rgb565 = TB303.muted;
-const IVORY: Rgb565 = Rgb565::new(30, 60, 29);
-const LAMP: Rgb565 = Rgb565::new(31, 27, 12);
 
 const CELL_WIDTH: u16 = 40;
 const CELL_HEIGHT: u16 = 31;

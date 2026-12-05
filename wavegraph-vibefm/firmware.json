@@ -1,0 +1,7 @@
+{
+  "name": "WaveGraph 303",
+  "version": "0.0.0",
+  "author": "WaveGraph Developers",
+  "description": "A playable bass line with four sound controls and switchable pitch CV and gate.",
+  "license": "Apache-2.0 OR MIT"
+}

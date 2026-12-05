@@ -80,7 +80,7 @@ impl Rack {
             }
             let width = if previous.is_some_and(|old| y < 32 && old.half_gain == controls.half_gain)
             {
-                super::lettering::BADGE.width as u16
+                super::lettering::BADGE.width() as u16
             } else {
                 SIZE
             };

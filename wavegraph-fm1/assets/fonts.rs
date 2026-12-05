@@ -38,7 +38,7 @@ pub(super) fn write_atlases(out: &Path) {
     // One native u16 load supplies all twelve picker pixels of a GRID scanline.
     // The original renderer draws ink for coverage 2 or 3 (the high bit of
     // each two-bit pixel). Keep bit 15 at the left for a straight row blit.
-    const GRID: &[u8; 95 * 16 * 3] = include_bytes!("panel-type/grid.raw");
+    const GRID: &[u8] = wavegraph_ui::lettering::GRID.packed();
     let rows: Vec<u16> = GRID
         .as_chunks::<3>()
         .0

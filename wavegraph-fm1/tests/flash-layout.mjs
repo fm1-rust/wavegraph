@@ -132,7 +132,8 @@ for (const [path, extension] of [
     ["../samples/rave/", ".txt"],
     ["../assets/", ".2bpp"],
     ["../assets/panel-type/", ".raw"],
-    ["../assets/panel-type/", ".txt"],
+    ["../../wavegraph-ui/assets/panel-type/", ".raw"],
+    ["../../wavegraph-ui/assets/panel-type/", ".txt"],
     ["../patterns/", ".txt"],
 ]) {
     const dir = new URL(path, import.meta.url);

@@ -54,7 +54,7 @@ impl Panel {
         } else {
             (super::lettering::TR909, Rgb565::new(10, 20, 10))
         };
-        let width = mask.width as u16;
+        let width = mask.width() as u16;
         let ink = selector.shade(ink);
         let background = selector.shade(theme.face);
         for y in (0..32).step_by(8) {

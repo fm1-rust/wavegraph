@@ -311,9 +311,9 @@ impl<'a> Band<'a> {
     ) {
         let left = at.x - i32::from(self.x);
         let top = at.y - i32::from(self.y);
-        for y in (-top).max(0)..(mask.height as i32).min(i32::from(self.height) - top) {
+        for y in (-top).max(0)..(mask.height() as i32).min(i32::from(self.height) - top) {
             let start = (top + y) as usize * usize::from(self.width);
-            for x in (-left).max(0)..(mask.width as i32).min(i32::from(self.width) - left) {
+            for x in (-left).max(0)..(mask.width() as i32).min(i32::from(self.width) - left) {
                 super::lettering::blend(
                     &mut self.pixels[start + (left + x) as usize],
                     colors[usize::from(x as usize >= split)],
@@ -329,9 +329,9 @@ impl<'a> Band<'a> {
         mut point: Point,
         alignment: Alignment,
         ink: Rgb565,
-        face: super::lettering::Mask,
+        face: super::lettering::Font,
     ) {
-        let advance = face.width as i32;
+        let advance = face.width() as i32;
         let width = name.len() as i32 * advance;
         point.x -= match alignment {
             Alignment::Left => 0,

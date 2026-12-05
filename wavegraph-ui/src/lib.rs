@@ -3,10 +3,14 @@
 #![doc = include_str!("../README.md")]
 
 mod dial;
+pub mod lettering;
 pub use dial::{Dial, DialColors, dial_pointer};
 
 #[cfg(feature = "embedded-graphics")]
 pub mod embedded;
+
+mod waveform;
+pub use waveform::TriggeredSweep;
 
 /// A position in logical panel coordinates. Positive x is right and positive y is down.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

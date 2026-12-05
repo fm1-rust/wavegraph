@@ -30,8 +30,8 @@ pub(super) const BOTTOM: usize = TOP + HEIGHT;
 
 fn letter_ink(label: &[u8], x: usize, y: usize) -> bool {
     label
-        .get(x / GRID.width)
-        .is_some_and(|&byte| picker_row(byte, y) & (0x8000 >> (x % GRID.width)) != 0)
+        .get(x / GRID.width())
+        .is_some_and(|&byte| picker_row(byte, y) & (0x8000 >> (x % GRID.width())) != 0)
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -222,10 +222,10 @@ impl Selector {
         let row = self.rows[usize::from(active)];
         let local = y - rows.start;
         let index = local / ROW_HEIGHT;
-        let text_y = (local % ROW_HEIGHT).wrapping_sub((ROW_HEIGHT - GRID.height) / 2);
-        let marked = text_y < GRID.height
+        let text_y = (local % ROW_HEIGHT).wrapping_sub((ROW_HEIGHT - GRID.height()) / 2);
+        let marked = text_y < GRID.height()
             && (letter_ink(self.labels[index], x.wrapping_sub(8), text_y)
-                || (active && letter_ink(b">", x.wrapping_sub(WIDTH - GRID.width), text_y)));
+                || (active && letter_ink(b">", x.wrapping_sub(WIDTH - GRID.width()), text_y)));
         Some(if marked { row.ink } else { row.fill })
     }
 }
@@ -259,7 +259,7 @@ impl ChannelHud {
         previous: Option<Self>,
     ) -> Result<(), Error> {
         let mut lcd = lcd.as_async(clock)?;
-        let margin = (ROW_HEIGHT - GRID.height) / 2;
+        let margin = (ROW_HEIGHT - GRID.height()) / 2;
         for i in 0..CHANNELS {
             let (part, active, colors) = self.row(i);
             if previous.is_some_and(|old| old.row(i) == (part, active, colors)) {
@@ -272,12 +272,12 @@ impl ChannelHud {
                 pixels.fill(colors.fill.to_be_bytes());
                 for (dy, line) in pixels.chunks_exact_mut(WIDTH).enumerate() {
                     let y = w.y - row.y + dy;
-                    if (margin..margin + GRID.height).contains(&y) {
+                    if (margin..margin + GRID.height()).contains(&y) {
                         let glyph_y = y - margin;
                         draw_letters(&mut line[8..], &b"1234"[i..=i], glyph_y, ink);
                         draw_letters(&mut line[24..], part.name().as_bytes(), glyph_y, ink);
                         if active {
-                            draw_letters(&mut line[WIDTH - GRID.width..], b">", glyph_y, ink);
+                            draw_letters(&mut line[WIDTH - GRID.width()..], b">", glyph_y, ink);
                         }
                     }
                 }
@@ -297,7 +297,7 @@ impl ChannelHud {
 
 /// Set only the ink pixels from the precomputed 12-bit glyph scanlines.
 fn draw_letters(line: &mut [[u8; 2]], text: &[u8], y: usize, ink: [u8; 2]) {
-    for (cell, &byte) in line.chunks_exact_mut(GRID.width).zip(text) {
+    for (cell, &byte) in line.chunks_exact_mut(GRID.width()).zip(text) {
         let mut bits = picker_row(byte, y);
         while bits != 0 {
             let x = 15 - bits.trailing_zeros() as usize;
