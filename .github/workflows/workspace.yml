@@ -119,25 +119,7 @@ jobs:
       - run: cargo binstall --no-confirm --strategies crate-meta-data "cargo-semver-checks@$SEMVER_CHECKS_VERSION"
         if: steps.checker.outputs.cache-hit != 'true'
       - name: Check API compatibility against crates.io
-        run: |
-          # wavegraph-fm1 ships as firmware. Its crates.io entry reserves the name.
-          exclusions=(--exclude wavegraph-fm1)
-          # In 0.1.0, monosynth had an exhaustive Message enum and remote enabled USB by default.
-          # Resume each check once a new stable release supersedes that baseline.
-          for crate in wavegraph-monosynth wavegraph-remote; do
-            releases=$(curl -fsS "https://index.crates.io/wa/ve/$crate")
-            if jq -se 'all(.[]; .yanked or .vers == "0.1.0" or (.vers | test("^[^+]*-")))' <<< "$releases" >/dev/null; then
-              exclusions+=(--exclude "$crate")
-            fi
-          done
-          # Check each new crate once its first release reaches the index.
-          for crate in wavegraph-compiler wavegraph-polysynth; do
-            status=$(curl -sS --head -o /dev/null -w '%{http_code}' "https://index.crates.io/wa/ve/$crate")
-            if [[ "$status" == 404 ]]; then
-              exclusions+=(--exclude "$crate")
-            fi
-          done
-          cargo semver-checks --workspace --all-features "${exclusions[@]}"
+        run: cargo semver-checks --workspace --all-features
 
   typos:
     runs-on: ubuntu-latest

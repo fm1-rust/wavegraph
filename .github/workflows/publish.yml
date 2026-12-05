@@ -11,8 +11,6 @@ on:
       - 'wavegraph-arp/v*'
       - 'wavegraph-audio/v*'
       - 'wavegraph-compiler/v*'
-      # The first version must be published before its trusted publisher can be configured.
-      - '!wavegraph-compiler/v0.1.0'
       - 'wavegraph-core/v*'
       - 'wavegraph-dsp/v*'
       - 'wavegraph-fm/v*'
