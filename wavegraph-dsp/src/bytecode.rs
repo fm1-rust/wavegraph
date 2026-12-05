@@ -1,11 +1,40 @@
 //! A bounded interpreter for compiled, feed-forward signal graphs.
 //!
-//! The [wire format][wavegraph_core::bytecode] and [`Op`] are shared with host
-//! compilers. Every instruction appends its outputs to the table of mono buses.
+//! [`wavegraph_core::bytecode`] defines the wire format and the [`Op`] enum
+//! re-exported here. Each instruction appends its outputs to the table of
+//! mono buses.
 //!
 //! Object indices name instances supplied by the application. Control messages
 //! use the patch's Rust payload type and are delivered separately from this
 //! instruction stream.
+//!
+//! # Compiling a `.wg` patch
+//!
+//! [`wavegraph-compiler`] compiles WaveGraph Language source into this wire
+//! format. Its [`compile`] function takes the source text and a catalog of
+//! native processor types and their named signal ports. Given an `input`
+//! source with an `out` outlet, this patch sends the signal to the left
+//! channel at full gain and to the right channel at half gain.
+//!
+//! ```text
+//! node source input
+//! gain half source.out 64
+//! output left source.out
+//! output right half.out
+//! ```
+//!
+//! To run the returned [`CompiledPatch`], decode its `bytecode` with
+//! [`Program::decode`]. Create a [`Process`] instance for each entry in
+//! `nodes` and pass the instances to [`Program::bind`] in that order. Use
+//! [`Program::buses`] to size the buffer table for [`Patch::render`]. After
+//! each block, `outputs` identifies the buffers for the left and right channels.
+//!
+//! Compilation uses `alloc` and can run ahead of time on a host. An embedded
+//! target can bind and render the compiled patch without a heap.
+//!
+//! [`wavegraph-compiler`]: https://docs.rs/wavegraph-compiler/
+//! [`compile`]: https://docs.rs/wavegraph-compiler/latest/wavegraph_compiler/fn.compile.html
+//! [`CompiledPatch`]: https://docs.rs/wavegraph-compiler/latest/wavegraph_compiler/struct.CompiledPatch.html
 
 use crate::{Event, Port, Process, ProcessContext, dsp::Dsp};
 use core::{fmt, marker::PhantomData};
