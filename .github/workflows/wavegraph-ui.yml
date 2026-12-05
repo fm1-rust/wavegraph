@@ -1,0 +1,38 @@
+name: wavegraph-ui
+
+on:
+  pull_request:
+    paths: &wavegraph-ui-paths
+      - 'wavegraph-ui/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/wavegraph-ui.yml'
+  push:
+    branches: [main]
+    paths: *wavegraph-ui-paths
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
+      - name: Host tests
+        run: |
+          cargo +stable test -p wavegraph-ui --no-default-features --locked
+          cargo +stable test -p wavegraph-ui --all-features --locked
+          cargo +stable test -p wavegraph-ui --example svg --no-default-features --locked
+          cargo +stable run -p wavegraph-ui --example svg --no-default-features --locked > /dev/null
+      - name: no_std build with the embedded-graphics adapter
+        run: cargo +stable build -p wavegraph-ui --lib --release --all-features --target thumbv7em-none-eabihf --locked

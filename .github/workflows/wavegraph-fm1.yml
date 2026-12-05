@@ -17,6 +17,7 @@ on:
       - 'wavegraph-remote/**'
       - 'wavegraph-fx/**'
       - 'wavegraph-sample/**'
+      - 'wavegraph-ui/**'
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/wavegraph-fm1.yml

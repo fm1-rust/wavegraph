@@ -53,6 +53,7 @@ wavegraph-wavetable.workspace = true
 [target.'cfg(target_os = "none")'.dependencies]
 fm1 = { workspace = true, optional = true }
 wavegraph-fm1-core.workspace = true
+wavegraph-ui = { workspace = true, features = ["embedded-graphics"] }
 wavegraph-fx = { workspace = true, features = ["fm1-ram-code"] }
 wavegraph-303 = { workspace = true, features = ["fm1-ram-code"] }
 futures-util = { version = "0.3", default-features = false }
