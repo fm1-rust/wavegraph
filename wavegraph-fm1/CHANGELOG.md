@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.6 (2026-12-05)
+
+### Changed
+
+- Use `wavegraph-ui` 0.0.2 for panel lettering and instrument logos.
+  The TB-303 faceplate and oscilloscope share their color palette with VibeFM.
+
+### Fixed
+
+- Reduce DSP load during playback when long Super Saw amp releases overlap
+  and keep all four voices active.
+
 ## 0.1.5 (2026-12-04)
 
 ### Changed
