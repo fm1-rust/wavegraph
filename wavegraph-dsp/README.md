@@ -48,6 +48,22 @@ decoded while the first plays. At a block boundary, `Patch::replace` validates
 its object layouts and buffer requirements and switches the schedule. The
 instances retain their state.
 
+Hosts whose audio callbacks use runtime block lengths can call
+`Patch::render_slices` with borrowed mono slices and an explicit frame count.
+It uses the same interpreter and validation as the fixed-array `render` API.
+
+## Embedding from C
+
+Enable the `ffi` feature for a generated C/C++ header and an allocation-free
+wrapper around this interpreter. C applications supply processor callbacks,
+immutable bytecode, program storage, frame-offset messages and planar `float`
+buffers. The FFI module is the only exception to the unsafe-code lint; without
+the feature, the crate forbids unsafe code. The independent `std` feature
+links the host runtime for standalone C libraries. See the
+[C embedding guide](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/FFI.md)
+for static/shared library builds, ownership requirements and a complete C
+example.
+
 ## Awaiting a program change
 
 Enable the `async` feature and split a `wavegraph_dsp::control::EditQueue` between

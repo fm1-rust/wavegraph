@@ -28,7 +28,7 @@ pub enum Error {
     Object,
     /// The declared signal arity differs from the object's port layout.
     Ports,
-    /// Too few signal buffers were supplied.
+    /// Too few signal buffers were supplied, or a buffer has the wrong length.
     Buffers,
     /// An input event has an invalid destination, frame offset, or order.
     Event,
@@ -214,12 +214,52 @@ impl<'run, M, S, const PORTS: usize, P: Process<M, S> + ?Sized> Patch<'run, '_, 
         dsp: &mut impl Dsp<S>,
         buffers: &mut [[S; FRAMES]],
         events: &[&[Event<M>]],
-        mut emit: impl FnMut(u8, Event<M>) -> Result<(), Event<M>>,
+        emit: impl FnMut(u8, Event<M>) -> Result<(), Event<M>>,
     ) -> Result<(), Error> {
         if buffers.len() < self.buses {
             return Err(Error::Buffers);
         }
-        self.check_events::<FRAMES>(events)?;
+        self.render_buffers(dsp, buffers, FRAMES, events, emit)
+    }
+
+    /// Render one block into borrowed mono slices of a runtime-selected length.
+    ///
+    /// Each of the first [`Program::buses`] buffers must contain exactly
+    /// `frames` samples. Additional buffers are ignored. This permits hosts
+    /// with varying callback sizes to reuse a decoded program and its objects
+    /// without allocating or fixing a block size at compile time.
+    ///
+    /// Events and their sink have the same semantics as [`Self::render`]. A
+    /// zero-frame block delivers events at offset zero without advancing audio.
+    /// The explicit frame count also supports programs with no signal buses.
+    ///
+    /// # Errors
+    /// Missing buffers, mismatched buffer lengths, and invalid events are
+    /// rejected before processing any object or writing any output.
+    pub fn render_slices(
+        &mut self,
+        dsp: &mut impl Dsp<S>,
+        buffers: &mut [&mut [S]],
+        frames: usize,
+        events: &[&[Event<M>]],
+        emit: impl FnMut(u8, Event<M>) -> Result<(), Event<M>>,
+    ) -> Result<(), Error> {
+        if buffers.len() < self.buses || buffers[..self.buses].iter().any(|bus| bus.len() != frames)
+        {
+            return Err(Error::Buffers);
+        }
+        self.render_buffers(dsp, buffers, frames, events, emit)
+    }
+
+    fn render_buffers<B: AsRef<[S]> + AsMut<[S]>>(
+        &mut self,
+        dsp: &mut impl Dsp<S>,
+        buffers: &mut [B],
+        frames: usize,
+        events: &[&[Event<M>]],
+        mut emit: impl FnMut(u8, Event<M>) -> Result<(), Event<M>>,
+    ) -> Result<(), Error> {
+        self.check_events(frames, events)?;
 
         let mut used = 0;
         for op in self.ops {
@@ -232,16 +272,14 @@ impl<'run, M, S, const PORTS: usize, P: Process<M, S> + ?Sized> Patch<'run, '_, 
                 } => {
                     let inputs: Vec<_, PORTS> = inputs
                         .iter()
-                        .map(|&bus| ready[usize::from(bus)].as_slice())
+                        .map(|&bus| ready[usize::from(bus)].as_ref())
                         .collect();
                     let count = usize::from(outputs);
-                    let mut outputs: Vec<_, PORTS> = free[..count]
-                        .iter_mut()
-                        .map(|bus| bus.as_mut_slice())
-                        .collect();
+                    let mut outputs: Vec<_, PORTS> =
+                        free[..count].iter_mut().map(AsMut::as_mut).collect();
                     let index = usize::from(object);
                     self.objects[index].process(&mut ProcessContext {
-                        frames: FRAMES,
+                        frames,
                         inputs: &inputs,
                         outputs: &mut outputs,
                         events: events.get(index).copied().unwrap_or_default(),
@@ -250,14 +288,14 @@ impl<'run, M, S, const PORTS: usize, P: Process<M, S> + ?Sized> Patch<'run, '_, 
                     count
                 }
                 Op::Gain { input, level } => {
-                    dsp.gain(&ready[usize::from(input)], level, &mut free[0]);
+                    dsp.gain(ready[usize::from(input)].as_ref(), level, free[0].as_mut());
                     1
                 }
                 Op::Mix { left, right } => {
                     dsp.mix(
-                        &ready[usize::from(left)],
-                        &ready[usize::from(right)],
-                        &mut free[0],
+                        ready[usize::from(left)].as_ref(),
+                        ready[usize::from(right)].as_ref(),
+                        free[0].as_mut(),
                     );
                     1
                 }
@@ -267,7 +305,7 @@ impl<'run, M, S, const PORTS: usize, P: Process<M, S> + ?Sized> Patch<'run, '_, 
         Ok(())
     }
 
-    fn check_events<const FRAMES: usize>(&self, events: &[&[Event<M>]]) -> Result<(), Error> {
+    fn check_events(&self, frames: usize, events: &[&[Event<M>]]) -> Result<(), Error> {
         if events.is_empty() {
             return Ok(());
         }
@@ -290,7 +328,7 @@ impl<'run, M, S, const PORTS: usize, P: Process<M, S> + ?Sized> Patch<'run, '_, 
             let mut previous = 0;
             let ports = self.objects[index].inlets().len();
             for event in batch {
-                if event.frame < previous || event.frame >= FRAMES.max(1) || event.port >= ports {
+                if event.frame < previous || event.frame >= frames.max(1) || event.port >= ports {
                     return Err(Error::Event);
                 }
                 previous = event.frame;
