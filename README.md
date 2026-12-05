@@ -38,7 +38,7 @@ to play the 3389 rack with two 303s, an 808 and a 909. On Unix, the
 | [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | [![crates.io][lfo-version]][lfo-crate] | [![docs.rs][lfo-docs-badge]][lfo-docs] |
 | [`wavegraph-remote`](wavegraph-remote/) | MIDI client and `wr` CLI for live graph discovery and control | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] |
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [![crates.io][sample-version]][sample-crate] | [![docs.rs][sample-docs-badge]][sample-docs] |
-| [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | Unreleased | [Rendering guide](wavegraph-ui/README.md) |
+| [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | [![crates.io][ui-version]][ui-crate] | [![docs.rs][ui-docs-badge]][ui-docs] |
 
 ## Instruments
 
@@ -138,6 +138,10 @@ bundled samples, wavetables and firmware assets.
 [sample-crate]: https://crates.io/crates/wavegraph-sample
 [sample-docs-badge]: https://docs.rs/wavegraph-sample/badge.svg
 [sample-docs]: https://docs.rs/wavegraph-sample/
+[ui-version]: https://img.shields.io/crates/v/wavegraph-ui?logo=rust
+[ui-crate]: https://crates.io/crates/wavegraph-ui
+[ui-docs-badge]: https://docs.rs/wavegraph-ui/badge.svg
+[ui-docs]: https://docs.rs/wavegraph-ui/
 [303-version]: https://img.shields.io/crates/v/wavegraph-303?logo=rust
 [303-crate]: https://crates.io/crates/wavegraph-303
 [303-docs-badge]: https://docs.rs/wavegraph-303/badge.svg

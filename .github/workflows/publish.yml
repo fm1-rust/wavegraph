@@ -25,6 +25,9 @@ on:
       - 'wavegraph-sample/v*'
       - 'wavegraph-sampler/v*'
       - 'wavegraph-supersaw/v*'
+      - 'wavegraph-ui/v*'
+      # Publish the first version manually before configuring its trusted publisher.
+      - '!wavegraph-ui/v0.0.1'
       - 'wavegraph-wavetable/v*'
 
 permissions:
