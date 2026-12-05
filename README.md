@@ -25,7 +25,7 @@ to play the 3389 rack with two 303s, an 808 and a 909. On Unix, the
 
 | Crate | Description | Release | Documentation |
 | --- | --- | --- | --- |
-| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CPAL playback | [![crates.io][host-version]][host-crate] | [Usage](wavegraph/README.md#play-a-patch) |
+| [`wavegraph`](wavegraph/) | Embeddable Tokio patch host and command-line player | [![crates.io][host-version]][host-crate] | [CLI](wavegraph/README.md#play-a-patch) · [Embedding](wavegraph/README.md#embed-the-host) |
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] |
