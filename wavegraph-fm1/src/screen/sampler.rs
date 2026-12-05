@@ -14,10 +14,7 @@ use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
     text::Alignment,
 };
-use fm1_rticx::{
-    bsp::display::{Display, Error, SIZE},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
 use wavegraph_sampler::{PlaybackMode, Timbre};
 
@@ -289,8 +286,7 @@ fn ascii(bytes: &[u8]) -> &str {
 }
 
 pub(super) async fn clipboard(
-    lcd: &mut Display,
-    clock: &mut Clock,
+    display: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]],
     labels: &Labels,
     status: crate::clipboard::Status,
@@ -373,7 +369,6 @@ pub(super) async fn clipboard(
         (149, "3  MODE", if tape { "TAPE LOOP" } else { "SAMPLE" }),
         (165, "4  RECORD LEVEL", level.as_str()),
     ];
-    let mut display = lcd.as_async(clock)?;
     for y in (0..SIZE).step_by(BAND) {
         let width = if let Some(old) = previous_focus {
             let sampler_hint_changed = !tape
@@ -443,7 +438,7 @@ pub(super) async fn clipboard(
             );
         }
         display
-            .write_rect_buffered(0, y, width, BAND as u16, band.pixels.as_flattened())
+            .write_rect(0, y, width, BAND as u16, band.pixels)
             .await?;
     }
     display.flush().await

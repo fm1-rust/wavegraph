@@ -144,6 +144,7 @@ pub(super) struct Screen {
     scope_palette: Option<Palette>,
     badge: Option<badge::Swap>,
     channel_hud: Option<ChannelHud>,
+    channel_badge: Option<Channel>,
     battery_low: bool,
     dot: Option<Severity>,
     dot_background: Rgb565,
@@ -179,6 +180,7 @@ impl Screen {
             page: None,
             badge: None,
             channel_hud: None,
+            channel_badge: None,
             battery_low: false,
             dot: None,
             dot_background: STYLE.background,
@@ -228,8 +230,7 @@ impl Screen {
 
     async fn paint_global(
         &mut self,
-        lcd: &mut Display,
-        clock: &mut Clock,
+        lcd: &mut PanelDisplay<'_>,
         labels: Labels,
         motion: &Motion,
     ) -> Result<(), Error> {
@@ -260,7 +261,6 @@ impl Screen {
                 }
                 let mut draw = pin!(sampler::clipboard(
                     lcd,
-                    clock,
                     self.strip,
                     &labels,
                     motion.clipboard,
@@ -283,7 +283,6 @@ impl Screen {
                 .rack
                 .paint(
                     lcd,
-                    clock,
                     self.strip,
                     (labels.fx, selected, labels.half_gain),
                     motion.reduction,
@@ -298,14 +297,13 @@ impl Screen {
             self.mixer.reset();
         }
         self.mixer
-            .paint(lcd, clock, self.strip, self.selector, labels, motion.peaks)
+            .paint(lcd, self.strip, self.selector, labels, motion.peaks)
             .await
     }
 
     async fn paint_envelope(
         &mut self,
-        lcd: &mut Display,
-        clock: &mut Clock,
+        lcd: &mut PanelDisplay<'_>,
         labels: &Labels,
         theme: &InstrumentStyle,
         target: EnvelopeTarget,
@@ -351,11 +349,10 @@ impl Screen {
                 }
             }
             self.plot
-                .paint(lcd, clock, self.strip, (0, 0), style, &trace)
+                .paint(lcd, self.strip, (0, 0), style, &trace)
                 .await?;
             if entering {
                 // The curve's dirty tiles stay between the two label bands.
-                let mut lcd = lcd.as_async(clock)?;
                 lcd.fill_rect(0, 0, SIZE, header, face.into_storage())
                     .await?;
                 lcd.fill_rect(0, 192, SIZE, SIZE - 192, face.into_storage())
@@ -407,11 +404,11 @@ impl Screen {
                         }
                     }
                     Part::Wavetable => {
-                        microwave::envelope_header(lcd, clock, self.strip, target, alternate_source)
+                        microwave::envelope_header(lcd, self.strip, target, alternate_source)
                             .await?
                     }
                     Part::Supersaw => {
-                        jp8080::envelope_header(lcd, clock, self.strip, target, entering).await?
+                        jp8080::envelope_header(lcd, self.strip, target, entering).await?
                     }
                     Part::Organ => self.text.text(0, 0, b"ORGAN VCA ENV", ink),
                     _ => self.text.text(0, 0, b"VCA ENVELOPE", ink),
@@ -428,7 +425,7 @@ impl Screen {
             self.text.text(5, 14, b"/100", unit);
             env_time(self.text, 10, 14, b"R", adsr.release_us, colors);
         }
-        self.text.paint_async(lcd, clock).await
+        self.text.paint_panel(lcd).await
     }
 
     fn bass_envelope_labels(&mut self, labels: &Labels, theme: &InstrumentStyle) {
@@ -498,8 +495,7 @@ impl Screen {
 
     async fn paint_bass_envelope(
         &mut self,
-        lcd: &mut Display,
-        clock: &mut Clock,
+        lcd: &mut PanelDisplay<'_>,
         labels: &Labels,
         theme: &InstrumentStyle,
     ) -> Result<(), Error> {
@@ -547,7 +543,7 @@ impl Screen {
                         center: theme.scope.grid,
                         ..theme.scope
                     };
-                    lane.paint(lcd, clock, self.strip, (LANE_X, LANE_TOPS[i]), style, trace)
+                    lane.paint(lcd, self.strip, (LANE_X, LANE_TOPS[i]), style, trace)
                         .await?;
                 }
             }
@@ -559,7 +555,6 @@ impl Screen {
                 let right = LANE_X + width;
                 let [top, middle, bottom] = LANE_TOPS;
                 let end = bottom + height;
-                let mut lcd = lcd.as_async(clock)?;
                 for (x, y, w, h) in [
                     (0, 0, SIZE, top),
                     (0, top, LANE_X, end - top),
@@ -573,7 +568,7 @@ impl Screen {
             }
             self.bass_envelope_labels(labels, theme);
         }
-        self.text.paint_async(lcd, clock).await
+        self.text.paint_panel(lcd).await
     }
 
     async fn paint_sequencer(
@@ -586,6 +581,7 @@ impl Screen {
         playback: (Option<Position>, BankPosition),
     ) -> Result<(), Error> {
         let (position, bank) = playback;
+        let viewport = self.viewport();
         let (seq, part) = (labels.seq, labels.focus);
         let style = theme.panel();
         let (ink, muted, active) = (theme.ink, theme.muted, theme.selected.fill);
@@ -594,7 +590,7 @@ impl Screen {
         if !matches!(previous, Some(Page::Sequencer(old_view, _, old_part, _)) if old_view == view && old_part == part)
         {
             self.change_view(style);
-            let mut display = lcd.as_async(clock)?;
+            let mut display = PanelDisplay::new(lcd, clock, viewport)?;
             let background = style.background.into_storage();
             if !matches!(view, SeqPage::Tempo | SeqPage::Generate) {
                 // The roll and its labels draw all 160 middle rows on entry.
@@ -701,7 +697,7 @@ impl Screen {
                 )
                 .await?;
         }
-        self.text.paint_async(lcd, clock).await
+        self.text.paint_async(lcd, clock, viewport).await
     }
 
     pub(super) async fn timing(
@@ -789,7 +785,7 @@ impl Screen {
         } else {
             self.text.text(10, 14, "         -", palette::GREEN);
         }
-        self.text.paint_async(lcd, clock).await
+        self.text.paint_async(lcd, clock, Viewport::Full).await
     }
 
     pub(super) async fn paint(
@@ -837,20 +833,33 @@ impl Screen {
         let previous_hud = self
             .channel_hud
             .filter(|_| matches!(self.page, Some(Page::Scope(..))));
-        self.channel_hud = (feedback_visible
-            && labels.preset_role == PresetRole::Channel
-            && labels.view == View::Scope)
-            .then_some(ChannelHud {
-                focus: labels.channel,
-                parts: labels.assignments,
-            });
+        let channel_feedback = feedback_visible && labels.preset_role == PresetRole::Channel;
+        // The FX tabs already include the digit. The GLO overview uses its cyan strip.
+        let channel_badge = (channel_feedback
+            && !matches!(labels.view, View::Fx | View::BeatFx(_) | View::Mixer))
+        .then_some(labels.channel);
+        let previous_badge = self
+            .channel_badge
+            .filter(|_| !matches!(self.page, None | Some(Page::Help | Page::Timing)));
+        if previous_badge != channel_badge {
+            if let Some(channel) = channel_badge {
+                badge::paint(lcd, clock, self.strip, channel).await?;
+            } else if matches!(self.page, Some(Page::Sequencer(..))) {
+                self.text.uncover_channel_badge();
+            } else {
+                self.page = None;
+            }
+        }
+        self.channel_badge = channel_badge;
+        self.channel_hud = (channel_feedback && labels.view == View::Scope).then_some(ChannelHud {
+            focus: labels.channel,
+            parts: labels.assignments,
+        });
         self.selector
             .set_channel_feedback(self.channel_hud.is_some());
         if let Some(hud) = self.channel_hud
             && previous_hud != Some(hud)
         {
-            // Both opaque overlays stay on top while the exposed face changes.
-            badge::paint(lcd, clock, self.strip, hud.focus).await?;
             hud.paint(lcd, clock, self.strip, previous_hud).await?;
         }
 
@@ -898,6 +907,7 @@ impl Screen {
             Some(_) if self.selector.visible() => Viewport::SwapWithPicker,
             Some(_) => Viewport::Swap,
             _ if self.channel_hud.is_some() => Viewport::ChannelHud,
+            _ if self.channel_badge.is_some() => Viewport::ChannelBadge,
             _ => Viewport::Full,
         }
     }
@@ -943,7 +953,8 @@ impl Screen {
             }
         }
         let Some(theme) = theme else {
-            let mut page = pin!(self.paint_global(lcd, clock, labels, &motion));
+            let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
+            let mut page = pin!(self.paint_global(&mut display, labels, &motion));
             return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
         };
         if let View::BeatFx(effect) = labels.view {
@@ -1009,8 +1020,13 @@ impl Screen {
             if previous.is_none() {
                 self.change_view(theme.panel());
             }
+            let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
             let mut draw = pin!(polyphony::paint(
-                lcd, clock, self.strip, &labels, theme, previous
+                &mut display,
+                self.strip,
+                &labels,
+                theme,
+                previous
             ));
             poll_fn(|cx| poll_page(draw.as_mut(), cx)).await?;
             self.page = Some(page);
@@ -1028,7 +1044,14 @@ impl Screen {
                     None
                 }
             };
-            let mut draw = pin!(lfo::paint(lcd, clock, self.strip, &labels, theme, previous));
+            let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
+            let mut draw = pin!(lfo::paint(
+                &mut display,
+                self.strip,
+                &labels,
+                theme,
+                previous
+            ));
             poll_fn(|cx| poll_page(draw.as_mut(), cx)).await?;
             self.page = Some(page);
             return Ok(());
@@ -1039,11 +1062,11 @@ impl Screen {
             if entering {
                 self.change_view(theme.panel());
             }
+            let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
             return self
                 .arp
                 .paint(
-                    lcd,
-                    clock,
+                    &mut display,
                     self.strip,
                     &labels,
                     motion.arp_notes[labels.channel.index()],
@@ -1085,13 +1108,14 @@ impl Screen {
                 .await;
         }
         if labels.view == View::Envelope {
+            let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
             match labels.focus {
                 Part::Hoover => {
-                    let mut page = pin!(self.paint_hoover_env(lcd, clock, &labels));
+                    let mut page = pin!(self.paint_hoover_env(&mut display, &labels));
                     return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
                 }
                 Part::Bass => {
-                    return self.paint_bass_envelope(lcd, clock, &labels, theme).await;
+                    return self.paint_bass_envelope(&mut display, &labels, theme).await;
                 }
                 Part::Mono
                 | Part::Polysynth
@@ -1125,7 +1149,7 @@ impl Screen {
                         _ => (EnvelopeTarget::Amp, labels.envelope),
                     };
                     let mut page =
-                        pin!(self.paint_envelope(lcd, clock, &labels, theme, target, controls));
+                        pin!(self.paint_envelope(&mut display, &labels, theme, target, controls));
                     return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
                 }
                 Part::Tr808 | Part::Tr909 => {
@@ -1139,7 +1163,7 @@ impl Screen {
                         }
                     };
                     let mut draw =
-                        pin!(state.paint(lcd, clock, self.strip, &labels, theme, previous));
+                        pin!(state.paint(&mut display, self.strip, &labels, theme, previous));
                     return poll_fn(|cx| poll_page(draw.as_mut(), cx)).await;
                 }
             }

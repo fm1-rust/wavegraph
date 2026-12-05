@@ -6,16 +6,12 @@ use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
     text::Alignment,
 };
-use fm1_rticx::{
-    bsp::display::{Display, Error, SIZE},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
 use wavegraph_lfo::Shape;
 
 pub(super) async fn paint(
-    lcd: &mut Display,
-    clock: &mut Clock,
+    lcd: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]; BAND * WIDTH],
     labels: &Labels,
     theme: &InstrumentStyle,
@@ -46,7 +42,6 @@ pub(super) async fn paint(
         ("SELECT", if c.sync { "TEMPO" } else { "FREE" }),
         ("SEL", if c.enabled { "ON" } else { "OFF" }),
     ];
-    let mut lcd = lcd.as_async(clock)?;
     for y in (0..SIZE).step_by(BAND) {
         let row = usize::from(y.saturating_sub(40) / 32);
         let (x, width) = if let Some((channel, p)) = previous {
@@ -100,7 +95,7 @@ pub(super) async fn paint(
                 theme.selected.fill,
             );
         }
-        lcd.write_rect_buffered(x, y, width, BAND as u16, band.pixels.as_flattened())
+        lcd.write_rect(x, y, width, BAND as u16, band.pixels)
             .await?;
     }
     Ok(())

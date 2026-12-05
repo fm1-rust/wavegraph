@@ -111,9 +111,12 @@ impl Screen {
             let phase = 1.8 * t + 0.14 * (3.0 * t).sin_turns();
             (120.0 - 61.0 * phase.sin_turns() - 15.0 * (2.0 * phase).sin_turns()) as u8
         });
-        self.plot
-            .paint(lcd, clock, self.strip, (0, 0), BOOT_STYLE, &trace)
-            .await?;
+        {
+            let mut display = super::PanelDisplay::new(lcd, clock, super::Viewport::Full)?;
+            self.plot
+                .paint(&mut display, self.strip, (0, 0), BOOT_STYLE, &trace)
+                .await?;
+        }
         let start = ticks();
         start_cue();
         let mut title = -TITLE.height();

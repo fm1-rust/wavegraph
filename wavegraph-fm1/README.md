@@ -98,9 +98,11 @@ player can tell what will change before turning a knob.
 Show the new channel on the first PRESETS click. The stock FM-1 patch picker
 inspired WaveGraph’s instrument-scope overlay. Dim the faceplate, center the four
 channel rows and use the focused instrument’s colors for the selected row. The
-list and large channel number share one timeout. On an editor or mixer page, update
-its own channel label or strip highlight. Keep shared artwork in place while
-the destination’s controls and waveform change.
+list and large white-on-black channel number clear together 750 ms after the
+last detent. SEQ and the other editors flash the number in the upper left on
+that same timer. Beat FX and Channel FX keep the number in their tabs.
+The GLO mixer overview shows focus with its cyan strip highlight. Keep shared
+artwork in place while the destination’s controls and waveform change.
 
 For example, turn **PRESETS** to channel 2. With its 303 faceplate open,
 **ALGORITHM** recalls Pump Panel. Turn **SELECT** to Cutoff and the same
@@ -139,7 +141,7 @@ to the same control. Put mix-wide edits on a visibly global page.
 | KNOB 2 in the pattern bank | Browse the bars of the selected clip while stopped. While playing, the view follows the audio playhead. |
 | SEL in the pattern bank | Mute/unmute the displayed pattern. The other patterns and master clock continue. |
 | SELECT in the pattern bank | Turn right for tempo (KNOB 3, 30–300 BPM). HOME returns to the pattern bank. |
-| PRESETS encoder | Each detent moves to the next channel immediately. On the instrument screen, the selected row and large channel number show the destination. Both clear together 750 ms after the last detent. New notes go to that channel. Held keys keep theirs. |
+| PRESETS encoder | Each detent focuses a channel immediately. Look for the large number in the upper left or the cyan strip in the GLO mixer overview. New notes go to that channel. Held keys keep theirs. |
 | Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first four white keys trigger drums on the 808 and the first six on the 909. Each pressed key lights up. |
 | OCT− / OCT+ | Lower or raise the piano roll by one octave, up to three either way. The setting follows you across presets and pages. Held keys keep their pitch. The button for the active direction blinks slowly at one octave, blinks faster at two and stays lit at three. |
 | ALGORITHM encoder | Change the monosynth or polysynth waveform, switch organ House/Analog harmonic recipes, load a 303 sound preset with channel inserts and Beat FX settings, select a wavetable bank, load the next FM or Hoover program, or choose a sampler clip. While a 303 dial or waveform switch is selected, ALGORITHM adjusts that control. |

@@ -11,10 +11,7 @@ use fm1_graphics::embedded_graphics::{
     text::Alignment,
 };
 use fm1_graphics::palette;
-use fm1_rticx::{
-    bsp::display::{Display, Error, SIZE},
-    time::Clock,
-};
+use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
 use micromath::F32Ext;
 
@@ -202,8 +199,7 @@ impl Rack {
     )]
     pub(super) async fn paint(
         &mut self,
-        lcd: &mut Display,
-        clock: &mut Clock,
+        lcd: &mut super::PanelDisplay<'_>,
         pixels: &mut [[u8; 2]; BAND * WIDTH],
         state: (Fx, Option<Device>, bool),
         reduction: u8,
@@ -221,7 +217,6 @@ impl Rack {
         let footer_changed = self
             .previous
             .is_none_or(|(_, focus, half)| focus.is_some() != editing || half_gain != half);
-        let mut lcd = lcd.as_async(clock)?;
         for y in (0..SIZE).step_by(BAND) {
             let row = match y {
                 32..72 => Some((0, 32)),
@@ -263,15 +258,13 @@ impl Rack {
                 band.label(top, Point::new(120, 211), Alignment::Center, POINTER);
                 band.label(bottom, Point::new(120, 225), Alignment::Center, LABEL);
             }
-            lcd.write_rect_buffered(0, y, SIZE, BAND as u16, band.pixels.as_flattened())
-                .await?;
+            lcd.write_rect(0, y, SIZE, BAND as u16, band.pixels).await?;
         }
         if dirty.is_some_and(|d| !d[3]) && fx.dynamics_enabled && self.gr_db != db {
             let face = if rows[3].selected { SELECTED } else { STRIP };
             let mut band = Band::new(pixels, 10, 191, 61, 10, face);
             rows[3].status(&mut band, 168, db);
-            lcd.write_rect_buffered(10, 191, 61, 10, band.pixels.as_flattened())
-                .await?;
+            lcd.write_rect(10, 191, 61, 10, band.pixels).await?;
         }
         lcd.flush().await?;
         self.previous = Some(state);
