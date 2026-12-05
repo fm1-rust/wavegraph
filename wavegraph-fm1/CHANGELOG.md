@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.4 (2026-12-04)
+
+### Added
+
+- Assign the four-voice, SH-01A-inspired Polysynth to any channel. Its SEQ
+  bank starts with the organ's eight chord patterns and saves edits separately.
+- On Monosynth and Polysynth, adjust oscillator shape and filter envelope
+  depth from the instrument screen. Route the LFO to Shape for pulse-width
+  modulation on the square wave. On the ENV page, choose the amp ADSR or a
+  separate filter ADSR to sweep each voice's filter.
+
+### Changed
+
+- Compile the factory rack from `assets/rack/graph.wg` at build time. DAC
+  playback, USB capture and `wr --fm1 graph` use the same output bus bindings.
+- Reduce DSP work between notes by skipping idle Polysynth voices and
+  advancing all 28 Super Saw oscillators together when its four voices are silent.
+- To control the FM-1 with `wr`, install `wavegraph-remote` with the `fm1`
+  feature and run `wr --fm1`.
+- After release verification, wavegraph.org deploys the emulator image from
+  the latest stable FM-1 release.
+
+### Fixed
+
+- Let the `fm1` 0.2.4 BSP install and check CPU1's 12 KiB renderer stack
+  before its first Rust callback.
+- Keep extended echo taps aligned to the sample clock through silence, so
+  the next note's echo timing is independent of render block size.
+
 ## 0.1.3 (2026-12-02)
 
 ### Fixed
