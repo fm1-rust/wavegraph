@@ -271,8 +271,11 @@ pub(crate) static WAVETABLES: [Bank<'static>; 2] = [
 #[used]
 // SAFETY: the linker keeps this immutable notice in read-only upper flash.
 #[unsafe(link_section = ".fm1_assets.keep")]
-static FONT_NOTICE: [u8; include_bytes!("../assets/panel-type/OFL.txt").len()] =
-    *include_bytes!("../assets/panel-type/OFL.txt");
+static FONT_NOTICE: [u8; wavegraph_ui::lettering::FONT_LICENSE.len()] =
+    *wavegraph_ui::lettering::FONT_LICENSE
+        .as_bytes()
+        .first_chunk()
+        .expect("font license length");
 
 #[cfg(all(test, feature = "packed-cymbals"))]
 mod tests {

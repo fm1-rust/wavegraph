@@ -4,6 +4,7 @@ use crate::{
     scope::{GRID, Stripes},
 };
 use fm1_graphics::{Rgb565, WaveformStyle, embedded_graphics::pixelcolor::RgbColor};
+use wavegraph_ui::embedded::tb303;
 
 pub(super) struct InstrumentStyle {
     pub face: Rgb565,
@@ -75,18 +76,18 @@ pub(super) const ORGAN: InstrumentStyle = InstrumentStyle {
 // Brushed silver and oxide-red legends.
 pub(super) const TB303: InstrumentStyle = InstrumentStyle {
     stripes: Stripes::Fine,
-    face: rgb(27, 54, 27),
-    surface: rgb(23, 47, 23),
-    ink: rgb(4, 8, 4),
-    muted: rgb(9, 19, 10),
-    accent: rgb(17, 6, 3),
-    selected: RowColors::new(rgb(17, 3, 2), Color::WHITE),
-    peak: rgb(22, 8, 4),
+    face: tb303::METAL,
+    surface: tb303::SURFACE,
+    ink: tb303::GRAPHITE,
+    muted: tb303::SHADOW,
+    accent: tb303::OXIDE,
+    selected: RowColors::new(tb303::SELECTED, Color::WHITE),
+    peak: tb303::PEAK,
     scope: scope(
-        rgb(24, 49, 24),
-        rgb(21, 43, 21),
-        rgb(17, 35, 17),
-        rgb(9, 10, 7),
+        tb303::SCOPE_BACKGROUND,
+        tb303::SCOPE_GRID,
+        tb303::SCOPE_CENTER,
+        tb303::SCOPE_TRACE,
     ),
 };
 // The three independent 303 curves share their legend inks with the sequencer.

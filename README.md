@@ -39,6 +39,7 @@ to play the 3389 rack with two 303s, an 808 and a 909. On Unix, the
 | [`wavegraph-remote`](wavegraph-remote/) | MIDI client and `wr` CLI for live graph discovery and control | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] |
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [![crates.io][sample-version]][sample-crate] | [![docs.rs][sample-docs-badge]][sample-docs] |
 | [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | [![crates.io][ui-version]][ui-crate] | [![docs.rs][ui-docs-badge]][ui-docs] |
+| [`wavegraph-vibefm`](wavegraph-vibefm/) | Playable 303 with CV and gate for VIBE FM | Prototype | [Play and build](wavegraph-vibefm/README.md) |
 
 ## Instruments
 

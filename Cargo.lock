@@ -2285,6 +2285,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wavegraph-vibefm"
+version = "0.0.0"
+dependencies = [
+ "embedded-graphics",
+ "heapless",
+ "micromath",
+ "wavegraph-303",
+ "wavegraph-ui",
+]
+
+[[package]]
 name = "wavegraph-wavetable"
 version = "0.1.1"
 dependencies = [

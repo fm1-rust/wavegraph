@@ -58,8 +58,8 @@ impl TextGrid {
     /// Restore the SEQ title and transport cells covered by the corner digit.
     pub(super) fn uncover_channel_badge(&mut self) {
         let badge = super::lettering::BADGE;
-        let columns = badge.width.div_ceil(usize::from(CELL_W));
-        for row in &mut self.dirty[..badge.height.div_ceil(usize::from(CELL_H))] {
+        let columns = badge.width().div_ceil(usize::from(CELL_W));
+        for row in &mut self.dirty[..badge.height().div_ceil(usize::from(CELL_H))] {
             *row |= (1 << columns) - 1;
         }
     }

@@ -25,10 +25,10 @@ pub(super) struct Swap {
 }
 
 pub(super) fn draw(band: &mut Band<'_>, channel: Channel, at: Point) {
-    let mask = BADGE.frame(channel.index());
+    let mask = BADGE.frame(channel.index()).expect("one badge per channel");
     band.rect(
         at,
-        Size::new(mask.width as u32, mask.height as u32),
+        Size::new(mask.width() as u32, mask.height() as u32),
         Rgb565::BLACK,
     );
     band.mask(at, mask, 0, [Rgb565::WHITE; 2]);
@@ -40,7 +40,7 @@ pub(super) async fn paint(
     strip: &mut [[u8; 2]],
     channel: Channel,
 ) -> Result<(), Error> {
-    let (w, h) = (BADGE.width as u16, BADGE.height as u16);
+    let (w, h) = (BADGE.width() as u16, BADGE.height() as u16);
     let mut tile = Band::new(strip, 0, 0, w, h, Rgb565::BLACK);
     draw(&mut tile, channel, Point::zero());
     let mut lcd = lcd.as_async(clock)?;
@@ -61,7 +61,7 @@ pub(super) async fn swap(
     let theme = InstrumentStyle::for_part(state.live);
     let mut lcd = lcd.as_async(clock)?;
     let edge = EDGE as u16;
-    let header = BADGE.height as u16;
+    let header = BADGE.height() as u16;
     if entering {
         for (x, y, w, h) in [
             (0, header, edge, SIZE - header),
@@ -72,7 +72,7 @@ pub(super) async fn swap(
                 .await?;
         }
     }
-    for y in (0..BADGE.height as u16).step_by(BAND) {
+    for y in (0..BADGE.height() as u16).step_by(BAND) {
         let mut band = Band::new(strip, 0, y, SIZE, BAND as u16, theme.face);
         band.label(
             "PRESETS / INSTRUMENT",
@@ -82,7 +82,7 @@ pub(super) async fn swap(
         );
         for (i, c) in state.selected.name().bytes().enumerate() {
             band.mask(
-                Point::new(34 + (i * GRID.width) as i32, 14),
+                Point::new(34 + (i * GRID.width()) as i32, 14),
                 GRID.glyph(c),
                 0,
                 [theme.ink; 2],
@@ -106,7 +106,7 @@ pub(super) async fn swap(
         );
         band.rect(
             Point::new(i32::from(SIZE - edge), 0),
-            Size::new(EDGE as u32, BADGE.height as u32),
+            Size::new(EDGE as u32, BADGE.height() as u32),
             Rgb565::GREEN,
         );
         draw(&mut band, state.channel, Point::zero());

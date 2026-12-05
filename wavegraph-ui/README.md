@@ -76,6 +76,28 @@ draw_native(&mut panel, &Pixel(EgPoint::new(40, 24), Rgb565::RED))?;
 # Ok::<(), core::convert::Infallible>(())
 ```
 
+## Panel lettering
+
+The `lettering` module exposes the same two-bit glyphs and model marks used by
+the FM-1. `LEGEND`, `HEADING` and `GRID` cover printable ASCII. A glyph or
+wordmark can be sampled at native size or drawn at an integer scale by passing
+a rectangle callback to `Mask::draw_scaled`. The callback receives ink coverage
+from 1 to 3, so an RGB565 framebuffer and a desktop renderer can each blend
+with their own background.
+
+The [packed assets and generator](assets/panel-type/) use Orbitron Bold from
+[theleagueof/orbitron at 13e6a52](https://github.com/theleagueof/orbitron/tree/13e6a5222aa6818d81c9acd27edd701a2d744152).
+The masks are distributed under the [SIL Open Font License](assets/panel-type/OFL.txt).
+The same notice is available as `lettering::FONT_LICENSE` for use in standalone
+applications.
+
+## Oscilloscope capture
+
+`TriggeredSweep<T, N>` collects a fixed-size window of signed samples starting
+on a rising zero crossing. Pass it samples at the desired display rate. When
+`push` returns a complete window, the caller can publish it to the display.
+The sampler uses fixed storage and keeps running through silence or DC.
+
 ## License
 
 The Rust code is licensed under either of

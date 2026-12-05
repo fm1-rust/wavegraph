@@ -1,5 +1,7 @@
 //! Draw shared controls on an `embedded-graphics` target.
 
+pub mod tb303;
+
 use crate::{NativePainter, Painter, Point, Rect, Surface};
 use embedded_graphics::{
     geometry::{Point as EgPoint, Size},

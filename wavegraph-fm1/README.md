@@ -1482,7 +1482,8 @@ are rasterized on the host at their LCD sizes. The build also packs each
 selected instrument supplies the ink and background colors. Other dynamic
 labels use the original two-bit coverage from the 12 × 16 grid atlas.
 The panel blends grayscale coverage into its RGB565 strip.
-The generator and Open Font License are in `assets/panel-type/`.
+The shared masks, generator and Open Font License live in
+[wavegraph-ui](../wavegraph-ui/assets/panel-type/).
 
 The 208 × 36 title and 104 × 38 model name occupy 2,860 bytes of packed
 artwork. Both draw in buffered RGB565 strips. The scope stays live while the transport is stopped. During playback, a
@@ -1647,7 +1648,7 @@ at your option.
 
 The firmware also includes [CC0 sample recordings](samples/rave/NOTICE.txt),
 [MIT-licensed AfterBirth patterns](patterns/NOTICE.txt) and
-[Orbitron panel lettering](assets/panel-type/OFL.txt) under the SIL Open Font License.
+[Orbitron panel lettering](../wavegraph-ui/assets/panel-type/OFL.txt) under the SIL Open Font License.
 The [installation guide](INSTALL.md#update-loader-and-boot-area) identifies the
 MPL-2.0 update loader and the notices for the V15 boot area in each release.
 
