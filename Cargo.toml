@@ -14,7 +14,8 @@ members = [
     "wavegraph-fm1",
     "wavegraph-fm1-core",
     "wavegraph-remote",
-    "wavegraph-sample"
+    "wavegraph-sample",
+    "wavegraph-ui"
 ]
 
 [workspace.package]
@@ -39,6 +40,7 @@ wavegraph-fm1-core = { version = "0.1.1", path = "wavegraph-fm1-core" }
 wavegraph-fx = { version = "0.1.1", path = "wavegraph-fx" }
 wavegraph-remote = { version = "0.1.1", path = "wavegraph-remote", default-features = false }
 wavegraph-sample = { version = "0.1.1", path = "wavegraph-sample", default-features = false }
+wavegraph-ui = { version = "0.0.0", path = "wavegraph-ui" }
 wavegraph-303 = { version = "0.1.2", path = "instruments/wavegraph-303" }
 wavegraph-808 = { version = "0.1", path = "instruments/wavegraph-808" }
 wavegraph-909 = { version = "0.1", path = "instruments/wavegraph-909" }

@@ -22,6 +22,7 @@ use fm1_graphics::embedded_graphics::{
 use fm1_graphics::{Rgb565, palette};
 use fm1_rticx::bsp::display::{Error, SIZE};
 use micromath::F32Ext;
+use wavegraph_ui::dial_pointer;
 
 pub(super) const BACKGROUND: Rgb565 = Rgb565::new(2, 4, 6);
 pub(super) const STRIP: Rgb565 = Rgb565::new(4, 9, 12);
@@ -490,11 +491,16 @@ impl<'a> Band<'a> {
     }
 
     pub(super) fn small_knob(&mut self, center: Point, value: u8, max: u8, colors: [Rgb565; 3]) {
-        self.draw_knob(center, Self::knob_offset(value, max) * 5 / 7, 15, colors);
+        self.draw_knob(
+            center,
+            Point::from(dial_pointer(value, max)) * 5 / 7,
+            15,
+            colors,
+        );
     }
 
     pub(super) fn knob(&mut self, center: Point, value: u8, max: u8, colors: [Rgb565; 3]) {
-        self.draw_knob(center, Self::knob_offset(value, max), 21, colors);
+        self.draw_knob(center, dial_pointer(value, max).into(), 21, colors);
     }
 
     fn draw_knob(
@@ -517,31 +523,6 @@ impl<'a> Band<'a> {
             .into_styled(PrimitiveStyle::with_stroke(ink, 2))
             .draw(self)
             .expect("infallible strip");
-    }
-
-    pub(super) fn knob_offset(value: u8, max: u8) -> Point {
-        const DIRECTIONS: [(i32, i32); 17] = [
-            (-5, 5),
-            (-6, 4),
-            (-7, 3),
-            (-7, 1),
-            (-7, 0),
-            (-6, -3),
-            (-5, -5),
-            (-3, -6),
-            (0, -7),
-            (3, -6),
-            (5, -5),
-            (6, -3),
-            (7, 0),
-            (7, 1),
-            (7, 3),
-            (6, 4),
-            (5, 5),
-        ];
-        let position = usize::from(value) * (DIRECTIONS.len() - 1) / usize::from(max);
-        let (x, y) = DIRECTIONS[position];
-        Point::new(x, y)
     }
 
     #[inline(never)]

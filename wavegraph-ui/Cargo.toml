@@ -1,0 +1,23 @@
+[package]
+name = "wavegraph-ui"
+description = "Portable drawing traits and controls for WaveGraph instrument panels"
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository = "https://github.com/fm1-rust/wavegraph"
+categories = ["embedded", "graphics", "no-std"]
+keywords = ["graphics", "synthesizer", "embedded-graphics"]
+
+[features]
+embedded-graphics = ["dep:embedded-graphics"]
+
+[dependencies]
+embedded-graphics = { version = "0.8.2", default-features = false, optional = true }
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

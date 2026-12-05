@@ -2158,6 +2158,7 @@ dependencies = [
  "wavegraph-sample 0.1.1",
  "wavegraph-sampler",
  "wavegraph-supersaw",
+ "wavegraph-ui",
  "wavegraph-wavetable",
 ]
 
@@ -2274,6 +2275,13 @@ dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
  "wavegraph-sample 0.1.1",
+]
+
+[[package]]
+name = "wavegraph-ui"
+version = "0.0.0"
+dependencies = [
+ "embedded-graphics",
 ]
 
 [[package]]

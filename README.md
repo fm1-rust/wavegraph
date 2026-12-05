@@ -38,6 +38,7 @@ to play the 3389 rack with two 303s, an 808 and a 909. On Unix, the
 | [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | [![crates.io][lfo-version]][lfo-crate] | [![docs.rs][lfo-docs-badge]][lfo-docs] |
 | [`wavegraph-remote`](wavegraph-remote/) | MIDI client and `wr` CLI for live graph discovery and control | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] |
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [![crates.io][sample-version]][sample-crate] | [![docs.rs][sample-docs-badge]][sample-docs] |
+| [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | Unreleased | [Rendering guide](wavegraph-ui/README.md) |
 
 ## Instruments
 

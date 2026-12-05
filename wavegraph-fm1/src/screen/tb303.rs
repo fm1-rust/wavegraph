@@ -14,11 +14,12 @@ use fm1_graphics::embedded_graphics::{
     Drawable,
     pixelcolor::IntoStorage,
     prelude::{Point, Primitive, Size},
-    primitives::{Circle, Line, PrimitiveStyle, Rectangle},
+    primitives::{PrimitiveStyle, Rectangle},
     text::Alignment,
 };
 use fm1_rticx::bsp::display::Error;
 use heapless::String;
+use wavegraph_ui::{Dial, DialColors, Paint, dial_pointer, embedded::Embedded};
 
 const KNOB_ROW: u16 = 32;
 const EXTRA_ROW: u16 = KNOB_ROW + CELL_HEIGHT + 1;
@@ -97,8 +98,8 @@ struct Snapshot {
 }
 
 #[derive(Eq, PartialEq)]
-struct Dial {
-    pointer: Point,
+struct DialState {
+    pointer: wavegraph_ui::Point,
     selected: bool,
     marker: Option<Point>,
 }
@@ -125,7 +126,7 @@ impl Snapshot {
             }
     }
 
-    fn dial(self, knob: Knob) -> Dial {
+    fn dial(self, knob: Knob) -> DialState {
         let (min, max) = knob.limits();
         let marker = self.automation.and_then(|a| {
             let cc = crate::bass::CONTROLLERS[knob as usize];
@@ -139,11 +140,11 @@ impl Snapshot {
             } else {
                 ((u16::from(midi) * u16::from(max - min) + 63) / 127) as u8
             };
-            let tip = Band::knob_offset(value, max - min);
+            let tip = dial_pointer(value, max - min);
             Some(Point::new(tip.x * 13 / 7 - 1, tip.y * 11 / 7))
         });
-        Dial {
-            pointer: Band::knob_offset(
+        DialState {
+            pointer: dial_pointer(
                 self.controls.detent(knob).saturating_sub(min),
                 max.saturating_sub(min),
             ),
@@ -234,40 +235,36 @@ fn muffler_switch(band: &mut Band<'_>, selector: &Selector, state: Snapshot) {
     band.label("MUFFLER", Point::new(30, 21), Alignment::Center, ink);
 }
 
-impl Dial {
+impl DialState {
     fn draw(&self, band: &mut Band<'_>, selector: &Selector, knob: Knob, center: Point) {
-        let shade = |c| selector.shade(c);
+        let shade = selector.shader();
         let encoder = Knob::direct().iter().position(|&k| k == knob);
         let [legend, tick, mark] = if self.selected {
             [TB303.selected.ink; 3]
         } else {
             [GRAPHITE, SHADOW, OXIDE]
         };
-        let (skirt, bevel, cap, pointer) = if self.selected {
-            (GRAPHITE, LAMP, IVORY, GRAPHITE)
+        let (bevel, cap, pointer) = if self.selected {
+            (LAMP, IVORY, GRAPHITE)
         } else {
             let cap = if encoder.is_some() { SHADOW } else { GRAPHITE };
-            (GRAPHITE, SHADOW, cap, IVORY)
+            (SHADOW, cap, IVORY)
         };
-        // The skirt casts a shadow below the cap. Its upper-left bevel catches the light.
-        for (offset, diameter, color) in [
-            (Point::new(1, 1), 22, SHADOW),
-            (Point::zero(), 21, skirt),
-            (Point::new(-1, -1), 17, bevel),
-            (Point::zero(), 16, cap),
-        ] {
-            Circle::with_center(center + offset, diameter)
-                .into_styled(PrimitiveStyle::with_fill(shade(color)))
-                .draw(band)
-                .expect("infallible strip");
-        }
-        for (dx, dy) in [(-13, 3), (-11, -6), (0, -11), (11, -6), (13, 3)] {
-            band.rect(center + Point::new(dx, dy), Size::new(1, 2), shade(tick));
-        }
-        Line::new(center + self.pointer / 3, center + self.pointer)
-            .into_styled(PrimitiveStyle::with_stroke(shade(pointer), 2))
-            .draw(band)
-            .expect("infallible strip");
+        let dial = Dial {
+            center: center.into(),
+            scale: 1,
+            pointer: self.pointer,
+            colors: DialColors {
+                shadow: shade(SHADOW),
+                skirt: shade(GRAPHITE),
+                bevel: shade(bevel),
+                cap: shade(cap),
+                tick: shade(tick),
+                pointer: shade(pointer),
+            },
+        };
+        let mut painter = Embedded::new(band);
+        dial.paint(&mut painter).expect("infallible strip");
         if let Some(index) = encoder {
             // Each clipped dial cell paints its part of one continuous frame.
             let x = 1 - i32::try_from(index).expect("four encoders") * i32::from(CELL_WIDTH);
@@ -276,9 +273,9 @@ impl Dial {
                 Size::new(u32::from(CELL_WIDTH) * 4 - 2, u32::from(CELL_HEIGHT)),
             )
             .into_styled(PrimitiveStyle::with_stroke(shade(mark), 1))
-            .draw(band)
+            .draw(painter.target_mut())
             .expect("infallible strip");
-            band.label(
+            painter.target_mut().label(
                 ["1", "2", "3", "4"][index],
                 Point::new(3, 4),
                 Alignment::Left,
@@ -287,7 +284,8 @@ impl Dial {
         }
         // The cap shows the stored setting. The witness mark follows the sequencer.
         if let Some(marker) = self.marker {
-            band.rect(center + marker, Size::new(3, 3), shade(mark));
+            dial.paint_marker(&mut painter, marker.into(), shade(mark))
+                .expect("infallible strip");
         }
         band.label(
             match knob {
