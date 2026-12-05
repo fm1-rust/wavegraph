@@ -119,7 +119,14 @@ jobs:
       - run: cargo binstall --no-confirm --strategies crate-meta-data "cargo-semver-checks@$SEMVER_CHECKS_VERSION"
         if: steps.checker.outputs.cache-hit != 'true'
       - name: Check API compatibility against crates.io
-        run: cargo semver-checks --workspace --all-features
+        run: |
+          # Include wavegraph-ui as soon as its first release is indexed.
+          exclusions=()
+          status=$(curl -sS --head -o /dev/null -w '%{http_code}' https://index.crates.io/wa/ve/wavegraph-ui)
+          if [[ "$status" == 404 ]]; then
+            exclusions+=(--exclude wavegraph-ui)
+          fi
+          cargo semver-checks --workspace --all-features "${exclusions[@]}"
 
   typos:
     runs-on: ubuntu-latest
