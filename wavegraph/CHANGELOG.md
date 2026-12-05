@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## 0.1.2 (2026-12-05)
+
+### Added
+
+- Embed the desktop engine with `Host::start`, or drive a `Session` on an
+  existing Tokio runtime. `Rpc` accepts connected async streams, including
+  TCP connections and Unix socketpairs.
+- On Unix, the optional `ffi` feature exports a C API for compiling `.wg`
+  source, starting hosts from source or a compiled patch, and shutting them
+  down. The host duplicates the supplied socket descriptor for remote control.
+- The `cli` feature enables the command-line player by default. Library
+  consumers can disable it to omit argument parsing and logging setup.
+
 ## 0.1.1 (2026-12-04)
 
 ### Changed
