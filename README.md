@@ -25,7 +25,7 @@ the rack from a second terminal with `wr`.
 
 | Crate | Description | Release | Documentation | Build status |
 | --- | --- | --- | --- | --- |
-| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CPAL playback | Unreleased | [Usage](wavegraph/) | [![Build status][host-build]][host-ci] |
+| [`wavegraph`](wavegraph/) | Tokio desktop patch host with CPAL playback | [![crates.io][host-version]][host-crate] | [Usage](wavegraph/) | [![Build status][host-build]][host-ci] |
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] | [![Build status][adsr-build]][adsr-ci] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] | [![Build status][arp-build]][arp-ci] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] | [![Build status][audio-build]][audio-ci] |
@@ -82,6 +82,8 @@ bundled samples, wavetables and firmware assets.
 
 [workspace-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/workspace.yml/badge.svg?branch=main&event=push
 [workspace-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/workspace.yml
+[host-version]: https://img.shields.io/crates/v/wavegraph?logo=rust
+[host-crate]: https://crates.io/crates/wavegraph
 [host-build]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
 [host-ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg

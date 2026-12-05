@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+
+## 0.1.1 (2026-12-04)
+
+### Changed
+
+- **[BREAKING]** The `wavegraph` package now ships only the desktop host.
+  The 0.1.0 library API (`Process`, `Port`, `Event` and `ProcessContext`)
+  is available in `wavegraph-core`. Existing callers can keep their
+  `wavegraph::` imports by changing their dependency to
+  `wavegraph = { package = "wavegraph-core", version = "0.1" }`.
+- The desktop host requires Rust 1.95.
+
+### Added
+
+- Play text patches on macOS, 64-bit Linux and Windows. Running `wavegraph`
+  without a filename starts the bundled 3389 rack with two 303s, an 808 and
+  a 909.
+- Use `--check` to compile and bind a patch or `--headless` to run it at
+  playback speed without an audio device.
+- Control playback and inspect the running graph with `wr` over a Unix socket.
+
+## 0.1.0 (2026-11-20)
+Initial release
