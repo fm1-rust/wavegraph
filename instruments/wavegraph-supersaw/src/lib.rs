@@ -175,6 +175,19 @@ struct ControlFrame {
     gain: f32,
 }
 
+impl Modulation {
+    fn advance(&mut self, p: &Params) -> ControlFrame {
+        let cutoff = self.filter_env.advance(&p.filter_timing);
+        let filter = p.filter.coefficients(&mut self.g, cutoff);
+        self.velocity +=
+            (self.target_velocity - self.velocity).clamp(-p.velocity_slew, p.velocity_slew);
+        ControlFrame {
+            filter,
+            gain: self.velocity * self.amp_env.advance(&p.amp_timing),
+        }
+    }
+}
+
 #[derive(Default)]
 struct ControlBlock {
     frames: [ControlFrame; BLOCK_FRAMES],
@@ -208,14 +221,24 @@ impl ControlBlock {
             && start == *voice
         {
             *voice = end;
-        } else {
+        } else if let Some((first, rest)) = frames.split_first_mut() {
             let start = *voice;
-            for frame in &mut *frames {
-                let cutoff = voice.filter_env.advance(&p.filter_timing);
-                frame.filter = p.filter.coefficients(&mut voice.g, cutoff);
-                voice.velocity += (voice.target_velocity - voice.velocity)
-                    .clamp(-p.velocity_slew, p.velocity_slew);
-                frame.gain = voice.velocity * voice.amp_env.advance(&p.amp_timing);
+            *first = voice.advance(p);
+            // A long amp release can outlast the filter and velocity slews.
+            // If one frame leaves their state unchanged, they stay fixed
+            // until the next event, which starts a new render span.
+            if voice.filter_env == start.filter_env
+                && voice.g == start.g
+                && voice.velocity == start.velocity
+            {
+                for frame in rest {
+                    frame.filter = first.filter;
+                    frame.gain = voice.velocity * voice.amp_env.advance(&p.amp_timing);
+                }
+            } else {
+                for frame in rest {
+                    *frame = voice.advance(p);
+                }
             }
             self.states = Some((start, *voice));
         }
@@ -344,7 +367,8 @@ impl Voice {
                     let ramps = &mut scratch.ramps[..first.len()];
                     pi32v2::mix(&mut self.saws, p.side_gain, ramps);
                     for ((a, b), pair) in first.iter_mut().zip(second).zip(ramps) {
-                        [*a, *b] = pair.map(&mut high_pass);
+                        *a = high_pass(pair[0]);
+                        *b = high_pass(pair[1]);
                     }
                     return;
                 }

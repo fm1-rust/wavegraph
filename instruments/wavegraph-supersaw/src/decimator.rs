@@ -61,11 +61,11 @@ impl Decimator {
         // center tap reads a first sample from seven pairs ago. Contiguous
         // history makes every folded tap a fixed offset from the window.
         for (out, window) in first[..len].iter_mut().zip(second.windows(16)) {
-            let mut sum = 0.5 * *out;
-            for (j, weight) in TAPS.into_iter().enumerate() {
-                sum += weight * (window[15 - j] + window[j]);
-            }
-            *out = sum;
+            // Unroll the symmetric pairs. The size-optimized FM-1 build
+            // otherwise copies the tap table to the stack for each sample.
+            let tap = |j: usize| TAPS[j] * (window[15 - j] + window[j]);
+            let sum = 0.5 * *out + tap(0) + tap(1) + tap(2) + tap(3);
+            *out = sum + tap(4) + tap(5) + tap(6) + tap(7);
         }
         self.first.copy_from_slice(&first[len..len + 7]);
         self.second.copy_from_slice(&second[len..len + 15]);
