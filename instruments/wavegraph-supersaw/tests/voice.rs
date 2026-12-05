@@ -171,6 +171,44 @@ fn amplitude_sustain_and_release_are_independent_of_the_filter() {
 }
 
 #[test]
+fn overlapping_amp_releases_match_single_frames_through_live_edits() {
+    let tuning = Tuning::new(24_000_000, 544).expect("FM-1 clock");
+    let mut block = Supersaw::new(&tuning);
+    let mut single = block.clone();
+    for message in [
+        Message::FilterEnvelope(Adsr {
+            release_us: 2_000,
+            ..wavegraph_supersaw::DEFAULT_FILTER_ENVELOPE
+        }),
+        on(48, 90),
+        on(55, 110),
+        on(62, 100),
+        on(67, 127),
+        Message::AmpEnvelope(Adsr {
+            release_us: 10_000_000,
+            ..wavegraph_supersaw::DEFAULT_AMP_ENVELOPE
+        }),
+        Message::NoteOff(48),
+        Message::NoteOff(55),
+        Message::NoteOff(62),
+        Message::NoteOff(67),
+        Message::CutoffHz(820),
+        Message::Resonance(100),
+        on(71, 42),
+    ] {
+        let event = [at(0, message)];
+        let mut actual = [0.0_f32; 257];
+        render(&mut block, &mut actual, &event);
+        render::<f32>(&mut single, &mut [], &event);
+        for sample in actual {
+            let mut expected = [0.0_f32];
+            render(&mut single, &mut expected, &[]);
+            assert_eq!(sample, expected[0]);
+        }
+    }
+}
+
+#[test]
 fn silent_spans_preserve_all_four_stacks_and_their_long_filter_releases() {
     let tuning = Tuning::new(44_000, 1).expect("audio clock");
     let mut whole = Supersaw::new(&tuning);
