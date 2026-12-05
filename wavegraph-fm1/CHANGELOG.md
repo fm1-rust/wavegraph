@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.5 (2026-12-04)
+
+### Changed
+
+- Draw the 303's dials with `wavegraph-ui` 0.0.1. The mixer knobs share
+  the same 17-position pointer sweep.
+
+### Fixed
+
+- Restore the large white-on-black channel number when turning PRESETS in
+  editors such as SEQ, ENV, LFO and ARP. The number stays visible for
+  750 ms after the last detent.
+
 ## 0.1.4 (2026-12-04)
 
 ### Added
