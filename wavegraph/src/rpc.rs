@@ -21,6 +21,7 @@ use wavegraph_remote::{
 #[derive(Clone, Debug)]
 pub struct Rpc {
     control: Control,
+    shutdown: bool,
 }
 
 impl Rpc {
@@ -28,12 +29,24 @@ impl Rpc {
         control.graph().connections()?;
         // Report unsupported frame sizes and aliases before accepting clients.
         snapshot(control.graph(), 0, 0, &mut Vec::new())?;
-        Ok(Self { control })
+        Ok(Self {
+            control,
+            shutdown: false,
+        })
+    }
+
+    /// Permit a client served by this endpoint to shut down the entire engine.
+    /// Use this on a control stream owned by the embedding application.
+    #[must_use]
+    pub fn with_shutdown(mut self) -> Self {
+        self.shutdown = true;
+        self
     }
 
     /// Serve one connected stream until EOF or engine shutdown.
     ///
     /// Each MIDI message (including graph discovery SysEx) has a one-byte length prefix.
+    /// When enabled by [`Self::with_shutdown`], a shutdown request stops the whole session.
     /// The caller owns transport setup and can cancel the session by dropping this future.
     ///
     /// # Errors
@@ -42,7 +55,7 @@ impl Rpc {
     pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(&self, stream: S) -> io::Result<()> {
         tokio::select! {
             () = self.control.commands.closed() => Ok(()),
-            result = connection(stream, &self.control) => result,
+            result = connection(stream, self) => result,
         }
     }
 
@@ -80,10 +93,8 @@ impl Rpc {
     }
 }
 
-async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
-    mut stream: S,
-    control: &Control,
-) -> io::Result<()> {
+async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, rpc: &Rpc) -> io::Result<()> {
+    let control = &rpc.control;
     let mut frame = [0; MAX_FRAME];
     let mut response = Vec::new();
     loop {
@@ -103,6 +114,10 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(
                 .send(command)
                 .await
                 .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        } else if rpc.shutdown && protocol::is_shutdown(bytes) {
+            tracing::info!("received engine shutdown request");
+            control.request_shutdown();
+            return Ok(());
         } else if protocol::is_remote(bytes) {
             let request = protocol::request_id(bytes).map_err(io::Error::other)?;
             let mut scratch = [0; MAX_PAYLOAD];
@@ -229,6 +244,7 @@ mod tests {
             graph: Arc::new(graph()),
             commands,
             accepted,
+            shutdown: Arc::default(),
         };
         Ok((control.rpc()?, received))
     }
@@ -246,6 +262,7 @@ mod tests {
             graph: Arc::new(graph.clone()),
             commands,
             accepted,
+            shutdown: Arc::default(),
         }
         .rpc()?;
         let running = tokio::spawn(async move { rpc.serve_unix_fd(server.into()).await });
@@ -300,6 +317,33 @@ mod tests {
         };
         tokio::time::timeout(Duration::from_secs(2), async {
             tokio::try_join!(session, client)
+        })
+        .await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn default_endpoint_rejects_shutdown_and_keeps_serving() -> io::Result<()> {
+        let (rpc, mut received) = endpoint()?;
+        let (mut client, server) = tokio::io::duplex(MAX_FRAME);
+        let client = async {
+            let request = protocol::shutdown(42);
+            client
+                .write_u8(u8::try_from(request.len()).map_err(io::Error::other)?)
+                .await?;
+            client.write_all(&request).await?;
+            let mut reply = vec![0; usize::from(client.read_u8().await?)];
+            client.read_exact(&mut reply).await?;
+            assert_eq!(
+                protocol::decode(&reply, &mut [0; MAX_PAYLOAD]).map_err(io::Error::other)?,
+                (42, Message::Error(ErrorCode::Unsupported))
+            );
+            client.write_all(&[1, 0xfc]).await?;
+            assert_eq!(received.recv().await, Some(MidiCommand::Stop));
+            client.shutdown().await
+        };
+        tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::try_join!(rpc.serve(server), client)
         })
         .await??;
         Ok(())

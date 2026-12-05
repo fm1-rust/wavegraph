@@ -188,6 +188,16 @@ Node records, contiguous bytecode chunks, then End; Error reports a target
 rejection. Binary payloads use seven-bit packing. `protocol` exposes the shared
 types and codecs so firmware and host use the same wire format.
 
+A trusted desktop control stream can also accept an engine shutdown request.
+Use `Client::request_shutdown()` or send a payload-free SysEx record of kind
+7 with the usual request ID. For example, request 1 on a socket is
+`0C F0 7D 57 47 01 07 01 00 00 00 00 F7` in hexadecimal, including its
+length prefix. An enabled host closes the stream and stops audio and DSP. The
+embedding application can join the workers through its local handle. Ordinary
+desktop RPC endpoints return Unsupported unless enabled with
+`Rpc::with_shutdown()`. Existing FM-1 firmware ignores this record. MIDI Stop
+continues to control just the musical transport.
+
 The firmware uses fixed buffers and preserves partially accepted USB writes.
 Other outgoing MIDI and logs can run between complete discovery records. The
 client applies a total query deadline and rejects incomplete, duplicated,

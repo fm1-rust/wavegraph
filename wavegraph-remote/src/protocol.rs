@@ -1,4 +1,4 @@
-//! Bounded, allocation-free graph discovery over complete MIDI SysEx messages.
+//! Bounded, allocation-free graph discovery and host shutdown over MIDI SysEx.
 //!
 //! A query receives `Begin`, node records, contiguous bytecode chunks, then `End`.
 //! Every reply echoes the request ID. A complete snapshot belongs to one revision.
@@ -7,6 +7,7 @@
 //! five little-endian seven-bit request-ID digits, packed payload, and `F7`.
 //! Payload groups contain a high-bit mask followed by up to seven low-bit bytes.
 //! This protocol does not serialize Rust memory layouts or private message enums.
+//! An optional desktop shutdown request uses kind 7 with an empty payload.
 
 use core::{fmt, str};
 
@@ -18,6 +19,7 @@ pub const MAX_FRAME: usize = 112;
 pub const VERSION: u8 = 1;
 const PREFIX: [u8; 4] = [0xf0, 0x7d, b'W', b'G'];
 const HEADER: usize = 11;
+const SHUTDOWN: u8 = 7;
 
 /// Why a received record or an encoding request was invalid.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -144,6 +146,36 @@ pub fn request_id(bytes: &[u8]) -> Result<u32, ProtocolError> {
     Ok(request)
 }
 
+fn header(request: u32, kind: u8) -> [u8; HEADER] {
+    let mut bytes = [0; HEADER];
+    bytes[..4].copy_from_slice(&PREFIX);
+    bytes[4] = VERSION;
+    bytes[5] = kind;
+    for (digit, shift) in bytes[6..].iter_mut().zip([0, 7, 14, 21, 28]) {
+        *digit = (request >> shift).to_le_bytes()[0] & 0x7f;
+    }
+    bytes
+}
+
+/// Encode a desktop engine shutdown request as one complete MIDI SysEx message.
+/// The host closes the stream during shutdown. MIDI Stop only stops its transport.
+#[must_use]
+pub fn shutdown(request: u32) -> [u8; HEADER + 1] {
+    let mut bytes = [0; HEADER + 1];
+    bytes[..HEADER].copy_from_slice(&header(request, SHUTDOWN));
+    bytes[HEADER] = 0xf7;
+    bytes
+}
+
+/// Recognize the complete, payload-free v1 shutdown request.
+#[must_use]
+pub fn is_shutdown(bytes: &[u8]) -> bool {
+    bytes.len() == HEADER + 1
+        && bytes[4] == VERSION
+        && bytes[5] == SHUTDOWN
+        && request_id(bytes).is_ok()
+}
+
 /// Encode one complete SysEx record into caller-owned storage.
 ///
 /// # Errors
@@ -202,12 +234,7 @@ pub fn encode(
     };
     let payload_len = writer.len;
     let mut writer = Writer::new(output);
-    writer.bytes(&PREFIX)?;
-    writer.byte(VERSION)?;
-    writer.byte(kind)?;
-    for shift in [0, 7, 14, 21, 28] {
-        writer.byte(u8::try_from((request >> shift) & 0x7f).map_err(|_| ProtocolError::Value)?)?;
-    }
+    writer.bytes(&header(request, kind))?;
     for chunk in payload[..payload_len].chunks(7) {
         let mask = chunk
             .iter()

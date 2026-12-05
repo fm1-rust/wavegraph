@@ -176,3 +176,22 @@ fn correlation_can_be_read_before_a_foreign_versions_payload() {
         Err(ProtocolError::Version)
     );
 }
+
+#[test]
+fn shutdown_requires_a_complete_v1_record_without_a_payload() {
+    let frame = protocol::shutdown(u32::MAX);
+    assert_eq!(
+        frame,
+        [0xf0, 0x7d, b'W', b'G', 1, 7, 127, 127, 127, 127, 15, 0xf7]
+    );
+    assert!(protocol::is_shutdown(&frame));
+    for (index, value) in [(0, 0), (4, 2), (5, 1), (6, 128), (10, 16), (11, 0)] {
+        let mut bad = frame;
+        bad[index] = value;
+        assert!(!protocol::is_shutdown(&bad));
+    }
+    assert!(!protocol::is_shutdown(&frame[..11]));
+    let mut extra = frame.to_vec();
+    extra.insert(11, 0);
+    assert!(!protocol::is_shutdown(&extra));
+}

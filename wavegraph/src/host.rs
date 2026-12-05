@@ -2,10 +2,10 @@
 use crate::{CompiledPatch, Graph, MidiCommand, Rpc, engine};
 use alloc::sync::Arc;
 use core::{future::Future, time::Duration};
-use std::{io, sync::mpsc as std_mpsc, thread};
+use std::{io, sync::mpsc as std_mpsc, thread, time::Instant};
 use tokio::{
     runtime::{Builder, Handle},
-    sync::{mpsc, oneshot, watch},
+    sync::{Notify, mpsc, watch},
     time,
 };
 use wavegraph_audio::{Block, FRAMES};
@@ -25,9 +25,16 @@ pub struct Control {
     pub(crate) graph: Arc<Graph>,
     pub(crate) commands: mpsc::Sender<MidiCommand>,
     pub(crate) accepted: watch::Receiver<Option<u64>>,
+    pub(crate) shutdown: Arc<Notify>,
 }
 
 impl Control {
+    /// Request graceful termination of this session, including audio and the DSP worker.
+    pub fn request_shutdown(&self) {
+        // There is one run_until waiter. Keep a permit for requests sent at startup.
+        self.shutdown.notify_one();
+    }
+
     /// The graph bound by the DSP worker, available before output starts.
     #[must_use]
     pub fn graph(&self) -> &Graph {
@@ -132,6 +139,7 @@ impl Session {
             graph,
             commands,
             accepted: first,
+            shutdown: Arc::default(),
         };
         Ok(Self {
             mode,
@@ -161,6 +169,7 @@ impl Session {
         let result = tokio::select! {
             result = output(self.mode, &mut self.blocks, self.accepted.clone()) => result,
             result = shutdown => result,
+            () = self.control.shutdown.notified() => Ok(()),
         };
         self.close()?;
         result
@@ -189,7 +198,6 @@ impl Drop for Session {
 pub struct Host {
     runtime: Handle,
     control: Control,
-    stop: Option<oneshot::Sender<()>>,
     task: Option<thread::JoinHandle<io::Result<()>>>,
 }
 
@@ -200,21 +208,66 @@ impl Host {
     /// # Errors
     /// Reports compile, binding and runtime startup errors.
     pub fn start(source: &str, bpm: u16, mode: OutputMode) -> io::Result<Self> {
-        let session = Session::new(crate::compile(source)?, bpm, mode)?;
+        Self::start_with(crate::compile(source)?, bpm, mode, |_| Ok(()))
+    }
+
+    #[cfg(all(feature = "ffi", unix))]
+    pub(crate) fn start_unix(
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+        fd: std::os::fd::OwnedFd,
+    ) -> io::Result<Self> {
+        use std::{fs::File, os::unix::fs::FileTypeExt as _};
+
+        let invalid_socket = || {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected a connected AF_UNIX stream socket",
+            )
+        };
+        let file = File::from(fd);
+        if !file.metadata()?.file_type().is_socket() {
+            return Err(invalid_socket());
+        }
+        let socket = socket2::SockRef::from(&file);
+        if socket.r#type()? != socket2::Type::STREAM
+            || !socket.peer_addr().is_ok_and(|peer| peer.is_unix())
+        {
+            return Err(invalid_socket());
+        }
+        Self::start_with(patch, bpm, mode, move |control| {
+            let rpc = control.rpc()?.with_shutdown();
+            let stream = Rpc::unix_stream(file.into())?;
+            tokio::spawn(async move {
+                if let Err(error) = rpc.serve(stream).await {
+                    tracing::warn!(%error, "embedded control connection failed");
+                }
+            });
+            Ok(())
+        })
+    }
+
+    fn start_with(
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+        attach: impl FnOnce(&Control) -> io::Result<()> + Send + 'static,
+    ) -> io::Result<Self> {
+        let session = Session::new(patch, bpm, mode)?;
         let control = session.control().clone();
-        let (stop, stopped) = oneshot::channel();
         let (ready, startup) = std_mpsc::sync_channel(1);
         let task = thread::Builder::new()
             .name("wavegraph-host".into())
             .spawn(move || {
                 let runtime = Builder::new_current_thread().enable_all().build()?;
-                if ready.send(runtime.handle().clone()).is_err() {
-                    return Ok(());
-                }
-                let result = runtime.block_on(session.run_until(async {
-                    let _ = stopped.await;
-                    Ok(())
-                }));
+                let result = runtime.block_on(async {
+                    attach(session.control())?;
+                    if ready.send(Handle::current()).is_err() {
+                        return Ok(());
+                    }
+                    session.run_until(core::future::pending()).await
+                });
                 // An application's spawn_blocking task may itself be joining
                 // this thread. Audio and DSP have already stopped.
                 runtime.shutdown_background();
@@ -230,7 +283,6 @@ impl Host {
         Ok(Self {
             runtime,
             control,
-            stop: Some(stop),
             task: Some(task),
         })
     }
@@ -268,10 +320,36 @@ impl Host {
         self.close()
     }
 
-    fn close(&mut self) -> io::Result<()> {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
+    /// Request shutdown and wait up to `timeout` for DSP and runtime work to
+    /// finish. Then join the host OS thread, including its thread-local destructors.
+    /// Returns `Ok(false)` if the runtime is still working at the deadline.
+    /// The request remains active. A zero duration polls once.
+    ///
+    /// # Errors
+    /// Reports terminal playback or worker errors. Calling from the host's own
+    /// runtime thread requests shutdown and returns WouldBlock.
+    pub fn shutdown_timeout(&mut self, timeout: Duration) -> io::Result<bool> {
+        self.control.request_shutdown();
+        let Some(task) = self.task.as_ref() else {
+            return Ok(true);
+        };
+        if task.thread().id() == thread::current().id() {
+            return Err(io::ErrorKind::WouldBlock.into());
         }
+        let start = Instant::now();
+        while !task.is_finished() {
+            let remaining = timeout.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                return Ok(false);
+            }
+            thread::sleep(remaining.min(Duration::from_millis(1)));
+        }
+        self.close()?;
+        Ok(true)
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        self.control.request_shutdown();
         if let Some(task) = self.task.take() {
             if task.thread().id() == thread::current().id() {
                 return Err(io::Error::new(
@@ -352,6 +430,73 @@ mod tests {
         result
             .recv_timeout(Duration::from_secs(5))
             .map_err(io::Error::other)?
+    }
+
+    #[test]
+    fn timed_shutdown_keeps_the_worker_for_a_later_join() -> io::Result<()> {
+        let mut host = Host::start(PATCH, 122, OutputMode::Headless)?;
+        let (entered, started) = std_mpsc::channel();
+        let (release, wait) = std_mpsc::channel::<()>();
+        host.runtime().spawn(async move {
+            // Simulate an output backend that is slow to return to the executor.
+            let _ = entered.send(());
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+        });
+        started
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(io::Error::other)?;
+        assert!(!host.shutdown_timeout(Duration::ZERO)?);
+        assert!(!host.is_finished());
+        drop(release);
+        assert!(host.shutdown_timeout(Duration::from_secs(5))?);
+        assert!(host.is_finished());
+        Ok(())
+    }
+
+    #[cfg(all(feature = "ffi", unix))]
+    #[test]
+    fn embedded_start_requires_a_connected_stream() -> io::Result<()> {
+        use std::{fs::File, os::unix::net::UnixDatagram};
+
+        let (datagram, _peer) = UnixDatagram::pair()?;
+        for fd in [datagram.into(), File::open("/dev/null")?.into()] {
+            let error = Host::start_unix(crate::compile(PATCH)?, 122, OutputMode::Headless, fd)
+                .expect_err("descriptor is not a connected stream");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        }
+        Ok(())
+    }
+
+    #[cfg(all(feature = "ffi", unix))]
+    #[test]
+    fn remote_request_terminates_workers_before_the_owner_joins() -> io::Result<()> {
+        use std::os::unix::net::UnixStream;
+        use wavegraph_remote::{Client, UnixTransport};
+
+        let (server, peer) = UnixStream::pair()?;
+        let host = Host::start_unix(
+            crate::compile(PATCH)?,
+            122,
+            OutputMode::Headless,
+            server.into(),
+        )?;
+        Client::new(UnixTransport::from(peer)).request_shutdown()?;
+        let start = Instant::now();
+        while !host.is_finished() {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "remote shutdown did not stop the host"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            host.control()
+                .send(MidiCommand::Play)
+                .expect_err("DSP has exited")
+                .kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        host.shutdown()
     }
 
     #[test]
