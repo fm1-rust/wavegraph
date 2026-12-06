@@ -1560,6 +1560,11 @@ The release also includes a raw `.bin` for emulators. To play it in the browser,
 open the [WaveGraph browser emulator].
 
 The [firmware workflow] provides development builds as Actions artifacts.
+Its CPU1 stack checks use the linked ELF and the portable and native
+Super Saw assignment routes in `wavegraph-fm1/tests/cpu1-supersaw-*.toml`.
+Each check compares the stack usage along its named route with the CPU1
+user-stack allocation. The job uploads the analyzer's JSON reports when available.
+
 For a local build, install the host packager with your standard Rust toolchain
 before setting `RUSTC`.
 

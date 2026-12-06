@@ -43,13 +43,53 @@ jobs:
   firmware:
     uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@c7ca320a36bb0e4c50cc504a0248ad83213f1cbc # fm1-cli/v0.2.3
     with:
-      script: wavegraph-fm1/build.sh
+      script: wavegraph-fm1/tests/build-for-ci.sh
       # Exercise the release format with a fixture prefix.
       args: |
         --firmware-hub
         000
       artifact-name: wavegraph-fm1
-      artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.[bf]*
+      artifact-path: target/pi32v2-none/firmware/wavegraph-fm1.[bef]*
+
+  cpu1-supersaw-stack:
+    needs: firmware
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: firmware
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wavegraph-fm1
+          path: dist
+      - name: Check the portable Super Saw assignment route
+        uses: brandon-arrendondo/stackgauge@ba6740c42b016d66c29caab2af03e8cbb744bbd7
+        with:
+          elf: dist/wavegraph-fm1.elf
+          entry: fm1_cpu1_probe_word
+          stack-bottom: __cpu1_ustack_bottom
+          stack-top: __cpu1_ustack_top
+          profile: wavegraph-fm1/tests/cpu1-supersaw-portable.toml
+          check-route: 'true'
+          report: dist/cpu1-supersaw-portable.json
+      - name: Check the native Super Saw assignment route
+        if: ${{ !cancelled() && steps.firmware.outcome == 'success' }}
+        uses: brandon-arrendondo/stackgauge@ba6740c42b016d66c29caab2af03e8cbb744bbd7
+        with:
+          elf: dist/wavegraph-fm1.elf
+          entry: fm1_cpu1_probe_word
+          stack-bottom: __cpu1_ustack_bottom
+          stack-top: __cpu1_ustack_top
+          profile: wavegraph-fm1/tests/cpu1-supersaw-native.toml
+          check-route: 'true'
+          report: dist/cpu1-supersaw-native.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() && steps.firmware.outcome == 'success' }}
+        with:
+          name: cpu1-supersaw-stack
+          path: dist/cpu1-supersaw-*.json
+          if-no-files-found: ignore
 
   flash-layout:
     needs: firmware

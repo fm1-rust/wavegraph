@@ -1,0 +1,32 @@
+# CPU1 Super Saw reassignment through the qualified paired-integer backend.
+# Kernels::detect selects this Operations table (wavegraph-fm1/src/simd.rs).
+# Trace the nested pitch initialization and copy while the constructor frame
+# is live. This budget covers the named call sequence.
+route = [
+    "fm1_cpu1_probe_word",
+    "wavegraph_dsp_main",
+    "<wavegraph_fm1::firmware::render::Renderer>::render_graph",
+    "<wavegraph_fm1::instrument::Node as wavegraph_core::Process<wavegraph_fm1::instrument::Message, wavegraph_sample::types::i24::I24>>::process",
+    "<wavegraph_fm1::instrument::Node>::assign",
+    "<wavegraph_fm1::instrument::Node>::assign_supersaw",
+    "<wavegraph_fm1::simd::native::PAIRED::{closure#0} as core::ops::function::FnOnce<(&wavegraph_core::tuning::Tuning,)>>::call_once",
+    "<wavegraph_supersaw::Supersaw>::new",
+    "<wavegraph_supersaw::Voice>::set_pitch",
+    "<wavegraph_supersaw::Voice>::retune_sides",
+    "memcpy",
+    "compiler_builtins::mem::memcpy",
+]
+
+# The instrument node receives a message through the Process trait object.
+# In this linked vtable, process follows the two port-descriptor methods.
+[[edge]]
+caller = "<wavegraph_fm1::firmware::render::Renderer>::render_graph"
+slot = 20
+callee = "<wavegraph_fm1::instrument::Node as wavegraph_core::Process<wavegraph_fm1::instrument::Message, wavegraph_sample::types::i24::I24>>::process"
+
+# assign_supersaw invokes the constructor in the selected Operations table.
+[[edge]]
+caller = "<wavegraph_fm1::instrument::Node>::assign_supersaw"
+slot = 12
+table = "wavegraph_fm1::simd::native::PAIRED"
+callee = "<wavegraph_fm1::simd::native::PAIRED::{closure#0} as core::ops::function::FnOnce<(&wavegraph_core::tuning::Tuning,)>>::call_once"
