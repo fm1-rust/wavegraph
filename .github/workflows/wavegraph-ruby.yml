@@ -9,6 +9,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - '.github/actions/test-ruby/**'
+      - .github/workflows/publish-rubygem.yml
       - .github/workflows/wavegraph-ruby.yml
   push:
     branches: [main]
@@ -24,10 +25,14 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
+        runner: [ubuntu-latest]
         ruby: ['3.4', '4.0']
+        include:
+          - runner: ubuntu-22.04-arm
+            ruby: '4.0'
     steps:
       - uses: actions/checkout@v7
         with:

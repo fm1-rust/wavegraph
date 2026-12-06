@@ -11,8 +11,9 @@ WORKSPACE_TARGET = File.expand_path(ENV.fetch("CARGO_TARGET_DIR", "target"), WOR
 PKG_DIR = File.join(__dir__, "pkg")
 
 def build_host(host_dir, target_dir = WORKSPACE_TARGET)
-  rustc = IO.popen(["rustc", "-vV"], &:read)
-  target = rustc[/^host: (\S+)$/, 1]
+  target = ENV.fetch("CARGO_BUILD_TARGET") do
+    IO.popen(["rustc", "-vV"], &:read)[/^host: (\S+)$/, 1]
+  end
   case target
   when /\A(x86_64|aarch64)-apple-darwin\z/
     cpu = Regexp.last_match(1) == "aarch64" ? "arm64" : "x86_64"
