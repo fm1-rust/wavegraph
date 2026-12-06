@@ -10,14 +10,13 @@ module WaveGraphLicenses
   # (including its original objc-rs MIT notice from 9961247).
   FALLBACKS = File.join(__dir__, "notices")
 
-  def self.copy(workspace_root, rust_target, destination)
-    host = File.join(workspace_root, "wavegraph", "Cargo.toml")
-    flags = ["--manifest-path", host, "--locked", "--no-default-features", "--features", "ffi"]
+  def self.copy(host_dir, rust_target, destination)
+    flags = ["--locked", "--no-default-features", "--features", "ffi"]
     tree = output("cargo", "tree", "--color", "never", *flags, "--target", rust_target,
-                  "--edges", "normal,no-proc-macro", "--prefix", "none", chdir: workspace_root)
+                  "--edges", "normal,no-proc-macro", "--prefix", "none", chdir: host_dir)
     metadata = output("cargo", "metadata", *flags, "--format-version", "1",
-                      "--filter-platform", rust_target, chdir: workspace_root)
-    # Cargo metadata covers the workspace. Cargo tree selects the actual
+                      "--filter-platform", rust_target, chdir: host_dir)
+    # Cargo metadata can cover a whole workspace. Cargo tree selects the actual
     # normal dependencies of the host for this target and feature set.
     packages = JSON.parse(metadata).fetch("packages").to_h do |pkg|
       label = "#{pkg.fetch('name')} v#{pkg.fetch('version')}"
@@ -50,7 +49,7 @@ module WaveGraphLicenses
       FileUtils.cp(files, crate_dir)
     end
 
-    sysroot = output("rustc", "--print", "sysroot", chdir: workspace_root).strip
+    sysroot = output("rustc", "--print", "sysroot", chdir: host_dir).strip
     FileUtils.cp(File.join(sysroot, "share/doc/rust/COPYRIGHT-library.html"), destination)
   end
 

@@ -6,8 +6,11 @@ require "rubygems/package"
 require "tmpdir"
 
 WORKSPACE_ROOT = File.expand_path("..", __dir__)
+WORKSPACE_HOST = File.join(WORKSPACE_ROOT, "wavegraph")
+WORKSPACE_TARGET = File.expand_path(ENV.fetch("CARGO_TARGET_DIR", "target"), WORKSPACE_ROOT)
+PKG_DIR = File.join(__dir__, "pkg")
 
-def build_host
+def build_host(host_dir, target_dir = WORKSPACE_TARGET)
   rustc = IO.popen(["rustc", "-vV"], &:read)
   target = rustc[/^host: (\S+)$/, 1]
   case target
@@ -28,8 +31,7 @@ def build_host
     # Rust's musl targets default to a static CRT, which disables cdylib.
     cargo_options = ["--config", "target.#{target}.rustflags=['-Ctarget-feature=-crt-static']"]
   end
-  target_dir = File.expand_path(ENV.fetch("CARGO_TARGET_DIR", "target"), WORKSPACE_ROOT)
-  Dir.chdir(WORKSPACE_ROOT) do
+  Dir.chdir(host_dir) do
     sh "cargo", "rustc", *cargo_options, "--locked", "--release", "--target", target,
       "--target-dir", target_dir, "-p", "wavegraph", "--lib",
       "--no-default-features", "--features", "ffi", "--crate-type", "cdylib"
@@ -37,15 +39,13 @@ def build_host
   [target, platform, File.join(target_dir, target, "release", library)]
 end
 
-desc "Build a platform gem with the WaveGraph audio engine in pkg/"
-task :build do
+def build_gem(host_dir, target_dir: WORKSPACE_TARGET, pkg: PKG_DIR)
   require_relative "tasks/licenses"
-  target, platform, library = build_host
+  target, platform, library = build_host(host_dir, target_dir)
   spec = Gem::Specification.load(File.join(__dir__, "wavegraph.gemspec"))
   spec.platform = platform
   # Earlier RubyGems can select a glibc binary for a musl host.
   spec.required_rubygems_version = ">= 3.3.22" if platform.os == "linux"
-  pkg = File.join(__dir__, "pkg")
   FileUtils.mkdir_p(pkg)
 
   Dir.mktmpdir("wavegraph-gem", pkg) do |stage|
@@ -57,7 +57,7 @@ task :build do
     native = File.join("lib", "wavegraph", "native", File.basename(library))
     FileUtils.mkdir_p(File.dirname(File.join(stage, native)))
     FileUtils.cp(library, File.join(stage, native))
-    WaveGraphLicenses.copy(WORKSPACE_ROOT, target, File.join(stage, "licenses"))
+    WaveGraphLicenses.copy(host_dir, target, File.join(stage, "licenses"))
     Dir.chdir(stage) do
       spec.files += [native] + Dir["licenses/**/*"].select { |path| File.file?(path) }
       Gem::Package.build(spec)
@@ -66,8 +66,31 @@ task :build do
   end
 end
 
+desc "Build a platform gem with the checkout's WaveGraph host in pkg/"
+task :build do
+  build_gem(WORKSPACE_HOST)
+end
+
+namespace :build do
+  desc "Build a platform gem in pkg/release/ using the published Rust host and its Cargo.lock"
+  task :release do
+    require "digest"
+    crate = "wavegraph-0.1.3"
+    sha256 = "e99521a2029adc8d53bd4a3cd5c6b1b74cd8396bd93bccfbed43729f7f113584"
+
+    Dir.mktmpdir("wavegraph-release") do |dir|
+      archive = File.join(dir, "#{crate}.crate")
+      sh "curl", "-fsSL", "--retry", "3", "--output", archive,
+        "https://static.crates.io/crates/wavegraph/#{crate}.crate"
+      abort "crates.io checksum mismatch for #{crate}" unless Digest::SHA256.file(archive).hexdigest == sha256
+      sh "tar", "-xzf", archive, "-C", dir
+      build_gem(File.join(dir, crate), target_dir: File.join(dir, "target"), pkg: File.join(PKG_DIR, "release"))
+    end
+  end
+end
+
 task :test_host do
-  ENV["WAVEGRAPH_LIBRARY"] ||= build_host.last
+  ENV["WAVEGRAPH_LIBRARY"] ||= build_host(WORKSPACE_HOST).last
 end
 
 Rake::TestTask.new(test: :test_host) do |t|
