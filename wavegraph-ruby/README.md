@@ -1,9 +1,22 @@
 # wavegraph
 
-Play a TB-303 bass line, add an 808, and change the sound from Ruby. The
+Play a TB-303 bass line, add a 909, and change the sound from Ruby. The
 `wavegraph` gem embeds the WaveGraph audio engine through Ruby FFI. Ruby
 supplies the patch and performance controls. The DSP worker sequences the
 notes and the host's Tokio runtime handles audio and control I/O.
+
+## Install
+
+With Ruby 3.1 or later, install the native gem for your Mac from RubyGems.
+
+```sh
+gem install wavegraph
+```
+
+The macOS gem bundles the WaveGraph host and uses CoreAudio on macOS 14.2
+or later. RubyGems installs the `ffi` dependency. Check the
+[published platforms](https://rubygems.org/gems/wavegraph/versions) for your
+Ruby architecture, or [build from the checkout](#install-from-the-checkout).
 
 ## Play a bass line
 
@@ -27,7 +40,7 @@ end
 
 The bass line loops in sixteenth notes on the DSP sample clock. Ruby
 moves its cutoff once per beat. The [acid example](examples/acid.rb)
-adds an 808 drum pattern and mixes both instruments into a stereo patch.
+adds a 909 drum pattern and mixes both instruments into a stereo patch.
 
 ## Install from the checkout
 
@@ -42,13 +55,16 @@ gem install ./pkg/wavegraph-*.gem
 ruby examples/acid.rb
 ```
 
-The platform gem includes the native library for the build machine.
-Installing that gem on a compatible machine requires Ruby, the `ffi`
-gem (installed as a dependency) and the system audio libraries. Once a
-matching platform gem is published, `gem install wavegraph` installs it. On
-Linux, the native build determines the libc and minimum symbol versions
+`rake build` packages the native library for the build machine. On Linux,
+the native build determines the libc and minimum symbol versions
 required by the binary. Build release gems on the oldest OS version
 you intend to support for each platform.
+
+For RubyGems releases, run `rake build:release` to write the gem to
+`pkg/release/`. It verifies the crates.io
+archive for `wavegraph` 0.1.3 against its SHA-256 checksum, builds the host
+with the archive's `Cargo.lock`, and packages its native dependency notices.
+On macOS, set `MACOSX_DEPLOYMENT_TARGET=14.2` for this build.
 
 ## Use an existing patch or rack
 
