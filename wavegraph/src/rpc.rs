@@ -18,6 +18,20 @@ use wavegraph_remote::{
 };
 
 /// A remote control endpoint for a running engine. Clones share the same graph and MIDI queue.
+///
+/// Obtain an endpoint with [`Control::rpc`]. Use [`Self::serve`] for a connected
+/// Tokio stream, including an in-process [duplex stream][duplex],
+/// or [`Self::serve_tcp`] for a listener. The embedding application chooses
+/// which clients can connect. Each stream carries the same length-prefixed
+/// MIDI and [graph discovery protocol][protocol]. Remote
+/// shutdown is opt-in through [`Self::with_shutdown`].
+///
+/// [duplex]: https://docs.rs/tokio/latest/tokio/io/fn.duplex.html
+/// [protocol]: https://docs.rs/wavegraph-remote/latest/wavegraph_remote/protocol/
+#[cfg_attr(
+    unix,
+    doc = "\nOn Unix, [`UnixServer`] accepts connections by path and [`Self::serve_unix_fd`] takes an already connected socket."
+)]
 #[derive(Clone, Debug)]
 pub struct Rpc {
     control: Control,
@@ -47,7 +61,7 @@ impl Rpc {
     ///
     /// Each MIDI message (including graph discovery SysEx) has a one-byte length prefix.
     /// When enabled by [`Self::with_shutdown`], a shutdown request stops the whole session.
-    /// The caller owns transport setup and can cancel the session by dropping this future.
+    /// Dropping this future ends this connection. The engine and other clients keep running.
     ///
     /// # Errors
     /// Reports malformed framing, I/O failures, or a closed MIDI queue during a send.
@@ -62,6 +76,33 @@ impl Rpc {
     /// Serve clients on a caller-bound TCP listener, up to 32 concurrently.
     ///
     /// Returns when the engine stops. Dropping the future closes the listener and its clients.
+    /// The protocol carries no authentication. Bind to a loopback address for local control.
+    ///
+    /// # Example
+    ///
+    /// Supply a bound listener and a shutdown future from the application.
+    /// [`Session::run_until`](crate::Session::run_until) drives audio while the
+    /// listener serves clients.
+    ///
+    /// ```
+    /// use std::{future::Future, io};
+    /// use tokio::net::TcpListener;
+    /// use wavegraph::{OutputMode, RACK_3389, Session, compile};
+    ///
+    /// async fn play_on_tcp(
+    ///     listener: TcpListener,
+    ///     shutdown: impl Future<Output = io::Result<()>>,
+    /// ) -> io::Result<()> {
+    ///     let session = Session::new(compile(RACK_3389)?, 122, OutputMode::Device)?;
+    ///     let rpc = session.control().rpc()?;
+    ///     session.run_until(async {
+    ///         tokio::select! {
+    ///             result = rpc.serve_tcp(listener) => result,
+    ///             result = shutdown => result,
+    ///         }
+    ///     }).await
+    /// }
+    /// ```
     ///
     /// # Errors
     /// Reports accept errors and client task panics. A client I/O error ends only its session.

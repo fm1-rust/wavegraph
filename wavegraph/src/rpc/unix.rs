@@ -21,6 +21,29 @@ impl Rpc {
     /// polling this future. This mode also applies to any duplicates of the descriptor.
     /// Dropping the future closes the owned descriptor.
     ///
+    /// # Example
+    ///
+    /// Attach one end of a socketpair to a [`Host`](crate::Host) and use the
+    /// peer to stop the sequencer. Closing the peer lets the connection task
+    /// finish while the host continues to run.
+    ///
+    /// ```
+    /// use std::{io::Write, os::unix::net::UnixStream};
+    /// use wavegraph::{Host, OutputMode, RACK_3389};
+    ///
+    /// # fn main() -> std::io::Result<()> {
+    /// let host = Host::start(RACK_3389, 122, OutputMode::Headless)?;
+    /// let (socket, mut peer) = UnixStream::pair()?;
+    /// let rpc = host.control().rpc()?;
+    /// let connection = host.runtime().spawn(async move { rpc.serve_unix_fd(socket.into()).await });
+    ///
+    /// peer.write_all(&[1, 0xfc])?; // length followed by MIDI Stop
+    /// drop(peer);
+    /// host.runtime().block_on(connection)??;
+    /// host.shutdown()
+    /// # }
+    /// ```
+    ///
     /// # Errors
     /// Reports socket setup and [`Rpc::serve`] errors.
     ///
