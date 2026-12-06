@@ -27,7 +27,7 @@ lets a script play notes, sequence a `.wg` patch, and control its instruments.
 
 | Crate | Description | Release | Documentation |
 | --- | --- | --- | --- |
-| [`wavegraph`](wavegraph/) | Embeddable Tokio patch host and command-line player | [![crates.io][host-version]][host-crate] | [CLI](wavegraph/README.md#play-a-patch) · [Embedding](wavegraph/README.md#embed-the-host) |
+| [`wavegraph`](wavegraph/) | Embeddable Tokio patch host and command-line player | [![crates.io][host-version]][host-crate] | [![docs.rs][host-docs-badge]][host-docs] |
 | [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] |
@@ -88,6 +88,8 @@ bundled samples, wavetables and firmware assets.
 
 [host-version]: https://img.shields.io/crates/v/wavegraph?logo=rust
 [host-crate]: https://crates.io/crates/wavegraph
+[host-docs-badge]: https://docs.rs/wavegraph/badge.svg
+[host-docs]: https://docs.rs/wavegraph/
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [adsr-version]: https://img.shields.io/crates/v/wavegraph-adsr?logo=rust

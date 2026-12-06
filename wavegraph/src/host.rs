@@ -11,15 +11,29 @@ use tokio::{
 use wavegraph_audio::{Block, FRAMES};
 
 /// Output that paces the sample clock.
+///
+/// The DSP worker renders blocks of 128 stereo Q23 frames at
+/// [`SAMPLE_RATE`](crate::SAMPLE_RATE). Its PCM queue holds two blocks. When
+/// the output stalls, the host keeps the pending block and the worker waits
+/// once the queue fills. Sequencer events have sample offsets within a block.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputMode {
-    /// Follow the system's default playback device.
+    /// Follow the default playback device on macOS, 64-bit Linux or Windows.
+    /// [`wavegraph-audio`](https://docs.rs/wavegraph-audio/) converts PCM
+    /// to the device's sample rate and format.
     Device,
-    /// Discard PCM blocks at the patch's nominal sample rate.
+    /// Discard PCM blocks at playback speed using a Tokio timer. To validate
+    /// a graph without running the sample clock, use [`crate::check`].
     Headless,
 }
 
 /// Cloneable control endpoint for one bound DSP graph.
+///
+/// Obtain a handle from [`Host::control`] or [`Session::control`]. Use
+/// [`Self::graph`] to discover node aliases and their MIDI channels, then
+/// [`Self::send`] to play a note, change a parameter, or control transport.
+/// [`MidiCommand::Stop`] stops the sequencer. [`Self::request_shutdown`]
+/// ends the session and releases its output.
 #[derive(Clone, Debug)]
 pub struct Control {
     pub(crate) graph: Arc<Graph>,
@@ -43,9 +57,14 @@ impl Control {
 
     /// Try to queue a performance command without waiting for the audio thread.
     ///
+    /// The DSP applies queued commands at a render-block boundary. Channel
+    /// messages reach every node assigned to that channel. [`MidiCommand::Play`]
+    /// restarts the sequences at step one.
+    ///
     /// # Errors
-    /// Returns InvalidInput for invalid MIDI data, WouldBlock for a full queue
-    /// or BrokenPipe when the session has ended.
+    /// Returns [`InvalidInput`](io::ErrorKind::InvalidInput) for invalid MIDI
+    /// data, [`WouldBlock`](io::ErrorKind::WouldBlock) when the queue is full,
+    /// or [`BrokenPipe`](io::ErrorKind::BrokenPipe) after the session ends.
     pub fn send(&self, command: MidiCommand) -> io::Result<()> {
         let valid = match command {
             MidiCommand::NoteOn { note, velocity, .. } => {
@@ -73,6 +92,9 @@ impl Control {
 
     /// Create a protocol endpoint for streams supplied by the application.
     ///
+    /// [`Self::graph`] is available immediately. Remote graph queries return
+    /// `NotReady` until the output accepts the first rendered block.
+    ///
     /// # Errors
     /// Returns an error if this graph exceeds the wire protocol's limits.
     pub fn rpc(&self) -> io::Result<Rpc> {
@@ -84,6 +106,26 @@ impl Control {
 ///
 /// Creating a session starts its DSP thread. [`Self::run_until`] services
 /// audio output. Dropping the session closes the PCM queue and joins the DSP.
+/// Use [`Host`] when the application needs WaveGraph to own the runtime.
+///
+/// # Example
+///
+/// Run the factory rack headlessly for 50 ms on the calling runtime. A GUI
+/// can supply its window-close future in place of the timer.
+///
+/// ```
+/// use std::{io, time::Duration};
+/// use wavegraph::{OutputMode, RACK_3389, Session, compile};
+///
+/// #[tokio::main(flavor = "current_thread")]
+/// async fn main() -> io::Result<()> {
+///     let session = Session::new(compile(RACK_3389)?, 122, OutputMode::Headless)?;
+///     session.run_until(async {
+///         tokio::time::sleep(Duration::from_millis(50)).await;
+///         Ok(())
+///     }).await
+/// }
+/// ```
 #[derive(Debug)]
 pub struct Session {
     mode: OutputMode,
@@ -94,7 +136,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// Bind the compiled patch to native processors at the given tempo.
+    /// Bind a [compiled patch](crate::compile) to native processors at 30–300 BPM.
     ///
     /// # Errors
     /// Returns an error for invalid patch options, tempo or thread creation.
@@ -193,7 +235,31 @@ impl Drop for Session {
 }
 
 /// An embedded session with its own Tokio runtime on a dedicated thread.
-/// Use from a GUI event loop or other synchronous code. Drop stops playback.
+///
+/// Keep the host in a GUI or other synchronous application for as long as
+/// playback should continue. [`Self::control`] gives other threads access to
+/// the graph and its MIDI queue. Dropping the host requests shutdown. Use
+/// [`Self::shutdown`] to join it and retrieve any playback error. To drive
+/// audio on a runtime the application already owns, use [`Session`].
+///
+/// # Example
+///
+/// Change the first bass line's cutoff on channel 1. Choose
+/// [`OutputMode::Device`] to hear the patch on the default output.
+///
+/// ```
+/// use wavegraph::{Channel, Host, MidiCommand, OutputMode, RACK_3389};
+///
+/// # fn main() -> std::io::Result<()> {
+/// let host = Host::start(RACK_3389, 122, OutputMode::Headless)?;
+/// host.control().send(MidiCommand::ControlChange {
+///     channel: Channel::new(1)?,
+///     controller: 74,
+///     value: 95,
+/// })?;
+/// host.shutdown()
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Host {
     runtime: Handle,
@@ -202,7 +268,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// Compile and start a source patch. On return the graph is bound and
+    /// Compile and start a source patch at 30–300 BPM. On return the graph is bound and
     /// accepts commands. Device output can come online later and follows hotplug.
     ///
     /// # Errors

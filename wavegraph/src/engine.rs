@@ -21,7 +21,7 @@ use wavegraph_dsp::{
 use wavegraph_remote::{Channel, Graph, MidiCommand, Node, PortKind};
 use wavegraph_sample::I24;
 
-/// Source sample rate of the native TR-909 cymbal bank.
+/// Graph sample rate in Hz, fixed at 44,100 to match the native TR-909 cymbal bank.
 pub const RATE: u32 = 44_100;
 const MAX_NODES: usize = u8::MAX as usize + 1;
 const MAX_PORTS: usize = 16;
