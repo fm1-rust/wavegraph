@@ -39,7 +39,7 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
             &[
                 "PRESETS   Choose channel 1-4",
                 "SELECT    Choose a 303 dial",
-                "HOME      Clear dial selection",
+                "HOME      Clear dial / open JAM",
                 "Hold EDIT to assign an instrument",
                 "Tap GLO   Open four-strip mixer",
                 "Hold GLO  Mix while you play",
@@ -58,7 +58,7 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                             "K3        Oscillator shape",
                             "ALGO      Oscillator waveform",
                             "SELECT    Transpose",
-                            "ENV       Amp and filter envelopes",
+                            "ENV       Envelopes / HOME  JAM",
                             "Hold EDIT to assign an instrument",
                         ],
                     );
@@ -74,7 +74,7 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                 &[
                     "PRESETS   Choose channel 1-4",
                     "Hold EDIT to assign an instrument",
-                    "Tap GLO   Open four-strip mixer",
+                    "HOME      JAM    GLO  Mixer",
                     "Hold GLO  Mix while you play",
                     "FX / ENV  Beat FX / envelope",
                     "ARP / LFO Arpeggiator / modulation",
@@ -284,7 +284,38 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                     "EDIT      Back to pattern",
                 ],
             ),
-            Some(SeqPage::Tempo) => ("TEMPO", &["K3        Set BPM", "HOME      Back to pattern"]),
+            Some(SeqPage::Tempo) => (
+                "TEMPO",
+                &[
+                    "K3        Set BPM",
+                    "SELECT    Left patterns, right JAM",
+                    "HOME      Back to pattern",
+                ],
+            ),
+            Some(SeqPage::Jam) => (
+                "JAM / SCENES AND TAKE",
+                &[
+                    "F3 G3 A3 B3  Launch, incl. +SAVE",
+                    "SAVE+C4 D4 E4 F4  Store A-D",
+                    "Other keys   Play focused channel",
+                    "REC          Record or finish take",
+                    "K4           Left FREE, right LOCK",
+                    "SAVE         Save bank when stopped",
+                    "SELECT right Edit take / HOME back",
+                ],
+            ),
+            Some(SeqPage::Take) => (
+                "TAKE / LAUNCH EDITOR",
+                &[
+                    "Stop transport to edit a take",
+                    "K1           Select bar",
+                    "K2           Move launch to empty bar",
+                    "K3           Set scene A-D",
+                    "K4           Set length in bars",
+                    "SEL          Clear launch",
+                    "HOME         Back to JAM",
+                ],
+            ),
             Some(SeqPage::Record) => (
                 "NOTE RECORDING",
                 &[

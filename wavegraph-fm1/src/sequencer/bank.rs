@@ -1,6 +1,7 @@
 //! A self-contained SEQ bank. The first 80 clips carry the original MIDI timing,
 //! pitches and automation. The tail holds the current step replacements by strip,
-//! instrument and slot, including rests, chords and generated ties.
+//! instrument and slot, including rests, chords and generated ties, plus an
+//! optional song in the same flash transaction.
 #![allow(
     clippy::arithmetic_side_effects,
     reason = "The directory has 80 entries, each bank is under 32 KiB, and address fields are validated before indexing."
@@ -8,6 +9,7 @@
 use super::{
     edit::{Address, Edits, HOUSE_M7_BANK, Step},
     pattern::{BAR, Clip, SLOTS, Timed},
+    song::Song,
 };
 use crate::{instrument::Part, panel::Channel};
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
@@ -23,6 +25,8 @@ static WAVEGRAPH_FACTORY_BANK: [u8; FACTORY_BYTES.len()] =
     *include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
 const TAIL: usize = CAPACITY - FACTORY_BYTES.len();
 const PACKED_BAR: u16 = 0x8000;
+// Zero is never a bar ID. Existing banks start directly with their first edit.
+const SONG_PREFIX: &[u8; 4] = b"\0\0S1";
 const EDIT_BANKS: usize = Part::BANK_ORDER.len() + 1;
 const BARS: usize = crate::panel::CHANNELS * EDIT_BANKS * SLOTS * 4;
 const _: () = assert!(EDIT_BANKS <= 16);
@@ -67,12 +71,12 @@ fn clip_bytes(base: &[u8], index: usize) -> Option<&[u8]> {
 
 /// Validate before making any slice available to the renderer. An invalid bank
 /// is left untouched; a later firmware may understand it.
-fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+fn split(bytes: &[u8]) -> Option<(&[u8], &[u8], Song)> {
     if bytes.get(..4)? != b"WGS1" || word(bytes, 6)? != DIRECTORY {
         return None;
     }
-    let (base, steps) = bytes.split_at_checked(word(bytes, 4)?)?;
-    if steps.len() > TAIL {
+    let (base, tail) = bytes.split_at_checked(word(bytes, 4)?)?;
+    if tail.len() > TAIL {
         return None;
     }
     for index in 0..CLIPS {
@@ -98,8 +102,20 @@ fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
             last = tick;
         }
     }
+    let (song, steps) = split_song(tail)?;
     visit_bars(steps, |_, _| {})?;
-    Some((base, steps))
+    Some((base, steps, song))
+}
+
+/// Skip the versioned song prefix before indexing the edit data. A reserved
+/// bar ID with an unknown version or incomplete payload invalidates the bank.
+fn split_song(tail: &[u8]) -> Option<(Song, &[u8])> {
+    if !tail.starts_with(&[0, 0]) {
+        return Some((Song::INITIAL, tail));
+    }
+    let record = tail.strip_prefix(SONG_PREFIX.as_slice())?;
+    let (data, steps) = record.get(2..)?.split_at_checked(word(record, 0)?)?;
+    Some((Song::decode(data)?, steps))
 }
 
 #[cfg(target_os = "none")]
@@ -355,13 +371,22 @@ impl Output<'_> {
     }
 }
 
-pub(super) fn encode(edits: &Edits, buffer: &mut [u8]) -> Option<usize> {
+fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
     let mut output = Output {
         bytes: buffer,
         pos: 0,
     };
     output.push(base())?;
     let start = output.pos;
+    if *song != Song::INITIAL {
+        output.push(SONG_PREFIX)?;
+        let length_at = output.pos;
+        output.push(&[0; 2])?;
+        let length = song.encode(&mut output.bytes[output.pos..])?;
+        output.bytes[length_at..length_at + 2]
+            .copy_from_slice(&u16::try_from(length).ok()?.to_le_bytes());
+        output.pos += length;
+    }
     for channel in Channel::ALL {
         // Stable numeric order for the serialized bar identities.
         for (part, house_m7) in (0..EDIT_BANKS).filter_map(bank_part) {
@@ -451,7 +476,7 @@ pub(crate) mod flash {
         work: &'static mut [u8; CAPACITY],
     }
 
-    pub(crate) fn mount(port: &mut StoragePort) -> Writer {
+    pub(crate) fn mount(port: &mut StoragePort) -> (Writer, Song) {
         static TAKEN: StaticCell<()> = StaticCell::new();
         #[unsafe(link_section = ".wavegraph.patterns")]
         static mut RAM: MaybeUninit<[[u8; CAPACITY]; 2]> = MaybeUninit::uninit();
@@ -464,7 +489,7 @@ pub(crate) mod flash {
             &mut *ptr
         };
         SAVED.install(&[]);
-        let mounted = (|| {
+        let song = (|| {
             // SAFETY: the app links fm1-storage.x, both CPU1 loops checkpoint, and
             // CPU0 owns SPI0. The audio, display and USB DMA buffers are in SRAM.
             let len = retry_busy(|| {
@@ -475,12 +500,12 @@ pub(crate) mod flash {
                 store.load(0, initial)
             })
             .ok()??;
-            let (_, tail) = split(&initial[..len])?;
-            SAVED.install(tail);
+            let (_, steps, song) = split(&initial[..len])?;
+            SAVED.install(steps);
             MOUNTED.store(initial.as_mut_ptr(), Ordering::Release);
-            Some(())
-        })()
-        .is_some();
+            Some(song)
+        })();
+        let mounted = song.is_some();
         if !mounted {
             // Raw-image emulators have an XIP window but can lack the raw NOR
             // controller. Copy only the build's exact factory seed, before any
@@ -518,7 +543,7 @@ pub(crate) mod flash {
             }
         }
         CLIPS_IN_RAM.store(table, Ordering::Release);
-        Writer { mounted, work }
+        (Writer { mounted, work }, song.unwrap_or(Song::INITIAL))
     }
 
     impl Writer {
@@ -526,11 +551,11 @@ pub(crate) mod flash {
             self.mounted
         }
 
-        pub(crate) fn save(&mut self, port: &mut StoragePort) -> SaveStatus {
+        pub(crate) fn save(&mut self, port: &mut StoragePort, song: &Song) -> SaveStatus {
             if !self.mounted {
                 return SaveStatus::Unavailable;
             }
-            let Some(len) = encode(&EDITS, self.work) else {
+            let Some(len) = encode(&EDITS, song, self.work) else {
                 return SaveStatus::Full;
             };
             // SAFETY: same system-wide ownership as mount. Audio has published
@@ -552,7 +577,8 @@ pub(crate) mod flash {
             if result.is_err() {
                 return SaveStatus::Failed;
             }
-            SAVED.install(&self.work[base().len()..len]);
+            let (_, steps) = split_song(&self.work[base().len()..len]).expect("encoded song");
+            SAVED.install(steps);
             EDITS.saved();
             SaveStatus::Saved
         }
@@ -566,9 +592,10 @@ mod tests {
     use wavegraph_dsp::midi::Note;
 
     fn commit(pool: &Edits, saved: &SavedSteps, bytes: &mut [u8]) -> usize {
-        let len = encode(pool, bytes).expect("fits the bank");
-        let (base, tail) = split(&bytes[..len]).expect("valid complete record");
+        let len = encode(pool, &Song::INITIAL, bytes).expect("fits the bank");
+        let (base, tail, song) = split(&bytes[..len]).expect("valid complete record");
         assert_eq!(base, &WAVEGRAPH_FACTORY_BANK);
+        assert_eq!(song, Song::INITIAL);
         saved.install(tail);
         pool.saved();
         len
@@ -586,6 +613,51 @@ mod tests {
             assert_eq!((at.part, at.house_m7), (part, house_m7));
             assert_eq!(at.bar_id(), id);
         }
+    }
+
+    #[test]
+    fn scenes_share_the_bank_with_legacy_edits_and_validate_before_mount() {
+        let saved = Box::leak(Box::new(SavedSteps::new()));
+        let pool = Edits::with_saved(saved);
+        let at = Address {
+            house_m7: false,
+            channel: Channel::Four,
+            part: Part::Organ,
+            slot: super::super::pattern::Slot::FIRST,
+            bar: 0,
+            step: 15,
+        };
+        let note = Note {
+            number: 61,
+            velocity: 110,
+        };
+        assert!(pool.write(at, note, false));
+        let mut buffer = vec![0; CAPACITY];
+        let legacy = commit(&pool, saved, &mut buffer);
+        let old_edits = buffer[base().len()..legacy].to_vec();
+
+        let mut song = Song::INITIAL;
+        song.scenes[3] = song.scenes[1];
+        song.take.initial = song.scenes[2];
+        song.take.bars = 5;
+        song.take.set_launch(4, Some(3));
+        let length = encode(&pool, &song, &mut buffer).expect("room for song and edits");
+        let (_, steps, restored) = split(&buffer[..length]).expect("cold mount");
+        assert_eq!(restored, song);
+        assert_eq!(steps, &old_edits);
+        saved.install(steps);
+        assert_eq!(saved.step(at).notes().collect::<Vec<_>>(), [note]);
+        assert!(encode(&pool, &song, &mut buffer[..length - 1]).is_none());
+        assert_eq!(saved.step(at).notes().count(), 1);
+
+        let tail = base().len();
+        let prefix_length = 6;
+        assert!(split(&buffer[..tail + prefix_length]).is_none());
+        buffer[tail + 3] = b'2';
+        assert!(split(&buffer[..length]).is_none());
+        buffer[tail + 3] = b'1';
+        buffer[tail + 4..tail + prefix_length].fill(0xff);
+        assert!(split(&buffer[..length]).is_none());
     }
 
     #[test]
@@ -693,7 +765,7 @@ mod tests {
         ));
         assert_eq!(saved.step(at).notes().count(), 3);
         assert_eq!(pool.step(at).notes().count(), 4);
-        assert!(encode(&pool, &mut [0; DIRECTORY]).is_none());
+        assert!(encode(&pool, &Song::INITIAL, &mut [0; DIRECTORY]).is_none());
         assert_eq!(saved.step(at).notes().count(), 3);
         assert!(pool.restore(at));
         let mut roll = Roll::new(
@@ -704,7 +776,7 @@ mod tests {
             &pool,
         );
         while !roll.advance(&pool) {}
-        let len = encode(&pool, &mut bytes).expect("explicit save");
+        let len = encode(&pool, &Song::INITIAL, &mut bytes).expect("explicit save");
         assert_eq!(&bytes[..len], first);
         assert!(split(&bytes[..len - 1]).is_none());
         bytes[6] ^= 1;

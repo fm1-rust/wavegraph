@@ -198,6 +198,52 @@ pub(super) enum PageButton {
     Seq,
 }
 
+/// In JAM, wait for release so SAVE can also modify a scene key.
+#[derive(Default)]
+pub(super) struct SaveButton {
+    jam_held: bool,
+    requested: bool,
+}
+
+impl SaveButton {
+    pub(super) fn update(&mut self, jam: bool, pressed: bool, released: bool) {
+        if jam {
+            self.jam_held |= pressed;
+            if released {
+                self.requested |= core::mem::take(&mut self.jam_held);
+            }
+        } else {
+            self.jam_held = false;
+            self.requested |= pressed;
+        }
+    }
+
+    pub(super) fn scene_chord(&mut self) {
+        self.jam_held = false;
+    }
+
+    pub(super) fn take_request(&mut self, ready: bool) -> bool {
+        ready && core::mem::take(&mut self.requested)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SceneKey {
+    Launch(u8),
+    Store(u8),
+}
+
+impl SceneKey {
+    /// Lowest F/G/A/B always launch. Holding SAVE adds C/D/E/F as store keys.
+    pub(super) fn from_key(index: u8, save: bool) -> Option<Self> {
+        match index {
+            0 | 2 | 4 | 6 => Some(Self::Launch(index / 2)),
+            7 | 9 | 11 | 12 if save => Some(Self::Store(index.saturating_sub(6) / 2)),
+            _ => None,
+        }
+    }
+}
+
 /// On pages with a hold action, a tap is resolved on release.
 #[derive(Default)]
 pub(super) struct EditButton {
@@ -430,6 +476,13 @@ impl Navigation {
             && self.instrument_swap.is_none()
     }
 
+    pub(super) fn at_instrument_home(&self) -> bool {
+        self.view == View::Scope
+            && self.bass_slot.is_none()
+            && self.instrument_swap.is_none()
+            && self.picker_feedback.is_none()
+    }
+
     pub(super) fn preset_role(&self) -> PresetRole {
         if let Some(selected) = self.instrument_swap {
             PresetRole::Audition(selected)
@@ -573,6 +626,58 @@ impl Navigation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_shortcut_waits_until_the_instrument_editors_and_pickers_are_closed() {
+        let mut nav = Navigation::INITIAL;
+        assert!(nav.at_instrument_home());
+        nav.turn(1, 0);
+        assert!(!nav.at_instrument_home());
+        nav.press(PageButton::Home);
+        assert!(nav.at_instrument_home());
+        nav.press(PageButton::HoldEdit);
+        assert!(!nav.at_instrument_home());
+        nav.press(PageButton::Home);
+        nav.poll_pickers(5, true, false);
+        assert!(!nav.at_instrument_home());
+        nav.poll_pickers(200, false, false);
+        assert!(nav.at_instrument_home());
+        nav.press(PageButton::Glo);
+        assert!(!nav.at_instrument_home());
+    }
+
+    #[test]
+    fn jam_store_does_not_write_flash_and_a_solo_save_waits_for_audio() {
+        let mut save = SaveButton::default();
+        save.update(true, true, false);
+        assert!(!save.take_request(true));
+        save.scene_chord();
+        save.update(true, false, true);
+        assert!(!save.take_request(true));
+        save.update(true, true, false);
+        save.update(true, false, true);
+        assert!(!save.take_request(false));
+        assert!(save.take_request(true));
+        assert!(!save.take_request(true));
+        save.update(false, true, false);
+        assert!(save.take_request(true));
+    }
+
+    #[test]
+    fn the_save_chord_has_separate_launch_and_store_keys() {
+        for (id, (lo, hi)) in (0..4).zip([0, 2, 4, 6].into_iter().zip([7, 9, 11, 12])) {
+            for save in [false, true] {
+                assert_eq!(SceneKey::from_key(lo, save), Some(SceneKey::Launch(id)));
+                assert_eq!(
+                    SceneKey::from_key(hi, save),
+                    save.then_some(SceneKey::Store(id))
+                );
+            }
+        }
+        for key in [1, 3, 5, 8, 10, 13, 26] {
+            assert_eq!(SceneKey::from_key(key, true), None);
+        }
+    }
 
     #[test]
     fn edit_hold_fires_once_and_a_short_scope_press_still_taps() {
