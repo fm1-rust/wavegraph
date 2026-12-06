@@ -45,6 +45,7 @@ Keep the returned [`Host`][host] alive while the rack plays.
 | Send MIDI or attach a control connection | [`Control`][control] · [`Rpc`][rpc] |
 | Write a `.wg` patch or look up an effect's MIDI controls | [Patch, instrument and effect reference][patches] |
 | Embed the engine from C on Unix | [C API and socketpair example][c-api] |
+| Embed the engine in a Ruby application | [wavegraph.rb and the `wavegraph` gem][ruby] |
 
 The DSP traits from `wavegraph` 0.1.0, including `Process`, now live in
 [`wavegraph-core`][core]. To retain `wavegraph::` imports, use
@@ -76,6 +77,7 @@ license) under both licenses above, without additional terms or conditions.
 [player]: https://docs.rs/wavegraph/latest/wavegraph/#play-a-patch
 [patches]: https://docs.rs/wavegraph/latest/wavegraph/#write-a-patch
 [c-api]: https://docs.rs/wavegraph/latest/wavegraph/#start-and-stop-the-host-from-c
+[ruby]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-ruby
 [core]: https://docs.rs/wavegraph-core/
 [ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml
