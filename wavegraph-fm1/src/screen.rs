@@ -9,7 +9,7 @@ use crate::{
     instrument::Part,
     panel::{Channel, PresetRole, View, preset_feedback_visible},
     scope::{Damage, GRID, Palette, Pen, Sweep},
-    sequencer::{BankPosition, Position, SeqPage},
+    sequencer::SeqPage,
 };
 use core::{
     future::{Future, poll_fn},
@@ -38,6 +38,7 @@ mod fm;
 mod grid;
 mod help;
 mod hoover;
+mod jam;
 mod jp8080;
 mod lettering;
 mod lfo;
@@ -578,11 +579,10 @@ impl Screen {
         view: SeqPage,
         labels: &Labels,
         theme: &InstrumentStyle,
-        playback: (Option<Position>, BankPosition),
+        motion: &Motion,
     ) -> Result<(), Error> {
-        let (position, bank) = playback;
         let viewport = self.viewport();
-        let (seq, part) = (labels.seq, labels.focus);
+        let (seq, part) = (&labels.seq, labels.focus);
         let style = theme.panel();
         let (ink, muted, active) = (theme.ink, theme.muted, theme.selected.fill);
         let page = Page::Sequencer(view, seq.channel, part, seq.edit_revision);
@@ -592,7 +592,10 @@ impl Screen {
             self.change_view(style);
             let mut display = PanelDisplay::new(lcd, clock, viewport)?;
             let background = style.background.into_storage();
-            if !matches!(view, SeqPage::Tempo | SeqPage::Generate) {
+            if !matches!(
+                view,
+                SeqPage::Tempo | SeqPage::Generate | SeqPage::Jam | SeqPage::Take
+            ) {
                 // The roll and its labels draw all 160 middle rows on entry.
                 let rows = sequencer::ROLL_ROWS;
                 display
@@ -612,7 +615,13 @@ impl Screen {
                     self.text.text(0, 8, b"KNOB 3", active);
                 }
             }
-            self.text.text(8, 1, b"BPM", muted);
+            if !matches!(view, SeqPage::Jam | SeqPage::Take) {
+                self.text.text(8, 1, b"BPM", muted);
+            }
+        }
+        if matches!(view, SeqPage::Jam | SeqPage::Take) {
+            jam::paint(self.text, labels, motion, theme);
+            return self.text.paint_async(lcd, clock, viewport).await;
         }
         self.text.text(
             12,
@@ -678,7 +687,7 @@ impl Screen {
                 0,
                 14,
                 if status.is_empty() {
-                    b"SELECT FOR PATTERN  ".as_slice()
+                    b"SELECT L BANK  R JAM".as_slice()
                 } else {
                     status.as_bytes()
                 },
@@ -692,8 +701,8 @@ impl Screen {
                     self.text,
                     self.strip,
                     (labels, theme),
-                    position,
-                    bank,
+                    motion.position,
+                    motion.banks[seq.channel.index()],
                 )
                 .await?;
         }
@@ -996,14 +1005,7 @@ impl Screen {
         }
         if let Some(page) = labels.seq.page {
             return self
-                .paint_sequencer(
-                    lcd,
-                    clock,
-                    page,
-                    &labels,
-                    theme,
-                    (motion.position, motion.banks[labels.seq.channel.index()]),
-                )
+                .paint_sequencer(lcd, clock, page, &labels, theme, &motion)
                 .await;
         }
         if labels.view == View::VoiceMode {

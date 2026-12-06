@@ -26,7 +26,9 @@ if [ "${1:-}" = --firmware-hub ]; then
             git -C "$loader" fetch -q --depth=1 https://github.com/hugelton/felucca-bsp.git "$rev"
     fi
 fi
-# Keep checkout and dependency cache paths out of limited application flash.
+# The USB copy fault handler uses the panic's source file. Keeping one
+# location per file saves flash while preserving that diagnostic.
+WAVEGRAPH_TARGET_RUSTFLAGS=-Zlocation-detail=file \
 WAVEGRAPH_LINK_SCRIPT=clipboard.ld "$root/wavegraph-fm1-core/build.sh" --manifest-path "$root/Cargo.toml" \
     -p wavegraph-fm1 --target-dir "$out" -Ztrim-paths \
     --config 'profile.firmware.trim-paths="object"' "$@"

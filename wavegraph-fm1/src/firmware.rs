@@ -192,7 +192,7 @@ impl Settings {
             }
             View::Sequencer => match self.seq.page {
                 Some(SeqPage::Generate) => self.seq.preview_bars != 0,
-                Some(SeqPage::Step) => false,
+                Some(SeqPage::Step | SeqPage::Jam | SeqPage::Take) => false,
                 _ => self.seq.enabled[self.seq.channel.index()],
             },
             _ => false,
@@ -246,6 +246,7 @@ pub(super) struct Labels {
 #[derive(Clone, Copy, Default)]
 pub struct Motion {
     pub(super) clipboard: crate::clipboard::Status,
+    pub(super) song: crate::sequencer::song::Progress,
     pub(super) position: Option<Position>,
     pub(super) beat_step: u8,
     pub(super) transport: Option<Transport>,
@@ -287,6 +288,7 @@ impl Motion {
             }
             View::Sequencer => {
                 self.banks != old.banks
+                    || self.song != old.song
                     || self.position.map(|p| p.step) != old.position.map(|p| p.step)
             }
             View::Scope | View::Envelope if nav.part().is_kit() => self.drums[i] != old.drums[i],
@@ -345,7 +347,10 @@ mod app {
         midi_out::OutputQueue,
         mixer::Mixer,
         overload::Overloads,
-        panel::{CHANNELS, Channel, EditButton, Navigation, PageButton, View, pattern_press_lamp},
+        panel::{
+            CHANNELS, Channel, EditButton, Navigation, PageButton, SaveButton, SceneKey, View,
+            pattern_press_lamp,
+        },
         quick_mix::{self, HoldButton, MUTE_KEYS},
         remote::{self, Responder, Snapshot, TransportCommand, TransportInbox},
         screen::Screen,
@@ -356,6 +361,7 @@ mod app {
             generate::Roll,
             pattern::Slot,
             save::{Phase, SaveStatus},
+            song::{Progress, Song},
         },
     };
     use core::pin::pin;
@@ -558,10 +564,11 @@ mod app {
         #[cfg(feature = "qualified-usb")]
         let board = crate::usb_midi::recover(board, identity);
         let mut storage = board.take_storage().expect("one flash port");
-        let patterns = flash::mount(&mut storage);
+        let (patterns, song) = flash::mount(&mut storage);
         #[cfg(feature = "firmware-hub")]
         let power = board.take_power().expect("one power controller");
         let mut seq = Sequencer::INITIAL;
+        seq.jam.song = song;
         if !patterns.available() {
             seq.save = SaveStatus::Unavailable;
         }
@@ -627,7 +634,10 @@ mod app {
         (
             Shared {
                 settings: Performance {
-                    settings: Settings::INITIAL,
+                    settings: Settings {
+                        seq,
+                        ..Settings::INITIAL
+                    },
                     revision: 0,
                     chords: CHORDS.take(),
                     pending_tracks: 0,
@@ -636,7 +646,11 @@ mod app {
                 leds: (leds, [false; CHANNELS], [false; CHANNELS]),
                 frame: Frame {
                     trace: FLAT,
-                    labels: Settings::INITIAL.labels(false),
+                    labels: Settings {
+                        seq,
+                        ..Settings::INITIAL
+                    }
+                    .labels(false),
                 },
                 battery_low: false,
                 help_visible: false,
@@ -690,11 +704,13 @@ mod app {
                     piano: PIANO.take(),
                     nav: Navigation::INITIAL,
                     seq,
+                    saved_song: song,
                     scans,
                     leds,
                     octave_since: None,
                     edit_button: EditButton::default(),
                     home_button: HoldButton::Idle,
+                    save_button: SaveButton::default(),
                     quick_mix: HoldButton::Idle,
                     faders: Mixer::INITIAL,
                     echo_step_edited: false,
@@ -707,7 +723,10 @@ mod app {
                     keys: KEYS.take(),
                     held: HELD.take(),
                     edit_wake,
-                    settings: Settings::INITIAL,
+                    settings: Settings {
+                        seq,
+                        ..Settings::INITIAL
+                    },
                 },
                 edit: Edit {
                     editor,
@@ -757,11 +776,13 @@ mod app {
         piano: &'static mut Piano<PIANO_KEYS>,
         nav: Navigation,
         seq: Sequencer,
+        saved_song: Song,
         scans: Sender<'static, PanelFrame, SCANS>,
         leds: Leds,
         octave_since: Option<u32>,
         edit_button: EditButton,
         home_button: HoldButton,
+        save_button: SaveButton,
         quick_mix: HoldButton,
         faders: Mixer,
         echo_step_edited: bool,
@@ -791,36 +812,28 @@ mod app {
             // Start with the UI button lamps each sweep, then add the physical key lamps.
             let (base, slice_keys, house_patterns) = self.shared().leds.lock(|leds| *leds);
             self.leds = base;
-            if let Some(result) = self.shared().save_phase.lock(|phase| match *phase {
-                Phase::Done(status) => {
+            let song = self.shared().motion.lock(|m| m.song);
+            self.seq.follow_song(song, self.nav.assignments);
+            if let Some((status, song)) = self.shared().save_phase.lock(|phase| match *phase {
+                Phase::Done(status, song) => {
                     *phase = Phase::Idle;
-                    Some(status)
+                    Some((status, song))
                 }
                 _ => None,
             }) {
-                if result == SaveStatus::Saved {
+                if status == SaveStatus::Saved {
+                    self.saved_song = song;
                     self.seq.full = false;
                 }
-                self.seq.save = result;
+                self.seq.save =
+                    if status == SaveStatus::Saved && self.seq.jam.song != self.saved_song {
+                        SaveStatus::Changed
+                    } else {
+                        status
+                    };
                 self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
             }
-            if self.nav.view == View::Sequencer && scan.pressed(Button::Save) {
-                if self.seq.page != Some(SeqPage::Generate)
-                    && self.seq.save.request(self.seq.transport.playing())
-                {
-                    self.shared()
-                        .save_phase
-                        .lock(|phase| *phase = Phase::Muting);
-                    SavePatterns::spawn(()).expect("one explicit save");
-                }
-            } else if scan.released(Button::Save)
-                || (self.nav.view != View::Sequencer && scan.pressed(Button::Save))
-            {
-                self.shared()
-                    .timing
-                    .lock(|t| t.visible = scan.is_down(Button::Save));
-                let _ = self.draw_wake.try_send(());
-            }
+            self.save_sequence(&scan, song);
             // This task owns the sequencer. Publishing through its ordinary
             // snapshot keeps remote transport changes across every later scan.
             if let Some(command) = self.shared().remote_transport.lock(TransportInbox::take) {
@@ -877,7 +890,10 @@ mod app {
                 presets = 0;
             }
             let other_page_button = page.is_some();
-            if let Some(button) = page.or(edit)
+            if home && self.nav.at_instrument_home() {
+                self.nav.press(PageButton::Seq);
+                self.seq.open_jam_from_home();
+            } else if let Some(button) = page.or(edit)
                 && !(home && self.seq.back())
             {
                 self.nav.press(button);
@@ -911,7 +927,9 @@ mod app {
             if self.nav.view == View::Clipboard {
                 self.clipboard_knobs(&scan);
             }
-            let rec = scan.pressed(Button::Rec) && !self.record_clipboard(&scan);
+            let song_page = matches!(self.seq.page, Some(SeqPage::Jam | SeqPage::Take))
+                && self.nav.view == View::Sequencer;
+            let rec = scan.pressed(Button::Rec) && (song_page || !self.record_clipboard(&scan));
             if rec && self.nav.view != View::Sequencer {
                 self.nav.press(PageButton::Seq);
             }
@@ -933,6 +951,7 @@ mod app {
                     channel_changed,
                     edit.filter(|_| !other_page_button),
                     house_patterns[self.nav.focus.index()],
+                    self.seq.can_save(song),
                 );
             }
             self.leds.set_play(if self.seq.transport.playing() {
@@ -949,7 +968,9 @@ mod app {
                 });
             self.leds.set(
                 Button::Rec,
-                recording_lamp || self.seq.page == Some(SeqPage::Record),
+                recording_lamp
+                    || self.seq.page == Some(SeqPage::Record)
+                    || (self.seq.jam.recording && (song.recording || tick & 16 == 0)),
             );
             self.leds.set(
                 Button::Edit,
@@ -970,7 +991,14 @@ mod app {
                     || self.nav.bass_control().is_some()
                     || matches!(
                         self.seq.page,
-                        Some(SeqPage::Generate | SeqPage::Tempo | SeqPage::Record | SeqPage::Step)
+                        Some(
+                            SeqPage::Generate
+                                | SeqPage::Tempo
+                                | SeqPage::Record
+                                | SeqPage::Step
+                                | SeqPage::Jam
+                                | SeqPage::Take
+                        )
                     ),
             );
             self.leds.set(
@@ -1041,9 +1069,14 @@ mod app {
             } else {
                 self.pattern_pressed_at = None;
                 self.seq.pressed_key_dark = false;
+                let jam = self.seq.page == Some(SeqPage::Jam);
+                let save = scan.is_down(Button::Save);
                 let slices = assignment.part == Part::Sampler && slice_keys[channel.index()];
                 if slices {
                     for note in crate::assets::PAD_NOTES.into_iter().chain([60]) {
+                        if jam && SceneKey::from_key(note - 53, save).is_some() {
+                            continue;
+                        }
                         self.leds.set(
                             PianoKey::new(note - 53).expect("physical sampler pad"),
                             true,
@@ -1051,6 +1084,12 @@ mod app {
                     }
                 }
                 for key in PianoKey::all().filter(|&key| scan.is_down(key)) {
+                    if jam && let Some(action) = SceneKey::from_key(key.index(), save) {
+                        if scan.pressed(key) {
+                            self.scene_key(action, save);
+                        }
+                        continue;
+                    }
                     if quick_mix && MUTE_KEYS.contains(&key.index()) {
                         continue;
                     }
@@ -1076,6 +1115,9 @@ mod app {
                         );
                     }
                 }
+                if jam {
+                    self.scene_lamps(song, tick);
+                }
             }
             if quick_mix {
                 for (i, index) in MUTE_KEYS.into_iter().enumerate() {
@@ -1099,6 +1141,62 @@ mod app {
     }
 
     impl Panel {
+        #[inline(never)]
+        fn save_sequence(&mut self, scan: &Scan, song: Progress) {
+            let seq = self.nav.view == View::Sequencer;
+            self.save_button.update(
+                self.seq.page == Some(SeqPage::Jam),
+                seq && self.seq.page != Some(SeqPage::Generate) && scan.pressed(Button::Save),
+                scan.released(Button::Save),
+            );
+            // A stopped transport request may reach the panel before the final
+            // recorded bar arrives from the audio worker. Write the completed take.
+            let playing = self.seq.transport.playing();
+            if self
+                .save_button
+                .take_request(playing || self.seq.can_save(song))
+                && self.seq.save.request(playing)
+            {
+                self.shared()
+                    .save_phase
+                    .lock(|phase| *phase = Phase::Muting);
+                SavePatterns::spawn(self.seq.jam.song).expect("one explicit save");
+            }
+            if scan.released(Button::Save) || (!seq && scan.pressed(Button::Save)) {
+                self.shared()
+                    .timing
+                    .lock(|t| t.visible = scan.is_down(Button::Save));
+                let _ = self.draw_wake.try_send(());
+            }
+        }
+
+        #[inline(never)]
+        fn scene_key(&mut self, action: SceneKey, save: bool) {
+            if save {
+                self.save_button.scene_chord();
+            }
+            if self.seq.save != SaveStatus::Saving {
+                match action {
+                    SceneKey::Launch(id) => self.seq.launch_scene(id, self.nav.assignments),
+                    SceneKey::Store(id) => self.seq.store_scene(id, self.nav.assignments),
+                }
+            }
+        }
+
+        #[inline(never)]
+        fn scene_lamps(&mut self, song: Progress, tick: u32) {
+            let pending = self.seq.jam.pending(song);
+            for (id, index) in (0u8..).zip(MUTE_KEYS) {
+                let key = PianoKey::new(index).expect("physical scene key");
+                let lit = if pending == Some(id) {
+                    tick & 8 == 0
+                } else {
+                    song.active == Some(id)
+                };
+                self.leds.set(key, lit);
+            }
+        }
+
         // Leave page-specific controls in flash; the velocity scan runs from SRAM.
         #[inline(never)]
         fn pattern_keys(&mut self, scan: &Scan, channel_changed: bool, now: u32) {
@@ -1188,6 +1286,7 @@ mod app {
             channel_changed: bool,
             edit: Option<PageButton>,
             house_m7: bool,
+            take_ready: bool,
         ) {
             if self.seq.save == SaveStatus::Saving {
                 return;
@@ -1196,6 +1295,28 @@ mod app {
                 self.seq.back();
             }
             self.seq.channel = self.nav.focus;
+            if self.seq.page == Some(SeqPage::Jam) {
+                if rec {
+                    self.seq.record_take();
+                }
+                let lock = scan.encoder_delta(Encoder::Knob4);
+                if lock != 0 {
+                    self.seq.lock_take(lock > 0);
+                }
+                return;
+            }
+            if self.seq.page == Some(SeqPage::Take) {
+                if !self.seq.transport.playing() && take_ready {
+                    self.seq.edit_take(
+                        scan.encoder_delta(Encoder::Knob1),
+                        scan.encoder_delta(Encoder::Knob2),
+                        scan.encoder_delta(Encoder::Knob3),
+                        scan.encoder_delta(Encoder::Knob4),
+                        scan.pressed(Button::Sel),
+                    );
+                }
+                return;
+            }
             if rec {
                 if self.seq.page == Some(SeqPage::Generate) {
                     self.cancel_roll();
@@ -1212,11 +1333,12 @@ mod app {
                 if self.seq.page == Some(SeqPage::Step) && scan.is_down(Button::Sel) {
                     if let Some(at) = self.seq.edit_address(self.nav.part(), house_m7, None) {
                         if EDITS.restore(at) && self.seq.save != SaveStatus::Unavailable {
-                            self.seq.save = if EDITS.has_changes() {
-                                SaveStatus::Changed
-                            } else {
-                                SaveStatus::Clean
-                            };
+                            self.seq.save =
+                                if EDITS.has_changes() || self.seq.jam.song != self.saved_song {
+                                    SaveStatus::Changed
+                                } else {
+                                    SaveStatus::Clean
+                                };
                         }
                         self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
                         self.seq.full = false;
@@ -1714,15 +1836,15 @@ mod app {
         writer: flash::Writer,
     }
     impl RticAsyncTask for SavePatterns {
-        type SpawnInput = ();
-        async fn exec(&mut self, (): ()) {
+        type SpawnInput = Song;
+        async fn exec(&mut self, song: Song) {
             let start = cycles();
             let result = loop {
                 if self.shared().save_phase.lock(|s| *s == Phase::Muted) {
                     let Some(mut flash) = self.shared().flash.lock(Option::take) else {
                         break SaveStatus::Failed;
                     };
-                    let result = self.writer.save(&mut flash);
+                    let result = self.writer.save(&mut flash, &song);
                     self.shared().flash.lock(|slot| *slot = Some(flash));
                     break result;
                 }
@@ -1733,7 +1855,7 @@ mod app {
             };
             self.shared()
                 .save_phase
-                .lock(|phase| *phase = Phase::Done(result));
+                .lock(|phase| *phase = Phase::Done(result, song));
         }
     }
 
@@ -1837,8 +1959,10 @@ mod app {
             let Some(output) = playback.output.as_mut() else {
                 return;
             };
-            let phase = shared.save_phase.lock(|phase| *phase);
-            if matches!(phase, Phase::Muting | Phase::Muted) {
+            if shared
+                .save_phase
+                .lock(|phase| matches!(phase, Phase::Muting | Phase::Muted))
+            {
                 if !self.paused
                     && shared.outbox.lock(|q| q.silence())
                     && let Some(wake) = &mut self.wake_usb
@@ -2440,7 +2564,12 @@ mod app {
             let Ok(mut lcd) = port.into_inner().init_with_clock(SpiClock::Div1) else {
                 return;
             };
-            let mut screen = Screen::new();
+            // RTICX keeps this future on CPU0's user stack. The redraw cache and
+            // in-flight frame must survive SPI awaits without occupying that stack.
+            static SCREEN: StaticCell<Screen> = StaticCell::new();
+            static SNAPSHOT: StaticCell<Frame> = StaticCell::new();
+            let screen = SCREEN.init_with(Screen::new);
+            let snapshot = SNAPSHOT.uninit();
             let mut bumper = self.shared().bumper;
             let splash = screen
                 .splash(&mut lcd, &mut self.clock, || bumper.lock(Bumper::start))
@@ -2467,9 +2596,9 @@ mod app {
                     }
                     Some(100u32)
                 } else if self.shared().help_visible.lock(|flag| *flag) {
-                    let labels = self.shared().frame.lock(|f| f.labels);
+                    let frame = self.shared().frame.lock(|f| snapshot.write(*f));
                     if screen
-                        .help(&mut lcd, &mut self.clock, &labels)
+                        .help(&mut lcd, &mut self.clock, &frame.labels)
                         .await
                         .is_err()
                     {
@@ -2477,17 +2606,17 @@ mod app {
                     }
                     None
                 } else {
-                    let frame = self.shared().frame.lock(|f| *f);
+                    let frame = self.shared().frame.lock(|f| snapshot.write(*f));
                     let severity = self.shared().overloads.lock(|log| log.severity(ticks()));
                     let motion = self.shared().motion.lock(|m| *m);
                     if screen
-                        .paint(&mut lcd, &mut self.clock, &frame, severity, motion)
+                        .paint(&mut lcd, &mut self.clock, frame, severity, motion)
                         .await
                         .is_err()
                     {
                         return;
                     }
-                    let labels = frame.labels;
+                    let labels = &frame.labels;
                     // The pulse moves continuously between fresh sweeps. Other
                     // motion is driven by changes to the visible display values.
                     let animated = labels.seq.transport.playing()

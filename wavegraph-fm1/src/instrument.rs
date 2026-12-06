@@ -2155,6 +2155,16 @@ impl Instrument<'_> {
         self.player.requested = slots;
     }
 
+    #[cfg(target_os = "none")]
+    pub(super) fn set_jam(&mut self, jam: crate::sequencer::song::Jam) {
+        self.player.jam = jam;
+    }
+
+    #[cfg(target_os = "none")]
+    pub(super) fn song_progress(&self) -> crate::sequencer::song::Progress {
+        self.player.song_progress()
+    }
+
     /// Advance the clip and arp clocks without rendering inaudible DSP blocks.
     /// Parking the clip lanes releases their old gates; re-enabling them in
     /// the next render chases the controllers at the new playhead.
@@ -2338,7 +2348,8 @@ impl Instrument<'_> {
                 )))
                 .map_err(|_| Error::Capacity)?;
         }
-        let mut enabled = self.sequences;
+        self.player.panel_enabled = self.sequences;
+        let mut available = [true; CHANNELS];
         let mut live_counts = [0; CHANNELS];
         let mut offsets = [KnobOffset::default(); CHANNELS];
         let mut changed_tracks = [false; CHANNELS];
@@ -2356,7 +2367,7 @@ impl Instrument<'_> {
                     .map_err(|_| Error::Capacity)?;
             }
             // Each synth's live gate takes over its own sequencer lane.
-            enabled[i] &= if track.arp.enabled {
+            available[i] = if track.arp.enabled {
                 self.arps[i].chord.is_empty()
             } else {
                 part.is_kit() || track.voice.gate.note.is_none()
@@ -2396,7 +2407,8 @@ impl Instrument<'_> {
                     ))))
                     .map_err(|_| Error::Capacity)?;
             }
-            if enabled[i]
+            if available[i]
+                && self.sequences[i]
                 && old.is_some()
                 && let Some(owned) = self.player.automation(Channel::ALL[i])
             {
@@ -2499,7 +2511,7 @@ impl Instrument<'_> {
             N,
             self.transport,
             tracks,
-            enabled,
+            available,
             &mut |channel, event| {
                 self.events[channel.index()]
                     .push(event)

@@ -15,6 +15,8 @@ pub(super) mod edit;
 pub(super) mod generate;
 pub(super) mod pattern;
 pub(super) mod save;
+pub(crate) mod song;
+mod take_edit;
 use edit::{Address, EDITS, Edits, Step, Suppressed};
 
 const SUBSTEPS: usize = pattern::STEPS * 8;
@@ -53,6 +55,8 @@ pub(super) enum SeqPage {
     Pattern,
     Generate,
     Tempo,
+    Jam,
+    Take,
     Record,
     Step,
 }
@@ -61,16 +65,19 @@ pub(super) enum SeqPage {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Sequencer {
     pub(super) page: Option<SeqPage>,
+    jam_from_home: bool,
     pub(super) transport: Transport,
     pub(super) channel: Channel,
     pub(super) bar: u8,
     pub(super) cursor: u8,
+    pub(super) take_bar: u8,
     pub(super) edit_revision: u32,
     pub(super) full: bool,
     pub(super) save: save::SaveStatus,
     pub(super) generator: generate::Options,
     pub(super) preview_bars: u8,
     pub(super) preview_dirty: bool,
+    pub(crate) jam: song::Jam,
     pub(super) enabled: [bool; CHANNELS],
     /// The pressed bank key is in the dark half of its blink.
     pub(super) pressed_key_dark: bool,
@@ -80,16 +87,19 @@ pub(super) struct Sequencer {
 impl Sequencer {
     pub(super) const INITIAL: Self = Self {
         page: None,
+        jam_from_home: false,
         transport: Transport::INITIAL,
         channel: Channel::One,
         bar: 0,
         cursor: 0,
+        take_bar: 0,
         edit_revision: 0,
         full: false,
         save: save::SaveStatus::Clean,
         generator: generate::Options::INITIAL,
         preview_bars: 0,
         preview_dirty: false,
+        jam: song::Jam::INITIAL,
         enabled: [true; CHANNELS],
         pressed_key_dark: false,
         selected: [ChannelSlots::FIRST; Part::ALL.len()],
@@ -105,6 +115,7 @@ impl Sequencer {
     }
 
     pub(super) fn toggle_page(&mut self) {
+        self.jam_from_home = false;
         self.page = if self.page.is_none() {
             Some(SeqPage::Pattern)
         } else {
@@ -112,10 +123,27 @@ impl Sequencer {
         };
     }
 
+    pub(super) fn open_jam_from_home(&mut self) {
+        self.page = Some(SeqPage::Jam);
+        self.jam_from_home = true;
+    }
+
     pub(super) fn back(&mut self) -> bool {
+        if self.page == Some(SeqPage::Take) {
+            self.page = Some(SeqPage::Jam);
+            return true;
+        }
+        if self.page == Some(SeqPage::Jam) && self.jam_from_home {
+            self.jam_from_home = false;
+            self.page = None;
+            // Let normal HOME navigation restore the instrument view.
+            return false;
+        }
         if matches!(
             self.page,
-            Some(SeqPage::Generate | SeqPage::Tempo | SeqPage::Record | SeqPage::Step)
+            Some(
+                SeqPage::Generate | SeqPage::Tempo | SeqPage::Jam | SeqPage::Record | SeqPage::Step
+            )
         ) {
             self.page = Some(SeqPage::Pattern);
             true
@@ -208,11 +236,23 @@ impl Sequencer {
         let Some(page) = self.page.as_mut() else {
             return;
         };
-        *page = match (*page, select.signum()) {
-            (SeqPage::Pattern, 1) => SeqPage::Tempo,
-            (SeqPage::Tempo, -1) => SeqPage::Pattern,
-            (current, _) => current,
+        let index: u8 = match *page {
+            SeqPage::Pattern => 0,
+            SeqPage::Tempo => 1,
+            SeqPage::Jam => 2,
+            SeqPage::Take => 3,
+            SeqPage::Record | SeqPage::Generate | SeqPage::Step => return,
         };
+        let pages = [
+            SeqPage::Pattern,
+            SeqPage::Tempo,
+            SeqPage::Jam,
+            SeqPage::Take,
+        ];
+        *page = pages[usize::from(index.saturating_add_signed(select).min(3))];
+        if !matches!(*page, SeqPage::Jam | SeqPage::Take) {
+            self.jam_from_home = false;
+        }
         if *page == SeqPage::Tempo {
             self.transport.bpm = self
                 .transport
@@ -612,6 +652,9 @@ pub(super) struct PatternPlayer {
     enabled: [bool; CHANNELS],
     lanes: [Lane; CHANNELS],
     pub(super) requested: [Slot; CHANNELS],
+    pub(super) panel_enabled: [bool; CHANNELS],
+    pub(super) jam: song::Jam,
+    song_player: song::Player,
     position: Option<Position>,
     pub(super) downbeat: Option<usize>,
 }
@@ -630,6 +673,9 @@ impl PatternPlayer {
             enabled: [false; CHANNELS],
             lanes: [Lane::EMPTY; CHANNELS],
             requested: [Slot::FIRST; CHANNELS],
+            panel_enabled: [true; CHANNELS],
+            jam: song::Jam::INITIAL,
+            song_player: song::Player::default(),
             position: None,
             downbeat: None,
         }
@@ -670,6 +716,10 @@ impl PatternPlayer {
         self.lanes.each_ref().map(|lane| lane.position)
     }
 
+    pub(super) fn song_progress(&self) -> song::Progress {
+        self.song_player.progress
+    }
+
     pub(super) fn automation(&self, channel: Channel) -> Option<Automation> {
         let i = channel.index();
         (self.transport.playing() && self.enabled[i] && self.assignments[i].part == Part::Bass)
@@ -702,7 +752,7 @@ impl PatternPlayer {
         frames: usize,
         transport: Transport,
         tracks: &[Track; CHANNELS],
-        enabled: [bool; CHANNELS],
+        available: [bool; CHANNELS],
         emit: &mut dyn FnMut(Channel, Event<Message>) -> Result<(), Error>,
         (wire, step): (&mut MidiOutput<'_>, &mut StepOutput<'_>),
     ) -> Result<(), Error> {
@@ -711,6 +761,14 @@ impl PatternPlayer {
             return Ok(());
         }
         let restart = self.transport_changed(transport);
+        self.song_player.setup(&self.jam, transport, restart);
+        let scene = self.song_player.override_scene(&self.jam);
+        let mut requested = scene.map_or(self.requested, song::Scene::slots);
+        let mut mask = scene.map_or(self.panel_enabled, song::Scene::enabled);
+        let mut enabled = available;
+        for (lane, on) in enabled.iter_mut().zip(mask) {
+            *lane &= on;
+        }
         for channel in Channel::ALL {
             let i = channel.index();
             let mut route = Route {
@@ -733,7 +791,7 @@ impl PatternPlayer {
             }
             if restart || changed || !transport.playing() {
                 *lane = Lane::start(
-                    self.requested[i],
+                    requested[i],
                     tracks[i]
                         .assignment
                         .part
@@ -752,6 +810,7 @@ impl PatternPlayer {
         self.transport = transport;
         self.clock.set_tempo(transport.bpm);
         if !transport.playing() {
+            self.song_player.verify_active(&self.jam, requested, mask);
             self.position = None;
             return Ok(());
         }
@@ -764,6 +823,15 @@ impl PatternPlayer {
                 if tick.is_multiple_of(16 * 8) && self.downbeat.is_none() {
                     self.downbeat = Some(frame);
                 }
+                let downbeat = tick.is_multiple_of(usize::from(BAR));
+                if downbeat
+                    && let Some(next) = self.song_player.downbeat(&self.jam, || {
+                        song::Scene::new(self.requested, self.panel_enabled)
+                    })
+                {
+                    requested = next.slots();
+                    mask = next.enabled();
+                }
                 for channel in Channel::ALL {
                     let i = channel.index();
                     let lane = &mut self.lanes[i];
@@ -775,7 +843,19 @@ impl PatternPlayer {
                         graph: emit,
                         wire,
                     };
-                    let downbeat = tick.is_multiple_of(usize::from(BAR));
+                    if downbeat {
+                        let on = available[i] && mask[i];
+                        if on != enabled[i] {
+                            if on && lane.position.slot == requested[i] {
+                                lane.chase(&mut route)?;
+                            } else if !on {
+                                route.wire(MidiMessage::Control(123, 0));
+                                lane.release(&mut route, true)?;
+                                lane.restore(&mut route)?;
+                            }
+                            enabled[i] = on;
+                        }
+                    }
                     if lane.waiting && !downbeat {
                         continue;
                     }
@@ -786,7 +866,7 @@ impl PatternPlayer {
                     let wrap = lane.tick == clip.length();
                     let house_m7 = part.uses_house_patterns(tracks[i].voice.waveform);
                     let switch = downbeat
-                        && (lane.position.slot != self.requested[i]
+                        && (lane.position.slot != requested[i]
                             || lane.position.house_m7 != house_m7);
                     if wrap || switch || lane.waiting {
                         if wrap {
@@ -800,7 +880,7 @@ impl PatternPlayer {
                             }
                         }
                         let slot = if switch {
-                            self.requested[i]
+                            requested[i]
                         } else {
                             lane.position.slot
                         };
@@ -869,6 +949,14 @@ impl PatternPlayer {
                 }
             }
             frame = frame.saturating_add(self.clock.advance(frames.saturating_sub(frame)));
+        }
+        self.enabled = enabled;
+        if self.song_player.progress.active.is_some() {
+            self.song_player.verify_active(
+                &self.jam,
+                self.lanes.each_ref().map(|lane| lane.position.slot),
+                mask,
+            );
         }
         self.position = Some(self.clock.position());
         Ok(())
@@ -1483,6 +1571,32 @@ mod tests {
         seq.toggle_page();
         assert_eq!(seq.page, None);
         assert!(seq.transport.playing());
+    }
+
+    #[test]
+    fn jam_returns_to_its_entry_point_and_leaves_tempo_alone() {
+        let mut seq = Sequencer::INITIAL;
+        seq.open_jam_from_home();
+        seq.turn(0, 17);
+        assert_eq!(seq.page, Some(SeqPage::Jam));
+        assert_eq!(seq.transport.bpm, 122);
+        seq.turn(1, 0);
+        assert_eq!(seq.page, Some(SeqPage::Take));
+        assert!(seq.back());
+        assert_eq!(seq.page, Some(SeqPage::Jam));
+        assert!(!seq.back());
+        assert_eq!(seq.page, None);
+        seq.toggle_page();
+        seq.turn(2, 0);
+        assert_eq!(seq.page, Some(SeqPage::Jam));
+        assert!(seq.back());
+        assert_eq!(seq.page, Some(SeqPage::Pattern));
+        seq.open_jam_from_home();
+        seq.turn(-1, 0);
+        assert_eq!(seq.page, Some(SeqPage::Tempo));
+        seq.turn(1, 0);
+        assert!(seq.back());
+        assert_eq!(seq.page, Some(SeqPage::Pattern));
     }
 
     #[test]

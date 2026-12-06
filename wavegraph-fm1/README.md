@@ -134,13 +134,15 @@ to the same control. Put mix-wide edits on a visibly global page.
 | REC | In SAMPLE mode, REC outside the clipboard records notes into the current sequence. With TAPE LOOP selected, REC arms or punches out an audio pass from an instrument or FX page. On SEQ, REC ends an active tape pass first, then records notes. |
 | Hold EDIT on an instrument scope or in either GLO mixer view | [Swap the instrument on this channel](#swap-the-instrument-on-one-channel). While EDIT blinks, turn PRESETS and pause for 200 ms to audition. Tap EDIT to keep the displayed choice and exit. |
 | EDIT on an FM, Hoover, organ, Super Saw or wavetable scope | Open the voice mode page. Turn SELECT to choose Poly, Chord or Unison. In Chord, turn ALGORITHM to choose the displayed chord. SEL advances one mode and knob 1 also edits the chord. EDIT or HOME returns to the scope. |
-| SAVE in SEQ | Stop playback, then tap SAVE once to store all kept pattern edits. Reinstalling the firmware restores the factory bank. |
+| HOME on the instrument overview | Tap to open JAM. F/G/A/B launch the four scenes. Hold HOME for the page guide. |
+| REC in JAM | Record a take of scene changes. Press REC again to finish, or stop with PLAY. |
+| SAVE in SEQ | Stop playback, then tap SAVE once to store kept pattern edits, scenes and the take. Reinstalling the firmware restores the factory bank. |
 | EDIT in SEQ | Tap for the step editor. Hold EDIT in the bank for the pattern generator. KNOB 1 moves the cursor and KNOB 2 selects a bar. Play a key to write at the cursor. |
 | SEL held in the step editor | Tap a key to erase, or press EDIT to restore the factory step. |
 | PRESETS in SEQ | Browse channels 1–4 while staying in the sequence view. |
 | KNOB 2 in the pattern bank | Browse the bars of the selected clip while stopped. While playing, the view follows the audio playhead. |
 | SEL in the pattern bank | Mute/unmute the displayed pattern. The other patterns and master clock continue. |
-| SELECT in the pattern bank | Turn right for tempo (KNOB 3, 30–300 BPM). HOME returns to the pattern bank. |
+| SELECT in the pattern bank | Turn right through Tempo (KNOB 3, 30–300 BPM), JAM and TAKE. Turn left to go back. |
 | PRESETS encoder | Each detent focuses a channel immediately. Look for the large number in the upper left or the cyan strip in the GLO mixer overview. New notes go to that channel. Held keys keep theirs. |
 | Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first four white keys trigger drums on the 808 and the first six on the 909. Each pressed key lights up. |
 | OCT− / OCT+ | Lower or raise the piano roll by one octave, up to three either way. The setting follows you across presets and pages. Held keys keep their pitch. The button for the active direction blinks slowly at one octave, blinks faster at two and stays lit at three. |
@@ -815,6 +817,46 @@ Releasing them rejoins the clip at the next scheduled note. Inside the pattern
 view the piano keys operate the bank. USB MIDI still addresses its assigned
 instrument. The transport, gates and controller events share the existing
 audio-frame clock. Changing tempo retains the position within the step.
+
+### Perform an arrangement
+
+Tap **HOME** from the instrument overview to open **JAM**. From the SEQ bank
+you can also turn **SELECT** past Tempo to JAM. Four scenes, A–D, remember a
+pattern slot and a sequencer mute for each of the four strips. They start with
+slots 1–4 respectively and all four lanes playing. Instrument assignments,
+patches, mixer faders and mixer mutes stay under their usual controls.
+
+1. In **SEQ**, use **PRESETS** to focus each strip and a white key to choose
+   its pattern. **SEL** toggles that strip’s sequence. For a breakdown, leave
+   the bass playing and mute the drum sequences.
+2. Open **JAM**, hold **SAVE** and tap **D4** to store that combination as
+   scene B. The second group of four white keys, **C4/D4/E4/F4**, stores
+   scenes A–D while SAVE is held. You can do this while the transport runs.
+3. Tap **F** for A and press **PLAY**. Tap **G** to queue B. The four strips
+   change together on the next bar. Choose another scene before the bar line
+   to replace the request. A strip keeping its slot continues through its
+   multi-bar phrase. The first four white keys always mean A–D in JAM,
+   regardless of keyboard octave.
+4. Press **REC** in JAM. With the transport running, recording starts on the
+   next bar. From stop, REC starts the transport and records from bar one.
+   Launch A–D to perform a take of up to 32 bars. REC again finishes the take
+   and lets the music continue. PLAY stops the transport and finishes it.
+5. Turn **knob 4** right for **LOCK**. From stop, PLAY now loops the take
+   from its opening combination. You can launch a scene over the replay.
+   It lasts until the next recorded launch or the start of the next loop.
+   Turn knob 4 left for **FREE** to leave replay. The take records scene
+   launches and bar durations.
+   Use the tape loop to capture audio or live FX gestures.
+
+Turn **SELECT** right from JAM to **TAKE**. Stop playback to edit. Knob 1
+selects a bar. Knob 2 moves its launch to an empty bar. Knob 3 sets A–D,
+and **SEL** clears the launch so the previous scene continues. Knob 4 sets
+the take length. Shortening removes events past the new end, and extending
+adds empty bars. **HOME** returns to JAM.
+
+Stop and tap **SAVE** to write the scenes, arrangement and pattern edits
+together. On the next boot open JAM and turn knob 4 to LOCK to replay it.
+The scenes refer to the pattern banks of the instruments currently assigned.
 
 ### Generating patterns
 
