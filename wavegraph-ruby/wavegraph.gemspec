@@ -13,8 +13,9 @@ Gem::Specification.new do |spec|
     TR-808 and a TR-909, or wire up your own instruments in a .wg patch.
 
     Send MIDI notes, sweep a filter and start or stop the sequencer from Ruby.
-    The native engine times the notes on its audio sample clock. The Apple
-    silicon gem bundles the engine for CoreAudio playback or headless use.
+    The native engine times the notes on its audio sample clock. Platform
+    gems bundle the engine for CoreAudio on macOS, ALSA on Linux, or
+    headless playback on either system.
   TEXT
   spec.homepage = "https://wavegraph.org"
   repo = "https://github.com/fm1-rust/wavegraph"

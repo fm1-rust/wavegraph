@@ -11,9 +11,15 @@ notes on the audio sample clock.
 
 ## Install
 
-The [RubyGems release][versions] bundles the native engine for Apple silicon.
-Use an arm64 Ruby 3.1 or later on macOS 14.2 or later. In an application with
-a Gemfile, add the gem with Bundler.
+Use Ruby 3.1 or later. Each platform gem includes the native engine.
+Check the [published versions][versions] for your platform.
+
+| Gem platform | Runtime |
+| --- | --- |
+| `arm64-darwin` | Apple silicon, macOS 14.2+ (CoreAudio) |
+| `x86_64-linux-gnu`, `aarch64-linux-gnu` | glibc Linux (Ubuntu 22.04 baseline), `libasound.so.2` (ALSA), RubyGems 3.3.22+ |
+
+In an application with a Gemfile, add the gem with Bundler.
 
 ```sh
 bundle add wavegraph
@@ -25,7 +31,7 @@ For a standalone Ruby script, install it directly.
 gem install wavegraph
 ```
 
-On an Intel Mac or 64-bit Linux, [build from the checkout][build].
+On an Intel Mac or on musl Linux (x86-64 or AArch64), [build from the checkout][build].
 
 ## Play the factory rack
 
@@ -135,9 +141,10 @@ gem install ./pkg/wavegraph-*.gem
 ruby examples/acid.rb
 ```
 
-`rake build` packages the native library for the build machine. On Linux,
-the build determines the libc and minimum symbol versions required by the
-binary. Build on the oldest OS you intend to support.
+`rake build` packages the native library for the build machine. To cross-compile,
+set `CARGO_BUILD_TARGET` to the Rust target triple and configure its linker in
+Cargo. For Linux, point `pkg-config` at the target's ALSA development files.
+The build environment determines the libc and minimum symbol versions.
 
 ## Develop against a local host build
 
@@ -160,17 +167,17 @@ application that supplies its own native library, run
 ## Publish to RubyGems
 
 After merging a gem version bump, push a new `wavegraph-ruby/v<VERSION>` tag.
-The [release workflow][publish] builds the Apple silicon gem, installs it,
-runs the headless tests and publishes that file through the `rubygems`
-environment. RubyGems 4.1 attempts a Sigstore attestation at push time.
-Choose **Run workflow** on `main` for a dry run that leaves the gem available
-as a workflow artifact.
+The [release workflow][publish] builds each platform gem on its native runner,
+installs it and runs the headless tests against the installed copy. Once all
+platforms pass, it publishes each tested gem through the `rubygems` environment.
+RubyGems 4.1 attempts a Sigstore attestation at push time. Choose **Run workflow**
+on `main` for a dry run that leaves one downloadable artifact per platform.
 
 The release task verifies the crates.io archive for `wavegraph` 0.1.3 against
 its SHA-256 checksum, uses the archive's `Cargo.lock`, and packages the native
-dependency notices. To reproduce the build on a Mac, run
-`MACOSX_DEPLOYMENT_TARGET=14.2 bundle exec rake build:release` in `wavegraph-ruby/`.
-The gem is written to `pkg/release/`.
+dependency notices. To reproduce the build, run `bundle exec rake build:release`
+in `wavegraph-ruby/` on Ubuntu 22.04 or set `MACOSX_DEPLOYMENT_TARGET=14.2`
+when running it on macOS. The gem is written to `pkg/release/`.
 
 ## License
 

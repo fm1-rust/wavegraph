@@ -10,11 +10,21 @@ permissions: {}
 jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || github.event.created
-    runs-on: macos-15
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        include:
+          - platform: arm64-darwin
+            runner: macos-15
+          - platform: x86_64-linux-gnu
+            runner: ubuntu-22.04
+          - platform: aarch64-linux-gnu
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     env:
-      MACOSX_DEPLOYMENT_TARGET: '14.2'
       RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
@@ -23,16 +33,22 @@ jobs:
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: '4.0'
+      - name: Install ALSA development files
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - name: Build and install the release gem
         id: gem
         working-directory: wavegraph-ruby
+        env:
+          GEM_PLATFORM: ${{ matrix.platform }}
+          MACOSX_DEPLOYMENT_TARGET: '14.2'
         run: |
           version=$(ruby -r ./lib/wavegraph/version -e 'print WaveGraph::VERSION')
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != "wavegraph-ruby/v$version" ]]; then
             echo "::error::Expected tag wavegraph-ruby/v$version"
             exit 1
           fi
-          gem_file="pkg/release/wavegraph-$version-arm64-darwin.gem"
+          gem_file="pkg/release/wavegraph-$version-$GEM_PLATFORM.gem"
           gem install --no-document 'rake:~> 13.0' 'minitest:~> 5.0'
           rake build:release
           gem install --no-document "./$gem_file"
@@ -42,14 +58,18 @@ jobs:
         run: env -u WAVEGRAPH_LIBRARY ruby "$GITHUB_WORKSPACE/wavegraph-ruby/test/test_wavegraph.rb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wavegraph-rubygem
+          name: wavegraph-rubygem-${{ matrix.platform }}
           path: ${{ steps.gem.outputs.path }}
           if-no-files-found: error
           overwrite: true
 
   publish:
     if: github.event_name == 'push' && github.event.created
+    name: Publish ${{ matrix.platform }}
     needs: build
+    strategy:
+      fail-fast: false
+      matrix: *platforms
     runs-on: ubuntu-latest
     environment: rubygems
     permissions:
@@ -57,7 +77,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: wavegraph-rubygem
+          name: wavegraph-rubygem-${{ matrix.platform }}
           path: pkg
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
