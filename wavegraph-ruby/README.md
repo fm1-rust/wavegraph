@@ -60,12 +60,6 @@ the native build determines the libc and minimum symbol versions
 required by the binary. Build release gems on the oldest OS version
 you intend to support for each platform.
 
-For RubyGems releases, run `rake build:release` to write the gem to
-`pkg/release/`. It verifies the crates.io
-archive for `wavegraph` 0.1.3 against its SHA-256 checksum, builds the host
-with the archive's `Cargo.lock`, and packages its native dependency notices.
-On macOS, set `MACOSX_DEPLOYMENT_TARGET=14.2` for this build.
-
 ## Use an existing patch or rack
 
 `WaveGraph.open(File.binread("bass.wg")) { |host| ... }` starts a
@@ -133,5 +127,22 @@ rake test
 Use `libwavegraph.dylib` on macOS. To build a generic Ruby gem for an
 application that supplies its own native library, run
 `gem build wavegraph.gemspec` from this directory.
+
+## Publish to RubyGems
+
+After merging a Ruby version bump, push a new `wavegraph-ruby/v<VERSION>` tag.
+The **Publish to RubyGems** workflow builds the Apple silicon gem with
+`rake build:release`, installs it, runs the headless tests, and publishes the
+tested file. Choose **Run workflow** on `main` for a dry run that leaves the
+gem available as a workflow artifact.
+
+The gem's trusted publisher uses the `fm1-rust/wavegraph` repository,
+the workflow filename `publish-rubygem.yml`, and the `rubygems` environment.
+
+The release task verifies the crates.io archive for `wavegraph` 0.1.3 against
+its SHA-256 checksum, uses the archive's `Cargo.lock`, and packages the native
+dependency notices. To reproduce the build on a Mac, run
+`MACOSX_DEPLOYMENT_TARGET=14.2 rake build:release` in `wavegraph-ruby/`.
+The gem is written to `pkg/release/`.
 
 [remote]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-remote/README.md#protocol-and-scope

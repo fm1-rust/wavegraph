@@ -1,0 +1,64 @@
+name: Publish to RubyGems
+
+on:
+  push:
+    tags: ['wavegraph-ruby/v*']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: macos-15
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.2'
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        with:
+          ruby-version: '4.0'
+      - name: Build and install the release gem
+        id: gem
+        working-directory: wavegraph-ruby
+        run: |
+          version=$(ruby -r ./lib/wavegraph/version -e 'print WaveGraph::VERSION')
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != "wavegraph-ruby/v$version" ]]; then
+            echo "::error::Expected tag wavegraph-ruby/v$version"
+            exit 1
+          fi
+          gem_file="pkg/release/wavegraph-$version-arm64-darwin.gem"
+          gem install --no-document 'rake:~> 13.0' 'minitest:~> 5.0'
+          rake build:release
+          gem install --no-document "./$gem_file"
+          echo "path=wavegraph-ruby/$gem_file" >> "$GITHUB_OUTPUT"
+      - name: Exercise the installed gem outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: env -u WAVEGRAPH_LIBRARY ruby "$GITHUB_WORKSPACE/wavegraph-ruby/test/test_wavegraph.rb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wavegraph-rubygem
+          path: ${{ steps.gem.outputs.path }}
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push' && github.event.created
+    needs: build
+    runs-on: ubuntu-latest
+    environment: rubygems
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wavegraph-rubygem
+          path: pkg
+      - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+      - name: Push the tested gem
+        run: gem push --host https://rubygems.org pkg/*.gem
