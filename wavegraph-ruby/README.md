@@ -1,24 +1,60 @@
-# wavegraph
+# wavegraph.rb
 
-Play a TB-303 bass line, add a 909, and change the sound from Ruby. The
-`wavegraph` gem embeds the WaveGraph audio engine through Ruby FFI. Ruby
-supplies the patch and performance controls. The DSP worker sequences the
-notes and the host's Tokio runtime handles audio and control I/O.
+[![RubyGems](https://img.shields.io/gem/v/wavegraph?logo=ruby)][gem]
+[![Build status](https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-ruby.yml/badge.svg?branch=main&event=push)][ci]
+[![Project Chat](https://img.shields.io/badge/discord-join_chat-blue.svg)][chat-link]
+
+Embed the [WaveGraph audio engine][wavegraph] in a Ruby application. The
+`wavegraph` gem runs the synths, drum machines and effects in your process.
+Ruby supplies the patch and sends MIDI controls while the engine sequences
+notes on the audio sample clock.
 
 ## Install
 
-With Ruby 3.1 or later, install the native gem for your Mac from RubyGems.
+The [RubyGems release][versions] bundles the native engine for Apple silicon.
+Use an arm64 Ruby 3.1 or later on macOS 14.2 or later. In an application with
+a Gemfile, add the gem with Bundler.
+
+```sh
+bundle add wavegraph
+```
+
+For a standalone Ruby script, install it directly.
 
 ```sh
 gem install wavegraph
 ```
 
-The macOS gem bundles the WaveGraph host and uses CoreAudio on macOS 14.2
-or later. RubyGems installs the `ffi` dependency. Check the
-[published platforms](https://rubygems.org/gems/wavegraph/versions) for your
-Ruby architecture, or [build from the checkout](#install-from-the-checkout).
+On an Intel Mac or 64-bit Linux, [build from the checkout][build].
+
+## Play the factory rack
+
+`WaveGraph.open` starts the 3389 rack with two TB-303 bass lines, a TR-808
+and a TR-909. This plays one bar, pauses the sequencer to play a note on the
+first 303, then restarts the patterns at step one.
+
+```ruby
+require "wavegraph"
+
+WaveGraph.open(bpm: 120) do |rack|
+  sleep 2
+  rack.stop
+  rack.note_on(38, velocity: 116, channel: 1)
+  sleep 0.25
+  rack.note_off(38, channel: 1)
+  rack.play
+  sleep 2
+end
+```
+
+The block returns its last value and shuts down the engine on exit, including
+when the block raises. MIDI channels run from 1 to 16 and default to 1.
 
 ## Play a bass line
+
+Pass a WaveGraph Language (`.wg`) patch to build your own rack. Here a
+square-wave 303 loops an eight-step pattern while Ruby moves its cutoff
+once per beat.
 
 ```ruby
 require "wavegraph"
@@ -30,70 +66,33 @@ acid = <<~WG
   output right trim.out
 WG
 
-WaveGraph.open(acid, bpm: 124) do |host|
+bpm = 124
+WaveGraph.open(acid, bpm:) do |host|
   [32, 48, 64, 80, 96, 80, 64, 48].each do |cutoff|
     host.cc(74, cutoff)
-    sleep 60.0 / 124
+    sleep 60.0 / bpm
   end
 end
 ```
 
-The bass line loops in sixteenth notes on the DSP sample clock. Ruby
-moves its cutoff once per beat. The [acid example](examples/acid.rb)
-adds a 909 drum pattern and mixes both instruments into a stereo patch.
-
-## Install from the checkout
-
-Build on macOS 14.2+ or 64-bit Linux with Ruby 3.1+, Rake and Rust 1.95+.
-On Debian or Ubuntu, install `pkg-config` and `libasound2-dev` to build
-the audio backend. macOS uses CoreAudio.
+The [patch reference][patches] lists instruments, effects and their MIDI
+controls. The [acid example][acid] shipped with the gem adds a four-on-the-floor
+909 kick and uses it to sidechain the bass. Run it from your bundled application.
 
 ```sh
-cd wavegraph-ruby
-rake build
-gem install ./pkg/wavegraph-*.gem
-ruby examples/acid.rb
+bundle exec ruby "$(bundle info wavegraph --path)/examples/acid.rb"
 ```
 
-`rake build` packages the native library for the build machine. On Linux,
-the native build determines the libc and minimum symbol versions
-required by the binary. Build release gems on the oldest OS version
-you intend to support for each platform.
+## Load a patch from disk
 
-## Use an existing patch or rack
-
-`WaveGraph.open(File.binread("bass.wg")) { |host| ... }` starts a
-patch from disk. Omit the source to start the factory 3389 rack with
-two 303s, an 808 and a 909. The block returns its last value and
-shuts down the engine on exit, including when the block raises.
+Pass `File.binread("bass.wg")` to `WaveGraph.open` to play a patch file.
+To reuse it, compile it once and pass the result to each host. Each host
+takes its own copy. Set `headless: true` to run at playback speed without
+opening an audio device.
 
 ```ruby
-WaveGraph.open(bpm: 120) do |rack|
-  rack.stop                          # Pause the factory sequences
-  rack.note_on(38, velocity: 116, channel: 1)
-  sleep 0.25
-  rack.note_off(38, channel: 1)
-  rack.play                          # Restart the sequences at step one
-  sleep 2
-end
-```
+require "wavegraph"
 
-Channels are numbered 1 through 16 and default to 1. `host.socket` is
-the connected Ruby `UNIXSocket` for applications that speak the
-[WaveGraph Remote wire protocol][remote]. Coordinate reads and writes
-when combining raw socket traffic with the MIDI helpers.
-
-For interactive sessions use `host = WaveGraph::Host.start(...)` and
-call `host.shutdown` when finished. The default wait is five seconds.
-`shutdown(timeout_ms: 0)` requests shutdown and polls. A `false`
-return means the handle is still live and a later call can finish the
-join. Local shutdown also works if the peer socket has already closed.
-
-To use a patch in several hosts, compile it once. Each running host
-takes its own copy. `headless: true` runs the DSP at playback speed
-without opening an audio device.
-
-```ruby
 patch = WaveGraph.compile(File.binread("bass.wg"))
 begin
   [110, 124].each do |tempo|
@@ -110,6 +109,36 @@ Compilation errors raise `WaveGraph::InvalidPatch` with the native
 diagnostic. The compiler checks the patch language at compile time.
 The host checks instrument-specific options when it starts.
 
+## Control a running host
+
+For an interactive session, use `host = WaveGraph::Host.start` and call
+`host.shutdown` when finished. The default wait is five seconds.
+`shutdown(timeout_ms: 0)` requests shutdown and polls. If it returns
+`false`, the handle is still live and a later call can finish the join.
+Local shutdown also works after the peer socket closes.
+
+`host.socket` is the connected Ruby `UNIXSocket` for applications that
+speak the [WaveGraph Remote wire protocol][remote]. Coordinate reads and
+writes when combining raw socket traffic with the MIDI helpers.
+
+## Install from the checkout
+
+Build on macOS 14.2+ or 64-bit Linux with Ruby 3.1+, Bundler and Rust 1.95+.
+On Debian or Ubuntu, install `pkg-config` and `libasound2-dev` for the
+ALSA backend. macOS uses CoreAudio.
+
+```sh
+cd wavegraph-ruby
+bundle install
+bundle exec rake build
+gem install ./pkg/wavegraph-*.gem
+ruby examples/acid.rb
+```
+
+`rake build` packages the native library for the build machine. On Linux,
+the build determines the libc and minimum symbol versions required by the
+binary. Build on the oldest OS you intend to support.
+
 ## Develop against a local host build
 
 `WAVEGRAPH_LIBRARY` selects a shared library by path and takes
@@ -120,8 +149,8 @@ checkout, run the tests against a debug build.
 cargo rustc -p wavegraph --locked --lib --no-default-features --features ffi --crate-type cdylib
 export WAVEGRAPH_LIBRARY="$PWD/target/debug/libwavegraph.so"
 cd wavegraph-ruby
-gem install ffi minitest rake
-rake test
+bundle install
+bundle exec rake test
 ```
 
 Use `libwavegraph.dylib` on macOS. To build a generic Ruby gem for an
@@ -130,19 +159,44 @@ application that supplies its own native library, run
 
 ## Publish to RubyGems
 
-After merging a Ruby version bump, push a new `wavegraph-ruby/v<VERSION>` tag.
-The **Publish to RubyGems** workflow builds the Apple silicon gem with
-`rake build:release`, installs it, runs the headless tests, and publishes the
-tested file. Choose **Run workflow** on `main` for a dry run that leaves the
-gem available as a workflow artifact.
-
-The gem's trusted publisher uses the `fm1-rust/wavegraph` repository,
-the workflow filename `publish-rubygem.yml`, and the `rubygems` environment.
+After merging a gem version bump, push a new `wavegraph-ruby/v<VERSION>` tag.
+The [release workflow][publish] builds the Apple silicon gem, installs it,
+runs the headless tests and publishes that file through the `rubygems`
+environment. RubyGems 4.1 attempts a Sigstore attestation at push time.
+Choose **Run workflow** on `main` for a dry run that leaves the gem available
+as a workflow artifact.
 
 The release task verifies the crates.io archive for `wavegraph` 0.1.3 against
 its SHA-256 checksum, uses the archive's `Cargo.lock`, and packages the native
 dependency notices. To reproduce the build on a Mac, run
-`MACOSX_DEPLOYMENT_TARGET=14.2 rake build:release` in `wavegraph-ruby/`.
+`MACOSX_DEPLOYMENT_TARGET=14.2 bundle exec rake build:release` in `wavegraph-ruby/`.
 The gem is written to `pkg/release/`.
 
+## License
+
+The Ruby binding is licensed under either of
+
+- [Apache License, Version 2.0][apache]
+- [MIT License][mit]
+
+at your option. Platform gems include notices for the bundled native code
+in `licenses/`.
+
+### Contribution
+
+Unless you explicitly state otherwise, you license any contribution you
+intentionally submit for inclusion in this work (as defined in the Apache-2.0
+license) under both licenses above, without additional terms or conditions.
+
+[gem]: https://rubygems.org/gems/wavegraph
+[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-ruby.yml
+[chat-link]: https://discord.gg/bq8NYQWzm5
+[wavegraph]: https://wavegraph.org/
+[versions]: https://rubygems.org/gems/wavegraph/versions
+[build]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/README.md#install-from-the-checkout
+[patches]: https://docs.rs/wavegraph/0.1.3/wavegraph/#write-a-patch
+[acid]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/examples/acid.rb
 [remote]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-remote/README.md#protocol-and-scope
+[publish]: https://github.com/fm1-rust/wavegraph/actions/workflows/publish-rubygem.yml
+[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/LICENSE-APACHE
+[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/LICENSE-MIT

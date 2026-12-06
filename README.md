@@ -18,7 +18,7 @@ The [desktop host](wavegraph/) plays a text patch through the system's default
 output. Install it with `cargo install --locked wavegraph`, then run `wavegraph`
 to play the 3389 rack with two 303s, an 808 and a 909. On Unix, the
 [`wr` client](wavegraph-remote/) controls the rack from a second terminal.
-The [RubyGem](wavegraph-ruby/) embeds the same host in a Ruby process and
+[wavegraph.rb](wavegraph-ruby/) embeds the same host in a Ruby process and
 lets a script play notes, sequence a `.wg` patch, and control its instruments.
 
 [![Watch WaveGraph running on the M-VAVE FM-1][fm1-demo-thumbnail]][fm1-demo]
