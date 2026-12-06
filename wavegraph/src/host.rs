@@ -1,5 +1,9 @@
 //! Embed the DSP worker in an application with or without an existing event loop.
-use crate::{CompiledPatch, Graph, MidiCommand, Rpc, engine};
+use crate::{
+    CompiledPatch, Editor, Graph, MidiCommand, Pattern, PatternBank, PatternClip, Playback, Rpc,
+    editor::{Command, EditorBank, Monitor},
+    engine,
+};
 use alloc::sync::Arc;
 use core::{future::Future, time::Duration};
 use std::{io, sync::mpsc as std_mpsc, thread, time::Instant};
@@ -37,7 +41,7 @@ pub enum OutputMode {
 #[derive(Clone, Debug)]
 pub struct Control {
     pub(crate) graph: Arc<Graph>,
-    pub(crate) commands: mpsc::Sender<MidiCommand>,
+    pub(crate) commands: mpsc::Sender<Command>,
     pub(crate) accepted: watch::Receiver<Option<u64>>,
     pub(crate) shutdown: Arc<Notify>,
 }
@@ -82,6 +86,10 @@ impl Control {
                 "invalid MIDI data",
             ));
         }
+        self.enqueue(Command::Midi(command))
+    }
+
+    pub(crate) fn enqueue(&self, command: Command) -> io::Result<()> {
         self.commands
             .try_send(command)
             .map_err(|error| match error {
@@ -99,6 +107,30 @@ impl Control {
     /// Returns an error if this graph exceeds the wire protocol's limits.
     pub fn rpc(&self) -> io::Result<Rpc> {
         Rpc::new(self.clone())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Rendered {
+    pub(crate) samples: Block,
+    playback: Playback,
+    mixer: Option<crate::scope::MixerBlock>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Publisher {
+    first: Option<watch::Sender<Option<u64>>>,
+    monitor: Option<Box<Monitor>>,
+}
+
+impl Publisher {
+    pub(crate) fn submit(&mut self, block: &Rendered) {
+        if let Some(first) = self.first.take() {
+            first.send_replace(Some(0));
+        }
+        if let Some(monitor) = &mut self.monitor {
+            monitor.submit(block.playback, &block.samples, block.mixer.as_ref());
+        }
     }
 }
 
@@ -130,17 +162,97 @@ impl Control {
 pub struct Session {
     mode: OutputMode,
     control: Control,
-    blocks: mpsc::Receiver<Block>,
-    accepted: watch::Sender<Option<u64>>,
+    blocks: mpsc::Receiver<Rendered>,
+    publisher: Publisher,
     dsp: Option<thread::JoinHandle<io::Result<()>>>,
 }
 
 impl Session {
     /// Bind a [compiled patch](crate::compile) to native processors at 30–300 BPM.
+    /// The sequencer starts on the first block.
     ///
     /// # Errors
     /// Returns an error for invalid patch options, tempo or thread creation.
     pub fn new(patch: CompiledPatch, bpm: u16, mode: OutputMode) -> io::Result<Self> {
+        Self::bind(patch, bpm, mode, None).map(|(session, _)| session)
+    }
+
+    /// Bind a stopped graph and enable live pattern editing and submitted-audio monitoring.
+    /// Call [`Editor::toggle_transport`] to play it from the first step.
+    ///
+    /// # Errors
+    /// Returns the same binding and worker errors as [`Self::new`].
+    pub fn with_editor(
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+    ) -> io::Result<(Self, Editor)> {
+        Self::with_pattern_banks(patch, bpm, mode, Vec::new())
+    }
+
+    /// Bind a stopped editor and up to four banks of timed clips. Slot zero
+    /// replaces the source pattern. Banks can be selected before the first Play.
+    ///
+    /// # Errors
+    /// Reports invalid or duplicate bank assignments, invalid clips, and the
+    /// binding errors of [`Self::with_editor`].
+    pub fn with_pattern_banks(
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<PatternBank>,
+    ) -> io::Result<(Self, Editor)> {
+        let invalid = |why| io::Error::new(io::ErrorKind::InvalidInput, why);
+        if banks.len() > 4 {
+            return Err(invalid("up to four instruments can have pattern banks"));
+        }
+        let nodes = patch.nodes.clone();
+        let mut clips = Vec::new();
+        let mut snapshots = Vec::new();
+        for bank in banks {
+            let (id, node) = nodes
+                .iter()
+                .enumerate()
+                .find(|(_, node)| node.alias == bank.alias)
+                .filter(|(_, node)| crate::voices::spec(&node.kind).is_some())
+                .ok_or_else(|| invalid("unknown bank instrument"))?;
+            let id = u8::try_from(id).map_err(|_| invalid("bank node exceeds graph limit"))?;
+            if clips.iter().any(|(node, _)| *node == id) || !(1..=256).contains(&bank.clips.len()) {
+                return Err(invalid(
+                    "a bank must be unique and have between 1 and 256 slots",
+                ));
+            }
+            let mut slots = Vec::new();
+            for clip in &bank.clips {
+                clip.validate(&node.kind)?;
+                slots.push(Pattern {
+                    node: id,
+                    alias: bank.alias.clone(),
+                    kind: node.kind.clone(),
+                    steps: clip.steps.clone(),
+                    slide: clip.slide.clone(),
+                });
+            }
+            clips.push((id, bank.clips));
+            snapshots.push(EditorBank {
+                node: id,
+                slots,
+                selected: 0,
+            });
+        }
+        let (mut session, patterns) = Self::bind(patch, bpm, mode, Some(clips))?;
+        let (editor, monitor) =
+            Editor::new(session.control.clone(), patterns, bpm, nodes, snapshots);
+        session.publisher.monitor = Some(Box::new(monitor));
+        Ok((session, editor))
+    }
+
+    fn bind(
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+        editor_banks: Option<Vec<(u8, Vec<PatternClip>)>>,
+    ) -> io::Result<(Self, Vec<Pattern>)> {
         let (commands, mut events) = mpsc::channel(engine::MAX_COMMANDS);
         let (pcm, blocks) = mpsc::channel(2);
         let (ready, startup) = std_mpsc::sync_channel(1);
@@ -148,29 +260,58 @@ impl Session {
             .name("wavegraph-dsp".into())
             .spawn(move || {
                 engine::with_renderer(patch, bpm, |renderer, graph| {
-                    if ready.send(graph).is_err() {
+                    let editing = editor_banks.is_some();
+                    let patterns = if let Some(clips) = editor_banks {
+                        renderer.install_banks(clips, &graph)?;
+                        renderer.patterns()
+                    } else {
+                        Vec::new()
+                    };
+                    if ready.send((graph, patterns)).is_err() {
                         return Ok(());
                     }
-                    let mut batch = heapless::Vec::<_, { engine::MAX_COMMANDS }>::new();
+                    // A player session requests Play on its first block.
+                    // An editor keeps the output warm with the sequencer stopped.
+                    let mut start = (!editing).then_some(Command::Midi(MidiCommand::Play));
                     while !pcm.is_closed() {
-                        batch.clear();
-                        while !batch.is_full() {
-                            let Ok(command) = events.try_recv() else {
-                                break;
-                            };
-                            let _ = batch.push(command);
-                        }
-                        let mut block = [[0; 2]; FRAMES];
-                        renderer.render(&batch, &mut block)?;
-                        if pcm.blocking_send(block).is_err() {
+                        let commands = core::iter::from_fn(|| events.try_recv().ok())
+                            .take(engine::MAX_COMMANDS);
+                        let mut samples = [[0; 2]; FRAMES];
+                        renderer.render_commands(
+                            start.take().into_iter().chain(commands),
+                            &mut samples,
+                        )?;
+                        let (playback, mixer) = if editing {
+                            let (mixer_peaks, taps) = renderer.mixer_taps();
+                            (
+                                Playback {
+                                    step: renderer.playhead(),
+                                    paused_step: renderer.paused_step(),
+                                    slots: renderer.slot_positions(),
+                                    mixer_peaks,
+                                    peaks: stereo_peaks(&samples),
+                                },
+                                taps,
+                            )
+                        } else {
+                            (Playback::default(), None)
+                        };
+                        if pcm
+                            .blocking_send(Rendered {
+                                samples,
+                                playback,
+                                mixer,
+                            })
+                            .is_err()
+                        {
                             break;
                         }
                     }
                     Ok(())
                 })
             })?;
-        let graph = match startup.recv() {
-            Ok(graph) => Arc::new(graph),
+        let (graph, patterns) = match startup.recv() {
+            Ok(bound) => bound,
             Err(_) => {
                 join(dsp)?;
                 return Err(io::Error::other("DSP exited before binding the graph"));
@@ -178,18 +319,24 @@ impl Session {
         };
         let (accepted, first) = watch::channel(None);
         let control = Control {
-            graph,
+            graph: Arc::new(graph),
             commands,
             accepted: first,
             shutdown: Arc::default(),
         };
-        Ok(Self {
-            mode,
-            control,
-            blocks,
-            accepted,
-            dsp: Some(dsp),
-        })
+        Ok((
+            Self {
+                mode,
+                control,
+                blocks,
+                publisher: Publisher {
+                    first: Some(accepted),
+                    monitor: None,
+                },
+                dsp: Some(dsp),
+            },
+            patterns,
+        ))
     }
 
     /// In-process commands and optional RPC for this session.
@@ -209,7 +356,7 @@ impl Session {
         shutdown: impl Future<Output = io::Result<()>>,
     ) -> io::Result<()> {
         let result = tokio::select! {
-            result = output(self.mode, &mut self.blocks, self.accepted.clone()) => result,
+            result = output(self.mode, &mut self.blocks, &mut self.publisher) => result,
             result = shutdown => result,
             () = self.control.shutdown.notified() => Ok(()),
         };
@@ -274,7 +421,38 @@ impl Host {
     /// # Errors
     /// Reports compile, binding and runtime startup errors.
     pub fn start(source: &str, bpm: u16, mode: OutputMode) -> io::Result<Self> {
-        Self::start_with(crate::compile(source)?, bpm, mode, |_| Ok(()))
+        Self::start_with(
+            Session::new(crate::compile(source)?, bpm, mode)?,
+            |_| Ok(()),
+        )
+    }
+
+    /// Open a stopped session with a pattern editor, playback meters and waveform capture.
+    /// The output accepts blocks while the sequencer waits for Play.
+    ///
+    /// # Errors
+    /// Returns the same compile, binding and runtime errors as [`Self::start`].
+    pub fn start_with_editor(
+        source: &str,
+        bpm: u16,
+        mode: OutputMode,
+    ) -> io::Result<(Self, Editor)> {
+        Self::start_with_pattern_banks(source, bpm, mode, Vec::new())
+    }
+
+    /// Open a stopped rack with an editor and named factory banks installed before playback.
+    ///
+    /// # Errors
+    /// Returns compile, startup and [bank validation](Session::with_pattern_banks) errors.
+    pub fn start_with_pattern_banks(
+        source: &str,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<PatternBank>,
+    ) -> io::Result<(Self, Editor)> {
+        let (session, editor) =
+            Session::with_pattern_banks(crate::compile(source)?, bpm, mode, banks)?;
+        Ok((Self::start_with(session, |_| Ok(()))?, editor))
     }
 
     #[cfg(all(feature = "ffi", unix))]
@@ -302,7 +480,7 @@ impl Host {
         {
             return Err(invalid_socket());
         }
-        Self::start_with(patch, bpm, mode, move |control| {
+        Self::start_with(Session::new(patch, bpm, mode)?, move |control| {
             let rpc = control.rpc()?.with_shutdown();
             let stream = Rpc::unix_stream(file.into())?;
             tokio::spawn(async move {
@@ -315,12 +493,9 @@ impl Host {
     }
 
     fn start_with(
-        patch: CompiledPatch,
-        bpm: u16,
-        mode: OutputMode,
+        session: Session,
         attach: impl FnOnce(&Control) -> io::Result<()> + Send + 'static,
     ) -> io::Result<Self> {
-        let session = Session::new(patch, bpm, mode)?;
         let control = session.control().clone();
         let (ready, startup) = std_mpsc::sync_channel(1);
         let task = thread::Builder::new()
@@ -441,21 +616,32 @@ fn join(thread: thread::JoinHandle<io::Result<()>>) -> io::Result<()> {
         .map_err(|_| io::Error::other("WaveGraph worker panicked"))?
 }
 
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Signed Q23 magnitudes are exactly representable in f32."
+)]
+fn stereo_peaks(block: &Block) -> [f32; 2] {
+    let mut peak = [0; 2];
+    for samples in block {
+        for (level, value) in peak.iter_mut().zip(samples) {
+            *level = (*level).max(value.unsigned_abs());
+        }
+    }
+    peak.map(|p| p as f32 / 8_388_608.0)
+}
+
 async fn output(
     mode: OutputMode,
-    blocks: &mut mpsc::Receiver<Block>,
-    accepted: watch::Sender<Option<u64>>,
+    blocks: &mut mpsc::Receiver<Rendered>,
+    publisher: &mut Publisher,
 ) -> io::Result<()> {
     if mode == OutputMode::Headless {
         let period = Duration::from_secs(FRAMES as u64).div_f64(f64::from(engine::RATE));
         let mut clock = time::interval(period);
         clock.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
-        let mut first = Some(accepted);
-        while blocks.recv().await.is_some() {
+        while let Some(block) = blocks.recv().await {
             clock.tick().await;
-            if let Some(accepted) = first.take() {
-                accepted.send_replace(Some(0));
-            }
+            publisher.submit(&block);
         }
         return Ok(());
     }
@@ -467,7 +653,7 @@ async fn output(
     return crate::audio::play(
         engine::RATE.try_into().expect("nonzero sample rate"),
         blocks,
-        accepted,
+        publisher,
     )
     .await;
     #[cfg(not(any(
@@ -486,6 +672,135 @@ mod tests {
     use super::*;
 
     const PATCH: &str = "node acid tb303 ch=1\noutput left acid.out\noutput right acid.out";
+
+    #[tokio::test]
+    async fn editor_submits_silence_until_play_and_reports_the_first_downbeat() -> io::Result<()> {
+        let patch = crate::compile(crate::RACK_3389)?;
+        let (mut session, editor) = Session::with_editor(patch, 122, OutputMode::Headless)?;
+        let mut updates = editor.subscribe_playback();
+        for _ in 0..64 {
+            let block = session.blocks.recv().await.expect("DSP running");
+            assert_eq!(block.samples, [[0; 2]; FRAMES]);
+            assert_eq!(block.playback, Playback::default());
+            session.publisher.submit(&block);
+        }
+        assert!(
+            time::timeout(Duration::from_millis(5), updates.changed())
+                .await
+                .is_err()
+        );
+
+        editor.toggle_transport()?;
+        // A few previously rendered blocks can be ahead of the command.
+        for _ in 0..8 {
+            let block = session.blocks.recv().await.expect("DSP running");
+            if block.playback.step.is_none() {
+                assert_eq!(block.samples, [[0; 2]; FRAMES]);
+                session.publisher.submit(&block);
+                continue;
+            }
+            assert_eq!(block.playback.step, Some(0));
+            assert!(block.samples.iter().any(|frame| *frame != [0; 2]));
+            assert_eq!(editor.playback(), Playback::default());
+            session.publisher.submit(&block);
+            let observed = time::timeout(Duration::from_secs(1), updates.changed()).await?;
+            assert_eq!(observed, Some(block.playback));
+            drop(session);
+            assert!(updates.changed().await.is_none());
+            return Ok(());
+        }
+        Err(io::Error::other("first Play did not reach the output"))
+    }
+
+    #[test]
+    fn standalone_player_starts_on_its_first_block() -> io::Result<()> {
+        let mut session =
+            Session::new(crate::compile(crate::RACK_3389)?, 122, OutputMode::Headless)?;
+        let block = session.blocks.blocking_recv().expect("DSP running");
+        assert!(block.samples.iter().any(|frame| *frame != [0; 2]));
+        Ok(())
+    }
+
+    #[test]
+    fn muted_master_still_publishes_separate_pre_fader_input_sweeps() -> io::Result<()> {
+        let patch = "node drum tr808 steps=36!\n\
+            gain silent drum.out 0\nnode desk mixer4 levels=0,0,0,0\n\
+            connect silent.out desk.a\nconnect drum.out desk.b\n\
+            connect silent.out desk.c\nconnect silent.out desk.d\n\
+            output left desk.dry\noutput right desk.dry";
+        let (host, editor) = Host::start_with_editor(patch, 122, OutputMode::Headless)?;
+        editor.toggle_transport()?;
+        let start = Instant::now();
+        loop {
+            if let Some(master) = editor.waveform()
+                && let [Some(a), Some(b), Some(c), Some(d)] =
+                    core::array::from_fn(|i| editor.mixer_waveform(i))
+                && b.samples.iter().any(|&s| s != 0)
+            {
+                assert!(
+                    [master, a, c, d]
+                        .iter()
+                        .all(|w| w.samples.iter().all(|&s| s == 0))
+                );
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "no submitted sweeps"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(editor.mixer_waveform(4).is_none());
+        host.shutdown()
+    }
+
+    #[test]
+    fn in_process_session_reports_submitted_audio_and_obeys_live_edits() -> io::Result<()> {
+        let (host, mut editor) =
+            Host::start_with_editor(crate::RACK_3389, 122, OutputMode::Headless)?;
+        assert_eq!(editor.tempo(), 122);
+        assert!(editor.set_tempo(301).is_err());
+        assert_eq!(editor.tempo(), 122);
+        editor.set_tempo(135)?;
+        assert_eq!(editor.tempo(), 135);
+        let acid = editor.patterns()[0].node;
+        assert_eq!(editor.option("acid", "cutoff"), Some("315"));
+        editor.set_step(acid, 0, &[])?;
+        editor.toggle_transport()?;
+        assert!(editor.patterns()[0].steps[0].is_empty());
+        assert_eq!(
+            editor
+                .set_step(acid, usize::MAX, &[])
+                .expect_err("unknown step")
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let start = Instant::now();
+        while editor.playback().step.is_none()
+            || editor.playback().peaks == [0.0; 2]
+            || editor
+                .waveform()
+                .is_none_or(|wave| wave.samples.iter().all(|&s| s == 0))
+        {
+            assert!(start.elapsed() < Duration::from_secs(5), "no audible block");
+            thread::sleep(Duration::from_millis(1));
+        }
+        editor.control().send(MidiCommand::Stop)?;
+        while editor.playback().step.is_some() {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "stop was not consumed"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        host.shutdown()?;
+        assert_eq!(
+            editor.set_tempo(100).expect_err("host stopped").kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        assert_eq!(editor.tempo(), 135);
+        Ok(())
+    }
 
     #[test]
     fn a_blocking_client_can_join_its_host() -> io::Result<()> {

@@ -25,3 +25,6 @@ runs:
         cargo test -p wavegraph-remote --features fm1 --locked
         cargo run -p wavegraph-remote --features fm1 --locked --bin wr -- --help
     - uses: ./.github/actions/test-ruby
+    - name: Build the graphical rack
+      shell: bash
+      run: cargo build --locked -p wg338

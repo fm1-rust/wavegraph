@@ -57,8 +57,9 @@ Both `reverb` and `delay` have one `in` and one wet-only `out`. Both accept
 `wet` (0–128) and `enabled=on|off`. Reverb takes `decay` (0–127). Delay
 takes `feedback` (0–95 percent) and either `beats` or `time-ms` (1–2000).
 The default settings from the FM-1 are reverb wet 104, decay 90, delay wet 76,
-feedback 43 and dotted-eighth echo spacing. The desktop delay stores up to
-two seconds of native-rate PCM.
+feedback 43 and dotted-eighth echo spacing. A beat-synced delay reserves
+enough PCM history at startup for its selected division down to 30 BPM.
+Fixed millisecond delays retain their spacing across tempo changes.
 
 The `master` inputs are `dry`, `reverb` and `delay`. Its `left` and `right`
 outputs share a three-band EQ, stereo-linked compressor, makeup gain and

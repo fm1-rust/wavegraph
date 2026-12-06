@@ -55,6 +55,8 @@ extern crate alloc;
     windows
 ))]
 mod audio;
+#[cfg(any(unix, windows))]
+mod editor;
 mod effects;
 mod engine;
 #[cfg(all(unix, feature = "ffi"))]
@@ -67,9 +69,13 @@ mod host;
 mod nodes;
 #[cfg(any(unix, windows))]
 mod rpc;
+#[cfg(any(unix, windows))]
+mod scope;
 mod sequencer;
 mod voices;
 
+#[cfg(any(unix, windows))]
+pub use editor::{Editor, Playback, PlaybackUpdates, SlotPlayback};
 pub use engine::RATE as SAMPLE_RATE;
 #[cfg(any(unix, windows))]
 pub use host::{Control, Host, OutputMode, Session};
@@ -77,8 +83,12 @@ pub use host::{Control, Host, OutputMode, Session};
 pub use rpc::Rpc;
 #[cfg(unix)]
 pub use rpc::UnixServer;
+#[cfg(any(unix, windows))]
+pub use scope::Waveform;
+pub use sequencer::{ClipEvent, Pattern, PatternBank, PatternClip, Step};
 use std::io;
 pub use wavegraph_compiler::CompiledPatch;
+pub use wavegraph_core::midi::{MidiMessage, Note};
 pub use wavegraph_remote::{Channel, Graph, MidiCommand};
 
 /// Factory rack with two bass lines, an 808, a 909 and their effects.

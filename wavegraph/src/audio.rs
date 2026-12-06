@@ -1,39 +1,36 @@
 //! Service the default desktop output and follow device changes on the control thread.
 
+use crate::host::{Publisher, Rendered};
 use core::{num::NonZeroU32, time::Duration};
 use std::io;
 use tokio::{
-    sync::{mpsc, watch},
+    sync::mpsc,
     time::{self, MissedTickBehavior},
 };
 use wavegraph_audio::{
-    Block, DeviceHost as _, Playback as _, Submission,
+    DeviceHost as _, Playback as _, Submission,
     cpal::{Host, Output, Route, Status},
 };
 
 pub(crate) async fn play(
     rate: NonZeroU32,
-    blocks: &mut mpsc::Receiver<Block>,
-    accepted: watch::Sender<Option<u64>>,
+    blocks: &mut mpsc::Receiver<Rendered>,
+    publisher: &mut Publisher,
 ) -> io::Result<()> {
     let host = Host::new()?;
     let mut output = Output::new(rate);
     let mut scan = time::interval(Duration::from_millis(250));
     scan.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut online = false;
-    let mut pending = None;
-    let mut published = false;
+    let mut pending: Option<Rendered> = None;
     let mut last_warning = None;
 
     loop {
         if online && let Some(pcm) = &pending {
-            match output.render(|out, ()| *out = *pcm) {
+            match output.render(|out, ()| *out = pcm.samples) {
                 Ok(Submission::Written) => {
+                    publisher.submit(pcm);
                     pending = None;
-                    if !published {
-                        accepted.send_replace(Some(0));
-                        published = true;
-                    }
                 }
                 Ok(Submission::WouldBlock | Submission::Late) => (),
                 Err(e) => {

@@ -1,0 +1,28 @@
+[package]
+name = "wg338"
+version = "0.0.0"
+publish = false
+description = "A four-instrument WaveGraph desktop acid rack"
+edition = "2024"
+rust-version = "1.95"
+license.workspace = true
+repository = "https://github.com/fm1-rust/wavegraph"
+
+[dependencies]
+epaint_default_fonts = "0.33"
+pollster = "0.4"
+softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+ttf-parser = "0.25"
+vello_gpu = { version = "0.4", default-features = false, features = ["wgpu"] }
+wavegraph.workspace = true
+wavegraph-ui.workspace = true
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan"] }
+winit = "0.30"
+
+[build-dependencies]
+ab_glyph = "0.2"
+epaint_default_fonts = "0.33"
+midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
+
+[lints]
+workspace = true

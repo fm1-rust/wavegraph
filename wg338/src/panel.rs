@@ -1,0 +1,836 @@
+//! The fixed 3389 rack in logical panel coordinates.
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "Each rack row shows sixteen steps at a time. Layout indices and integral logical pixels fit exactly in f32; MIDI values and pointer-derived indices are range checked before narrowing."
+)]
+mod banks;
+mod bass;
+mod draw;
+
+use bass::{BassAction, BassEdit, bass_action, bass_key, bass_step, is_black};
+
+use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
+use winit::keyboard::KeyCode;
+
+pub(crate) const WIDTH: f32 = 1264.0;
+pub(crate) const HEIGHT: f32 = 740.0;
+const GRID_X: f32 = 314.0;
+const COLUMN: f32 = 49.0;
+const STEPS: usize = 16;
+const MIXER: u8 = 9;
+
+pub(crate) trait Canvas:
+    wavegraph_ui::NativePainter<Color = u32, Error = core::convert::Infallible>
+{
+    /// Colors are opaque 0xRRGGBB. Text is positioned by its top-left corner.
+    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32);
+    fn line(&mut self, x: f32, y: f32, x2: f32, y2: f32, width: f32, color: u32);
+    fn text(&mut self, x: f32, y: f32, size: f32, s: &str, color: u32);
+    fn centered_text(&mut self, center_x: f32, y: f32, size: f32, s: &str, color: u32);
+    fn circle(&mut self, x: f32, y: f32, r: f32, color: u32);
+    fn rounded_rect(&mut self, bounds: Bounds, radius: f32, color: u32);
+    fn rounded_gradient(&mut self, bounds: Bounds, radius: f32, colors: [u32; 3]);
+    fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: u32);
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Bounds {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+}
+
+impl Bounds {
+    pub(crate) const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+    fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
+    }
+}
+
+const PLAY: Bounds = Bounds::new(392., 9., 121., 53.);
+const SLOWER: Bounds = Bounds::new(307., 23., 29., 25.);
+const FASTER: Bounds = Bounds::new(341., 23., 29., 25.);
+const FOOT_Y: f32 = 701.0;
+const MINUS: Bounds = Bounds::new(370.0, FOOT_Y, 34.0, 27.0);
+const PLUS: Bounds = Bounds::new(409.0, FOOT_Y, 34.0, 27.0);
+const HIT: Bounds = Bounds::new(453.0, FOOT_Y, 74.0, 27.0);
+const ACCENT: Bounds = Bounds::new(535.0, FOOT_Y, 80.0, 27.0);
+const SLIDE: Bounds = Bounds::new(623.0, FOOT_Y, 70.0, 27.0);
+
+const ALIASES: [&str; 4] = ["acid", "harmony", "drums808", "drums909"];
+const TITLES: [&str; 4] = ["TB-303 A", "TB-303 B", "TR-808", "TR-909"];
+const TOP: [f32; 4] = [80., 206., 361., 511.];
+const ROW_H: [f32; 4] = [118., 118., 142., 176.];
+const DRUM808: &[(u8, &str)] = &[(36, "KICK"), (38, "SNARE"), (42, "CH"), (46, "OH")];
+const DRUM909: &[(u8, &str)] = &[
+    (36, "KICK"),
+    (38, "SNARE"),
+    (39, "CLAP"),
+    (42, "CH"),
+    (46, "OH"),
+    (51, "RIDE"),
+];
+
+fn lanes(track: usize) -> &'static [(u8, &'static str)] {
+    match track {
+        2 => DRUM808,
+        3 => DRUM909,
+        _ => &[],
+    }
+}
+
+fn cell(track: usize, lane: usize, step: usize) -> Bounds {
+    let x = GRID_X + step as f32 * COLUMN;
+    let h = (ROW_H[track] - 22.) / lanes(track).len() as f32;
+    Bounds::new(x, TOP[track] + 11. + h * lane as f32, COLUMN, h)
+}
+
+fn knob_center(track: usize, index: usize) -> (f32, f32) {
+    if track >= 2 {
+        (52. + 54. * index as f32, TOP[track] + ROW_H[track] * 0.34)
+    } else if index == 6 {
+        (172., TOP[track] + 41.)
+    } else {
+        (242. + 81. * index as f32, TOP[track] + 25.)
+    }
+}
+
+fn fader(track: usize) -> Bounds {
+    let width = if track < 2 { 119. } else { 156. };
+    let y = if track < 2 {
+        TOP[track] + 61.
+    } else {
+        channel_scope(track).y - 28.
+    };
+    Bounds::new(73., y, width, 18.)
+}
+
+fn waveform(track: usize) -> Bounds {
+    Bounds::new(118., TOP[track] + 7., 53., 21.)
+}
+
+fn muffler_switch(track: usize, detent: u8) -> Bounds {
+    Bounds::new(81. + 21. * f32::from(detent), TOP[track] + 40., 21., 19.)
+}
+
+pub(crate) fn channel_scope(track: usize) -> Bounds {
+    let bottom = TOP[track] + ROW_H[track];
+    if track < 2 {
+        Bounds::new(35., bottom - 26., 157., 21.)
+    } else if track == 2 {
+        Bounds::new(36., bottom - 34., 193., 27.)
+    } else {
+        Bounds::new(36., bottom - 49., 193., 42.)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Knob {
+    name: &'static str,
+    channel: u8,
+    cc: u8,
+    value: u8,
+}
+
+fn midi(unit: f32) -> u8 {
+    (127. * unit.clamp(0., 1.)).round() as u8
+}
+
+struct Track {
+    /// Index into the editor's collection of sequenced instruments.
+    pattern: usize,
+    knobs: Vec<Knob>,
+    volume: u8,
+    square: bool,
+    muffler: u8,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Selection {
+    track: usize,
+    lane: usize,
+    step: usize,
+}
+
+#[derive(Clone, Copy)]
+enum PaintMode {
+    Write(Note),
+    Clear,
+    Accent(bool),
+    Slide(bool),
+}
+
+#[derive(Clone, Copy)]
+enum Drag {
+    Grid(Selection, PaintMode),
+    BassStep(usize, Option<bool>),
+    Pitch(usize),
+    Knob {
+        track: usize,
+        knob: usize,
+        y: f32,
+        value: f32,
+    },
+    Volume(usize),
+}
+
+pub(crate) struct Panel {
+    tracks: Vec<Track>,
+    banks: [banks::BankView; 4],
+    selected: Selection,
+    bass: [BassEdit; 2],
+    playing: bool,
+    drag: Option<Drag>,
+    error: Option<String>,
+}
+
+impl Panel {
+    pub(crate) fn new(editor: &Editor) -> Result<Self, String> {
+        let mut tracks = Vec::new();
+        for (t, alias) in ALIASES.into_iter().enumerate() {
+            let index = editor
+                .patterns()
+                .iter()
+                .position(|p| {
+                    p.alias == alias && !p.steps.is_empty() && p.steps.len().is_multiple_of(STEPS)
+                })
+                .ok_or_else(|| format!("WG-338 requires a {alias} pattern in complete bars"))?;
+            let channel = t as u8 + 1;
+            let option = |name, default: f32| {
+                editor
+                    .option(alias, name)
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(default)
+            };
+            let mixer = |name, default: f32| {
+                editor
+                    .option("mixer", name)
+                    .and_then(|list| list.split(',').nth(t)?.parse::<f32>().ok())
+                    .unwrap_or(default)
+            };
+            let knob = |name, cc, value| Knob {
+                name,
+                cc,
+                channel,
+                value,
+            };
+            let knobs = match t {
+                0 | 1 => vec![
+                    knob("Tune", 104, 64),
+                    knob(
+                        "Cutoff",
+                        74,
+                        midi((option("cutoff", 500.) / 62.5).log2() / 7.),
+                    ),
+                    knob("Resonance", 71, midi(option("resonance", 0.5))),
+                    knob("Env Mod", 12, midi(option("env", 2.) / 6.)),
+                    knob("Decay", 75, midi((option("decay", 0.6) - 0.05) / 1.95)),
+                    knob("Accent", 16, midi(option("accent", 0.5))),
+                    knob("OVERDRIVE", 17, midi(option("overdrive", 0.))),
+                ],
+                2 => vec![
+                    knob("BD tone", 74, option("kick_tone", 78.) as u8),
+                    knob("Decay", 75, option("kick_decay", 57.) as u8),
+                    knob("SD tone", 71, option("snare_tone", 58.) as u8),
+                    knob("Snappy", 16, option("snappy", 91.) as u8),
+                ],
+                _ => vec![
+                    knob("Decay", 75, midi(option("decay", 55.) / 100.)),
+                    Knob {
+                        name: "Reverb",
+                        channel: MIXER,
+                        cc: 23,
+                        value: midi(mixer("reverb", 0.) / 128.),
+                    },
+                    Knob {
+                        name: "Delay",
+                        channel: MIXER,
+                        cc: 27,
+                        value: midi(mixer("delay", 0.) / 128.),
+                    },
+                ],
+            };
+            tracks.push(Track {
+                pattern: index,
+                knobs,
+                volume: midi(mixer("levels", 128.) / 255.),
+                square: editor.option(alias, "wave") == Some("square"),
+                muffler: match editor.option(alias, "muffler") {
+                    Some("1") => 1,
+                    Some("2") => 2,
+                    _ => 0,
+                },
+            });
+        }
+        let bass = core::array::from_fn(|track| {
+            let pattern = &editor.patterns()[tracks[track].pattern];
+            let initial = pattern.steps.iter().find_map(|s| s.first());
+            BassEdit::new(initial.map_or(48, |n| n.number))
+        });
+        Ok(Self {
+            tracks,
+            banks: Default::default(),
+            selected: Selection::default(),
+            bass,
+            playing: false,
+            drag: None,
+            error: None,
+        })
+    }
+
+    pub(crate) fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    fn pattern<'a>(&self, editor: &'a Editor, track: usize) -> &'a Pattern {
+        let pattern = &editor.patterns()[self.tracks[track].pattern];
+        editor
+            .slot_pattern(pattern.node, self.visible_slot(track))
+            .unwrap_or(pattern)
+    }
+
+    fn note(&self, editor: &Editor, at: Selection) -> Option<Note> {
+        let step = &self.pattern(editor, at.track).steps[at.step];
+        if at.track < 2 {
+            step.first().copied()
+        } else {
+            step.iter()
+                .find(|n| n.number == lanes(at.track)[at.lane].0)
+                .copied()
+        }
+    }
+
+    fn write(&mut self, editor: &mut Editor, at: Selection, mode: PaintMode) {
+        self.selected = at;
+        if at.track < 2 {
+            self.bass[at.track].step = at.step;
+        }
+        let pattern = self.pattern(editor, at.track);
+        let replacement = match mode {
+            PaintMode::Slide(enabled) => {
+                if pattern.slide[at.step] != enabled {
+                    self.error = editor
+                        .set_slot_slide(pattern.node, self.visible_slot(at.track), at.step, enabled)
+                        .err()
+                        .map(|e| e.to_string());
+                }
+                return;
+            }
+            PaintMode::Accent(enabled) => {
+                let mut note = self.new_note(editor, at);
+                if !enabled && self.note(editor, at).is_none() {
+                    return;
+                }
+                note.velocity = if enabled { 116 } else { 88 };
+                Some(note)
+            }
+            PaintMode::Write(note) => Some(note),
+            PaintMode::Clear => None,
+        };
+        let mut notes = pattern.steps[at.step].clone();
+        if at.track < 2 {
+            notes.clear();
+        } else {
+            notes.retain(|n| n.number != lanes(at.track)[at.lane].0);
+        }
+        if let Some(note) = replacement {
+            // Each displayed lane has one unique note in the factory drum maps.
+            if notes.push(note).is_err() {
+                return;
+            }
+        }
+        if notes != pattern.steps[at.step] {
+            self.error = editor
+                .set_slot_step(pattern.node, self.visible_slot(at.track), at.step, &notes)
+                .err()
+                .map(|e| e.to_string());
+        }
+    }
+
+    fn new_note(&self, editor: &Editor, at: Selection) -> Note {
+        self.note(editor, at).unwrap_or_else(|| Note {
+            number: if at.track < 2 {
+                self.bass[at.track].last_pitch
+            } else {
+                lanes(at.track)[at.lane].0
+            },
+            velocity: 88,
+        })
+    }
+
+    fn transpose(&mut self, editor: &mut Editor, delta: i16) {
+        let at = self.selected;
+        if at.track < 2 {
+            let mut note = self.new_note(editor, at);
+            note.number = (i16::from(note.number) + delta).clamp(0, 127) as u8;
+            self.write(editor, at, PaintMode::Write(note));
+            if self.note(editor, at) == Some(note) {
+                self.bass[at.track].show(note.number);
+            }
+        }
+    }
+
+    fn toggle(&mut self, editor: &mut Editor, accent: bool) {
+        let at = self.selected;
+        let note = self.new_note(editor, at);
+        let mode = if accent && at.track != 3 {
+            PaintMode::Accent(note.velocity < 100)
+        } else if self.note(editor, at).is_some() {
+            PaintMode::Clear
+        } else {
+            PaintMode::Write(note)
+        };
+        self.write(editor, at, mode);
+    }
+
+    fn slide(&mut self, editor: &mut Editor) {
+        let at = self.selected;
+        let pattern = self.pattern(editor, at.track);
+        if at.track < 2 {
+            self.write(editor, at, PaintMode::Slide(!pattern.slide[at.step]));
+        }
+    }
+
+    fn cc(&mut self, editor: &Editor, channel: u8, controller: u8, value: u8) -> bool {
+        let result = Channel::new(channel).and_then(|channel| {
+            editor.control().send(MidiCommand::ControlChange {
+                channel,
+                controller,
+                value,
+            })
+        });
+        self.error = result.err().map(|e| e.to_string());
+        self.error.is_none()
+    }
+
+    fn transport(&mut self, editor: &Editor, restart: bool) {
+        let result = if restart {
+            editor.control().send(MidiCommand::Play)
+        } else {
+            editor.toggle_transport()
+        };
+        self.error = result.err().map(|e| e.to_string());
+    }
+
+    fn volume(&mut self, editor: &Editor, t: usize, x: f32) {
+        let box_ = fader(t);
+        let value = midi((x - box_.x) / box_.width);
+        if self.tracks[t].volume != value && self.cc(editor, MIXER, 16 + t as u8, value) {
+            self.tracks[t].volume = value;
+        }
+    }
+
+    pub(crate) fn press(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
+        self.drag = None;
+        if self.press_bank(x, y, editor) {
+            return true;
+        }
+        if PLAY.contains(x, y) {
+            self.transport(editor, shift);
+            return false;
+        }
+        if SLOWER.contains(x, y) || FASTER.contains(x, y) {
+            let increment = if shift { 10 } else { 1 };
+            let bpm = if SLOWER.contains(x, y) {
+                editor.tempo().saturating_sub(increment)
+            } else {
+                editor.tempo().saturating_add(increment)
+            };
+            self.error = editor
+                .set_tempo(bpm.clamp(30, 300))
+                .err()
+                .map(|e| e.to_string());
+            return true;
+        }
+        let at = self.selected;
+        if at.track < 2 && (MINUS.contains(x, y) || PLUS.contains(x, y)) {
+            let delta = if shift { 12 } else { 1 };
+            self.transpose(editor, if MINUS.contains(x, y) { -delta } else { delta });
+            return true;
+        }
+        if at.track < 2 && SLIDE.contains(x, y) {
+            self.slide(editor);
+            return true;
+        }
+        if HIT.contains(x, y) {
+            self.toggle(editor, false);
+            return true;
+        }
+        if at.track != 3 && ACCENT.contains(x, y) {
+            self.toggle(editor, true);
+            return true;
+        }
+        for t in 0..4 {
+            if !(TOP[t]..TOP[t] + ROW_H[t]).contains(&y) {
+                continue;
+            }
+            let switch = waveform(t);
+            if t < 2
+                && let Some(detent) = (0..3).find(|&d| muffler_switch(t, d).contains(x, y))
+            {
+                if self.tracks[t].muffler != detent
+                    && self.cc(editor, t as u8 + 1, 18, [0, 64, 127][usize::from(detent)])
+                {
+                    self.tracks[t].muffler = detent;
+                }
+                return true;
+            }
+            if t < 2 && switch.contains(x, y) {
+                let square = x >= switch.x + switch.width * 0.5;
+                if square != self.tracks[t].square
+                    && self.cc(editor, t as u8 + 1, 70, if square { 127 } else { 0 })
+                {
+                    self.tracks[t].square = square;
+                }
+                return true;
+            }
+            if fader(t).contains(x, y) {
+                self.drag = Some(Drag::Volume(t));
+                self.volume(editor, t, x);
+                return false;
+            }
+            for (index, knob) in self.tracks[t].knobs.iter().enumerate() {
+                let (cx, cy) = knob_center(t, index);
+                let hit = if t < 2 && index == 6 {
+                    Bounds::new(cx - 14., cy - 14., 28., 28.)
+                } else {
+                    Bounds::new(cx - 22., cy - 20., 44., 43.)
+                };
+                if hit.contains(x, y) {
+                    self.drag = Some(Drag::Knob {
+                        track: t,
+                        knob: index,
+                        y,
+                        value: f32::from(knob.value),
+                    });
+                    return false;
+                }
+            }
+            if t < 2 {
+                return self.press_bass(t, x, y, shift, editor);
+            }
+            if let Some(at) = grid_hit(t, self.view_bar(t), x, y) {
+                let existing = self.note(editor, at);
+                let note = self.new_note(editor, at);
+                let mode = if shift && t != 3 {
+                    PaintMode::Accent(note.velocity < 100)
+                } else if existing.is_some() {
+                    PaintMode::Clear
+                } else {
+                    PaintMode::Write(note)
+                };
+                self.write(editor, at, mode);
+                self.drag = Some(Drag::Grid(at, mode));
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn drag(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
+        match self.drag {
+            Some(Drag::Pitch(t)) => return self.drag_pitch(t, x, y, editor),
+            Some(Drag::BassStep(t, accent)) => return self.drag_bass_step(t, x, y, accent, editor),
+            Some(Drag::Volume(t)) => self.volume(editor, t, x),
+            Some(Drag::Knob {
+                track,
+                knob,
+                y: previous,
+                value,
+            }) => {
+                let value =
+                    (value + (previous - y) * if shift { 0.12 } else { 1. }).clamp(0., 127.);
+                let next = value.round() as u8;
+                let control = self.tracks[track].knobs[knob];
+                if next != control.value && self.cc(editor, control.channel, control.cc, next) {
+                    self.tracks[track].knobs[knob].value = next;
+                }
+                self.drag = Some(Drag::Knob {
+                    track,
+                    knob,
+                    y,
+                    value,
+                });
+            }
+            Some(Drag::Grid(start, mode)) => {
+                let Some(end) = grid_hit(start.track, start.step / STEPS, x, y) else {
+                    return false;
+                };
+                if start.lane != end.lane || start.step == end.step {
+                    return false;
+                }
+                // Fill skipped columns in either direction, including fast pointer strokes.
+                let mut at = start;
+                while at.step != end.step {
+                    if end.step > at.step {
+                        at.step += 1;
+                    } else {
+                        at.step -= 1;
+                    }
+                    self.write(editor, at, mode);
+                }
+                self.drag = Some(Drag::Grid(end, mode));
+                return true;
+            }
+            None => (),
+        }
+        false
+    }
+
+    pub(crate) fn release(&mut self) {
+        self.drag = None;
+    }
+
+    pub(crate) fn key(&mut self, key: KeyCode, shift: bool, editor: &mut Editor) {
+        let at = self.selected;
+        match key {
+            KeyCode::Space => self.transport(editor, shift),
+            KeyCode::ArrowLeft | KeyCode::ArrowRight => {
+                let delta = if key == KeyCode::ArrowRight {
+                    1
+                } else {
+                    STEPS - 1
+                };
+                let step = self.view_bar(at.track) * STEPS + (at.step + delta) % STEPS;
+                self.select_step(editor, at.track, step);
+            }
+            KeyCode::ArrowUp | KeyCode::ArrowDown if at.track < 2 => {
+                let delta = if shift { 12 } else { 1 };
+                self.transpose(
+                    editor,
+                    if key == KeyCode::ArrowUp {
+                        delta
+                    } else {
+                        -delta
+                    },
+                );
+            }
+            KeyCode::ArrowUp => self.selected.lane = at.lane.saturating_sub(1),
+            KeyCode::ArrowDown => self.selected.lane = (at.lane + 1).min(lanes(at.track).len() - 1),
+            KeyCode::Tab => {
+                let track = (at.track + if shift { 3 } else { 1 }) % 4;
+                let step = if track < 2 {
+                    self.bass[track].step
+                } else {
+                    self.view_bar(track) * STEPS + at.step % STEPS
+                };
+                self.selected = Selection {
+                    track,
+                    lane: 0,
+                    step,
+                };
+            }
+            KeyCode::Delete | KeyCode::Backspace => self.write(editor, at, PaintMode::Clear),
+            KeyCode::Enter => self.toggle(editor, false),
+            KeyCode::KeyS => self.slide(editor),
+            KeyCode::KeyA if at.track != 3 => self.toggle(editor, true),
+            _ => (),
+        }
+    }
+}
+
+fn grid_hit(track: usize, bar: usize, x: f32, y: f32) -> Option<Selection> {
+    let step = ((x - GRID_X) / COLUMN).floor();
+    if !(0.0..STEPS as f32).contains(&step) {
+        return None;
+    }
+    let step = step as usize;
+    (0..lanes(track).len())
+        .find(|&lane| cell(track, lane, step).contains(x, y))
+        .map(|lane| Selection {
+            track,
+            lane,
+            step: bar * STEPS + step,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wavegraph::{Host, OutputMode, RACK_3389};
+
+    fn click(panel: &mut Panel, editor: &mut Editor, bounds: Bounds) {
+        assert!(panel.press(
+            bounds.x + bounds.width * 0.5,
+            bounds.y + bounds.height - 2.,
+            false,
+            editor,
+        ));
+        panel.release();
+    }
+
+    #[test]
+    fn bass_keys_edit_pitch_independently_of_time_and_remember_both_racks()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
+        let mut panel = Panel::new(&editor)?;
+        for (t, track) in panel.tracks[..2].iter().enumerate() {
+            assert_eq!(track.knobs[6].name, "OVERDRIVE");
+            let ccs: Vec<_> = track.knobs.iter().map(|k| (k.channel, k.cc)).collect();
+            assert_eq!(
+                ccs,
+                [104, 74, 71, 12, 75, 16, 17].map(|cc| (t as u8 + 1, cc))
+            );
+        }
+        for (track, detent) in [(0, 2), (1, 1), (0, 0)] {
+            let other = 1 - track;
+            let previous = panel.tracks[other].muffler;
+            click(&mut panel, &mut editor, muffler_switch(track, detent));
+            assert_eq!(panel.tracks[track].muffler, detent);
+            assert_eq!(panel.tracks[other].muffler, previous);
+        }
+
+        let wave = waveform(0);
+        assert!(panel.press(wave.x + wave.width - 2., wave.y + 2., false, &mut editor));
+        assert!(panel.tracks[0].square);
+        assert!(panel.press(wave.x + wave.width - 2., wave.y + 2., false, &mut editor));
+        assert!(panel.tracks[0].square);
+        assert!(panel.press(wave.x + 2., wave.y + 2., false, &mut editor));
+        assert!(!panel.tracks[0].square);
+
+        // Selecting an empty step leaves it silent. Choose its upper C, then
+        // select a lower note and come back: the right-hand C must stay visible.
+        click(&mut panel, &mut editor, bass_step(0, 1));
+        assert!(panel.bass_note(&editor, 0).is_none());
+        let base = panel.bass_octave(0);
+        click(&mut panel, &mut editor, bass_key(0, 12));
+        assert_eq!(
+            panel.bass_note(&editor, 0).map(|n| n.number),
+            Some(base + 12)
+        );
+        click(&mut panel, &mut editor, bass_step(0, 0));
+        click(&mut panel, &mut editor, bass_step(0, 1));
+        assert_eq!(panel.bass_octave(0), base);
+
+        // A sharp wins hit-testing over the natural underneath, while pitch
+        // entry preserves both the programmed velocity and the outgoing slide.
+        click(&mut panel, &mut editor, bass_action(0, BassAction::Accent));
+        click(&mut panel, &mut editor, bass_action(0, BassAction::Slide));
+        click(&mut panel, &mut editor, bass_key(0, 1));
+        let note = panel.bass_note(&editor, 0).ok_or("missing sharp")?;
+        assert_eq!((note.number, note.velocity), (base + 1, 116));
+        assert!(panel.pattern(&editor, 0).slide[1]);
+
+        click(&mut panel, &mut editor, bass_step(1, 4));
+        assert!(panel.bass_note(&editor, 1).is_none());
+        let other_base = panel.bass_octave(1);
+        click(
+            &mut panel,
+            &mut editor,
+            bass_action(1, BassAction::OctaveUp),
+        );
+        click(&mut panel, &mut editor, bass_key(1, 11));
+        assert_eq!(
+            panel.bass_note(&editor, 1).map(|n| n.number),
+            Some(other_base + 23)
+        );
+        click(&mut panel, &mut editor, bass_action(1, BassAction::Rest));
+        assert!(panel.bass_note(&editor, 1).is_none());
+        assert_eq!(panel.bass_octave(1), other_base + 12);
+        panel.key(KeyCode::Tab, true, &mut editor);
+        assert_eq!((panel.selected.track, panel.selected.step), (0, 1));
+        assert_eq!(panel.bass_note(&editor, 0), Some(note));
+        panel.key(KeyCode::Tab, false, &mut editor);
+        assert_eq!((panel.selected.track, panel.selected.step), (1, 4));
+
+        // Bases reach MIDI 120. Only C through G are writable there.
+        for _ in 0..12 {
+            click(
+                &mut panel,
+                &mut editor,
+                bass_action(1, BassAction::OctaveUp),
+            );
+        }
+        assert_eq!(panel.bass_octave(1), 120);
+        click(&mut panel, &mut editor, bass_key(1, 12));
+        assert!(panel.bass_note(&editor, 1).is_none());
+        click(&mut panel, &mut editor, bass_key(1, 7));
+        assert_eq!(panel.bass_note(&editor, 1).map(|n| n.number), Some(127));
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn bass_pitch_and_slide_on_bar_two_stay_in_the_selected_slot()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_pattern_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let mut panel = Panel::new(&editor)?;
+        let original = panel.pattern(&editor, 0).clone();
+        click(&mut panel, &mut editor, banks::key(0, 1));
+        let untouched = panel.pattern(&editor, 0).clone();
+        click(&mut panel, &mut editor, banks::arrow(0, true));
+        click(&mut panel, &mut editor, bass_step(0, 3));
+        assert_eq!(panel.selected.step, 19);
+        let pitch = panel.bass_octave(0) + 1;
+        click(&mut panel, &mut editor, bass_key(0, 1));
+        click(&mut panel, &mut editor, bass_action(0, BassAction::Slide));
+        let edited = panel.pattern(&editor, 0);
+        assert_eq!(edited.steps[19].first().map(|n| n.number), Some(pitch));
+        assert_ne!(edited.slide[19], untouched.slide[19]);
+        assert_eq!(edited.steps[..STEPS], untouched.steps[..STEPS]);
+        assert_eq!(edited.slide[..STEPS], untouched.slide[..STEPS]);
+        click(&mut panel, &mut editor, banks::key(0, 0));
+        assert_eq!(*panel.pattern(&editor, 0), original);
+        click(&mut panel, &mut editor, banks::key(0, 1));
+        click(&mut panel, &mut editor, banks::arrow(0, true));
+        assert_eq!(panel.bass_note(&editor, 0).map(|n| n.number), Some(pitch));
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn knob_drags_reuse_the_faceplate_and_step_strokes_preserve_other_lanes()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
+        let mut panel = Panel::new(&editor)?;
+
+        let cutoff = panel.tracks[0].knobs[1].value;
+        let (x, y) = knob_center(0, 1);
+        assert!(!panel.press(x, y, false, &mut editor));
+        assert!(!panel.drag(x, y - 12., false, &mut editor));
+        assert_eq!(panel.tracks[0].knobs[1].value, cutoff + 12);
+        panel.release();
+
+        // A single pointer event can cross several drum cells. The 808 snare
+        // and closed hat on step five must survive painting the kick lane.
+        let first = cell(2, 0, 2);
+        let last = cell(2, 0, 5);
+        assert!(panel.press(first.x + 2., first.y + 2., false, &mut editor));
+        assert!(panel.drag(last.x + 2., last.y + 2., false, &mut editor));
+        let pattern = panel.pattern(&editor, 2);
+        assert!(
+            pattern.steps[2..=5]
+                .iter()
+                .all(|s| s.iter().any(|n| n.number == 36))
+        );
+        assert!(pattern.steps[4].iter().any(|n| n.number == 38));
+        assert!(pattern.steps[4].iter().any(|n| n.number == 42));
+        panel.release();
+
+        // Outgoing slide is editable even at the loop boundary.
+        click(&mut panel, &mut editor, bass_step(0, 15));
+        let was_sliding = panel.pattern(&editor, 0).slide[15];
+        click(&mut panel, &mut editor, bass_action(0, BassAction::Slide));
+        assert_eq!(panel.pattern(&editor, 0).slide[15], !was_sliding);
+        assert!(panel.press(FASTER.x + 2., FASTER.y + 2., true, &mut editor));
+        assert_eq!(editor.tempo(), 132);
+        host.shutdown()?;
+        Ok(())
+    }
+}

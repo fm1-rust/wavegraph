@@ -22,7 +22,7 @@ supplies its own node catalog.
 
 | Node | Signal outputs | Constructor options |
 | --- | --- | --- |
-| `tb303` | `out` | `wave=saw\|square`, `cutoff` (62–8000 Hz), `resonance` (0–1), `env` (0–6 octaves), `decay` (0.05–2 s), `attack` (0–0.06 s), `accent` and `overdrive` (0–1) |
+| `tb303` | `out` | `wave=saw\|square`, `cutoff` (62–8000 Hz), `resonance` (0–1), `env` (0–6 octaves), `decay` (0.05–2 s), `attack` (0–0.06 s), `accent` and `overdrive` (0–1), `muffler=off\|1\|2` |
 | `tr808` | `out`, `kick` | `kick_tone`, `kick_decay`, `snare_tone` and `snappy` (0–127) |
 | `tr909` | `out`, `kick` | `decay` (0–100) |
 
@@ -39,7 +39,7 @@ up to 32 ASCII letters and digits beginning with a letter.
 
 | Instrument | MIDI CCs |
 | --- | --- |
-| `tb303` | 74 cutoff, 71 resonance, 12 envelope depth, 75 decay, 73 attack, 16 accent, 17 overdrive, 104 tuning, 70 waveform, 102 slide |
+| `tb303` | 74 cutoff, 71 resonance, 12 envelope depth, 75 decay, 73 attack, 16 accent, 17 overdrive, 18 Muffler (0–42 Off, 43–84 position 1, 85–127 position 2), 104 tuning, 70 waveform, 102 slide |
 | `tr808` | 74 kick tone, 75 kick decay, 71 snare tone, 16 snappy |
 | `tr909` | 75 decay |
 

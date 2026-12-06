@@ -7,7 +7,10 @@ mod rack;
 
 use boot_timing::{ACCENT_A, FIRST_KNOCK, HIGH_D, SLIDE_C};
 
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 use wavegraph_303::{Message, Tb303, VoiceParams};
 use wavegraph_909::{Samples, SnareDrum};
 
@@ -132,7 +135,21 @@ fn main() {
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     rack::compile_routes(&out);
-    patterns::compile_banks(&out);
+    // Firmware bank order is part of the saved flash format.
+    let banks = [
+        "mono",
+        "organ",
+        "tb303-low",
+        "tr909",
+        "tr808",
+        "supersaw",
+        "wavetable",
+        "tb303-high",
+        "sampler",
+        "house-m7",
+    ];
+    println!("cargo:rerun-if-changed=assets/patterns.rs");
+    patterns::compile_banks(Path::new("patterns"), &banks, &out);
     #[cfg(feature = "packed-cymbals")]
     pack_cymbals(&out);
     // With both large banks raw on-device, keep the zap and both stabs packed to fit flash.
@@ -218,7 +235,7 @@ fn encode_block(block: &[[u8; 2]], encoded: &mut Vec<u8>) {
 }
 
 #[cfg(feature = "packed-cymbals")]
-fn pack_cymbals(out: &std::path::Path) {
+fn pack_cymbals(out: &Path) {
     let kit = Samples::X0XPROC1;
     for (name, bytes) in [
         ("closed-hat", kit.closed_hat),
@@ -229,7 +246,7 @@ fn pack_cymbals(out: &std::path::Path) {
     }
 }
 
-fn pack_pcm(out: &std::path::Path, name: &str, bytes: &[u8], predictive: bool) {
+fn pack_pcm(out: &Path, name: &str, bytes: &[u8], predictive: bool) {
     let (frames, rest) = bytes.as_chunks::<2>();
     assert!(rest.is_empty(), "whole PCM16 frames");
     let mut samples: Vec<_> = frames.iter().copied().map(i16::from_le_bytes).collect();

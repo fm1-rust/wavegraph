@@ -1,0 +1,161 @@
+# WG-338
+
+[![Build status](https://github.com/fm1-rust/wavegraph/actions/workflows/wg338.yml/badge.svg?branch=main)](https://github.com/fm1-rust/wavegraph/actions/workflows/wg338.yml)
+
+Play two 303 bass lines, a four-voice 808 and a six-voice 909 in a single
+window. The rack starts with the [3389 patch](../wavegraph/patches/3389.wg) at
+122 BPM with the transport stopped at 1.1.1. Choose starting patterns, then
+press Space or click the green transport button to play. The master oscilloscope
+shows about 23 ms of the stereo mix summed to mono. The adjacent L/R meters show
+the two output channels independently. Each instrument also has its own scope
+directly below its level meter. Both tap the channel after its inserts and
+before its volume fader, so you can see a bass line or drum hit with its
+fader all the way down.
+
+Each silver 303 has Tune, Cutoff, Resonance, Env Mod, Decay and Accent
+across the top. Beside the pitch keyboard, the three-position Muffler shapes
+peaks before the OVERDRIVE stage. Sixteen round red LEDs show the input
+level. The scope traces are red and rose on the two bass lines, amber on the
+808 and orange on the 909. On the 808, four groups of colored keys sit on a
+charcoal panel. The 909 uses orange indicators on ivory.
+
+## Pattern banks
+
+Each instrument has its own eight pattern buttons at the right of its panel.
+All four start on **1 · Original**. Before the first Play, a selection opens
+for editing and will sound on the first downbeat. While playing, choose a
+number to queue that clip for the next bar. The changed instrument starts at
+its own bar one while the other three keep their place. Choose a different
+number to replace the queued clip, or the sounding number to cancel. While paused, a selection
+opens for editing immediately. The arrows let you edit any bar. Resuming
+keeps queued launches on the next bar. Restarting plays the selected clips
+together from their first step.
+
+| Slot | FM-1 pattern | Bars |
+| --- | --- | ---: |
+| 1 | Original | 4 |
+| 2 | Undertow | 2 |
+| 3 | Jack Track | 1 |
+| 4 | Negative Space | 2 |
+| 5 | Acid Trip – Pulse | 1 |
+| 6 | Acid Trip – Full Kit | 1 |
+| 7 | Acid Trip – Break | 2 |
+| 8 | Devil Fish | 1 |
+
+The rack uses the FM-1's low and high 303, 808 and 909 MIDI clips. The
+editor shows one bar at a time. Edits stay with their instrument, slot and
+bar for the session, including when you switch away and come back.
+Slots 5–8 adapt **Acid Trip** and **Devil Fish** by verytired. The source
+notes and MIT notice accompany the factory clips. Run `wg338 --pattern-credits`
+to read the notice in the built application. [FM-1 pattern sources](../wavegraph-fm1/patterns/)
+
+## Run
+
+From the workspace checkout, run
+
+```sh
+cargo run --release --locked -p wg338
+```
+
+The desktop application uses the default output device on macOS, Windows and
+64-bit Linux. On Debian or Ubuntu install `libasound2-dev` and `pkg-config`
+before building. The graphics backend uses Metal, Direct3D 12 or Vulkan.
+
+To try the editor with silent, clocked DSP, run
+
+```sh
+cargo run --release --locked -p wg338 -- --headless-audio
+```
+
+With `--timings`, the app reports when it submits the splash and the first rack
+frame, measured from program entry. Every 240 presented frames and on clean
+exit, it also reports p99 drawable acquisition, CPU draw and submit, and time
+from the oldest pending input to submission. Measuring physical display latency
+requires compositor feedback or an external measurement.
+
+## Controls
+
+| Gesture | Action |
+| --- | --- |
+| Space or the green ▶ Ⅱ button | Start playback, pause, or resume at the held position. The button lights when the output accepts playing audio. |
+| Shift-Space or Shift-click the transport | Restart all four selected clips at step one |
+| Tempo − / + | Change tempo by 1 BPM, or 10 BPM with Shift |
+| Drag a knob vertically | Adjust the parameter. Hold Shift for finer adjustments. |
+| Drag VOL | Adjust the channel's mixer level |
+| Click SAW / SQR | Switch that 303's oscillator waveform |
+| Click MUFFLER OFF / 1 / 2 | Bypass, round the strongest peaks, or catch more of each accent before OVERDRIVE |
+| Click or drag along a 303's numbered steps | Choose the step to edit |
+| Press a 303 pitch key | Write that pitch into the selected step |
+| Press Rest, Accent or Slide | Edit the selected step on that 303 |
+| Click or drag across a drum lane | Paint hits from an empty cell or erase from an occupied cell |
+| Tab / Shift-Tab, Left / Right | Select an instrument and a step |
+| Up / Down | Transpose a bass step by a semitone, or select a drum lane. Shift transposes by an octave. |
+| Enter or Delete | Toggle or clear the selected note or hit |
+| A or Shift-click | Change accent on a 303 or 808 step |
+| S | Slide into the following 303 step when it has a note, including from step 16 to step 1 |
+
+Pattern and mixer edits last for the session. Relaunching loads the factory rack.
+
+To build a bass line, choose a numbered step and press a pitch key. Use the
+octave buttons to reach pitches outside the displayed octave. The Accent
+button marks an individual note. The Accent knob sets how strongly the synth
+responds to all accented notes on that bass line.
+
+Some factory clips automate the 303 knobs. Moving a knob takes over that
+parameter for the current clip, including its repeats. The other automation
+lanes keep playing. A pause preserves the override. Changing clips or
+restarting playback releases it.
+
+## Architecture
+
+The first native window paints the FM-1 wordmark and boot waveform with the
+WG-338 version. The build embeds the artwork and text as runs of pixels. Once
+that window submits its first paint, the audio host and GPU renderer initialize
+in parallel. The splash closes on the first rack presentation.
+
+The window uses `Host::start_with_pattern_banks` to start the
+[WaveGraph host](../wavegraph/README.md) and obtain an in-process editor.
+The host keeps the audio stream open while the sequencer is stopped. Its DSP
+thread applies edits and transport commands in order at the next block it
+renders. For each frame, the window reads one snapshot of the latest PCM
+block accepted by the output. The transport lamp, playhead, pattern lights
+and meters all use that snapshot. Device buffering can put them ahead of the
+speakers.
+
+The panel draws with a Vello GPU backend for [wavegraph-ui](../wavegraph-ui/).
+The rack artwork and grid are cached in a GPU texture. During
+playback or a knob drag, the renderer composites moving pointers, faders,
+meters, the playhead and five scope traces over that image. Each scope has
+its own rising-edge trigger and retains the minimum and maximum sample in
+each pixel column. A new sweep updates one vector path. The small displays
+use fixed vertical magnification (4× for bass, 2× for drums). The meters
+retain their 48 dB scale.
+After a pause, the scopes and meters follow the instrument and effect tails.
+The window sleeps once they settle below display resolution for one echo
+interval. An idle window uses the host's Tokio runtime to wake on a transport
+change or a visible signal. Silent blocks leave it asleep.
+Pattern edits and resizes rebuild the faceplate cache.
+
+### Audio and display timing
+
+Mixxx tracks the interval from the audio callback to the DAC and calculates
+which sample its waveform should show at the next vertical refresh. Godot
+similarly accounts for time since the last mix and output latency when driving
+visuals from music. A next step for WG-338 is to timestamp output blocks with
+CPAL's predicted playback time, then choose the transport state that will be
+audible when the frame appears. Keeping recent block positions would preserve
+step, pause and clip-launch boundaries. [Mixxx implementation](https://github.com/mixxxdj/mixxx/blob/b4c56cd08cabbdab3662178ce5eac29dcd35ee02/src/waveform/visualplayposition.cpp) · [Godot audio synchronization](https://docs.godotengine.org/en/stable/tutorials/audio/sync_with_audio.html) · [CPAL output timestamps](https://docs.rs/cpal/0.18.2/cpal/struct.OutputStreamTimestamp.html)
+
+The rack requests one frame of presentation latency and acquires its drawable
+before sampling the audio state. A deeper GPU queue can help meet refresh
+deadlines while increasing visual latency, a tradeoff also exposed by mpv.
+Presentation feedback, where available, can measure the gap between GPU
+submission and display. [mpv swapchain depth](https://mpv.io/manual/master/#options-swapchain-depth) · [Vulkan presentation timing](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_present_timing.html)
+
+## License
+
+The application code is available under the [Apache License, Version 2.0](LICENSE-APACHE)
+or the [MIT License](LICENSE-MIT).
+
+The embedded Ubuntu Light typeface from `epaint_default_fonts` is distributed
+under the [Ubuntu Font Licence 1.0](Ubuntu-FONT-LICENSE.txt).

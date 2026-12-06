@@ -2,13 +2,28 @@
 
 use crate::{effects, voices};
 use wavegraph_compiler::NodeSpec;
-use wavegraph_core::midi::MidiMessage;
+use wavegraph_core::midi::{MidiMessage, Note};
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Transport {
+    Stopped,
+    Playing,
+    Paused,
+}
 
 /// Message carried by a native node's first inlet.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Message {
     Midi(MidiMessage),
+    /// Sequenced 303 note reached with the preceding step's gate still open.
+    Slide(Note),
+    /// A controller from a playing clip, retired when that clip is left.
+    ClipControl(u8, u8),
+    EndClip,
+    Tempo(u16),
     Start,
+    Pause,
+    Resume,
     Stop,
 }
 
