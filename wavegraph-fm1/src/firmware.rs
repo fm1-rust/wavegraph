@@ -356,7 +356,7 @@ mod app {
         screen::Screen,
         sequencer::{
             DrumKits, SeqPage, Sequencer,
-            bank::flash,
+            bank::{flash, transfer::Import},
             edit::{Address, EDITS},
             generate::Roll,
             pattern::Slot,
@@ -459,6 +459,8 @@ mod app {
         stream: (AudioState, Option<Playback>),
         flash: Option<Cpu0<StoragePort>>,
         save_phase: Phase,
+        bank_writer: Option<flash::Writer>,
+        bank_import: Import,
         motion: Motion,
         desired_gain: bool,
         midi_epoch: u32,
@@ -662,6 +664,8 @@ mod app {
                 stream: (AudioState::Idle, None),
                 flash: Some(storage.into()),
                 save_phase: Phase::Idle,
+                bank_writer: Some(patterns),
+                bank_import: Import::Idle,
                 motion: Motion::default(),
                 desired_gain: false,
                 midi_epoch: 0,
@@ -670,7 +674,7 @@ mod app {
                 remote_transport: TransportInbox::default(),
             },
             TaskInits {
-                save_patterns: SavePatterns { writer: patterns },
+                save_patterns: SavePatterns {},
                 start_audio: StartAudio {
                     draw_wake: draw_wake.clone(),
                     port: Some(board.audio.into()),
@@ -768,7 +772,7 @@ mod app {
 
     // The upper seven keys share an LED line with the velocity probe. End its
     // 100 µs column slot on time even when the audio graph is rendering.
-    #[task(binds = TIMER5, priority = 5, shared = [leds, motion, timing, battery_low, help_visible, save_phase, remote_transport])]
+    #[task(binds = TIMER5, priority = 5, shared = [leds, motion, timing, battery_low, help_visible, save_phase, remote_transport, bank_import])]
     struct Panel {
         draw_wake: Sender<'static, (), 1>,
         timer: Timer5,
@@ -814,13 +818,27 @@ mod app {
             self.leds = base;
             let song = self.shared().motion.lock(|m| m.song);
             self.seq.follow_song(song, self.nav.assignments);
-            if let Some((status, song)) = self.shared().save_phase.lock(|phase| match *phase {
-                Phase::Done(status, song) => {
-                    *phase = Phase::Idle;
-                    Some((status, song))
+            if let Some((status, song, import)) =
+                self.shared().save_phase.lock(|phase| match *phase {
+                    Phase::Done(status, song, import) => {
+                        *phase = Phase::Idle;
+                        Some((status, song, import))
+                    }
+                    _ => None,
+                })
+            {
+                if let Some(id) = import {
+                    let result = if status == SaveStatus::Saved {
+                        self.seq.jam.song = song;
+                        self.seq.jam.locked = false;
+                        Ok(())
+                    } else {
+                        Err(wavegraph_remote::bank::Failure::Storage)
+                    };
+                    self.shared()
+                        .bank_import
+                        .lock(|s| *s = Import::Finished(id, result));
                 }
-                _ => None,
-            }) {
                 if status == SaveStatus::Saved {
                     self.saved_song = song;
                     self.seq.full = false;
@@ -832,6 +850,23 @@ mod app {
                         status
                     };
                 self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
+            }
+            let ready = !self.seq.transport.playing()
+                && self.seq.can_save(song)
+                && matches!(self.seq.save, SaveStatus::Clean | SaveStatus::Saved);
+            if let Some(id) = self.shared().bank_import.lock(|s| {
+                if let Import::Request(id) = *s {
+                    if ready {
+                        *s = Import::Saving(id);
+                        return Some(id);
+                    }
+                    *s = Import::Finished(id, Err(wavegraph_remote::bank::Failure::Busy));
+                }
+                None
+            }) {
+                self.seq.save = SaveStatus::Saving;
+                self.shared().save_phase.lock(|s| *s = Phase::Muting);
+                SavePatterns::spawn((self.seq.jam.song, Some(id))).expect("one bank import");
             }
             self.save_sequence(&scan, song);
             // This task owns the sequencer. Publishing through its ordinary
@@ -1160,7 +1195,7 @@ mod app {
                 self.shared()
                     .save_phase
                     .lock(|phase| *phase = Phase::Muting);
-                SavePatterns::spawn(self.seq.jam.song).expect("one explicit save");
+                SavePatterns::spawn((self.seq.jam.song, None)).expect("one explicit save");
             }
             if scan.released(Button::Save) || (!seq && scan.pressed(Button::Save)) {
                 self.shared()
@@ -1831,20 +1866,30 @@ mod app {
         }
     }
 
-    #[async_task(priority = 1, shared = [save_phase, flash])]
-    struct SavePatterns {
-        writer: flash::Writer,
-    }
+    #[async_task(priority = 1, shared = [save_phase, flash, bank_writer])]
+    struct SavePatterns {}
     impl RticAsyncTask for SavePatterns {
-        type SpawnInput = Song;
-        async fn exec(&mut self, song: Song) {
+        type SpawnInput = (Song, Option<u32>);
+        async fn exec(&mut self, (mut song, import): Self::SpawnInput) {
             let start = cycles();
             let result = loop {
                 if self.shared().save_phase.lock(|s| *s == Phase::Muted) {
                     let Some(mut flash) = self.shared().flash.lock(Option::take) else {
                         break SaveStatus::Failed;
                     };
-                    let result = self.writer.save(&mut flash, &song);
+                    let mut writer = self
+                        .shared()
+                        .bank_writer
+                        .lock(Option::take)
+                        .expect("single flash writer");
+                    let result = if let Some(id) = import {
+                        let (status, saved) = writer.import(&mut flash, id);
+                        song = saved;
+                        status
+                    } else {
+                        writer.save(&mut flash, &song)
+                    };
+                    self.shared().bank_writer.lock(|slot| *slot = Some(writer));
                     self.shared().flash.lock(|slot| *slot = Some(flash));
                     break result;
                 }
@@ -1855,7 +1900,7 @@ mod app {
             };
             self.shared()
                 .save_phase
-                .lock(|phase| *phase = Phase::Done(result, song));
+                .lock(|phase| *phase = Phase::Done(result, song, import));
         }
     }
 
@@ -2341,7 +2386,7 @@ mod app {
         }
     }
 
-    #[async_task(priority = 3, shared = [overloads, settings, midi_epoch, outbox, timing, remote_snapshot, remote_transport, flash, stream])]
+    #[async_task(priority = 3, shared = [overloads, settings, midi_epoch, outbox, timing, remote_snapshot, remote_transport, flash, stream, bank_writer, bank_import])]
     struct Usb {
         device: Option<Cpu0<MidiDevice>>,
         #[cfg(feature = "firmware-hub")]
@@ -2401,6 +2446,21 @@ mod app {
                         .remote_transport
                         .lock(|inbox| inbox.connect(active));
                     self.remote.reset();
+                    let saving = self.shared().bank_import.lock(|s| {
+                        if matches!(s, Import::Saving(_)) {
+                            true
+                        } else {
+                            *s = Import::Idle;
+                            false
+                        }
+                    });
+                    if !saving {
+                        self.shared().bank_writer.lock(|slot| {
+                            if let Some(writer) = slot {
+                                writer.disconnect();
+                            }
+                        });
+                    }
                     log_requested = false;
                     remote_turn = false;
                 }
@@ -2454,7 +2514,31 @@ mod app {
                 if let Some(session) = active {
                     let snapshot = self.shared().remote_snapshot.lock(|snapshot| *snapshot);
                     for &packet in packets {
-                        self.remote.receive(packet, snapshot, session);
+                        let mut shared = self.shared();
+                        self.remote.receive_with_bank(
+                            packet,
+                            snapshot,
+                            session,
+                            |id, record, out| {
+                                use wavegraph_remote::bank::{self, Failure, Record};
+                                let mut import = shared.bank_import.lock(|s| *s);
+                                let len = shared.bank_writer.lock(|slot| match slot {
+                                    Some(writer) => writer.reply(id, record, &mut import, out),
+                                    None if record == Record::Poll
+                                        && matches!(import, Import::Saving(n) if n == id) =>
+                                    {
+                                        bank::encode(id, Record::Pending, out).unwrap_or(0)
+                                    }
+                                    None => bank::encode(id, Record::Error(Failure::Busy), out)
+                                        .unwrap_or(0),
+                                });
+                                if record == Record::Commit && matches!(import, Import::Request(_))
+                                {
+                                    shared.bank_import.lock(|s| *s = import);
+                                }
+                                len
+                            },
+                        );
                         if let Some(command) = TransportCommand::decode(packet) {
                             // Keep the latest intent. A burst must never drop its
                             // final Stop because a command queue was full.

@@ -4057,6 +4057,7 @@ dependencies = [
  "ttf-parser",
  "vello_gpu",
  "wavegraph",
+ "wavegraph-remote",
  "wavegraph-ui",
  "wgpu",
  "winit",

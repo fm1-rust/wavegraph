@@ -75,7 +75,7 @@ mod sequencer;
 mod voices;
 
 #[cfg(any(unix, windows))]
-pub use editor::{Editor, Playback, PlaybackUpdates, SlotPlayback};
+pub use editor::{BankStep, Editor, Playback, PlaybackUpdates, SceneLane, SlotPlayback};
 pub use engine::RATE as SAMPLE_RATE;
 #[cfg(any(unix, windows))]
 pub use host::{Control, Host, OutputMode, Session};

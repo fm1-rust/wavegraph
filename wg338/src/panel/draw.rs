@@ -263,6 +263,60 @@ impl Panel {
             self.drums(c, t, self.pattern(editor, t));
         }
         self.footer(c, editor);
+        use super::sync_controls::{RECEIVE, SEND, lane_key, scene_key};
+        use crate::sync::Direction;
+        c.rect(0., 740., WIDTH, 66., ROW);
+        c.rect(0., 740., WIDTH, 1., RULE);
+        c.text(23., 759., 12., "SCENES", TEXT);
+        let scene = self.current_scene(editor);
+        for (i, label) in ["A", "B", "C", "D"].into_iter().enumerate() {
+            button(
+                c,
+                scene_key(i),
+                label,
+                self.sync.bank.song.scenes[i] == scene,
+                0x77ceaa,
+            );
+        }
+        c.text(274., 759., 12., "LANES", TEXT);
+        for (i, label) in ["303 A", "303 B", "808", "909"].into_iter().enumerate() {
+            button(c, lane_key(i), label, self.sync.enabled[i], 0x92b8b1);
+        }
+        c.text(
+            23.,
+            786.,
+            11.,
+            "Click to launch  /  Shift-click to store",
+            MUTED,
+        );
+        c.text(560., 759., 12., "FM-1 BANK SYNC", TEXT);
+        button(
+            c,
+            SEND,
+            "Send to FM-1",
+            self.sync.direction == Some(Direction::Send),
+            0x77ceaa,
+        );
+        button(
+            c,
+            RECEIVE,
+            "Receive from FM-1",
+            self.sync.direction == Some(Direction::Receive),
+            0x77ceaa,
+        );
+        c.text(
+            1031.,
+            759.,
+            12.,
+            &format!("TAKE   {} BARS", self.sync.bank.song.bars()),
+            MUTED,
+        );
+        let status = if self.sync.status.is_empty() {
+            "Receive the saved bank, or send this rack and its scenes."
+        } else {
+            &self.sync.status
+        };
+        c.text(560., 786., 11., status, TEXT);
     }
 
     fn drums(&self, c: &mut impl Canvas, t: usize, p: &Pattern) {

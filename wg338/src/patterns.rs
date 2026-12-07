@@ -15,27 +15,36 @@ pub(crate) const NAMES: [&str; 8] = [
 ];
 pub(crate) const NOTICE: &str = include_str!("../../wavegraph-fm1/patterns/NOTICE.txt");
 
-const DATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
+pub(super) const DATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
 
 pub(crate) fn banks() -> Vec<PatternBank> {
     // WGS1: magic, end of payload, then little-endian offsets for each clip.
-    let mut offsets = DATA[6..].as_chunks::<2>().0.iter();
-    ["acid", "harmony", "drums808", "drums909"]
-        .into_iter()
-        .map(|alias| {
-            let clips = (0..NAMES.len())
-                .map(|_| {
-                    let entry = offsets.next().expect("factory clip offset");
-                    let start = u16::from_le_bytes(*entry);
-                    unpack(&DATA[usize::from(start)..])
-                })
-                .collect();
-            PatternBank {
-                alias: alias.to_owned(),
-                clips,
-            }
-        })
-        .collect()
+    let offsets = DATA[6..].as_chunks::<2>().0;
+    [
+        ("acid", 2),
+        ("harmony", 7),
+        ("drums808", 4),
+        ("drums909", 3),
+    ]
+    .into_iter()
+    .map(|(alias, bank)| {
+        let clips = offsets
+            .as_chunks::<{ NAMES.len() }>()
+            .0
+            .get(bank)
+            .expect("factory bank")
+            .iter()
+            .map(|entry| {
+                let start = u16::from_le_bytes(*entry);
+                unpack(&DATA[usize::from(start)..])
+            })
+            .collect();
+        PatternBank {
+            alias: alias.to_owned(),
+            clips,
+        }
+    })
+    .collect()
 }
 
 #[allow(

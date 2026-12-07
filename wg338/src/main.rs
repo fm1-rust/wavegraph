@@ -6,6 +6,7 @@ mod panel;
 mod patterns;
 mod splash;
 mod startup;
+mod sync;
 mod timings;
 
 extern crate alloc;
@@ -71,6 +72,8 @@ enum AppEvent {
     Frame(FrameReady),
     AudioChanged,
     AudioClosed,
+    SyncProgress(u8),
+    Synced(core::result::Result<sync::Outcome, String>),
 }
 
 struct Display {
@@ -352,6 +355,20 @@ impl ApplicationHandler<AppEvent> for App {
                     false
                 };
                 self.redraw(base_changed);
+                if let Some(job) = self.panel.take_sync_job() {
+                    let proxy = self.proxy.clone();
+                    self.host.runtime().spawn_blocking(move || {
+                        let mut last = None;
+                        let result = sync::run(job, |p| {
+                            if last != Some(p) {
+                                last = Some(p);
+                                let _ = proxy.send_event(AppEvent::SyncProgress(p));
+                            }
+                        })
+                        .map_err(|e| e.to_string());
+                        let _ = proxy.send_event(AppEvent::Synced(result));
+                    });
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = Some(position);
@@ -392,6 +409,16 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn user_event(&mut self, events: &ActiveEventLoop, event: AppEvent) {
         let frame = match event {
+            AppEvent::SyncProgress(p) => {
+                self.panel.sync_progress(p);
+                self.redraw(true);
+                return;
+            }
+            AppEvent::Synced(result) => {
+                self.panel.sync_finished(result, &mut self.editor);
+                self.redraw(true);
+                return;
+            }
             AppEvent::Prepare(_) | AppEvent::Ready(..) => return,
             AppEvent::Frame(frame) => frame,
             AppEvent::AudioChanged => {

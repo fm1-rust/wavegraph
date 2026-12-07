@@ -176,6 +176,22 @@ pub fn is_shutdown(bytes: &[u8]) -> bool {
         && request_id(bytes).is_ok()
 }
 
+/// Classify incoming graph requests on a device that only serves snapshots.
+/// Returns the correlation ID and whether the record is a query. Well-framed
+/// graph replies are unsupported requests in this direction.
+#[must_use]
+pub fn graph_request(bytes: &[u8]) -> Option<(u32, bool)> {
+    let id = request_id(bytes).ok()?;
+    if bytes[4] != VERSION || bytes.len() > MAX_FRAME {
+        return None;
+    }
+    match bytes[5] {
+        1 if bytes.len() == HEADER + 1 => Some((id, true)),
+        2..=6 => Some((id, false)),
+        _ => None,
+    }
+}
+
 /// Encode one complete SysEx record into caller-owned storage.
 ///
 /// # Errors
@@ -233,9 +249,21 @@ pub fn encode(
         }
     };
     let payload_len = writer.len;
+    encode_record(request, kind, &payload[..payload_len], output)
+}
+
+pub(crate) fn encode_record(
+    request: u32,
+    kind: u8,
+    payload: &[u8],
+    output: &mut [u8],
+) -> Result<usize, ProtocolError> {
+    if payload.len() > MAX_PAYLOAD {
+        return Err(ProtocolError::Capacity);
+    }
     let mut writer = Writer::new(output);
     writer.bytes(&header(request, kind))?;
-    for chunk in payload[..payload_len].chunks(7) {
+    for chunk in payload.chunks(7) {
         let mask = chunk
             .iter()
             .enumerate()
@@ -260,6 +288,15 @@ pub fn decode<'a>(
     bytes: &[u8],
     scratch: &'a mut [u8],
 ) -> Result<(u32, Message<'a>), ProtocolError> {
+    let (request, kind, payload) = decode_record(bytes, scratch)?;
+    let mut reader = Reader(payload);
+    decode_message(request, kind, &mut reader)
+}
+
+pub(crate) fn decode_record<'a>(
+    bytes: &[u8],
+    scratch: &'a mut [u8],
+) -> Result<(u32, u8, &'a [u8]), ProtocolError> {
     let request = request_id(bytes)?;
     if bytes.len() > MAX_FRAME {
         return Err(ProtocolError::Frame);
@@ -285,8 +322,15 @@ pub fn decode<'a>(
     if len > MAX_PAYLOAD {
         return Err(ProtocolError::Capacity);
     }
-    let mut reader = Reader(&scratch[..len]);
-    let message = match bytes[5] {
+    Ok((request, bytes[5], &scratch[..len]))
+}
+
+fn decode_message<'a>(
+    request: u32,
+    kind: u8,
+    reader: &mut Reader<'a>,
+) -> Result<(u32, Message<'a>), ProtocolError> {
+    let message = match kind {
         1 => Message::Query,
         2 => {
             let meta = SnapshotMeta {

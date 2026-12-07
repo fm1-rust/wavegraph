@@ -135,21 +135,8 @@ fn main() {
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     rack::compile_routes(&out);
-    // Firmware bank order is part of the saved flash format.
-    let banks = [
-        "mono",
-        "organ",
-        "tb303-low",
-        "tr909",
-        "tr808",
-        "supersaw",
-        "wavetable",
-        "tb303-high",
-        "sampler",
-        "house-m7",
-    ];
     println!("cargo:rerun-if-changed=assets/patterns.rs");
-    patterns::compile_banks(Path::new("patterns"), &banks, &out);
+    patterns::compile_banks(Path::new("patterns"), patterns::BANKS, &out);
     #[cfg(feature = "packed-cymbals")]
     pack_cymbals(&out);
     // With both large banks raw on-device, keep the zap and both stabs packed to fit flash.

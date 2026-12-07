@@ -8,8 +8,10 @@ use crate::{
 use core::fmt::Write as _;
 use heapless::String;
 use wavegraph_dsp::Port;
+#[cfg(test)]
+use wavegraph_remote::protocol::decode;
 use wavegraph_remote::protocol::{
-    ErrorCode, MAX_FRAME, MAX_PAYLOAD, Message, NodeRef, SnapshotMeta, decode, encode,
+    ErrorCode, MAX_FRAME, MAX_PAYLOAD, Message, NodeRef, SnapshotMeta, encode, graph_request,
 };
 
 const NODES: usize = 9;
@@ -136,7 +138,18 @@ impl Responder {
     }
 
     /// Observe cable-zero SysEx; normal MIDI is still handled by the input task.
+    #[cfg(test)]
     pub(super) fn receive(&mut self, packet: [u8; 4], snapshot: Snapshot, session: u32) {
+        self.receive_with_bank(packet, snapshot, session, |_, _, _| 0);
+    }
+
+    pub(super) fn receive_with_bank(
+        &mut self,
+        packet: [u8; 4],
+        snapshot: Snapshot,
+        session: u32,
+        bank_reply: impl FnOnce(u32, wavegraph_remote::bank::Record<'_>, &mut [u8]) -> usize,
+    ) {
         if packet[0] >> 4 != 0 {
             return;
         }
@@ -175,12 +188,24 @@ impl Responder {
         }
         self.rx_len = 0;
         let mut scratch = [0; MAX_PAYLOAD];
-        let Ok((request, message)) = decode(&self.rx[..next], &mut scratch) else {
+        let frame = &self.rx[..next];
+        if wavegraph_remote::bank::is_bank(frame) {
+            if let Ok((id, record)) = wavegraph_remote::bank::decode(frame, &mut scratch) {
+                if self.pending() {
+                    self.error.get_or_insert((id, ErrorCode::Busy));
+                } else {
+                    self.tx_at = 0;
+                    self.tx_len = bank_reply(id, record, &mut self.tx);
+                }
+            }
+            return;
+        }
+        let Some((request, query)) = graph_request(frame) else {
             return;
         };
         if self.pending() {
             self.error.get_or_insert((request, ErrorCode::Busy));
-        } else if message != Message::Query {
+        } else if !query {
             self.error = Some((request, ErrorCode::Unsupported));
         } else if let Some(applied) = snapshot.applied {
             self.reply = Some(Reply {
@@ -497,6 +522,49 @@ mod tests {
         }
         assert!(frame.is_empty());
         records
+    }
+
+    #[test]
+    fn bank_sysex_survives_midi_clock_and_partial_usb_writes() {
+        use wavegraph_remote::bank::{self, Record};
+        let mut target = Responder::new([Ports::default(); NODES]);
+        let mut wire = [0; MAX_FRAME];
+        let bytes = [0x81; bank::CHUNK];
+        let len = bank::encode(
+            42,
+            Record::Data {
+                offset: 0x180,
+                bytes: &bytes,
+            },
+            &mut wire,
+        )
+        .expect("bank frame");
+        for chunk in wire[..len].chunks(3) {
+            let mut packet = [0; 4];
+            packet[0] = if chunk.last() == Some(&0xf7) {
+                4u8.saturating_add(u8::try_from(chunk.len()).expect("packet"))
+            } else {
+                4
+            };
+            packet[1..=chunk.len()].copy_from_slice(chunk);
+            target.receive_with_bank(packet, Snapshot::default(), 1, |id, msg, out| {
+                assert_eq!(
+                    msg,
+                    Record::Data {
+                        offset: 0x180,
+                        bytes: &bytes
+                    }
+                );
+                bank::encode(id, Record::Ack(0x1c8), out).expect("bank ack")
+            });
+            target.receive([15, 0xf8, 0, 0], Snapshot::default(), 1);
+        }
+        let records = drain(&mut target);
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            bank::decode(&records[0], &mut [0; MAX_PAYLOAD]),
+            Ok((42, Record::Ack(0x1c8)))
+        );
     }
 
     #[test]

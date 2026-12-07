@@ -9,6 +9,7 @@
 mod banks;
 mod bass;
 mod draw;
+mod sync_controls;
 
 use bass::{BassAction, BassEdit, bass_action, bass_key, bass_step, is_black};
 
@@ -16,7 +17,7 @@ use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
 use winit::keyboard::KeyCode;
 
 pub(crate) const WIDTH: f32 = 1264.0;
-pub(crate) const HEIGHT: f32 = 740.0;
+pub(crate) const HEIGHT: f32 = 806.0;
 const GRID_X: f32 = 314.0;
 const COLUMN: f32 = 49.0;
 const STEPS: usize = 16;
@@ -186,6 +187,7 @@ enum Drag {
 }
 
 pub(crate) struct Panel {
+    sync: sync_controls::SyncControls,
     tracks: Vec<Track>,
     banks: [banks::BankView; 4],
     selected: Selection,
@@ -286,6 +288,7 @@ impl Panel {
             playing: false,
             drag: None,
             error: None,
+            sync: Default::default(),
         })
     }
 
@@ -433,6 +436,9 @@ impl Panel {
 
     pub(crate) fn press(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
         self.drag = None;
+        if self.sync_press(x, y, shift, editor) {
+            return true;
+        }
         if self.press_bank(x, y, editor) {
             return true;
         }
@@ -593,6 +599,9 @@ impl Panel {
     }
 
     pub(crate) fn key(&mut self, key: KeyCode, shift: bool, editor: &mut Editor) {
+        if self.sync.direction == Some(crate::sync::Direction::Receive) {
+            return;
+        }
         let at = self.selected;
         match key {
             KeyCode::Space => self.transport(editor, shift),

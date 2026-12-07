@@ -5,6 +5,7 @@ on:
     paths: &wg338-paths
       - 'wg338/**'
       - 'wavegraph/**'
+      - 'wavegraph-remote/**'
       - 'wavegraph-ui/**'
       - 'wavegraph-fm1/assets/patterns.rs'
       - 'wavegraph-fm1/assets/wordmark.2bpp'

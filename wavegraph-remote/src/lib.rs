@@ -5,6 +5,7 @@
 #[cfg(feature = "std")]
 extern crate alloc;
 
+pub mod bank;
 pub mod protocol;
 
 #[cfg(feature = "std")]
