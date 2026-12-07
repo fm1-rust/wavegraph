@@ -58,6 +58,10 @@ short noise attack. The snare mixes two pitched shells with filtered noise.
 The standalone models use stock decay settings. `Tr909::with_decay` sets
 the kit's modeled amplitude decays as a percentage of stock.
 
+The FM-1 and WG-338 use `BassDrum::parallel_drive` on the audible kick.
+It mixes a clipped copy of the dry stem back into the pitch sweep, lifting
+the tail and adding upper harmonics. The dry stem also keys the bass compressors.
+
 `BassDrum`, `SnareDrum` and `HandClap` can each run independently as a
 one-output `Process` with a unit trigger message. To embed the whole kit in
 a mono instrument, call `Tr909::trigger` and `next_mix_frame`. The latter

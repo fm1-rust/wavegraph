@@ -3,10 +3,10 @@
 use core::ops::RangeInclusive;
 use wavegraph_303::{Message as BassMessage, Muffler, Tb303, Waveform};
 use wavegraph_808::{Controls, Tr808};
-use wavegraph_909::{Samples, Tr909};
+use wavegraph_909::{BassDrum, Samples, Tr909};
 use wavegraph_compiler::{Node, NodeSpec};
 use wavegraph_core::{Port, Process, ProcessContext, midi::MidiMessage};
-use wavegraph_sample::{FromSample, I24};
+use wavegraph_sample::{FromSample, I24, types::i24};
 
 use crate::nodes::Message;
 
@@ -303,11 +303,13 @@ impl Voice {
                 let (mix, kick) = outputs.split_at_mut(1);
                 for (out, sidechain) in mix[0][frames.clone()].iter_mut().zip(&mut kick[0][frames])
                 {
-                    let voices = kit.next_voices();
-                    *sidechain = I24::from_sample_(voices[0]);
-                    let sum: i32 = voices.into_iter().map(i32::from).sum();
-                    // Reserve mix headroom for simultaneous analog drums and recorded cymbals.
-                    *out = I24::from_sample_(sum.saturating_mul(3 << 14));
+                    let [dry_kick, drums @ ..] = kit.next_voices();
+                    *sidechain = I24::from_sample_(dry_kick);
+                    // Keep the other five voices at 3/4 gain and saturate once after summing.
+                    let rest: i32 = drums.into_iter().map(i32::from).sum();
+                    let kick = BassDrum::parallel_drive(dry_kick) << 8;
+                    let mix = kick.saturating_add(rest.saturating_mul(192));
+                    *out = I24::new_unchecked(mix.clamp(i24::MIN.inner(), i24::MAX.inner()));
                 }
             }
         }
@@ -413,7 +415,15 @@ mod tests {
             assert!(mix[..31].iter().all(|v| v.inner() == 0), "{kind}");
             assert!(mix[31..].iter().any(|v| v.inner() != 0), "{kind}");
             if kind == "tr909" {
-                assert_eq!(mix.map(I24::inner), kick.map(|v| v.inner() / 4 * 3));
+                let mut reference =
+                    Tr909::with_decay(Samples::X0XPROC1, 44_100, 1, 55).expect("factory kit");
+                assert_eq!(kick[..31], [I24::default(); 31]);
+                reference.trigger(wavegraph_909::Voice::Kick);
+                for (out, key) in mix[31..].iter().zip(&kick[31..]) {
+                    let dry = reference.next_voices()[0];
+                    assert_eq!(*key, I24::from_sample_(dry));
+                    assert_eq!(out.inner(), BassDrum::parallel_drive(dry) << 8);
+                }
             } else if kind == "tr808" {
                 assert_eq!(mix, kick, "only the kick was struck in {kind}");
             }

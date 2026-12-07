@@ -6,7 +6,7 @@ use crate::{
     panel::{Assignment, CHANNELS, Channel, Navigation},
 };
 use pattern::{Automation, BAR, ChannelSlots, Clip, Slot};
-use wavegraph_909::{Tr909, Voice};
+use wavegraph_909::{BassDrum, Tr909, Voice};
 use wavegraph_dsp::{Event, Port, Process, ProcessContext, bytecode::Error, midi::MidiMessage};
 use wavegraph_sample::I24;
 
@@ -1102,9 +1102,8 @@ impl DrumMachine {
             let mut sum = [0; CHUNK];
             let kick_frames = sum.iter_mut().zip(key.iter_mut());
             if !kit.mix_stem(Voice::Kick, kick_frames, |(total, key), pcm| {
-                let kick = i32::from(pcm);
-                *key = I24::new_unchecked(kick << 8);
-                *total = (kick + kick.clamp(-4096, 4096)) << 8;
+                *key = I24::new_unchecked(i32::from(pcm) << 8);
+                *total = BassDrum::parallel_drive(pcm) << 8;
             }) {
                 key.fill(I24::default());
             }
@@ -2058,14 +2057,14 @@ mod tests {
             let mut key = mix;
             drums.render(&mut mix[..frames], &mut key[..frames]);
             for (sample, sidechain) in mix.iter().zip(&key).take(frames) {
-                let [kick, snare, clap, closed, open, ride] =
-                    reference.next_voices().map(i32::from);
-                let sum = (kick + kick.clamp(-4096, 4096)) * 256
+                let [kick, drums @ ..] = reference.next_voices();
+                let [snare, clap, closed, open, ride] = drums.map(i32::from);
+                let sum = BassDrum::parallel_drive(kick) * 256
                     + snare * 136
                     + clap * 176
                     + (closed + open + ride) * 90;
                 assert_eq!(sample.inner(), sum.clamp(-(1 << 23), (1 << 23) - 1));
-                assert_eq!(sidechain.inner(), kick << 8);
+                assert_eq!(sidechain.inner(), i32::from(kick) << 8);
             }
         }
     }

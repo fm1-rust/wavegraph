@@ -1,6 +1,6 @@
 //! Exercise the kit and its dry outlets through the patch interpreter.
 
-use wavegraph_909::{HandClap, Samples, Tr909, Voice, Voice::*};
+use wavegraph_909::{BassDrum, HandClap, Samples, Tr909, Voice, Voice::*};
 use wavegraph_dsp::{Event, Process, ProcessContext, bytecode::Program, dsp::Software};
 use wavegraph_sample::{I24, Sample};
 
@@ -189,7 +189,7 @@ fn short_decay_reduces_modeled_tails_and_preserves_the_cymbal_recordings() {
 
 #[test]
 fn kick_settles_to_a_low_fundamental_and_decays() {
-    let mut kick = wavegraph_909::BassDrum::new(48_000, 1).expect("clock");
+    let mut kick = BassDrum::new(48_000, 1).expect("clock");
     assert_eq!(kick.next_frame(), 0);
     kick.trigger();
     let samples: Vec<_> = (0..24_000).map(|_| kick.next_frame()).collect();
@@ -209,6 +209,28 @@ fn kick_settles_to_a_low_fundamental_and_decays() {
         assert!((923..=1000).contains(&(cycle[1] - cycle[0])));
     }
     assert!(samples[14_400..].iter().all(|&sample| sample == 0));
+}
+
+#[test]
+fn rack_drive_lifts_the_kick_body_and_reserves_room_for_the_backbeat() {
+    let mut kit = Tr909::with_decay(SAMPLES, 44_100, 1, 55).expect("factory decay");
+    kit.trigger(Kick);
+    let mut dry_energy = 0_i64;
+    let mut mix_energy = 0_i64;
+    let mut peak = 0;
+    // The first 120 ms include the pitch sweep, the held body and its decay.
+    for _ in 0..5292 {
+        let dry = kit.next_voices()[0];
+        let mix = BassDrum::parallel_drive(dry);
+        peak = peak.max(mix.abs());
+        dry_energy += i64::from(dry).pow(2);
+        mix_energy += i64::from(mix).pow(2);
+    }
+    assert!(mix_energy > 4 * dry_energy, "at least 6 dB more kick RMS");
+    assert!(
+        peak < 22_000,
+        "leave room for coincident voices, peak {peak}"
+    );
 }
 
 #[test]
