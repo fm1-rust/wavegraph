@@ -4047,7 +4047,7 @@ dependencies = [
 
 [[package]]
 name = "wg338"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "ab_glyph",
  "epaint_default_fonts",

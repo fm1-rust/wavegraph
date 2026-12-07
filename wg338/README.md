@@ -62,6 +62,10 @@ to read the notice in the built application. [FM-1 pattern sources](../wavegraph
 
 ## Run
 
+The initial crates.io release is a command-line preview of the factory rack.
+Install it with `cargo install --locked wg338 --version 0.0.1` and start
+playback with `wg338 --play`.
+
 From the workspace checkout, run
 
 ```sh
@@ -194,3 +198,12 @@ Record and edit takes on the FM-1.
 Both builds must use the same factory clips. WG-338 discovers the MIDI
 port when a transfer starts. Set `WG338_FM1_PORT` to an exact MIDI port
 name to select a device explicitly.
+
+## Releases
+
+The `0.0.1` preview uses WaveGraph crates already on crates.io. From the
+repository root, publish it with
+
+```sh
+cargo publish --locked --manifest-path wg338/release/0.0.1/Cargo.toml
+```
