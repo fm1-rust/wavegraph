@@ -46,10 +46,14 @@ pub(super) fn set_dock_icon() -> super::Result<()> {
     use objc2_app_kit::{NSApplication, NSImage};
     use objc2_foundation::{MainThreadMarker, NSBundle, NSData, ns_string};
 
-    // Let Launch Services supply the bundle icon (including Finder customizations).
-    if NSBundle::mainBundle()
-        .infoDictionary()
-        .is_some_and(|info| info.get(ns_string!("CFBundleIconFile")).is_some())
+    // Only defer to Launch Services for an executable in an app bundle with
+    // a declared icon. A standalone Cargo executable gets the embedded PNG.
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+        && dir.ends_with("Contents/MacOS")
+        && NSBundle::mainBundle()
+            .infoDictionary()
+            .is_some_and(|info| info.get(ns_string!("CFBundleIconFile")).is_some())
     {
         return Ok(());
     }

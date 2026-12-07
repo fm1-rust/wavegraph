@@ -55,6 +55,10 @@ impl Startup {
     fn prepare(&self, events: &ActiveEventLoop) -> Result<()> {
         let window =
             Arc::new(events.create_window(rack_window().with_visible(self.splash.is_none()))?);
+        // Winit promotes unbundled macOS executables to regular Dock apps during
+        // applicationDidFinishLaunching. Prepare runs on the event loop after that.
+        #[cfg(target_os = "macos")]
+        super::icon::set_dock_icon()?;
         // Native surface creation stays on the window thread (in particular on macOS).
         let instance = wgpu::Instance::default();
         let surface = instance.create_surface(Arc::clone(&window))?;

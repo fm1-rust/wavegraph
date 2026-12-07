@@ -62,8 +62,6 @@ fn main() -> Result<()> {
     }
 
     let events = EventLoop::<AppEvent>::with_user_event().build()?;
-    #[cfg(target_os = "macos")]
-    icon::set_dock_icon()?;
     let mut app = startup::Startup::new(events.create_proxy(), output, measure, started);
     let run = events.run_app(&mut app);
     app.finish()?;
