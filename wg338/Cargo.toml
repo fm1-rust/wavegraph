@@ -1,6 +1,6 @@
 [package]
 name = "wg338"
-version = "0.0.0"
+version = "0.0.1"
 publish = false
 description = "A four-instrument WaveGraph desktop acid rack"
 edition = "2024"
