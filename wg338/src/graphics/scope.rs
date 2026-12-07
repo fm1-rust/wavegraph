@@ -1,7 +1,7 @@
 //! Independent, triggered oscilloscope paths for the transport and mixer inputs.
 
 use super::ScenePainter;
-use crate::panel::{Bounds, Canvas, RackLayout, WIDTH};
+use crate::panel::{Bounds, Canvas, RackLayout};
 use core::time::Duration;
 use std::time::Instant;
 use vello_gpu::kurbo::{BezPath, Point};
@@ -17,19 +17,15 @@ pub(super) struct Screen {
     gain: f64,
 }
 
-pub(super) const MASTER: Screen = Screen {
-    area: Bounds::new(649., 24., 270., 38.),
-    glass: 0x171B19,
-    grid: 0x35443A,
-    ink: 0xA5E4BC,
-    gain: 1.,
-};
-
 impl Screen {
-    pub(super) fn master(layout: RackLayout) -> Self {
-        let mut screen = MASTER;
-        screen.area.width += layout.width - WIDTH;
-        screen
+    pub(super) fn master(area: Bounds) -> Self {
+        Self {
+            area,
+            glass: 0x171B19,
+            grid: 0x35443A,
+            ink: 0xA5E4BC,
+            gain: 1.,
+        }
     }
 
     pub(super) fn channel(track: usize, layout: RackLayout) -> Self {
@@ -90,14 +86,10 @@ impl Trace {
         self.peak = 0;
     }
 
-    pub(super) fn resize(&mut self, screen: Screen) {
-        self.screen = screen;
-        self.clear();
-    }
-
     pub(super) fn position(&mut self, screen: Screen) {
         if self.screen.area != screen.area {
-            self.resize(screen);
+            self.screen = screen;
+            self.clear();
         }
     }
 
@@ -237,7 +229,7 @@ mod tests {
 
     #[test]
     fn downsampling_preserves_single_sample_transients_and_flat_signals() {
-        let mut trace = Trace::new(MASTER);
+        let mut trace = Trace::new(Screen::master(Bounds::new(0., 0., 270., 38.)));
         trace.build(&[0; 100], 4, 2.);
         let silence = trace.path.bounding_box();
         assert!(silence.height() >= 1.);

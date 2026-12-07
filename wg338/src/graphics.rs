@@ -369,7 +369,7 @@ impl RackRenderer {
             bindings,
             viewport,
             font: Font::new(),
-            scope: scope::Trace::new(scope::Screen::master(viewport.layout)),
+            scope: scope::Trace::new(scope::Screen::master(viewport.layout.master_scope())),
             channels: core::array::from_fn(|t| {
                 scope::Trace::new(scope::Screen::channel(t, viewport.layout))
             }),
@@ -397,7 +397,7 @@ impl RackRenderer {
         }
         let viewport = Viewport::new(width, height, density);
         self.viewport = viewport;
-        self.scope.resize(scope::Screen::master(viewport.layout));
+        self.scope.clear();
         self.channels.iter_mut().for_each(scope::Trace::clear);
         self.valid = false;
     }
@@ -431,7 +431,9 @@ impl RackRenderer {
                 layout,
             };
             panel.draw(&mut painter, editor);
-            painter.text(649., 7., 10., "MASTER SCOPE", 0xABB4AE);
+            let master = layout.master_scope();
+            self.scope.position(scope::Screen::master(master));
+            painter.text(master.x, master.y - 17., 10., "MASTER SCOPE", 0xABB4AE);
             self.scope.background(&mut painter);
             for (t, trace) in self.channels.iter_mut().enumerate() {
                 if layout.collapsed(t) {

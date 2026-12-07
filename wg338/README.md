@@ -22,7 +22,9 @@ charcoal panel. The 909 uses orange indicators on ivory.
 Widen the window to spread the drum steps across the time axis and give the
 master scope more room. When sixteen bass steps fit side by side, each 303
 shows the whole phrase in a single row. A taller window gives the drum lanes
-more room to edit.
+more room to edit. With both drum grids folded, the open 303s use the
+extra height for their keyboards, step buttons and scopes. Fold all four
+tracks to give the master scope the width of the rack below the strips.
 
 Click the triangle at the left of any instrument to fold it into a performance
 strip. Its knobs, volume fader, pattern bank and running step overview stay

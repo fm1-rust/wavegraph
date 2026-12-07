@@ -209,11 +209,10 @@ impl Panel {
         button(c, FASTER, "+", false, TEXT);
         transport_key(c, self.is_playing());
         c.text(535., 15., 10., "POSITION", MUTED);
-        let meter_x = self.master_meter_x();
-        c.text(meter_x - 16., 17., 10., "L", MUTED);
-        c.text(meter_x - 16., 35., 10., "R", MUTED);
-        for y in [19., 37.] {
-            c.rect(meter_x, y, 151., 9., INK);
+        for (channel, label) in ["L", "R"].into_iter().enumerate() {
+            let meter = layout.master_meter(channel);
+            c.text(meter.x - 16., meter.y - 2., 10., label, MUTED);
+            fill(c, meter, INK);
         }
 
         if let Some(ruler_y) = self.drum_ruler_y() {
@@ -321,11 +320,6 @@ impl Panel {
                 },
             );
         }
-    }
-
-    fn master_meter_x(&self) -> f32 {
-        // Preserve the gap to the pattern bank while the master scope grows.
-        self.layout.bank_left - 161.
     }
 
     fn scene_strip(&self, c: &mut impl Canvas, editor: &Editor) {
@@ -442,7 +436,13 @@ impl Panel {
         let n = self.note(editor, at);
         let color = FACES[at.track].accent;
         let layout = self.layout;
-        c.rect(0., layout.footer_y(695.), layout.width, 45., ROW);
+        c.rect(
+            0.,
+            layout.footer_y(layout::FOOTER_TOP),
+            layout.width,
+            45.,
+            ROW,
+        );
         c.text(23., layout.footer_y(708.), 15., TITLES[at.track], color);
         c.text(
             133.,
@@ -546,7 +546,8 @@ impl Panel {
             c.text(535., 31., 19., "1 . 1 . 1", MUTED);
         }
         for (channel, peak) in playback.peaks.into_iter().enumerate() {
-            let y = 19. + channel as f32 * 18.;
+            let meter = self.layout.master_meter(channel);
+            let pitch = (meter.width + 1.) / 20.;
             let lit = 20. * meter_value(peak);
             for s in 0..20 {
                 if s as f32 + 0.5 > lit {
@@ -559,7 +560,13 @@ impl Panel {
                 } else {
                     0xEA745E
                 };
-                c.rect(self.master_meter_x() + s as f32 * 7.6, y, 5.5, 9., color);
+                c.rect(
+                    meter.x + s as f32 * pitch,
+                    meter.y,
+                    pitch - 2.1,
+                    meter.height,
+                    color,
+                );
             }
         }
         for (t, peak) in playback.mixer_peaks.into_iter().enumerate() {

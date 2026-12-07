@@ -78,6 +78,9 @@ enum AppEvent {
 
 struct Display {
     window: Arc<Window>,
+    surface: Arc<wgpu::Surface<'static>>,
+    config: wgpu::SurfaceConfiguration,
+    needs_configure: bool,
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: RackRenderer,
@@ -146,7 +149,8 @@ impl Display {
             window.scale_factor(),
         );
         let (acquire, requests) = mpsc::sync_channel::<PhysicalSize<u32>>(1);
-        let worker_device = device.clone();
+        let surface = Arc::new(surface);
+        let worker_surface = Arc::clone(&surface);
 
         // FIFO may block for a display refresh. Keep taking controls on the event
         // thread while this worker waits. Request the next drawable only after the
@@ -154,20 +158,10 @@ impl Display {
         thread::Builder::new()
             .name("wg338-present".into())
             .spawn(move || {
-                let mut reconfigure = true;
                 while let Ok(size) = requests.recv() {
-                    if reconfigure || (size.width, size.height) != (config.width, config.height) {
-                        config.width = size.width;
-                        config.height = size.height;
-                        surface.configure(&worker_device, &config);
-                    }
                     let start = measure.then(Instant::now);
-                    let texture = surface.get_current_texture();
+                    let texture = worker_surface.get_current_texture();
                     let wait = start.map_or(Duration::ZERO, |t| t.elapsed());
-                    reconfigure = matches!(
-                        texture,
-                        CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Suboptimal(_)
-                    );
                     if proxy
                         .send_event(AppEvent::Frame(FrameReady {
                             generation,
@@ -183,6 +177,9 @@ impl Display {
             })?;
         Ok(Self {
             window,
+            surface,
+            config,
+            needs_configure: true,
             device,
             queue,
             renderer,
@@ -202,6 +199,16 @@ impl Display {
                     .min(u16::MAX.into())
             {
                 return Err("window exceeds the GPU texture size limit".into());
+            }
+            // Configuring a Metal surface changes the CAMetalLayer's drawable
+            // size. Make that change on the window run loop, between frames.
+            if self.needs_configure
+                || (size.width, size.height) != (self.config.width, self.config.height)
+            {
+                self.config.width = size.width;
+                self.config.height = size.height;
+                self.surface.configure(&self.device, &self.config);
+                self.needs_configure = false;
             }
             self.acquire.try_send(size)?;
             self.pending = true;
@@ -461,11 +468,21 @@ impl ApplicationHandler<AppEvent> for App {
             return;
         };
         display.pending = false;
+        display.needs_configure = matches!(
+            frame.texture,
+            CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Suboptimal(_)
+        );
         if self.occluded {
             return;
         }
         if frame.size != display.window.inner_size() {
-            display.window.request_redraw();
+            // A newer resize may have already consumed its RedrawRequested
+            // while this drawable was in flight. Release it before configuring
+            // the surface and start the replacement at the latest size now.
+            drop(frame);
+            if let Err(error) = display.request() {
+                self.fail(events, error);
+            }
             return;
         }
         if self.host.is_finished() {
@@ -508,7 +525,7 @@ impl ApplicationHandler<AppEvent> for App {
                 {
                     timing.frame(start, submitted, frame.wait);
                 }
-                if display.renderer.needs_redraw() {
+                if display.needs_configure || display.renderer.needs_redraw() {
                     display.window.request_redraw();
                 } else {
                     self.wait_for_audio(playback.paused_step);

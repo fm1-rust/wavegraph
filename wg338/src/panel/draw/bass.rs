@@ -259,7 +259,7 @@ impl Panel {
                 .first()
                 .map_or_else(|| "–".into(), |n| pitch_name(n.number));
             c.text(b.x + 4., b.y + 9., 11., &name, BASS.ink);
-            if self.layout.bass_columns == STEPS {
+            if b.height >= 52. {
                 if notes.first().is_some_and(|n| n.velocity >= 100) {
                     c.text(b.x + 4., b.y + 25., 9., "ACCENT", BASS.ink);
                 }
