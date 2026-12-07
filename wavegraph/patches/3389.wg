@@ -8,10 +8,10 @@ node drums909 tr909 ch=4 decay=55 steps=36!,42,46,-,36!+39,-,46,42,36!,42,46,-,3
 
 # Each strip has two serial insert slots, followed by its beat effects.
 # The isolated 909 kick keys the compressors, independently of its mixer fader.
-node strip1 strip ch=5 slot1=saturator slot2=compressor slice-pattern=xxxxxxxx........
-node strip2 strip ch=6 slot1=compressor slot2=none filter-pattern=x...x...x.x.x...
-node strip3 strip ch=7 slot1=none slot2=none
-node strip4 strip ch=8 slot1=none slot2=none
+node strip1 strip4 ch=5 slot1=saturator slot2=compressor slice-pattern=xxxxxxxx........
+node strip2 strip4 ch=6 slot1=compressor slot2=none filter-pattern=x...x...x.x.x...
+node strip3 strip4 ch=7 slot1=none slot2=none
+node strip4 strip4 ch=8 slot1=none slot2=none
 connect acid.out     strip1.in
 connect harmony.out  strip2.in
 connect drums808.out strip3.in
@@ -20,6 +20,19 @@ connect drums909.kick strip1.key
 connect drums909.kick strip2.key
 connect drums909.kick strip3.key
 connect drums909.kick strip4.key
+# Alternate detector sources for either insert on each strip.
+connect drums909.out  strip1.key2
+connect drums808.kick strip1.key3
+connect drums808.out  strip1.key4
+connect drums909.out  strip2.key2
+connect drums808.kick strip2.key3
+connect drums808.out  strip2.key4
+connect drums909.out  strip3.key2
+connect drums808.kick strip3.key3
+connect drums808.out  strip3.key4
+connect drums909.out  strip4.key2
+connect drums808.kick strip4.key3
+connect drums808.out  strip4.key4
 
 # Dry mix and two post-fader sends. Echo patterns gate the delay input.
 node mixer mixer4 ch=9 headroom=3 levels=108,120,88,80 reverb=80,96,12,0 delay=104,112,0,0 echo1=x...x...x...x... echo2=..x...x...x...x.

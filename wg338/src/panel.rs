@@ -8,6 +8,7 @@
 )]
 mod banks;
 mod bass;
+mod devices;
 mod draw;
 mod layout;
 mod sync_controls;
@@ -106,7 +107,6 @@ struct Track {
     /// Index into the editor's collection of sequenced instruments.
     pattern: usize,
     knobs: Vec<Knob>,
-    volume: u8,
     square: bool,
     muffler: u8,
 }
@@ -138,6 +138,15 @@ enum Drag {
         value: f32,
     },
     Volume(usize),
+    Fader(devices::Group, Bounds, i16),
+    Device {
+        group: devices::Group,
+        index: usize,
+        y: f32,
+        value: f32,
+        range: i16,
+        min: i16,
+    },
 }
 
 pub(crate) struct Panel {
@@ -145,6 +154,7 @@ pub(crate) struct Panel {
     manually_folded: [bool; 4],
     first_expanded: usize,
     sync: sync_controls::SyncControls,
+    devices: devices::Devices,
     tracks: Vec<Track>,
     banks: [banks::BankView; 4],
     selected: Selection,
@@ -170,12 +180,6 @@ impl Panel {
                 editor
                     .option(alias, name)
                     .and_then(|v| v.parse().ok())
-                    .unwrap_or(default)
-            };
-            let mixer = |name, default: f32| {
-                editor
-                    .option("mixer", name)
-                    .and_then(|list| list.split(',').nth(t)?.parse::<f32>().ok())
                     .unwrap_or(default)
             };
             let knob = |name, cc, value| Knob {
@@ -204,26 +208,11 @@ impl Panel {
                     knob("SD tone", 71, option("snare_tone", 58.) as u8),
                     knob("Snappy", 16, option("snappy", 91.) as u8),
                 ],
-                _ => vec![
-                    knob("Decay", 75, midi(option("decay", 55.) / 100.)),
-                    Knob {
-                        name: "Reverb",
-                        channel: MIXER,
-                        cc: 23,
-                        value: midi(mixer("reverb", 0.) / 128.),
-                    },
-                    Knob {
-                        name: "Delay",
-                        channel: MIXER,
-                        cc: 27,
-                        value: midi(mixer("delay", 0.) / 128.),
-                    },
-                ],
+                _ => vec![knob("Decay", 75, midi(option("decay", 55.) / 100.))],
             };
             tracks.push(Track {
                 pattern: index,
                 knobs,
-                volume: midi(mixer("levels", 128.) / 255.),
                 square: editor.option(alias, "wave") == Some("square"),
                 muffler: match editor.option(alias, "muffler") {
                     Some("1") => 1,
@@ -249,6 +238,7 @@ impl Panel {
             drag: None,
             error: None,
             sync: Default::default(),
+            devices: devices::Devices::new(editor),
         })
     }
 
@@ -256,11 +246,25 @@ impl Panel {
         self.layout
     }
 
+    pub(crate) fn echo_interval(&self, bpm: u16) -> core::time::Duration {
+        self.devices.echo_interval(bpm)
+    }
+
+    fn track_knobs(&self, track: usize) -> impl Iterator<Item = Knob> + '_ {
+        self.tracks[track].knobs.iter().copied().chain(
+            (track == 3)
+                .then(|| self.devices.sends(track))
+                .into_iter()
+                .flatten(),
+        )
+    }
+
     pub(crate) fn resize(&mut self, width: f32, height: f32) {
         if self.layout.width != width || self.layout.height != height {
             self.release();
             self.layout =
                 RackLayout::resolve(width, height, self.manually_folded, self.first_expanded);
+            self.devices.refresh(self.layout);
         }
     }
 
@@ -413,14 +417,40 @@ impl Panel {
 
     fn volume(&mut self, editor: &Editor, t: usize, x: f32) {
         let box_ = self.layout.fader(t);
-        let value = midi((x - box_.x) / box_.width);
-        if self.tracks[t].volume != value && self.cc(editor, MIXER, 16 + t as u8, value) {
-            self.tracks[t].volume = value;
-        }
+        let value = (255. * ((x - box_.x) / box_.width).clamp(0., 1.)).round() as i16;
+        self.error = self
+            .devices
+            .set_field(devices::Group::Level(t), 0, value, editor)
+            .err()
+            .map(|e| e.to_string());
     }
 
     pub(crate) fn press(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
         self.drag = None;
+        if self.sync.direction == Some(crate::sync::Direction::Receive) {
+            return false;
+        }
+        if self.layout.master_fx().contains(x, y) {
+            self.devices.show(devices::Page::Master, self.layout);
+            return true;
+        }
+        if let Some(t) = (0..4).find(|&t| self.layout.channel_fx(t).contains(x, y)) {
+            self.devices.show(devices::Page::Inserts(t), self.layout);
+            return true;
+        }
+        if self.devices.open() && y >= self.layout.footer_top {
+            match self.devices.press(x, y, shift, editor, self.layout) {
+                Ok((dirty, drag)) => {
+                    self.error = None;
+                    self.drag = drag;
+                    return dirty;
+                }
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    return false;
+                }
+            }
+        }
         if self.sync_press(x, y, shift, editor) {
             return true;
         }
@@ -507,22 +537,24 @@ impl Panel {
                 self.volume(editor, t, x);
                 return false;
             }
-            for (index, knob) in self.tracks[t].knobs.iter().enumerate() {
+            let knob_hit = self.track_knobs(t).enumerate().find(|(index, _)| {
+                let index = *index;
                 let (cx, cy) = self.layout.knob_center(t, index);
                 let hit = if t < 2 && index == 6 {
                     Bounds::new(cx - 14., cy - 14., 28., 28.)
                 } else {
                     Bounds::new(cx - 22., cy - 20., 44., 43.)
                 };
-                if hit.contains(x, y) {
-                    self.drag = Some(Drag::Knob {
-                        track: t,
-                        knob: index,
-                        y,
-                        value: f32::from(knob.value),
-                    });
-                    return false;
-                }
+                hit.contains(x, y)
+            });
+            if let Some((index, knob)) = knob_hit {
+                self.drag = Some(Drag::Knob {
+                    track: t,
+                    knob: index,
+                    y,
+                    value: f32::from(knob.value),
+                });
+                return false;
             }
             if self.layout.collapsed(t) {
                 return false;
@@ -550,6 +582,20 @@ impl Panel {
 
     pub(crate) fn drag(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
         match self.drag {
+            Some(Drag::Fader(group, b, max)) => {
+                self.error = self
+                    .devices
+                    .fader(group, b, max, x, editor)
+                    .err()
+                    .map(|e| e.to_string())
+            }
+            Some(drag @ Drag::Device { .. }) => match self.devices.drag(drag, y, shift, editor) {
+                Ok(next) => {
+                    self.drag = Some(next);
+                    self.error = None;
+                }
+                Err(e) => self.error = Some(e.to_string()),
+            },
             Some(Drag::Pitch(t)) => return self.drag_pitch(t, x, y, editor),
             Some(Drag::BassStep(t, accent)) => return self.drag_bass_step(t, x, y, accent, editor),
             Some(Drag::Volume(t)) => self.volume(editor, t, x),
@@ -562,9 +608,17 @@ impl Panel {
                 let value =
                     (value + (previous - y) * if shift { 0.12 } else { 1. }).clamp(0., 127.);
                 let next = value.round() as u8;
-                let control = self.tracks[track].knobs[knob];
-                if next != control.value && self.cc(editor, control.channel, control.cc, next) {
-                    self.tracks[track].knobs[knob].value = next;
+                let control = self.track_knobs(track).nth(knob).expect("held knob");
+                if next != control.value {
+                    if knob >= self.tracks[track].knobs.len() {
+                        self.error = self
+                            .devices
+                            .set_send(track, knob - self.tracks[track].knobs.len(), next, editor)
+                            .err()
+                            .map(|e| e.to_string());
+                    } else if self.cc(editor, control.channel, control.cc, next) {
+                        self.tracks[track].knobs[knob].value = next;
+                    }
                 }
                 self.drag = Some(Drag::Knob {
                     track,
@@ -719,7 +773,7 @@ mod tests {
         let volume = strips.fader(3);
         panel.press(volume.x, volume.y + 3., false, &mut editor);
         panel.drag(volume.x + volume.width, volume.y + 3., false, &mut editor);
-        assert_eq!(panel.tracks[3].volume, 127);
+        assert_eq!(panel.devices.level(3).0, 255);
         panel.release();
         click(&mut panel, &mut editor, strips.fold_button(3));
         assert!(!panel.layout().collapsed(3));

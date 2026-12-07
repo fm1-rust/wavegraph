@@ -53,6 +53,13 @@ pub(crate) fn with_renderer<R>(
         .map(|n| EffectStorage::new(&n.kind))
         .collect();
     let mut objects = Vec::<Box<Object<'_>>>::with_capacity(storage.len());
+    let master_reduction = storage.iter().find_map(|s| {
+        if let EffectStorage::Master(meter) = s {
+            Some(meter.clone())
+        } else {
+            None
+        }
+    });
     let mut nodes = Vec::with_capacity(storage.len());
     let mut tracks = Vec::with_capacity(storage.len());
     for (mut node, storage) in compiled.nodes.into_iter().zip(&mut storage) {
@@ -136,6 +143,7 @@ pub(crate) fn with_renderer<R>(
             buffers,
             outputs: compiled.outputs.map(usize::from),
             mixer_inputs,
+            master_reduction,
             clip_strips: Vec::new(),
             bank_nodes: Vec::new(),
             clock: Clock::new(RATE, bpm),
@@ -180,7 +188,7 @@ fn clip_strips(graph: &Graph) -> io::Result<Vec<(usize, usize)>> {
             } => {
                 let index = usize::from(object);
                 let kind = &graph.nodes[index].kind;
-                if kind == "strip"
+                if matches!(kind.as_str(), "strip" | "strip4")
                     && let Some(&bus) = inputs.first()
                     && let Some(&Some(source)) = bass_buses.get(usize::from(bus))
                 {
@@ -280,6 +288,7 @@ pub(crate) struct Renderer<'run, 'node> {
     buffers: Vec<[I24; FRAMES]>,
     outputs: [usize; 2],
     mixer_inputs: Option<[u8; 4]>,
+    master_reduction: Option<alloc::rc::Rc<core::cell::Cell<f32>>>,
     clip_strips: Vec<(usize, usize)>,
     bank_nodes: Vec<u8>,
     clock: Clock,
@@ -420,6 +429,12 @@ impl Renderer<'_, '_> {
         (self.clock.transport == Transport::Paused).then(|| self.clock.step())
     }
 
+    pub(crate) fn master_reduction(&self) -> f32 {
+        self.master_reduction
+            .as_ref()
+            .map_or(0., |meter| meter.get())
+    }
+
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
@@ -490,6 +505,10 @@ impl Renderer<'_, '_> {
                         bank.enable(lane.enabled);
                         self.select_slot(lane.node, lane.slot);
                     }
+                    continue;
+                }
+                Command::Effect(node, edit) => {
+                    self.tracks[usize::from(node)].command(Message::Effect(edit))?;
                     continue;
                 }
                 Command::Tempo(bpm) => {

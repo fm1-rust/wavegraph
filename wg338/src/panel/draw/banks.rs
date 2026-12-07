@@ -13,7 +13,7 @@ impl Panel {
         c.rect(x, y, w, 1., face.edge);
         c.rect(x, y + h - 2., w, 2., face.seam);
         if track == 0 {
-            c.text(x + 6., 27., 12., "PATTERN BANK", super::MUTED);
+            c.text(x + 6., 49., 11., "PATTERN BANK", super::MUTED);
         }
         let pattern = self.pattern(editor, track);
         let active = self.sounding_slot(track);

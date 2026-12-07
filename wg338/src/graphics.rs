@@ -467,7 +467,7 @@ impl RackRenderer {
             self.scene.height().into(),
         ));
         self.scene.set_transform(transform);
-        let playback = self.update_scopes(editor, playback, layout);
+        let playback = self.update_scopes(editor, playback, panel);
         let mut painter = ScenePainter {
             scene: &mut self.scene,
             font: &mut self.font,
@@ -492,12 +492,8 @@ impl RackRenderer {
         )
     }
 
-    fn update_scopes(
-        &mut self,
-        editor: &Editor,
-        playback: Playback,
-        layout: RackLayout,
-    ) -> Playback {
+    fn update_scopes(&mut self, editor: &Editor, playback: Playback, panel: &Panel) -> Playback {
+        let layout = panel.layout();
         let scale = self.viewport.mapping.scale();
         let above_floor = above_meter_floor(&playback);
         if playback.step.is_some() || (!self.monitor.active() && above_floor) {
@@ -525,8 +521,12 @@ impl RackRenderer {
                     .channels
                     .iter()
                     .any(|trace| trace.visible_signal(scale));
-            self.monitor
-                .stopped(Instant::now(), fresh, signal, editor.tempo());
+            self.monitor.stopped(
+                Instant::now(),
+                fresh,
+                signal,
+                panel.echo_interval(editor.tempo()),
+            );
             if !self.monitor.active() {
                 self.scope.clear();
                 self.channels.iter_mut().for_each(scope::Trace::clear);
