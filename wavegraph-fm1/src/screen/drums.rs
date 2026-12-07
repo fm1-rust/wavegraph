@@ -5,13 +5,14 @@ use crate::{instrument::Part, panel::Channel, sequencer::DrumLamp};
 use fm1_graphics::Rgb565;
 use fm1_graphics::embedded_graphics::{
     Drawable,
-    pixelcolor::{IntoStorage, raw::ToBytes},
+    pixelcolor::IntoStorage,
     prelude::{Point, Primitive, Size},
     primitives::{PrimitiveStyle, Rectangle, RoundedRectangle},
     text::Alignment,
 };
 use fm1_rticx::bsp::display::{Error, SIZE};
 use wavegraph_909::Voice;
+use wavegraph_ui::{Led, Paint as _, embedded::Embedded};
 
 pub(super) const GRAPHITE: Rgb565 = super::style::TR909.ink;
 pub(super) const HOT: Rgb565 = super::style::TR808.accent;
@@ -27,8 +28,8 @@ pub(super) const LIT_LENS: Rgb565 = Rgb565::new(31, 53, 13);
 const KEY_W: usize = 39;
 const KEY_H: usize = 47;
 const KEY_Y: u16 = 189;
-const LENS_W: usize = 20;
-const LENS_H: usize = 7;
+const LENS_W: u16 = 20;
+const LENS_H: u16 = Led::<Rgb565>::HEIGHT;
 const LENS_X: u16 = 10;
 const LENS_Y: u16 = 6;
 const _: () = assert!(KEY_W * KEY_H <= super::BAND * crate::capture::WIDTH);
@@ -185,27 +186,19 @@ impl Panel {
                 DrumLamp::Tail => (EMBER, theme.peak),
                 DrumLamp::Strike => (super::style::mix(theme.peak, LIT_LENS), LIT_LENS),
             };
-            let [rim, lens, core] =
-                [GRAPHITE, lens, core].map(|color| selector.shade(color).to_be_bytes());
-            let mut pixels: [[_; LENS_W]; LENS_H] = core::array::from_fn(|y| {
-                core::array::from_fn(|x| {
-                    if y == 0 || y + 1 == LENS_H || x == 0 || x + 1 == LENS_W {
-                        rim
-                    } else if (2..=3).contains(&y) && (4..LENS_W - 4).contains(&x) {
-                        core
-                    } else {
-                        lens
-                    }
-                })
-            });
-            lcd.write_rect(
-                x + LENS_X,
-                KEY_Y + LENS_Y,
-                LENS_W as u16,
-                LENS_H as u16,
-                pixels.as_flattened_mut(),
-            )
-            .await?;
+            let rim = selector.shade(GRAPHITE);
+            let mut band = Band::new(strip, 0, 0, LENS_W, LENS_H, rim);
+            Led {
+                origin: wavegraph_ui::Point::new(0, 0),
+                width: LENS_W,
+                rim,
+                lens: selector.shade(lens),
+                core: Some(selector.shade(core)),
+            }
+            .paint(&mut Embedded::new(&mut band))
+            .expect("infallible framebuffer");
+            lcd.write_rect(x + LENS_X, KEY_Y + LENS_Y, LENS_W, LENS_H, band.pixels)
+                .await?;
         }
         self.previous = Some(lamps);
         Ok(())

@@ -3,18 +3,6 @@
 use midly::{Format, MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 use std::{fs, path::Path};
 
-const BANKS: [&str; 10] = [
-    "mono",
-    "organ",
-    "tb303-low",
-    "tr909",
-    "tr808",
-    "supersaw",
-    "wavetable",
-    "tb303-high",
-    "sampler",
-    "house-m7",
-];
 const TICKS_PER_BEAT: u64 = 32;
 const BAR: u64 = TICKS_PER_BEAT * 4;
 
@@ -22,16 +10,15 @@ const BAR: u64 = TICKS_PER_BEAT * 4;
     clippy::arithmetic_side_effects,
     reason = "The directory has exactly one two-byte entry per factory clip."
 )]
-pub(super) fn compile_banks(out: &Path) {
-    println!("cargo:rerun-if-changed=assets/patterns.rs");
+pub(super) fn compile_banks(root: &Path, banks: &[&str], out: &Path) {
     // Offsets are absolute within the payload. The last factory byte is followed
     // by the saved step records; each flash copy contains the entire bank.
-    let mut payload = vec![0; 6 + 2 * 8 * BANKS.len()];
+    let mut payload = vec![0; 6 + 2 * 8 * banks.len()];
     payload[..4].copy_from_slice(b"WGS1");
     let mut directory = 6;
-    for bank in BANKS {
+    for &bank in banks {
         for slot in 1..=8 {
-            let filename = format!("patterns/{bank}/{slot:02}.mid");
+            let filename = format!("{}/{bank}/{slot:02}.mid", root.display());
             println!("cargo:rerun-if-changed={filename}");
             let bytes = fs::read(&filename).expect(&filename);
             let clip = compile(&bytes, bank).unwrap_or_else(|why| {

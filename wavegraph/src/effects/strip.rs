@@ -135,8 +135,10 @@ impl Insert {
 }
 
 pub(super) struct Strip {
+    rate: u32,
     slots: [Insert; 2],
     clock: BeatClock,
+    paused: bool,
     flanger: Flanger,
     flanger_controls: FlangerControls,
     filter: PatternFilter,
@@ -183,8 +185,10 @@ impl Strip {
         slicer.set_pattern(options.pattern("slice-pattern", StepPattern::FIRST_HALF)?);
         slicer.sync(clock, Some(0));
         Ok(Self {
+            rate,
             slots,
             clock,
+            paused: false,
             flanger,
             flanger_controls,
             filter,
@@ -198,10 +202,37 @@ impl Strip {
     }
 
     pub(super) fn restart(&mut self) {
-        self.flanger.sync(self.clock, Some(0));
-        self.slicer.sync(self.clock, Some(0));
-        self.filter_phase.seek(0);
+        self.paused = false;
+        self.sync_phase(Some(0));
         self.last_step = None;
+    }
+
+    pub(super) fn set_tempo(&mut self, bpm: u16) {
+        self.clock.bpm = bpm;
+        self.sync_phase(None);
+    }
+
+    pub(super) fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        self.sync_phase(None);
+    }
+
+    fn sync_phase(&mut self, phase: Option<u32>) {
+        let mut clock = self.clock;
+        if self.paused {
+            clock.bpm = 0;
+        }
+        self.flanger.sync(clock, phase);
+        self.slicer.sync(clock, phase);
+        self.filter_phase.control(clock.lfo(self.rate, phase));
+    }
+
+    /// FM-1 clip CC20 modulates the first insert's Saturator, in Q7 units.
+    pub(super) fn clip_shape(&mut self, value: u8) {
+        if let Insert::Saturator(fx, controls) = &mut self.slots[0] {
+            controls.shape = value.saturating_add(value >> 6);
+            fx.set_controls(*controls);
+        }
     }
 
     pub(super) fn control(&mut self, cc: u8, value: u8) {

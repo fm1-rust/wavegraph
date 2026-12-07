@@ -15,6 +15,7 @@ use fm1_graphics::embedded_graphics::{
 use fm1_rticx::bsp::display::Error;
 use wavegraph_808::Controls;
 use wavegraph_909::Voice;
+use wavegraph_ui::{Led, Paint as _, embedded::Embedded};
 
 const RIM: Rgb565 = Rgb565::new(15, 29, 13);
 const RUBBER: Rgb565 = Rgb565::new(5, 10, 5);
@@ -148,13 +149,20 @@ pub(super) async fn switches(
             (3, 2 + travel, 48, 28 - travel as u32, shadow(color)),
             (4, 2 + travel, 46, 23, face),
             (4, 2 + travel, 46, 2, highlight(face, 3)),
-            (17, 6 + travel, 20, 7, shadow(color)),
-            (18, 7 + travel, 18, 5, lens),
             (7, 20 + travel, 40, 1, shadow(face)),
             (7, 21 + travel, 40, 1, highlight(face, 2)),
         ] {
             cap.rect(Point::new(left, top), Size::new(w, h), selector.shade(ink));
         }
+        Led {
+            origin: wavegraph_ui::Point::new(17, 6 + travel),
+            width: 20,
+            rim: selector.shade(shadow(color)),
+            lens: selector.shade(lens),
+            core: None,
+        }
+        .paint(&mut Embedded::new(&mut cap))
+        .expect("infallible framebuffer");
         lcd.write_rect(x, 202, 54, 33, cap.pixels).await?;
     }
     Ok(())

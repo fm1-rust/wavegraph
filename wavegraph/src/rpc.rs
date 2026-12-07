@@ -5,7 +5,7 @@ mod unix;
 #[cfg(unix)]
 pub use unix::UnixServer;
 
-use crate::Control;
+use crate::{Control, editor::Command};
 use std::io;
 use tokio::{
     io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _},
@@ -152,7 +152,7 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, rpc: &Rpc)
             tracing::info!(?command, "received MIDI command");
             control
                 .commands
-                .send(command)
+                .send(Command::Midi(command))
                 .await
                 .map_err(|_| io::ErrorKind::BrokenPipe)?;
         } else if rpc.shutdown && protocol::is_shutdown(bytes) {
@@ -278,7 +278,7 @@ mod tests {
         }
     }
 
-    fn endpoint() -> io::Result<(Rpc, mpsc::Receiver<MidiCommand>)> {
+    fn endpoint() -> io::Result<(Rpc, mpsc::Receiver<Command>)> {
         let (commands, received) = mpsc::channel(2);
         let (_, accepted) = watch::channel(None);
         let control = Control {
@@ -332,7 +332,7 @@ mod tests {
         .await
         .map_err(io::Error::other)??;
         running.await.map_err(io::Error::other)??;
-        assert_eq!(received.recv().await, Some(note));
+        assert_eq!(received.recv().await, Some(Command::Midi(note)));
         Ok(())
     }
 
@@ -380,7 +380,10 @@ mod tests {
                 (42, Message::Error(ErrorCode::Unsupported))
             );
             client.write_all(&[1, 0xfc]).await?;
-            assert_eq!(received.recv().await, Some(MidiCommand::Stop));
+            assert_eq!(
+                received.recv().await,
+                Some(Command::Midi(MidiCommand::Stop))
+            );
             client.shutdown().await
         };
         tokio::time::timeout(Duration::from_secs(2), async {
@@ -401,7 +404,7 @@ mod tests {
         second.write_all(&[1, 0xfc]).await?;
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(2), received.recv()).await?,
-            Some(MidiCommand::Stop)
+            Some(Command::Midi(MidiCommand::Stop))
         );
         drop(received);
         tokio::time::timeout(Duration::from_secs(2), running)
@@ -425,7 +428,7 @@ mod tests {
         second.write_all(&[1, 0xfc]).await?;
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(2), received.recv()).await?,
-            Some(MidiCommand::Stop)
+            Some(Command::Midi(MidiCommand::Stop))
         );
         drop(idle);
         running.abort();

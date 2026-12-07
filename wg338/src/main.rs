@@ -1,0 +1,480 @@
+//! WG-338 desktop instrument rack.
+#![forbid(unsafe_code)]
+
+mod graphics;
+mod panel;
+mod patterns;
+mod splash;
+mod startup;
+mod timings;
+
+extern crate alloc;
+use alloc::sync::Arc;
+use core::{error::Error, time::Duration};
+use graphics::{RackRenderer, Viewport};
+use panel::{HEIGHT, Panel, WIDTH};
+use std::{io, sync::mpsc, thread, time::Instant};
+use timings::Timings;
+use wavegraph::{Editor, Host, OutputMode, PlaybackUpdates, RACK_3389};
+use wgpu::CurrentSurfaceTexture;
+use winit::{
+    application::ApplicationHandler,
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    event::{ElementState, MouseButton, WindowEvent},
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    keyboard::{KeyCode, ModifiersState, PhysicalKey},
+    window::{Window, WindowId},
+};
+
+type Result<T> = core::result::Result<T, Box<dyn Error>>;
+
+fn main() -> Result<()> {
+    let started = Instant::now();
+    let mut output = OutputMode::Device;
+    let mut measure = false;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--headless-audio" => output = OutputMode::Headless,
+            "--timings" => measure = true,
+            "--pattern-credits" => {
+                print!("{}", patterns::NOTICE);
+                return Ok(());
+            }
+            "--help" | "-h" => {
+                println!(
+                    "wg338 [--headless-audio] [--timings] [--pattern-credits]\n\nRun the WaveGraph acid rack. --headless-audio uses a clocked silent output.\n--timings reports startup times and p99 frame acquisition, CPU draw, and input-to-submit times.\n--pattern-credits shows the factory pattern credits and license."
+                );
+                return Ok(());
+            }
+            _ => return Err(format!("unknown option {arg}; see --help").into()),
+        }
+    }
+
+    let events = EventLoop::<AppEvent>::with_user_event().build()?;
+    let mut app = startup::Startup::new(events.create_proxy(), output, measure, started);
+    let run = events.run_app(&mut app);
+    app.finish()?;
+    run?;
+    Ok(())
+}
+
+struct FrameReady {
+    generation: u64,
+    size: PhysicalSize<u32>,
+    texture: CurrentSurfaceTexture,
+    wait: Duration,
+}
+
+enum AppEvent {
+    Prepare(u64),
+    Ready(u64, Box<core::result::Result<startup::Prepared, String>>),
+    Frame(FrameReady),
+    AudioChanged,
+    AudioClosed,
+}
+
+struct Display {
+    window: Arc<Window>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    renderer: RackRenderer,
+    acquire: mpsc::SyncSender<PhysicalSize<u32>>,
+    pending: bool,
+}
+
+impl Display {
+    fn new(
+        window: Arc<Window>,
+        generation: u64,
+        proxy: EventLoopProxy<AppEvent>,
+        measure: bool,
+    ) -> Result<Self> {
+        let instance = wgpu::Instance::default();
+        let surface = instance.create_surface(Arc::clone(&window))?;
+        Self::from_surface(window, generation, proxy, measure, instance, surface)
+    }
+
+    fn from_surface(
+        window: Arc<Window>,
+        generation: u64,
+        proxy: EventLoopProxy<AppEvent>,
+        measure: bool,
+        instance: wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+    ) -> Result<Self> {
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        }))?;
+        let size = window.inner_size();
+        let width = size.width.max(1);
+        let height = size.height.max(1);
+        let limits = wgpu::Limits::default().using_resolution(adapter.limits());
+        let max_dimension = limits.max_texture_dimension_2d.min(u16::MAX.into());
+        if width.max(height) > max_dimension {
+            return Err("window exceeds the GPU texture size limit".into());
+        }
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                required_limits: limits,
+                ..Default::default()
+            }))?;
+        let mut config = surface
+            .get_default_config(&adapter, width, height)
+            .ok_or("GPU cannot present to this window")?;
+        let caps = surface.get_capabilities(&adapter);
+        // Vello composites in sRGB component values. Use a linear UNORM attachment
+        // so the display pipeline does not apply the sRGB transfer function again.
+        config.format = [
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm,
+        ]
+        .into_iter()
+        .find(|format| caps.formats.contains(format))
+        .ok_or("GPU surface has no 8-bit UNORM color format")?;
+        config.present_mode = wgpu::PresentMode::Fifo;
+        config.desired_maximum_frame_latency = 1;
+        let renderer = RackRenderer::new(
+            &device,
+            &queue,
+            config.format,
+            width.try_into()?,
+            height.try_into()?,
+        );
+        let (acquire, requests) = mpsc::sync_channel::<PhysicalSize<u32>>(1);
+        let worker_device = device.clone();
+
+        // FIFO may block for a display refresh. Keep taking controls on the event
+        // thread while this worker waits. Request the next drawable only after the
+        // event thread has presented or discarded the previous one.
+        thread::Builder::new()
+            .name("wg338-present".into())
+            .spawn(move || {
+                let mut reconfigure = true;
+                while let Ok(size) = requests.recv() {
+                    if reconfigure || (size.width, size.height) != (config.width, config.height) {
+                        config.width = size.width;
+                        config.height = size.height;
+                        surface.configure(&worker_device, &config);
+                    }
+                    let start = measure.then(Instant::now);
+                    let texture = surface.get_current_texture();
+                    let wait = start.map_or(Duration::ZERO, |t| t.elapsed());
+                    reconfigure = matches!(
+                        texture,
+                        CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Suboptimal(_)
+                    );
+                    if proxy
+                        .send_event(AppEvent::Frame(FrameReady {
+                            generation,
+                            size,
+                            texture,
+                            wait,
+                        }))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self {
+            window,
+            device,
+            queue,
+            renderer,
+            acquire,
+            pending: false,
+        })
+    }
+
+    fn request(&mut self) -> Result<()> {
+        let size = self.window.inner_size();
+        if !self.pending && size.width > 0 && size.height > 0 {
+            if size.width.max(size.height)
+                > self
+                    .device
+                    .limits()
+                    .max_texture_dimension_2d
+                    .min(u16::MAX.into())
+            {
+                return Err("window exceeds the GPU texture size limit".into());
+            }
+            self.acquire.try_send(size)?;
+            self.pending = true;
+        }
+        Ok(())
+    }
+}
+
+struct App {
+    host: Host,
+    editor: Editor,
+    playback: PlaybackUpdates,
+    panel: Panel,
+    proxy: EventLoopProxy<AppEvent>,
+    display: Option<Display>,
+    cursor: Option<PhysicalPosition<f64>>,
+    modifiers: ModifiersState,
+    pressed: bool,
+    waiting_for_audio: bool,
+    occluded: bool,
+    generation: u64,
+    presented: bool,
+    error: Option<Box<dyn Error>>,
+    timings: Option<Timings>,
+}
+
+fn rack_window() -> winit::window::WindowAttributes {
+    Window::default_attributes()
+        .with_title("WG-338")
+        .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
+        .with_min_inner_size(LogicalSize::new(WIDTH * 0.6, HEIGHT * 0.6))
+}
+
+impl App {
+    fn fail(&mut self, events: &ActiveEventLoop, error: Box<dyn Error>) {
+        self.error = Some(error);
+        events.exit();
+    }
+
+    fn open(&mut self, window: Arc<Window>) -> Result<()> {
+        self.generation = self.generation.wrapping_add(1);
+        self.display = Some(Display::new(
+            window,
+            self.generation,
+            self.proxy.clone(),
+            self.timings.is_some(),
+        )?);
+        self.redraw(true);
+        Ok(())
+    }
+
+    fn redraw(&mut self, base_changed: bool) {
+        if let Some(display) = &mut self.display {
+            if base_changed {
+                display.renderer.invalidate();
+            }
+            display.window.request_redraw();
+        }
+    }
+
+    fn wait_for_audio(&mut self, paused_step: Option<u64>) {
+        if self.waiting_for_audio {
+            return;
+        }
+        self.waiting_for_audio = true;
+        // Clone the read position used to draw this frame. A block submitted
+        // between presentation and parking the task is already visible to it.
+        let mut updates = self.playback.clone();
+        let proxy = self.proxy.clone();
+        self.host.runtime().spawn(async move {
+            let event = loop {
+                let Some(next) = updates.changed().await else {
+                    break AppEvent::AudioClosed;
+                };
+                if next.step.is_some()
+                    || next.paused_step != paused_step
+                    || graphics::above_meter_floor(&next)
+                {
+                    break AppEvent::AudioChanged;
+                }
+            };
+            let _ = proxy.send_event(event);
+        });
+    }
+
+    fn cursor_position(&self) -> Option<(f32, f32)> {
+        let pos = self.cursor?;
+        let size = self.display.as_ref()?.window.inner_size();
+        (size.width != 0 && size.height != 0)
+            .then(|| Viewport::new(size.width, size.height).point(pos.x, pos.y))
+    }
+}
+
+impl ApplicationHandler<AppEvent> for App {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.display.is_some() {
+            return;
+        }
+        let opened = events
+            .create_window(rack_window())
+            .map_err(Into::into)
+            .and_then(|w| self.open(Arc::new(w)));
+        if let Err(error) = opened {
+            self.fail(events, error);
+        }
+    }
+
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.display = None;
+        self.pressed = false;
+        self.panel.release();
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.display.as_ref().is_none_or(|d| d.window.id() != id) {
+            return;
+        }
+        match event {
+            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(true),
+            WindowEvent::Occluded(hidden) => {
+                self.occluded = hidden;
+                if !hidden {
+                    self.redraw(true);
+                }
+            }
+            WindowEvent::Focused(false) => {
+                self.pressed = false;
+                self.cursor = None;
+                self.modifiers = ModifiersState::empty();
+                self.panel.release();
+                self.redraw(true);
+            }
+            WindowEvent::CursorLeft { .. } if !self.pressed => self.cursor = None,
+            WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                if let Some(timing) = &mut self.timings {
+                    timing.input();
+                }
+                self.pressed = state.is_pressed();
+                let base_changed = if self.pressed {
+                    self.cursor_position().is_some_and(|(x, y)| {
+                        self.panel
+                            .press(x, y, self.modifiers.shift_key(), &mut self.editor)
+                    })
+                } else {
+                    self.panel.release();
+                    false
+                };
+                self.redraw(base_changed);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor = Some(position);
+                if self.pressed
+                    && let Some((x, y)) = self.cursor_position()
+                {
+                    if let Some(timing) = &mut self.timings {
+                        timing.input();
+                    }
+                    let base_changed =
+                        self.panel
+                            .drag(x, y, self.modifiers.shift_key(), &mut self.editor);
+                    self.redraw(base_changed);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed && !event.repeat =>
+            {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    if let Some(timing) = &mut self.timings {
+                        timing.input();
+                    }
+                    self.panel
+                        .key(code, self.modifiers.shift_key(), &mut self.editor);
+                    self.redraw(code != KeyCode::Space);
+                }
+            }
+            WindowEvent::RedrawRequested if !self.occluded => {
+                if let Some(display) = &mut self.display
+                    && let Err(error) = display.request()
+                {
+                    self.fail(events, error);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, event: AppEvent) {
+        let frame = match event {
+            AppEvent::Prepare(_) | AppEvent::Ready(..) => return,
+            AppEvent::Frame(frame) => frame,
+            AppEvent::AudioChanged => {
+                self.waiting_for_audio = false;
+                self.redraw(false);
+                return;
+            }
+            AppEvent::AudioClosed => {
+                self.fail(events, io::Error::other("audio host stopped").into());
+                return;
+            }
+        };
+        if frame.generation != self.generation {
+            return;
+        }
+        let Some(display) = &mut self.display else {
+            return;
+        };
+        display.pending = false;
+        if self.occluded {
+            return;
+        }
+        if frame.size != display.window.inner_size() {
+            display.window.request_redraw();
+            return;
+        }
+        if self.host.is_finished() {
+            self.fail(events, io::Error::other("audio host stopped").into());
+            return;
+        }
+        match frame.texture {
+            CurrentSurfaceTexture::Success(texture)
+            | CurrentSurfaceTexture::Suboptimal(texture) => {
+                let start = self.timings.as_ref().map(|_| Instant::now());
+                display.renderer.resize(
+                    &display.device,
+                    u16::try_from(frame.size.width).expect("checked drawable width"),
+                    u16::try_from(frame.size.height).expect("checked drawable height"),
+                );
+                let view = texture.texture.create_view(&Default::default());
+                let playback = self.playback.current();
+                if self.panel.sync_playback(&self.editor, &playback) {
+                    display.renderer.invalidate();
+                }
+                if let Err(error) = display.renderer.draw(
+                    &display.device,
+                    &display.queue,
+                    &view,
+                    &self.panel,
+                    &self.editor,
+                    playback,
+                ) {
+                    self.fail(events, error);
+                    return;
+                }
+                let submitted = start.map(|_| Instant::now());
+                display.window.pre_present_notify();
+                display.queue.present(texture);
+                self.presented = true;
+                if let (Some(timing), Some(start), Some(submitted)) =
+                    (&mut self.timings, start, submitted)
+                {
+                    timing.frame(start, submitted, frame.wait);
+                }
+                if display.renderer.needs_redraw() {
+                    display.window.request_redraw();
+                } else {
+                    self.wait_for_audio(playback.paused_step);
+                }
+            }
+            CurrentSurfaceTexture::Lost => {
+                let window = Arc::clone(&display.window);
+                if let Err(error) = self.open(window) {
+                    self.fail(events, error);
+                }
+            }
+            CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Timeout => {
+                display.window.request_redraw()
+            }
+            CurrentSurfaceTexture::Occluded => {}
+            CurrentSurfaceTexture::Validation => {
+                self.fail(events, "GPU surface validation failed".into())
+            }
+        }
+    }
+}

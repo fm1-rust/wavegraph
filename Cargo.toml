@@ -16,7 +16,8 @@ members = [
     "wavegraph-remote",
     "wavegraph-sample",
     "wavegraph-ui",
-    "wavegraph-vibefm"
+    "wavegraph-vibefm",
+    "wg338"
 ]
 
 [workspace.package]
@@ -30,6 +31,7 @@ fm1-graphics = { version = "0.2.0", features = ["embedded-graphics"] }
 fm1-rticx = "0.2.1"
 fm1-audio = { version = "0.2.1", default-features = false }
 heapless = { version = "0.9.4", default-features = false }
+wavegraph = { version = "0.1.3", path = "wavegraph", default-features = false }
 wavegraph-adsr = { version = "0.1", path = "wavegraph-adsr" }
 wavegraph-arp = { version = "0.1", path = "wavegraph-arp" }
 wavegraph-audio = { version = "0.1.1", path = "wavegraph-audio" }

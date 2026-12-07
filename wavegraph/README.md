@@ -39,8 +39,14 @@ fn start_rack() -> std::io::Result<Host> {
 
 Keep the returned [`Host`][host] alive while the rack plays.
 
+For an interactive instrument, `Host::start_with_editor` opens the output
+with the sequencer stopped. Call `Editor::toggle_transport` on Play.
+`Editor::subscribe_playback` lets a UI wait for the next change or sample
+the latest submitted position and levels when drawing a frame.
+
 | I want to… | Reference |
 | --- | --- |
+| Edit a running pattern and monitor its audio | [WG-338 desktop rack](../wg338/) |
 | Use my application's Tokio runtime | [`Session`][session] |
 | Send MIDI or attach a control connection | [`Control`][control] · [`Rpc`][rpc] |
 | Write a `.wg` patch or look up an effect's MIDI controls | [Patch, instrument and effect reference][patches] |

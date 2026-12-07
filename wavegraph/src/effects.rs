@@ -13,7 +13,7 @@ use wavegraph_fx::{
 };
 use wavegraph_sample::I24;
 
-use crate::nodes::Message;
+use crate::nodes::{Message, Transport};
 
 pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
     let (inputs, outputs): (&[&str], &[&str]) = match kind {
@@ -34,10 +34,10 @@ pub(crate) enum EffectStorage {
 }
 
 impl EffectStorage {
-    pub(crate) fn new(kind: &str, rate: u32) -> Self {
+    pub(crate) fn new(kind: &str) -> Self {
         match kind {
             "reverb" => Self::Reverb(Box::new([0; REVERB_SAMPLES])),
-            "delay" => Self::Delay(vec![0; rate as usize * 2]), // Up to two seconds of PCM.
+            "delay" => Self::Delay(Vec::new()),
             _ => Self::None,
         }
     }
@@ -153,7 +153,7 @@ struct Mixer {
     dsp: ChannelMixer<4, 3>,
     patterns: [StepPattern; 4],
     open: bool,
-    playing: bool,
+    transport: Transport,
     step: u8,
     elapsed: u64,
     ticks_per_frame: u64,
@@ -169,7 +169,7 @@ impl Mixer {
             dsp,
             patterns: [StepPattern::ALL; 4],
             open: options.switch("echo", true)?,
-            playing: false,
+            transport: Transport::Stopped,
             step: 0,
             elapsed: 0,
             ticks_per_frame: u64::from(bpm) * 4,
@@ -222,7 +222,8 @@ impl Mixer {
         while !range.is_empty() {
             let mut gate = 0;
             for (track, pattern) in self.patterns.iter().enumerate() {
-                if self.open && (!self.playing || pattern.active(self.step)) {
+                if self.open && (self.transport == Transport::Stopped || pattern.active(self.step))
+                {
                     gate |= 1 << track;
                 }
             }
@@ -236,7 +237,7 @@ impl Mixer {
                 );
                 self.gate = Some(gate);
             }
-            let frames = if self.playing {
+            let frames = if self.transport == Transport::Playing {
                 let remaining = (self.ticks_per_step - self.elapsed).div_ceil(self.ticks_per_frame);
                 range
                     .len()
@@ -247,7 +248,7 @@ impl Mixer {
             let end = range.start + frames;
             process::<_, _, 4, 3>(&mut self.dsp, inputs, outputs, range.start..end);
             range.start = end;
-            if self.playing {
+            if self.transport == Transport::Playing {
                 self.elapsed += frames as u64 * self.ticks_per_frame;
                 if self.elapsed >= self.ticks_per_step {
                     self.step = (self.step + 1) % 16;
@@ -295,7 +296,7 @@ enum Processor<'a> {
     Strip(Box<Strip>),
     Mixer(Mixer),
     Reverb(Reverb<'a>),
-    Delay(Delay<'a>),
+    Delay(Delay<'a>, Option<BeatDivision>),
     Master(Master),
 }
 
@@ -330,23 +331,31 @@ impl<'a> Effect<'a> {
                 Processor::Reverb(fx)
             }
             ("delay", EffectStorage::Delay(line)) => {
-                let mut fx = Delay::new(line, rate).ok_or("empty delay line")?;
-                let spacing = if options.0.iter().any(|(key, _)| *key == "time-ms") {
-                    FxMessage::TimeMs(options.number("time-ms", 369, 1, 2000)?)
-                } else {
-                    let clock = BeatClock {
-                        bpm,
-                        beats: options.division()?,
+                let (spacing, division, capacity) =
+                    if options.0.iter().any(|(key, _)| *key == "time-ms") {
+                        (
+                            FxMessage::TimeMs(options.number("time-ms", 369, 1, 2000)?),
+                            None,
+                            u64::from(rate) * 2,
+                        )
+                    } else {
+                        let clock = BeatClock {
+                            bpm,
+                            beats: options.division()?,
+                        };
+                        // Reserve enough history for this division at the slowest
+                        // live tempo, before the render loop starts.
+                        let capacity = clock
+                            .beats
+                            .frames(30, (rate, 1))
+                            .ok_or("invalid delay clock")?;
+                        (FxMessage::BeatTime(clock), Some(clock.beats), capacity)
                     };
-                    if clock
-                        .beats
-                        .frames(bpm, (rate, 1))
-                        .is_none_or(|frames| frames > u64::from(rate) * 2)
-                    {
-                        return Err("delay beat division exceeds two-second history".into());
-                    }
-                    FxMessage::BeatTime(clock)
-                };
+                line.resize(
+                    usize::try_from(capacity).map_err(|_| "delay line too large")?,
+                    0,
+                );
+                let mut fx = Delay::new(line, rate).ok_or("empty delay line")?;
                 for message in [
                     spacing,
                     FxMessage::Wet(options.number("wet", 76, 0, 128)?),
@@ -355,7 +364,7 @@ impl<'a> Effect<'a> {
                 ] {
                     set::<_, _, 1, 1>(&mut fx, message)
                 }
-                Processor::Delay(fx)
+                Processor::Delay(fx, division)
             }
             ("master", _) => {
                 let mut dsp = MasterBus::new(rate).ok_or("zero sample rate")?;
@@ -395,13 +404,33 @@ impl<'a> Effect<'a> {
 
     fn event(&mut self, message: Message) {
         match (&mut self.0, message) {
-            (Processor::Strip(strip), Message::Start) => strip.restart(),
+            (Processor::Strip(strip), Message::Tempo(bpm)) => strip.set_tempo(bpm),
+            (Processor::Mixer(mix), Message::Tempo(bpm)) => {
+                mix.ticks_per_frame = 4 * u64::from(bpm)
+            }
+            (Processor::Delay(fx, Some(beats)), Message::Tempo(bpm)) => {
+                set::<_, _, 1, 1>(fx, FxMessage::BeatTime(BeatClock { bpm, beats: *beats }));
+            }
+            (Processor::Strip(strip), Message::Start) => {
+                strip.clip_shape(0);
+                strip.restart();
+            }
+            (Processor::Strip(strip), Message::Stop) => {
+                strip.set_paused(false);
+                strip.clip_shape(0);
+            }
+            (Processor::Strip(strip), Message::Pause) => strip.set_paused(true),
+            (Processor::Strip(strip), Message::Resume) => strip.set_paused(false),
+            (Processor::Strip(strip), Message::EndClip) => strip.clip_shape(0),
+            (Processor::Strip(strip), Message::ClipControl(20, value)) => strip.clip_shape(value),
             (Processor::Mixer(mix), Message::Start) => {
-                mix.playing = true;
+                mix.transport = Transport::Playing;
                 mix.step = 0;
                 mix.elapsed = 0;
             }
-            (Processor::Mixer(mix), Message::Stop) => mix.playing = false,
+            (Processor::Mixer(mix), Message::Resume) => mix.transport = Transport::Playing,
+            (Processor::Mixer(mix), Message::Pause) => mix.transport = Transport::Paused,
+            (Processor::Mixer(mix), Message::Stop) => mix.transport = Transport::Stopped,
             (Processor::Strip(strip), Message::Midi(MidiMessage::Control(cc, value))) => {
                 strip.control(cc, value)
             }
@@ -422,7 +451,7 @@ impl<'a> Effect<'a> {
                 };
                 set::<_, _, 1, 1>(fx, message);
             }
-            (Processor::Delay(fx), Message::Midi(MidiMessage::Control(cc, value))) => {
+            (Processor::Delay(fx, _), Message::Midi(MidiMessage::Control(cc, value))) => {
                 let message = match cc {
                     91 => FxMessage::Wet(value),
                     70 => FxMessage::Feedback(cc_scale(value, 95)),
@@ -465,7 +494,7 @@ impl<'a> Effect<'a> {
             }
             Processor::Mixer(mix) => mix.render(inputs, outputs, range),
             Processor::Reverb(fx) => process::<_, _, 1, 1>(fx, inputs, outputs, range),
-            Processor::Delay(fx) => process::<_, _, 1, 1>(fx, inputs, outputs, range),
+            Processor::Delay(fx, _) => process::<_, _, 1, 1>(fx, inputs, outputs, range),
             Processor::Master(master) => master.render(inputs, outputs, range),
         }
     }
@@ -477,14 +506,14 @@ impl Process<Message, I24> for Effect<'_> {
         match self.0 {
             Processor::Strip(_) => &[M, S, S],
             Processor::Mixer(_) => &[M, S, S, S, S],
-            Processor::Delay(_) | Processor::Reverb(_) => &[M, S],
+            Processor::Delay(..) | Processor::Reverb(_) => &[M, S],
             Processor::Master(_) => &[M, S, S, S],
         }
     }
 
     fn outlets(&self) -> &[Port] {
         match self.0 {
-            Processor::Strip(_) | Processor::Reverb(_) | Processor::Delay(_) => &[Port::Signal],
+            Processor::Strip(_) | Processor::Reverb(_) | Processor::Delay(..) => &[Port::Signal],
             Processor::Master(_) => &[Port::Signal; 2],
             Processor::Mixer(_) => &[Port::Signal; 3],
         }
@@ -523,8 +552,29 @@ mod tests {
     }
 
     #[test]
+    fn slowing_the_transport_retains_full_beat_echoes_and_fixed_millisecond_delays() {
+        for (spacing, expected) in [(("beats", "4"), 8_000), (("time-ms", "300"), 300)] {
+            let node = node("delay", &[spacing, ("wet", "128"), ("feedback", "0")]);
+            let mut storage = EffectStorage::new("delay");
+            let mut effect = Effect::new(&node, 1_000, 240, &mut storage).expect("valid echo");
+            let mut input = vec![I24::default(); 8_001];
+            input[0] = I24::new_unchecked(1 << 20);
+            let mut output = vec![I24::default(); input.len()];
+            effect.process(&mut ProcessContext {
+                frames: input.len(),
+                inputs: &[&input],
+                outputs: &mut [&mut output],
+                events: &[event(0, Message::Tempo(30))],
+                emit: &mut Err,
+            });
+            assert_eq!(output.iter().position(|x| x.inner() != 0), Some(expected));
+        }
+    }
+
+    #[test]
     fn beat_echo_gates_one_send_and_keeps_the_dry_mix() {
-        // At 8000 Hz and 300 bpm the first sixteenth lasts exactly 400 samples.
+        // The first 160 samples use 300 BPM. At 240 BPM the remainder of
+        // this sixteenth takes 300 more samples without restarting its gate.
         let node = node(
             "mixer4",
             &[("delay", "128,0,0,0"), ("echo1", "x...............")],
@@ -540,13 +590,17 @@ mod tests {
             frames: 500,
             inputs: &[&input, &silence, &silence, &silence],
             outputs: &mut [&mut dry, &mut verb, &mut echo],
-            events: &[event(0, Message::Start), event(470, Message::Stop)],
+            events: &[
+                event(0, Message::Start),
+                event(160, Message::Tempo(240)),
+                event(470, Message::Stop),
+            ],
             emit: &mut Err,
         });
         assert_eq!(dry, input);
         assert_eq!(verb, silence);
-        assert_eq!(echo[..400], input[..400]);
-        assert_eq!(echo[400..470], silence[400..470]);
+        assert_eq!(echo[..460], input[..460]);
+        assert_eq!(echo[460..470], silence[460..470]);
         assert_eq!(echo[470..], input[470..]);
     }
 

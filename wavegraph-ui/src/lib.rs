@@ -3,8 +3,10 @@
 #![doc = include_str!("../README.md")]
 
 mod dial;
+mod led;
 pub mod lettering;
 pub use dial::{Dial, DialColors, dial_pointer};
+pub use led::Led;
 
 #[cfg(feature = "embedded-graphics")]
 pub mod embedded;

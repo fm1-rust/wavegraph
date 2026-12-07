@@ -20,6 +20,8 @@ to play the 3389 rack with two 303s, an 808 and a 909. On Unix, the
 [`wr` client](wavegraph-remote/) controls the rack from a second terminal.
 [wavegraph.rb](wavegraph-ruby/) embeds the same host in a Ruby process and
 lets a script play notes, sequence a `.wg` patch, and control its instruments.
+The [WG-338 desktop app](wg338/) puts both bass lines and both drum machines
+on screen with a step editor for each and a live master oscilloscope.
 
 [![Watch WaveGraph running on the M-VAVE FM-1][fm1-demo-thumbnail]][fm1-demo]
 
@@ -42,6 +44,7 @@ lets a script play notes, sequence a `.wg` patch, and control its instruments.
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [![crates.io][sample-version]][sample-crate] | [![docs.rs][sample-docs-badge]][sample-docs] |
 | [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | [![crates.io][ui-version]][ui-crate] | [![docs.rs][ui-docs-badge]][ui-docs] |
 | [`wavegraph-vibefm`](wavegraph-vibefm/) | Playable 303 with CV and gate for VIBE FM | Prototype | [Play and build](wavegraph-vibefm/README.md) |
+| [`wg338`](wg338/) | GPU-drawn four-instrument rack and step sequencer | Prototype | [Play and edit](wg338/README.md) |
 
 ## Instruments
 
@@ -60,7 +63,7 @@ lets a script play notes, sequence a `.wg` patch, and control its instruments.
 | [`wavegraph-wavetable`](instruments/wavegraph-wavetable/) | Four-voice wavetable scanning with resonant and vocal banks | [![crates.io][wavetable-version]][wavetable-crate] | [![docs.rs][wavetable-docs-badge]][wavetable-docs] |
 
 Most crates require Rust 1.88. `wavegraph-sample` supports Rust 1.85.
-The desktop host, `wavegraph-audio`, `wavegraph-fm1-core` and `wavegraph-fm1`
+The desktop host, `wg338`, `wavegraph-audio`, `wavegraph-fm1-core` and `wavegraph-fm1`
 require Rust 1.95. The DSP engine, instruments and FM-1 audio backend run
 without `std` or a heap allocator. The patch compiler uses `alloc`.
 To build the API documentation from a checkout, run `cargo doc --workspace --no-deps --open`.

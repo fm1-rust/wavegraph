@@ -1,7 +1,7 @@
 //! Instrument adapters for the desktop patch's common MIDI inlet and Q23 signal buses.
 
 use core::ops::RangeInclusive;
-use wavegraph_303::{Message as BassMessage, Tb303, Waveform};
+use wavegraph_303::{Message as BassMessage, Muffler, Tb303, Waveform};
 use wavegraph_808::{Controls, Tr808};
 use wavegraph_909::{Samples, Tr909};
 use wavegraph_compiler::{Node, NodeSpec};
@@ -23,8 +23,18 @@ pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
 }
 
 pub(crate) enum Voice {
-    Bass { synth: Box<Tb303>, slide: bool },
-    Kit808 { kit: Tr808, controls: Controls },
+    Bass {
+        synth: Box<Tb303>,
+        slide: bool,
+        /// Patch or live switch setting to restore when a clip leaves.
+        muffler: Muffler,
+        restore: heapless::Vec<(u8, BassMessage), 10>,
+        manual: u128,
+    },
+    Kit808 {
+        kit: Tr808,
+        controls: Controls,
+    },
     Kit909(Tr909<'static>),
 }
 
@@ -61,6 +71,9 @@ impl Voice {
                         .with_idle_suspension(),
                 ),
                 slide: false,
+                muffler: Muffler::Off,
+                restore: heapless::Vec::new(),
+                manual: 0,
             },
             "tr808" => Self::Kit808 {
                 kit: Tr808::new(sample_rate, 1).ok_or("invalid TR-808 sample rate")?,
@@ -84,7 +97,7 @@ impl Voice {
                 continue;
             }
             match &mut voice {
-                Self::Bass { synth, .. } => {
+                Self::Bass { synth, muffler, .. } => {
                     let message = match key.as_str() {
                         "wave" => BassMessage::Waveform(match value.as_str() {
                             "square" => Waveform::Square,
@@ -98,6 +111,15 @@ impl Voice {
                         "attack" => BassMessage::AttackSeconds(parameter(key, value, 0.0..=0.06)?),
                         "accent" => BassMessage::Accent(parameter(key, value, 0.0..=1.0)?),
                         "overdrive" => BassMessage::Overdrive(parameter(key, value, 0.0..=1.0)?),
+                        "muffler" => {
+                            *muffler = match value.as_str() {
+                                "off" => Muffler::Off,
+                                "1" => Muffler::One,
+                                "2" => Muffler::Two,
+                                _ => return Err("muffler must be off, 1 or 2".into()),
+                            };
+                            BassMessage::Muffler(*muffler)
+                        }
                         _ => return Err(format!("unknown tb303 option {key}")),
                     };
                     synth.apply(message);
@@ -124,17 +146,67 @@ impl Voice {
 
     fn apply(&mut self, message: Message) {
         use MidiMessage::{Control, Off, On};
+        if let Self::Bass {
+            synth,
+            muffler,
+            restore,
+            manual,
+            ..
+        } = self
+        {
+            match message {
+                Message::ClipControl(cc, _) if *manual & (1_u128 << cc) != 0 => return,
+                Message::ClipControl(cc, _) if !restore.iter().any(|(n, _)| *n == cc) => {
+                    let p = &synth.params;
+                    let setting = match cc {
+                        74 => BassMessage::CutoffHz(p.cutoff_hz),
+                        71 => BassMessage::Resonance(p.resonance),
+                        12 => BassMessage::EnvOctaves(p.env_oct),
+                        75 => BassMessage::DecaySeconds(p.decay_s),
+                        73 => BassMessage::AttackSeconds(p.attack_s),
+                        16 => BassMessage::Accent(p.accent),
+                        17 => BassMessage::Overdrive(synth.overdrive()),
+                        18 => BassMessage::Muffler(*muffler),
+                        104 => BassMessage::TuningSemitones(p.tuning_st),
+                        70 => BassMessage::Waveform(p.waveform),
+                        _ => return,
+                    };
+                    restore
+                        .push((cc, setting))
+                        .expect("one entry per supported knob");
+                }
+                Message::Midi(Control(cc, value)) if cc < 120 => {
+                    // Let the performer ride this knob through the current
+                    // clip's repeats. Other automation keeps playing.
+                    *manual |= 1_u128 << cc;
+                    restore.retain(|(n, _)| *n != cc);
+                    if cc == 18 {
+                        *muffler = muffler_mode(value);
+                    }
+                }
+                Message::EndClip | Message::Start | Message::Stop => {
+                    *manual = 0;
+                    while let Some((_, setting)) = restore.pop() {
+                        synth.apply(setting);
+                    }
+                }
+                _ => {}
+            }
+        }
         let midi = match message {
             Message::Midi(midi) => midi,
+            Message::ClipControl(cc, value) => Control(cc, value),
+            Message::Slide(note) => On(note),
+            Message::Tempo(_) | Message::EndClip | Message::Pause | Message::Resume => return,
             Message::Start | Message::Stop => Control(123, 0),
         };
         match self {
-            Self::Bass { synth, slide } => {
+            Self::Bass { synth, slide, .. } => {
                 let message = match midi {
                     On(note) => BassMessage::NoteOn {
                         note: note.number,
                         accent: note.velocity >= 100,
-                        slide: *slide,
+                        slide: *slide || matches!(message, Message::Slide(_)),
                     },
                     Off(note) => BassMessage::NoteOff(note),
                     Control(120 | 123, _) => {
@@ -157,6 +229,7 @@ impl Voice {
                             73 => BassMessage::AttackSeconds(0.060 * unit),
                             16 => BassMessage::Accent(unit),
                             17 => BassMessage::Overdrive(unit),
+                            18 => BassMessage::Muffler(muffler_mode(value)),
                             104 => BassMessage::TuningSemitones(
                                 (f32::from(value) - 64.0) * 12.0
                                     / if value < 64 { 64.0 } else { 63.0 },
@@ -260,10 +333,49 @@ impl Process<Message, I24> for Voice {
     }
 }
 
+fn muffler_mode(value: u8) -> Muffler {
+    match value {
+        0..=42 => Muffler::Off,
+        43..=84 => Muffler::One,
+        _ => Muffler::Two,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use wavegraph_core::{Event, midi::Note};
+
+    #[test]
+    fn clip_automation_returns_to_the_patch_or_last_live_setting() {
+        let mut voice = Voice::new(
+            &Node {
+                alias: "acid".into(),
+                kind: "tb303".into(),
+                options: vec![("cutoff".into(), "315".into())],
+                line: 1,
+            },
+            44_100,
+        )
+        .expect("valid voice");
+        let cutoff = |voice: &Voice| match voice {
+            Voice::Bass { synth, .. } => synth.params.cutoff_hz,
+            _ => unreachable!(),
+        };
+        voice.apply(Message::ClipControl(74, 127));
+        assert_eq!(cutoff(&voice), 8000.);
+        voice.apply(Message::EndClip);
+        assert_eq!(cutoff(&voice), 315.);
+        voice.apply(Message::ClipControl(74, 100));
+        voice.apply(Message::Midi(MidiMessage::Control(74, 30)));
+        let live = cutoff(&voice);
+        voice.apply(Message::ClipControl(74, 110));
+        assert_eq!(cutoff(&voice), live);
+        voice.apply(Message::Stop);
+        assert_eq!(cutoff(&voice), live);
+        voice.apply(Message::ClipControl(74, 127));
+        assert_eq!(cutoff(&voice), 8000.);
+    }
 
     #[test]
     fn each_instrument_starts_at_the_event_frame_and_the_kick_feeds_its_own_bus() {

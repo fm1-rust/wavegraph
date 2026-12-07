@@ -7,7 +7,9 @@
 
 Allocation-free instrument controls for WaveGraph. The FM-1 uses the shared
 dial for its 303 faceplate and the same 17-position pointer sweep for its mixer
-knobs. A host supplies the panel layout, colors and scale.
+knobs. The rectangular `Led` draws the rim, lens and optional bright core
+used by the FM-1 and WG-338 drum machines. A host supplies the panel layout,
+colors and scale.
 
 Implement `Painter` to receive filled rectangles, filled circles and line
 strokes in drawing order. `Paint<P>` lets a control draw through a concrete

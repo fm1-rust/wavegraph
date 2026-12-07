@@ -1,0 +1,43 @@
+name: wg338
+
+on:
+  pull_request:
+    paths: &wg338-paths
+      - 'wg338/**'
+      - 'wavegraph/**'
+      - 'wavegraph-ui/**'
+      - 'wavegraph-fm1/assets/patterns.rs'
+      - 'wavegraph-fm1/assets/wordmark.2bpp'
+      - 'wavegraph-fm1/patterns/**'
+      - 'wavegraph-audio/**'
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/wg338.yml
+  push:
+    branches: [main]
+    paths: *wg338-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux audio dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - run: cargo test --locked -p wg338
+      - run: cargo build --locked -p wg338
