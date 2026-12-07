@@ -13,6 +13,12 @@ strip, connect its source to both inputs. Wire both inputs even on a bypassed
 strip. The two serial inserts `slot1` and `slot2` each accept `none` (default),
 `saturator`, `compressor`, `phaser`, `flanger`, `chorus` or `eq`.
 
+`strip4` exposes four external detector inputs named `key`, `key2`, `key3`
+and `key4`. Wire all four. Each compressor can select its own program or one
+of those inputs at run time. The 3389 rack wires them to 909 kick, 909 kit,
+808 kick and 808 kit respectively. Each slot starts with `key` selected
+when loaded with a compressor.
+
 The inserts feed a tempo-sync'd flanger, pattern filter and slicer, in that order.
 Enable them in the text with `flanger=on`, `filter=on` or `slicer=on`.
 Set `beats` to the number of quarter notes in one flanger sweep or sixteen-cell
@@ -57,8 +63,8 @@ Both `reverb` and `delay` have one `in` and one wet-only `out`. Both accept
 `wet` (0–128) and `enabled=on|off`. Reverb takes `decay` (0–127). Delay
 takes `feedback` (0–95 percent) and either `beats` or `time-ms` (1–2000).
 The default settings from the FM-1 are reverb wet 104, decay 90, delay wet 76,
-feedback 43 and dotted-eighth echo spacing. A beat-synced delay reserves
-enough PCM history at startup for its selected division down to 30 BPM.
+feedback 43 and dotted-eighth echo spacing. Each delay reserves enough PCM
+history at startup for live changes up to four beats at 30 BPM.
 Fixed millisecond delays retain their spacing across tempo changes.
 
 The `master` inputs are `dry`, `reverb` and `delay`. Its `left` and `right`
@@ -69,6 +75,17 @@ EQ controls `low`, `mid`, `high` use whole dB from −12 to +12. Compressor
 controls are `dynamics=on|off`, `threshold` (−36 to 0 dBFS), `ratio-x2`
 (2–16), `makeup` (0–12 dB) and `ceiling` (−12 to 0 dBFS). Defaults are
 flat EQ and the FM-1 glue compressor with +2 dB makeup.
+Set `eq=off` to bypass the EQ. The final stereo fader `volume` ranges
+from 0 to 128 and defaults to unity (128). Its gain slews over at most
+128 samples to avoid a discontinuity on a live edit.
+
+An in-process editor can call `Editor::edit_effect(alias, rack::Edit)`
+to change an insert, its detector source, Beat FX controls and rhythms,
+sends, returns or master settings. The host applies edits in queue order
+at the next block boundary. Parameter edits preserve the running effect's
+history. Choosing a different insert type starts that processor with fresh
+history. The editor's playback snapshot reports the first master's gain
+reduction for the same block as the stereo output meters.
 
 `headroom` on the mixer/master pair is a matching right/left shift of the dry
 signal only. Set both to 3 to reserve the FM-1's three bits of dry summing

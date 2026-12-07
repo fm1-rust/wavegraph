@@ -32,6 +32,37 @@ visible. Click again to open the editor. Short windows fold tracks
 automatically. Opening a track gives it priority for the available space.
 Resizing preserves manual folds, the selected clip and the current edit step.
 
+## Mixer and effects
+
+Click **MASTER FX** beside the stereo meters, or **FX** on an instrument,
+including a folded instrument. Its devices open across the bottom of the
+rack while the sequencer stays playable. Click the same button again to
+return to the step and scene controls.
+
+| View | Controls |
+| --- | --- |
+| Master → Devices | Reverb decay and return. Delay feedback, return and beat or millisecond timing. Three-band EQ. Stereo-linked compression with threshold, ratio, makeup, limiter ceiling and a gain-reduction meter. The output fader controls both speakers after the limiter. |
+| Master → Mixer | Four channel faders, audio mutes and independent post-fader reverb and delay sends. Muting a channel silences its dry signal and both sends. Its clip keeps running and existing tails ring out. |
+| Instrument → Inserts | Two serial slots, followed by the channel fader and both sends. Each slot can hold a saturator, sidechain compressor, phaser, flanger, chorus or three-band EQ. Click the slot's arrows to change the device, or its ON button to bypass it. |
+| Instrument → Beat FX | Choose Echo, Flanger, Filter or Slicer. Click the sixteen cells to gate the echo send, retrigger the filter or open the slicer. The filter offers eight factory rhythms with accented triggers. |
+
+To duck the first 303 against the four-on-the-floor kick, open **FX** on
+TB-303 A. Its second slot starts on **Sidechain** with **909 kick** as its
+key. Adjust **Depth** and **Crossover** while the pattern plays. Each slot
+can key from its own signal, either drum machine's isolated kick, or either
+full kit. The detector taps each kit before its channel fader.
+
+Drag knobs vertically. Hold Shift for fine adjustment. On a stepped
+control, click the arrows to change the value. Delay divisions count
+quarter-note beats, so **3/4** gives a dotted eighth. **FREE** keeps the
+delay time fixed as the tempo changes. The Beat Echo page uses the shared
+delay and the selected track's send gate. Closing **INPUT OPEN** lets the
+repeats ring out. Mixer and effect edits last for the session.
+
+ReBirth placed a delay send on each mixer channel and routed its distortion,
+pattern filter and compressor in series. The fold-away device panel takes
+its cue from Live's track Device View. [ReBirth operation manual, p. 58](https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=58) · [Live Device View](https://www.ableton.com/en/manual/working-with-instruments-and-effects/#device-view)
+
 ## Pattern banks
 
 Each instrument has its own eight pattern buttons at the right of its panel.

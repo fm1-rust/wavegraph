@@ -192,7 +192,7 @@ impl Monitor {
         !matches!(self, Self::Idle)
     }
 
-    pub(super) fn stopped(&mut self, now: Instant, fresh: bool, signal: bool, tempo: u16) {
+    pub(super) fn stopped(&mut self, now: Instant, fresh: bool, signal: bool, echo: Duration) {
         if matches!(self, Self::Playing) {
             *self = Self::Releasing {
                 last_sweep: now,
@@ -215,7 +215,7 @@ impl Monitor {
         // The auto-trigger publishes silent sweeps about every 116 ms. Bound
         // retries if an unplugged or suspended device stops accepting audio.
         let stalled = now.duration_since(*last_sweep) >= Duration::from_millis(600);
-        let echo_interval = Duration::from_secs_f64(45. / f64::from(tempo.max(1)) + 0.12);
+        let echo_interval = echo.saturating_add(Duration::from_millis(120));
         if stalled || now.duration_since(*last_signal) >= echo_interval {
             *self = Self::Idle;
         }
@@ -248,18 +248,18 @@ mod tests {
         let mut monitor = Monitor::Playing;
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        monitor.stopped(start, true, true, 120);
-        monitor.stopped(at(400), true, false, 120);
+        monitor.stopped(start, true, true, Duration::from_millis(375));
+        monitor.stopped(at(400), true, false, Duration::from_millis(375));
         assert!(monitor.active());
-        monitor.stopped(at(410), true, true, 120);
-        monitor.stopped(at(700), true, false, 120);
+        monitor.stopped(at(410), true, true, Duration::from_millis(375));
+        monitor.stopped(at(700), true, false, Duration::from_millis(375));
         assert!(monitor.active());
-        monitor.stopped(at(950), true, false, 120);
+        monitor.stopped(at(950), true, false, Duration::from_millis(375));
         assert!(!monitor.active());
 
         monitor = Monitor::Playing;
-        monitor.stopped(start, true, true, 120);
-        monitor.stopped(at(610), false, true, 120);
+        monitor.stopped(start, true, true, Duration::from_millis(375));
+        monitor.stopped(at(610), false, true, Duration::from_millis(375));
         assert!(!monitor.active());
     }
 }

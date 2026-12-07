@@ -67,6 +67,7 @@ pub mod guide;
 #[cfg(any(unix, windows))]
 mod host;
 mod nodes;
+pub mod rack;
 #[cfg(any(unix, windows))]
 mod rpc;
 #[cfg(any(unix, windows))]

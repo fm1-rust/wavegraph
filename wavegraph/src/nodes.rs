@@ -15,6 +15,7 @@ pub(crate) enum Transport {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Message {
     Midi(MidiMessage),
+    Effect(crate::rack::Edit),
     /// Sequenced 303 note reached with the preceding step's gate still open.
     Slide(Note),
     /// A controller from a playing clip, retired when that clip is left.

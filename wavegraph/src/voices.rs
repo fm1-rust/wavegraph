@@ -197,7 +197,11 @@ impl Voice {
             Message::Midi(midi) => midi,
             Message::ClipControl(cc, value) => Control(cc, value),
             Message::Slide(note) => On(note),
-            Message::Tempo(_) | Message::EndClip | Message::Pause | Message::Resume => return,
+            Message::Tempo(_)
+            | Message::EndClip
+            | Message::Pause
+            | Message::Resume
+            | Message::Effect(_) => return,
             Message::Start | Message::Stop => Control(123, 0),
         };
         match self {

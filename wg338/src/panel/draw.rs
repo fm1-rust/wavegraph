@@ -120,7 +120,7 @@ fn pitch_name(number: u8) -> String {
     )
 }
 
-fn dial_pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, color: u32) {
+pub(super) fn dial_pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, color: u32) {
     use core::f32::consts::PI;
     let angle = PI * (0.75 + 1.5 * f32::from(value) / 127.);
     let (sine, cosine) = angle.sin_cos();
@@ -209,6 +209,13 @@ impl Panel {
         button(c, FASTER, "+", false, TEXT);
         transport_key(c, self.is_playing());
         c.text(535., 15., 10., "POSITION", MUTED);
+        button(
+            c,
+            layout.master_fx(),
+            "MASTER FX",
+            self.devices.master_open(),
+            0x8CE0BB,
+        );
         for (channel, label) in ["L", "R"].into_iter().enumerate() {
             let meter = layout.master_meter(channel);
             c.text(meter.x - 16., meter.y - 2., 10., label, MUTED);
@@ -233,7 +240,7 @@ impl Panel {
             }
         }
 
-        for (t, track) in self.tracks.iter().enumerate() {
+        for t in 0..self.tracks.len() {
             let base = layout.top(t);
             let face = FACES[t];
             // Six logical units separate the faceplate from its bank panel.
@@ -244,11 +251,18 @@ impl Panel {
             c.rect(20., base + height - 2., width, 2., face.seam);
             let folded = layout.collapsed(t);
             fold_indicator(c, layout.fold_button(t), folded, face.accent);
+            button(
+                c,
+                layout.channel_fx(t),
+                "FX",
+                self.devices.track_open(t),
+                0x8CE0BB,
+            );
             self.draw_bank(c, t, editor);
             if t < 2 {
                 self.bass_dials(c, t);
             } else {
-                for (k, knob) in track.knobs.iter().enumerate() {
+                for (k, knob) in self.track_knobs(t).enumerate() {
                     let (x, y) = layout.knob_center(t, k);
                     c.circle(x, y, 13.5, INK);
                     c.circle(x, y, 11.5, RULE);
@@ -258,7 +272,17 @@ impl Panel {
             }
             let f = layout.fader(t);
             let fy = f.y + f.height * 0.5;
-            c.text(36., fy - 7., 10., "VOL", face.legend);
+            c.text(
+                36.,
+                fy - 7.,
+                10.,
+                if self.devices.level(t).1 {
+                    "VOL"
+                } else {
+                    "OFF"
+                },
+                face.legend,
+            );
             c.rect(f.x, fy - 1., f.width, 2., face.seam);
             if folded {
                 c.text(36., base + 7., 18., TITLES[t], face.ink);
@@ -276,8 +300,12 @@ impl Panel {
             c.rect(f.x, meter_y, f.width, 3., INK);
             self.drums(c, t, self.pattern(editor, t));
         }
-        self.footer(c, editor);
-        self.scene_strip(c, editor);
+        if self.devices.open() {
+            self.devices.draw(c);
+        } else {
+            self.footer(c, editor);
+            self.scene_strip(c, editor);
+        }
     }
 
     fn overview_step(&self, track: usize, step: usize) -> Bounds {
@@ -560,8 +588,7 @@ impl Panel {
             }
         }
         for (t, peak) in playback.mixer_peaks.into_iter().enumerate() {
-            let track = &self.tracks[t];
-            for (index, knob) in track.knobs.iter().enumerate() {
+            for (index, knob) in self.track_knobs(t).enumerate() {
                 let (x, y) = self.layout.knob_center(t, index);
                 if t < 2 {
                     bass::pointer(c, x, y, knob.value, index);
@@ -571,7 +598,7 @@ impl Panel {
             }
             let f = self.layout.fader(t);
             let fy = f.y + f.height * 0.5;
-            let pos = f.x + f32::from(track.volume) * f.width / 127.;
+            let pos = f.x + f32::from(self.devices.level(t).0) * f.width / 255.;
             c.rect(f.x, fy - 1., pos - f.x, 2., FACES[t].accent);
             c.rect(pos - 2., fy - 5., 4., 10., FACES[t].ink);
             if self.layout.collapsed(t) {
@@ -591,6 +618,7 @@ impl Panel {
                 );
             }
         }
+        self.devices.draw_live(c, playback.master_reduction);
         if let Some(error) = &self.error {
             c.rect(
                 700.,

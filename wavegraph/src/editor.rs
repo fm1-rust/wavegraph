@@ -26,6 +26,8 @@ pub struct Playback {
     pub peaks: [f32; 2],
     /// Four pre-fader input peaks of the first mixer4, zero without a mixer.
     pub mixer_peaks: [f32; 4],
+    /// Fraction of gain removed by the first master's compressor and limiter, excluding makeup.
+    pub master_reduction: f32,
     pub(crate) slots: [Option<(u8, SlotPlayback)>; 4],
 }
 
@@ -69,6 +71,7 @@ pub struct SceneLane {
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Command {
+    Effect(u8, crate::rack::Edit),
     BankSteps(Vec<BankStep>),
     Scene([SceneLane; 4]),
     Midi(MidiCommand),
@@ -196,6 +199,26 @@ impl Editor {
     #[must_use]
     pub fn control(&self) -> &Control {
         &self.control
+    }
+
+    /// Queue a native effect edit for a patch alias, including while paused.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown alias or incompatible edit, WouldBlock
+    /// for a full queue and BrokenPipe after shutdown.
+    pub fn edit_effect(&self, alias: &str, edit: crate::rack::Edit) -> io::Result<()> {
+        let node = self
+            .nodes
+            .iter()
+            .position(|n| n.alias == alias && edit.accepts(&n.kind))
+            .and_then(|i| u8::try_from(i).ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "effect edit does not match node",
+                )
+            })?;
+        self.control.enqueue(Command::Effect(node, edit))
     }
 
     /// Pause at the next block boundary, or resume at the same musical tick.

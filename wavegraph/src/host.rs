@@ -289,6 +289,7 @@ impl Session {
                                     paused_step: renderer.paused_step(),
                                     slots: renderer.slot_positions(),
                                     mixer_peaks,
+                                    master_reduction: renderer.master_reduction(),
                                     peaks: stereo_peaks(&samples),
                                 },
                                 taps,
@@ -752,6 +753,44 @@ mod tests {
         }
         assert!(editor.mixer_waveform(4).is_none());
         host.shutdown()
+    }
+
+    #[test]
+    fn rack_edits_reach_the_named_node_and_the_submitted_stereo_block() -> io::Result<()> {
+        use crate::rack::Edit;
+        let (mut session, editor) =
+            Session::with_editor(crate::compile(crate::RACK_3389)?, 122, OutputMode::Headless)?;
+        assert_eq!(
+            editor
+                .edit_effect("acid", Edit::Output(0))
+                .expect_err("wrong kind")
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        editor.edit_effect("master", Edit::Output(0))?;
+        editor.toggle_transport()?;
+        let mut muted = false;
+        for _ in 0..16 {
+            let block = session.blocks.blocking_recv().expect("running DSP");
+            if block.playback.step.is_some()
+                && block.playback.mixer_peaks.iter().any(|&p| p > 0.)
+                && block.samples.iter().all(|f| *f == [0; 2])
+            {
+                assert_eq!(block.playback.peaks, [0.; 2]);
+                muted = true;
+                break;
+            }
+        }
+        assert!(muted, "post-master silence with a live instrument input");
+        editor.edit_effect("master", Edit::Output(128))?;
+        for _ in 0..16 {
+            let block = session.blocks.blocking_recv().expect("running DSP");
+            if block.samples.iter().any(|f| *f != [0; 2]) {
+                assert!(block.playback.peaks.iter().any(|&p| p > 0.));
+                return Ok(());
+            }
+        }
+        Err(io::Error::other("master fader never reopened"))
     }
 
     #[test]
