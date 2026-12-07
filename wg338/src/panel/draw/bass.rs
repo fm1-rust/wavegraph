@@ -82,10 +82,10 @@ fn wave_switch(c: &mut impl Canvas, b: Bounds, square: bool) {
     }
 }
 
-fn muffler(c: &mut impl Canvas, t: usize, selected: u8) {
-    c.text(35., TOP[t] + 44., 10., "MUFFLER", BASS.ink);
+fn muffler(c: &mut impl Canvas, layout: RackLayout, t: usize, selected: u8) {
+    c.text(35., layout.top(t) + 44., 10., "MUFFLER", BASS.ink);
     for (detent, label) in (0..3).zip(["OFF", "1", "2"]) {
-        let b = muffler_switch(t, detent);
+        let b = layout.muffler_switch(t, detent);
         let active = detent == selected;
         fill(c, b, 0x545559);
         c.rect(
@@ -110,8 +110,7 @@ fn muffler(c: &mut impl Canvas, t: usize, selected: u8) {
 
 pub(super) const VU_LEDS: u8 = 16;
 
-pub(super) fn meter_leds(c: &mut impl Canvas, t: usize, count: u8, on: bool) {
-    let y = channel_scope(t).y - 7.;
+pub(super) fn meter_leds(c: &mut impl Canvas, y: f32, count: u8, on: bool) {
     if !on {
         c.text(35., y - 6., 10., "VU", BASS.ink);
         c.rounded_rect(Bounds::new(67., y - 4.5, 125., 9.), 3., 0x353033);
@@ -133,9 +132,8 @@ fn pitch_lamp(c: &mut impl Canvas, b: Bounds, state: Lamp) {
     round_lamp(c, b.x + b.width * 0.5, b.y + 5.5, state);
 }
 
-fn pitch_key(c: &mut impl Canvas, t: usize, pitch: u8, enabled: bool, selected: bool) {
+fn pitch_key(c: &mut impl Canvas, b: Bounds, pitch: u8, enabled: bool, selected: bool) {
     let black = is_black(pitch);
-    let b = bass_key(t, pitch);
     let center = b.x + b.width * 0.5;
     // The piano diagram is the full hit target; the narrow inset is its actuator.
     fill(c, b, BASS.ink);
@@ -177,8 +175,18 @@ fn step_light(c: &mut impl Canvas, b: Bounds, state: Lamp) {
 }
 
 impl Panel {
+    pub(super) fn bass_dials(&self, c: &mut impl Canvas, t: usize) {
+        for (index, knob) in self.tracks[t].knobs.iter().enumerate() {
+            let (x, cy) = self.layout.knob_center(t, index);
+            dial(c, x, cy, index);
+            let label_y = cy + if index < 6 { 23. } else { 12. };
+            let size = if index < 6 { 11. } else { 10. };
+            c.centered_text(x, label_y, size, knob.name, BASS.ink);
+        }
+    }
+
     pub(super) fn draw_bass(&self, c: &mut impl Canvas, t: usize, editor: &Editor) {
-        let y = TOP[t];
+        let y = self.layout.top(t);
         let track = &self.tracks[t];
         let step = self.bass_step_index(t);
         let first_step = self.view_bar(t) * STEPS;
@@ -186,22 +194,11 @@ impl Panel {
         let pattern = self.pattern(editor, t);
         c.text(34., y + 3., 18., "Bass Line", BASS.ink);
         c.text(35., y + 24., 12., TITLES[t], BASS.ink);
-        wave_switch(c, waveform(t), track.square);
-        muffler(c, t, track.muffler);
-        c.rect(203., y + 7., 1., ROW_H[t] - 15., BASS.seam);
-        c.rect(703., y + 7., 1., ROW_H[t] - 15., BASS.seam);
-        for (index, knob) in track.knobs.iter().enumerate() {
-            let (x, cy) = knob_center(t, index);
-            dial(c, x, cy, index);
-            let label_y = cy + if index < 6 { 23. } else { 12. };
-            let size = if index < 6 { 11. } else { 10. };
-            c.centered_text(x, label_y, size, knob.name, BASS.ink);
-        }
-        let f = fader(t);
-        let fy = f.y + f.height * 0.5;
-        c.text(35., fy - 7., 10., "VOL", BASS.ink);
-        c.rect(f.x, fy - 1., f.width, 2., BASS.seam);
-        meter_leds(c, t, VU_LEDS, false);
+        wave_switch(c, self.layout.waveform(t), track.square);
+        muffler(c, self.layout, t, track.muffler);
+        c.rect(203., y + 7., 1., self.layout.row_height(t) - 15., BASS.seam);
+        c.rect(703., y + 7., 1., self.layout.row_height(t) - 15., BASS.seam);
+        meter_leds(c, self.layout.channel_scope(t).y - 7., VU_LEDS, false);
 
         let octave = self.bass_octave(t);
         // Paint the five shorter accidentals last, like a physical keyboard.
@@ -210,7 +207,7 @@ impl Panel {
                 let key = octave + pitch;
                 pitch_key(
                     c,
-                    t,
+                    self.layout.bass_key(t, pitch),
                     pitch,
                     key <= 127,
                     note.is_some_and(|n| n.number == key),
@@ -218,7 +215,7 @@ impl Panel {
             }
         }
 
-        c.text(722., y + 4., 12., "EDIT STEP", BASS.ink);
+        c.text(layout::TIME_X, y + 4., 12., "EDIT STEP", BASS.ink);
         c.text(
             801.,
             y + 4.,
@@ -241,7 +238,7 @@ impl Panel {
             .take(STEPS)
             .enumerate()
         {
-            let b = bass_step(t, s);
+            let b = self.layout.bass_step(t, s);
             let selected = step == s;
             fill(c, b, if selected { BASS.ink } else { BASS.seam });
             c.rect(
@@ -262,6 +259,14 @@ impl Panel {
                 .first()
                 .map_or_else(|| "–".into(), |n| pitch_name(n.number));
             c.text(b.x + 4., b.y + 9., 11., &name, BASS.ink);
+            if self.layout.bass_columns == STEPS {
+                if notes.first().is_some_and(|n| n.velocity >= 100) {
+                    c.text(b.x + 4., b.y + 25., 9., "ACCENT", BASS.ink);
+                }
+                if pattern.slide[first_step + s] {
+                    c.text(b.x + 4., b.y + 36., 9., "SLIDE", BASS.ink);
+                }
+            }
             step_light(
                 c,
                 b,
@@ -283,7 +288,7 @@ impl Panel {
             ),
             (BassAction::Slide, "SLIDE", pattern.slide[first_step + step]),
         ] {
-            let b = bass_action(t, action);
+            let b = self.layout.bass_action(t, action);
             fill(c, b, BASS.seam);
             c.rect(
                 b.x + 1.,
@@ -314,9 +319,9 @@ impl Panel {
         step: usize,
         note: Option<&Note>,
     ) {
-        step_light(c, bass_step(t, step), Lamp::Strike);
+        step_light(c, self.layout.bass_step(t, step), Lamp::Strike);
         if let Some(pitch @ 0..=12) = note.and_then(|n| n.number.checked_sub(self.bass_octave(t))) {
-            pitch_lamp(c, bass_key(t, pitch), Lamp::Strike);
+            pitch_lamp(c, self.layout.bass_key(t, pitch), Lamp::Strike);
         }
     }
 }

@@ -19,6 +19,17 @@ level. The scope traces are red and rose on the two bass lines, amber on the
 808 and orange on the 909. On the 808, four groups of colored keys sit on a
 charcoal panel. The 909 uses orange indicators on ivory.
 
+Widen the window to spread the drum steps across the time axis and give the
+master scope more room. When sixteen bass steps fit side by side, each 303
+shows the whole phrase in a single row. A taller window gives the drum lanes
+more room to edit.
+
+Click the triangle at the left of any instrument to fold it into a performance
+strip. Its knobs, volume fader, pattern bank and running step overview stay
+visible. Click again to open the editor. Short windows fold tracks
+automatically. Opening a track gives it priority for the available space.
+Resizing preserves manual folds, the selected clip and the current edit step.
+
 ## Pattern banks
 
 Each instrument has its own eight pattern buttons at the right of its panel.
@@ -77,6 +88,7 @@ requires compositor feedback or an external measurement.
 
 | Gesture | Action |
 | --- | --- |
+| F11 / Escape | Toggle full screen / leave full screen |
 | Space or the green ▶ Ⅱ button | Start playback, pause, or resume at the held position. The button lights when the output accepts playing audio. |
 | Shift-Space or Shift-click the transport | Restart all four selected clips at step one |
 | Tempo − / + | Change tempo by 1 BPM, or 10 BPM with Shift |

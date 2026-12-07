@@ -1,14 +1,14 @@
 //! Numbered pattern selectors and bar navigation shared by the four panels.
-use super::{Canvas, Editor, FACES, Panel, ROW_H, STEPS, TOP, fill};
+use super::{Canvas, Editor, FACES, Panel, STEPS, fill};
 use crate::{panel::banks, patterns::NAMES};
 
 impl Panel {
     pub(super) fn draw_bank(&self, c: &mut impl Canvas, track: usize, editor: &Editor) {
         let face = FACES[track];
-        let x = banks::LEFT;
-        let y = TOP[track];
+        let x = self.layout.bank_left;
+        let y = self.layout.top(track);
         let w = banks::WIDTH;
-        let h = ROW_H[track];
+        let h = self.layout.row_height(track);
         c.rect(x, y, w, h, face.body);
         c.rect(x, y, w, 1., face.edge);
         c.rect(x, y + h - 2., w, 2., face.seam);
@@ -20,12 +20,15 @@ impl Panel {
         let queued = editor
             .selected_slot(pattern.node)
             .filter(|&slot| slot != active);
-        c.text(x + 6., y + 5., 14., NAMES[usize::from(active)], face.ink);
+        let collapsed = self.layout.collapsed(track);
+        if !collapsed {
+            c.text(x + 6., y + 5., 14., NAMES[usize::from(active)], face.ink);
+        }
         for (slot, label) in ["1", "2", "3", "4", "5", "6", "7", "8"]
             .into_iter()
             .enumerate()
         {
-            let b = banks::key(track, slot);
+            let b = self.layout.bank_key(track, slot);
             let selected = slot == usize::from(active);
             fill(c, b, face.seam);
             c.rect(
@@ -44,6 +47,9 @@ impl Panel {
             if queued.is_some_and(|pending| usize::from(pending) == slot) {
                 c.rect(b.x + 3., b.y + b.height - 5., b.width - 6., 3., face.accent);
             }
+        }
+        if collapsed {
+            return;
         }
         if let Some(slot) = queued {
             c.text(
@@ -73,7 +79,7 @@ impl Panel {
         );
         if !self.playing {
             for (next, enabled, label) in [(false, bar > 0, "<"), (true, bar + 1 < count, ">")] {
-                let b = banks::arrow(track, next);
+                let b = self.layout.bank_arrow(track, next);
                 if enabled {
                     fill(c, b, face.keys[0]);
                     c.rect(b.x, b.y + b.height - 1., b.width, 1., face.seam);

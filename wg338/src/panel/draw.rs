@@ -1,5 +1,5 @@
 use super::*;
-use wavegraph_ui::{Led, Paint, Painter, Point, Rect};
+use wavegraph_ui::{Led, Paint, Point};
 
 mod banks;
 mod bass;
@@ -13,7 +13,6 @@ const MUTED: u32 = 0xABB4AE;
 const INK: u32 = 0x171B19;
 const TEXT: u32 = 0xEFF2ED;
 const LIVE: u32 = 0xBADE77;
-const DRUM_RULER_Y: f32 = TOP[2] - 27.;
 
 // The control strip stays dark. Each instrument has its own printed faceplate.
 #[derive(Clone, Copy)]
@@ -82,7 +81,7 @@ fn drum_lamp(c: &mut impl Canvas, t: usize, b: Bounds, state: Lamp) {
     let mut y = center.round() as i32;
     if t == 2 && matches!(state, Lamp::Strike) {
         // The pressed cap exposes two pixels of its dark recess.
-        solid(c, x, y, 20, 2, 0x302D2A);
+        c.rect(x as f32, y as f32, 20., 2., 0x302D2A);
         y += 2;
     }
     let led = Led {
@@ -97,18 +96,6 @@ fn drum_lamp(c: &mut impl Canvas, t: usize, b: Bounds, state: Lamp) {
 
 fn fill(c: &mut impl Canvas, b: Bounds, color: u32) {
     c.rect(b.x, b.y, b.width, b.height, color);
-}
-
-fn solid(c: &mut impl Canvas, x: i32, y: i32, width: u32, height: u32, color: u32) {
-    let Ok(()) = Painter::fill_rect(
-        c,
-        Rect {
-            origin: Point::new(x, y),
-            width,
-            height,
-        },
-        color,
-    );
 }
 
 fn button(c: &mut impl Canvas, b: Bounds, label: &str, active: bool, color: u32) {
@@ -150,6 +137,16 @@ fn dial_pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, color: u32) {
 fn meter_value(peak: f32) -> f32 {
     // A 48 dB window keeps quieter instrument tails visible.
     (1. + peak.max(0.00001).log10() * 20. / 48.).clamp(0., 1.)
+}
+
+fn fold_indicator(c: &mut impl Canvas, b: Bounds, collapsed: bool, ink: u32) {
+    let x = b.x + 5.;
+    let y = b.y + b.height * 0.5;
+    if collapsed {
+        c.triangle((x, y - 5.), (x + 7., y), (x, y + 5.), ink);
+    } else {
+        c.triangle((x - 1., y - 3.), (x + 9., y - 3.), (x + 4., y + 4.), ink);
+    }
 }
 
 fn transport_key(c: &mut impl Canvas, lit: bool) {
@@ -201,9 +198,10 @@ fn transport_key(c: &mut impl Canvas, lit: bool) {
 
 impl Panel {
     pub(crate) fn draw(&self, c: &mut impl Canvas, editor: &Editor) {
-        solid(c, 0, 0, WIDTH as u32, HEIGHT as u32, BG);
-        solid(c, 0, 0, WIDTH as u32, 72, ROW);
-        solid(c, 0, 71, WIDTH as u32, 1, RULE);
+        let layout = self.layout;
+        c.rect(0., 0., layout.width, layout.height, BG);
+        c.rect(0., 0., layout.width, 72., ROW);
+        c.rect(0., 71., layout.width, 1., RULE);
         c.text(22., 16., 31., "WG-338", TEXT);
         c.text(224., 15., 10., "TEMPO", MUTED);
         c.text(224., 31., 19., &format!("{} BPM", editor.tempo()), TEXT);
@@ -211,102 +209,180 @@ impl Panel {
         button(c, FASTER, "+", false, TEXT);
         transport_key(c, self.is_playing());
         c.text(535., 15., 10., "POSITION", MUTED);
-        c.text(929., 17., 10., "L", MUTED);
-        c.text(929., 35., 10., "R", MUTED);
+        let meter_x = self.master_meter_x();
+        c.text(meter_x - 16., 17., 10., "L", MUTED);
+        c.text(meter_x - 16., 35., 10., "R", MUTED);
         for y in [19., 37.] {
-            c.rect(945., y, 151., 9., INK);
+            c.rect(meter_x, y, 151., 9., INK);
         }
 
-        c.text(36., DRUM_RULER_Y + 2., 11., "RHYTHM", MUTED);
-        for s in 0..STEPS {
-            let x = GRID_X + COLUMN * s as f32;
-            let quarter = s % 4 == 0;
-            c.text(
-                x + 8.,
-                DRUM_RULER_Y,
-                if quarter { 14. } else { 11. },
-                &(s + 1).to_string(),
-                if quarter { TEXT } else { MUTED },
-            );
-            if quarter {
-                c.rect(x, DRUM_RULER_Y + 18., COLUMN * 4. - 3., 2., RULE);
+        if let Some(ruler_y) = self.drum_ruler_y() {
+            c.text(36., ruler_y + 2., 11., "RHYTHM", MUTED);
+            for s in 0..STEPS {
+                let x = GRID_X + layout.column() * s as f32;
+                let quarter = s % 4 == 0;
+                c.text(
+                    x + 8.,
+                    ruler_y,
+                    if quarter { 14. } else { 11. },
+                    &(s + 1).to_string(),
+                    if quarter { TEXT } else { MUTED },
+                );
+                if quarter {
+                    c.rect(x, ruler_y + 18., layout.column() * 4. - 3., 2., RULE);
+                }
             }
         }
 
         for (t, track) in self.tracks.iter().enumerate() {
-            let base = TOP[t];
+            let base = layout.top(t);
             let face = FACES[t];
-            solid(c, 20, base as i32, 1080, ROW_H[t] as u32, face.body);
-            solid(c, 20, base as i32, 1080, 1, face.edge);
-            c.rect(20., base + ROW_H[t] - 2., 1080., 2., face.seam);
+            // Six logical units separate the faceplate from its bank panel.
+            let width = layout.bank_left - 6. - 20.;
+            let height = layout.row_height(t);
+            c.rect(20., base, width, height, face.body);
+            c.rect(20., base, width, 1., face.edge);
+            c.rect(20., base + height - 2., width, 2., face.seam);
+            let folded = layout.collapsed(t);
+            fold_indicator(c, layout.fold_button(t), folded, face.accent);
             self.draw_bank(c, t, editor);
+            if t < 2 {
+                self.bass_dials(c, t);
+            } else {
+                for (k, knob) in track.knobs.iter().enumerate() {
+                    let (x, y) = layout.knob_center(t, k);
+                    c.circle(x, y, 13.5, INK);
+                    c.circle(x, y, 11.5, RULE);
+                    c.circle(x, y, 9.8, ALT);
+                    c.text(x - 19., y + 17., 10., knob.name, face.legend);
+                }
+            }
+            let f = layout.fader(t);
+            let fy = f.y + f.height * 0.5;
+            c.text(36., fy - 7., 10., "VOL", face.legend);
+            c.rect(f.x, fy - 1., f.width, 2., face.seam);
+            if folded {
+                c.text(36., base + 7., 18., TITLES[t], face.ink);
+                self.draw_overview(c, t, editor);
+                continue;
+            }
             if t < 2 {
                 self.draw_bass(c, t, editor);
                 continue;
             }
             c.text(36., base + 7., 21., TITLES[t], face.ink);
-            c.rect(247., base + 10., 1., ROW_H[t] - 20., face.seam);
-            for (k, knob) in track.knobs.iter().enumerate() {
-                let (x, y) = knob_center(t, k);
-                c.circle(x, y, 13.5, INK);
-                c.circle(x, y, 11.5, RULE);
-                c.circle(x, y, 9.8, ALT);
-                c.text(x - 19., y + 17., 10., knob.name, face.legend);
-            }
-            let f = fader(t);
-            let fy = f.y + f.height * 0.5;
-            c.text(36., fy - 7., 10., "VOL", face.legend);
-            c.rect(f.x, fy - 1., f.width, 2., face.seam);
-            let meter_y = channel_scope(t).y - 7.;
+            c.rect(247., base + 10., 1., height - 20., face.seam);
+            let meter_y = layout.channel_scope(t).y - 7.;
             c.text(36., meter_y - 5., 9., "VU", face.legend);
             c.rect(f.x, meter_y, f.width, 3., INK);
             self.drums(c, t, self.pattern(editor, t));
         }
         self.footer(c, editor);
+        self.scene_strip(c, editor);
+    }
+
+    fn overview_step(&self, track: usize, step: usize) -> Bounds {
+        let left = layout::TIME_X;
+        let column = (self.layout.bank_left - 8. - left) / STEPS as f32;
+        Bounds::new(
+            left + column * step as f32,
+            self.layout.top(track) + 27.,
+            column - 3.,
+            11.,
+        )
+    }
+
+    fn drum_ruler_y(&self) -> Option<f32> {
+        (!self.layout.collapsed(2) || !self.layout.collapsed(3)).then(|| self.layout.top(2) - 27.)
+    }
+
+    fn draw_overview(&self, c: &mut impl Canvas, track: usize, editor: &Editor) {
+        let face = FACES[track];
+        let first = self.view_bar(track) * STEPS;
+        let steps = &self.pattern(editor, track).steps;
+        for (i, notes) in steps.iter().skip(first).take(STEPS).enumerate() {
+            let b = self.overview_step(track, i);
+            if i % 4 == 0 {
+                c.text(
+                    b.x,
+                    b.y - 14.,
+                    10.,
+                    &(first + i + 1).to_string(),
+                    face.legend,
+                );
+            }
+            fill(
+                c,
+                b,
+                if notes.is_empty() {
+                    face.seam
+                } else {
+                    face.accent
+                },
+            );
+        }
+    }
+
+    fn master_meter_x(&self) -> f32 {
+        // Preserve the gap to the pattern bank while the master scope grows.
+        self.layout.bank_left - 161.
+    }
+
+    fn scene_strip(&self, c: &mut impl Canvas, editor: &Editor) {
         use super::sync_controls::{RECEIVE, SEND, lane_key, scene_key};
         use crate::sync::Direction;
-        c.rect(0., 740., WIDTH, 66., ROW);
-        c.rect(0., 740., WIDTH, 1., RULE);
-        c.text(23., 759., 12., "SCENES", TEXT);
+        let layout = self.layout;
+        let y = layout.footer_y(740.);
+        let label_y = layout.footer_y(759.);
+        let hint_y = layout.footer_y(786.);
+        c.rect(0., y, layout.width, 66., ROW);
+        c.rect(0., y, layout.width, 1., RULE);
+        c.text(23., label_y, 12., "SCENES", TEXT);
         let scene = self.current_scene(editor);
         for (i, label) in ["A", "B", "C", "D"].into_iter().enumerate() {
             button(
                 c,
-                scene_key(i),
+                layout.footer_bounds(scene_key(i)),
                 label,
                 self.sync.bank.song.scenes[i] == scene,
                 0x77ceaa,
             );
         }
-        c.text(274., 759., 12., "LANES", TEXT);
+        c.text(274., label_y, 12., "LANES", TEXT);
         for (i, label) in ["303 A", "303 B", "808", "909"].into_iter().enumerate() {
-            button(c, lane_key(i), label, self.sync.enabled[i], 0x92b8b1);
+            button(
+                c,
+                layout.footer_bounds(lane_key(i)),
+                label,
+                self.sync.enabled[i],
+                0x92b8b1,
+            );
         }
         c.text(
             23.,
-            786.,
+            hint_y,
             11.,
             "Click to launch  /  Shift-click to store",
             MUTED,
         );
-        c.text(560., 759., 12., "FM-1 BANK SYNC", TEXT);
+        c.text(560., label_y, 12., "FM-1 BANK SYNC", TEXT);
         button(
             c,
-            SEND,
+            layout.footer_bounds(SEND),
             "Send to FM-1",
             self.sync.direction == Some(Direction::Send),
             0x77ceaa,
         );
         button(
             c,
-            RECEIVE,
+            layout.footer_bounds(RECEIVE),
             "Receive from FM-1",
             self.sync.direction == Some(Direction::Receive),
             0x77ceaa,
         );
         c.text(
             1031.,
-            759.,
+            label_y,
             12.,
             &format!("TAKE   {} BARS", self.sync.bank.song.bars()),
             MUTED,
@@ -316,14 +392,14 @@ impl Panel {
         } else {
             &self.sync.status
         };
-        c.text(560., 786., 11., status, TEXT);
+        c.text(560., hint_y, 11., status, TEXT);
     }
 
     fn drums(&self, c: &mut impl Canvas, t: usize, p: &Pattern) {
         let face = FACES[t];
         let first_step = self.view_bar(t) * STEPS;
         for (lane, &(pitch, label)) in lanes(t).iter().enumerate() {
-            let bounds = cell(t, lane, 0);
+            let bounds = self.layout.cell(t, lane, 0);
             c.text(
                 254.,
                 bounds.y + (bounds.height - 12.) * 0.5,
@@ -332,7 +408,7 @@ impl Panel {
                 face.legend,
             );
             for (s, notes) in p.steps.iter().skip(first_step).take(STEPS).enumerate() {
-                let b = cell(t, lane, s);
+                let b = self.layout.cell(t, lane, s);
                 let hit = notes.iter().find(|n| n.number == pitch);
                 c.rect(
                     b.x,
@@ -365,31 +441,38 @@ impl Panel {
         let at = self.selected;
         let n = self.note(editor, at);
         let color = FACES[at.track].accent;
-        solid(c, 0, 695, WIDTH as u32, 45, ROW);
-        c.text(23., 708., 15., TITLES[at.track], color);
-        c.text(133., 710., 12., &format!("Step {:02}", at.step + 1), TEXT);
+        let layout = self.layout;
+        c.rect(0., layout.footer_y(695.), layout.width, 45., ROW);
+        c.text(23., layout.footer_y(708.), 15., TITLES[at.track], color);
+        c.text(
+            133.,
+            layout.footer_y(710.),
+            12.,
+            &format!("Step {:02}", at.step + 1),
+            TEXT,
+        );
         let name = if at.track < 2 {
             n.map_or_else(|| "Rest".into(), |v| pitch_name(v.number))
         } else {
             lanes(at.track)[at.lane].1.into()
         };
-        c.text(243., 707., 16., &name, TEXT);
+        c.text(243., layout.footer_y(707.), 16., &name, TEXT);
         if at.track < 2 {
-            button(c, MINUS, "-", false, color);
-            button(c, PLUS, "+", false, color);
+            button(c, layout.footer_bounds(MINUS), "-", false, color);
+            button(c, layout.footer_bounds(PLUS), "+", false, color);
             button(
                 c,
-                SLIDE,
+                layout.footer_bounds(SLIDE),
                 "Slide",
                 self.pattern(editor, at.track).slide[at.step],
                 color,
             );
         }
-        button(c, HIT, "Hit", n.is_some(), color);
+        button(c, layout.footer_bounds(HIT), "Hit", n.is_some(), color);
         if at.track != 3 {
             button(
                 c,
-                ACCENT,
+                layout.footer_bounds(ACCENT),
                 "Accent",
                 n.is_some_and(|v| v.velocity >= 100),
                 color,
@@ -402,7 +485,7 @@ impl Panel {
         } else {
             "Drag to paint hits  /  Enter toggles the selected step"
         };
-        c.text(708., 709., 12., hint, MUTED);
+        c.text(708., layout.footer_y(709.), 12., hint, MUTED);
     }
 
     pub(crate) fn draw_playback(
@@ -413,8 +496,10 @@ impl Panel {
     ) {
         if let Some(step) = playback.step {
             let col = (step % STEPS as u64) as usize;
-            let x = GRID_X + col as f32 * COLUMN;
-            c.rect(x, DRUM_RULER_Y + 17., COLUMN - 3., 3., LIVE);
+            if let Some(ruler_y) = self.drum_ruler_y() {
+                let x = GRID_X + col as f32 * self.layout.column();
+                c.rect(x, ruler_y + 17., self.layout.column() - 3., 3., LIVE);
+            }
             for (t, face) in FACES.iter().enumerate() {
                 let pattern = self.pattern(editor, t);
                 let Some(playing) = playback.slot(pattern.node) else {
@@ -426,14 +511,23 @@ impl Panel {
                 }
                 let col = local_step % STEPS;
                 let notes = &pattern.steps[local_step];
-                if t < 2 {
+                if self.layout.collapsed(t) {
+                    let b = self.overview_step(t, col);
+                    c.rect(b.x, b.y + b.height + 2., b.width, 3., face.ink);
+                } else if t < 2 {
                     self.draw_bass_playhead(c, t, col, notes.first());
                 } else {
-                    let x = GRID_X + col as f32 * COLUMN;
-                    c.rect(x, TOP[t] + 3., COLUMN - 3., 3., face.accent);
+                    let x = GRID_X + col as f32 * self.layout.column();
+                    c.rect(
+                        x,
+                        self.layout.top(t) + 3.,
+                        self.layout.column() - 3.,
+                        3.,
+                        face.accent,
+                    );
                     for (lane, &(pitch, _)) in lanes(t).iter().enumerate() {
                         if notes.iter().any(|n| n.number == pitch) {
-                            drum_lamp(c, t, cell(t, lane, col), Lamp::Strike);
+                            drum_lamp(c, t, self.layout.cell(t, lane, col), Lamp::Strike);
                         }
                     }
                 }
@@ -465,32 +559,35 @@ impl Panel {
                 } else {
                     0xEA745E
                 };
-                c.rect(945. + s as f32 * 7.6, y, 5.5, 9., color);
+                c.rect(self.master_meter_x() + s as f32 * 7.6, y, 5.5, 9., color);
             }
         }
         for (t, peak) in playback.mixer_peaks.into_iter().enumerate() {
             let track = &self.tracks[t];
             for (index, knob) in track.knobs.iter().enumerate() {
-                let (x, y) = knob_center(t, index);
+                let (x, y) = self.layout.knob_center(t, index);
                 if t < 2 {
                     bass::pointer(c, x, y, knob.value, index);
                 } else {
                     dial_pointer(c, x, y, knob.value, FACES[t].accent);
                 }
             }
-            let f = fader(t);
+            let f = self.layout.fader(t);
             let fy = f.y + f.height * 0.5;
             let pos = f.x + f32::from(track.volume) * f.width / 127.;
             c.rect(f.x, fy - 1., pos - f.x, 2., FACES[t].accent);
             c.rect(pos - 2., fy - 5., 4., 10., FACES[t].ink);
+            if self.layout.collapsed(t) {
+                continue;
+            }
             let level = meter_value(peak);
             if t < 2 {
                 let count = (level * f32::from(bass::VU_LEDS)).round() as u8;
-                bass::meter_leds(c, t, count, true);
+                bass::meter_leds(c, self.layout.channel_scope(t).y - 7., count, true);
             } else {
                 c.rect(
                     f.x,
-                    channel_scope(t).y - 7.,
+                    self.layout.channel_scope(t).y - 7.,
                     f.width * level,
                     3.,
                     FACES[t].accent,
@@ -498,8 +595,14 @@ impl Panel {
             }
         }
         if let Some(error) = &self.error {
-            c.rect(700., FOOT_Y, WIDTH - 700., 28., ROW);
-            c.text(708., 709., 11., error, 0xFFA481);
+            c.rect(
+                700.,
+                self.layout.footer_y(FOOT_Y),
+                self.layout.width - 700.,
+                28.,
+                ROW,
+            );
+            c.text(708., self.layout.footer_y(709.), 11., error, 0xFFA481);
         }
     }
 }
