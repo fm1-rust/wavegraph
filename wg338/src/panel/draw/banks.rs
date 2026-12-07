@@ -1,13 +1,13 @@
 //! Numbered pattern selectors and bar navigation shared by the four panels.
 use super::{Canvas, Editor, FACES, Panel, STEPS, fill};
-use crate::{panel::banks, patterns::NAMES};
+use crate::patterns::NAMES;
 
 impl Panel {
     pub(super) fn draw_bank(&self, c: &mut impl Canvas, track: usize, editor: &Editor) {
         let face = FACES[track];
-        let x = self.layout.bank_left;
+        let x = self.layout.bank.start;
         let y = self.layout.top(track);
-        let w = banks::WIDTH;
+        let w = self.layout.bank.extent();
         let h = self.layout.row_height(track);
         c.rect(x, y, w, h, face.body);
         c.rect(x, y, w, 1., face.edge);

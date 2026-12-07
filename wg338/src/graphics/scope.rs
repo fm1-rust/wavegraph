@@ -1,7 +1,7 @@
 //! Independent, triggered oscilloscope paths for the transport and mixer inputs.
 
 use super::ScenePainter;
-use crate::panel::{Bounds, Canvas, RackLayout};
+use crate::panel::{Bounds, Canvas};
 use core::time::Duration;
 use std::time::Instant;
 use vello_gpu::kurbo::{BezPath, Point};
@@ -28,7 +28,7 @@ impl Screen {
         }
     }
 
-    pub(super) fn channel(track: usize, layout: RackLayout) -> Self {
+    pub(super) fn channel(track: usize, area: Bounds) -> Self {
         let (glass, grid, ink, gain) = match track {
             0 => (0x27191C, 0x4E3033, 0xFF7967, 4.),
             1 => (0x281A20, 0x50313A, 0xFF8796, 4.),
@@ -36,7 +36,7 @@ impl Screen {
             _ => (0x2B211C, 0x514035, 0xFF9F60, 2.),
         };
         Self {
-            area: layout.channel_scope(track),
+            area,
             glass,
             grid,
             ink,

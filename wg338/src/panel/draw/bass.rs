@@ -215,7 +215,7 @@ impl Panel {
             }
         }
 
-        c.text(layout::TIME_X, y + 4., 12., "EDIT STEP", BASS.ink);
+        c.text(self.layout.time.start, y + 4., 12., "EDIT STEP", BASS.ink);
         c.text(
             801.,
             y + 4.,

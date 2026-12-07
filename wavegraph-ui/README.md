@@ -63,6 +63,36 @@ cargo run -p wavegraph-ui --example responsive_303 -- 390 844 > portrait.svg
 cargo run -p wavegraph-ui --example responsive_303 -- 844 390 > landscape.svg
 ```
 
+### Allocating a rack
+
+`layout::arrange` fills a row or column. Declare fixed controls, foldable
+editors and a flexible receiver for the space they free. Every successful
+layout covers the complete axis, including at fractional display sizes.
+The same array of spans drives painting and hit testing.
+
+```rust
+use wavegraph_ui::layout::{Growth, Track, arrange};
+
+// A touch instrument with a transport, a foldable step editor and a scope.
+let tracks = [
+    Track::fixed(32),
+    Track::foldable(24, 96, Growth::new(1, 1), None),
+    Track::flex(16, Growth::new(0, 1)),
+];
+let [_, editor, scope] = arrange(100., &tracks, None).expect("compact panel fits");
+assert!(!editor.expanded);
+assert_eq!((scope.start, scope.end), (56., 100.));
+let [_, editor, scope] = arrange(200., &tracks, None).expect("editor fits");
+assert!(editor.expanded);
+assert_eq!((editor.extent(), scope.extent()), (152., 16.));
+```
+
+WG-338 gives open drum lanes first claim on additional height, then bass
+editors, then the master scope. Both drum grids reference one ruler. Opening
+either grid pays for the ruler once. Compute the layout on a resize or fold
+change and reuse it during playback. The resolver makes linear passes over
+fixed-size arrays and requires only `core`.
+
 ### Vector backends
 
 `Painter` covers ordinary controls with rectangles, circles and lines. For a

@@ -499,7 +499,8 @@ impl ApplicationHandler<AppEvent> for App {
                     u16::try_from(frame.size.height).expect("checked drawable height"),
                     display.window.scale_factor(),
                 );
-                self.panel.set_layout(display.renderer.viewport().layout);
+                let (width, height) = display.renderer.viewport().logical_size;
+                self.panel.resize(width, height);
                 let view = texture.texture.create_view(&Default::default());
                 let playback = self.playback.current();
                 if self.panel.sync_playback(&self.editor, &playback) {

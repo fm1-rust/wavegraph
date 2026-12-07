@@ -1,31 +1,33 @@
 //! The bank hugs the right edge, and extra time-axis space belongs to steps.
 //! Give each track a compact strip before allocating full editors.
-use super::{
-    BassAction, Bounds, GRID_X, HEIGHT, ROW_H, STEPS, Selection, TOP, WIDTH, banks, lanes,
-};
+use super::{BassAction, Bounds, GRID_X, HEIGHT, STEPS, Selection, WIDTH, lanes};
 use wavegraph_ui::{
     Point, Rect,
-    layout::{Presentation, select_presentation},
+    layout::{Growth, Presentation, Slot, Track, arrange, select_presentation},
 };
 
-const STRIP: f32 = 62.;
-pub(super) const TIME_X: f32 = 722.;
-pub(super) const FOOTER_TOP: f32 = 695.;
-const RULER_SPACE: f32 = 29.;
-// Header, drum ruler, inter-row gaps and footer.
-const CHROME: f32 = HEIGHT - ROW_H[0] - ROW_H[1] - ROW_H[2] - ROW_H[3];
+const HEADER: u16 = 80;
+const FOOTER: u16 = 111;
+const GAP: u16 = 8;
+const RULER: u16 = 29;
+const STRIP: u16 = 62;
+const EDITOR: [u16; 4] = [118, 118, 142, 176];
+const FOOTER_TOP: f32 = HEIGHT - FOOTER as f32;
 // Any one editor must open when explicitly requested, even at minimum height.
-pub(crate) const MIN_HEIGHT: f32 = CHROME + 3. * STRIP + ROW_H[3];
+pub(crate) const MIN_HEIGHT: f32 =
+    (HEADER + FOOTER + 4 * GAP + RULER + 3 * STRIP + EDITOR[3]) as f32;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RackLayout {
     pub(crate) width: f32,
     pub(crate) height: f32,
-    pub(super) bank_left: f32,
+    pub(super) time: Slot,
+    pub(super) bank: Slot,
     pub(super) bass_columns: usize,
-    collapsed: [bool; 4],
-    top: [f32; 4],
-    row_height: [f32; 4],
+    rows: [Slot; 4],
+    ruler: Slot,
+    scope: Slot,
+    pub(super) footer_top: f32,
 }
 
 impl RackLayout {
@@ -41,82 +43,87 @@ impl RackLayout {
     ) -> Self {
         let width = width.max(WIDTH);
         let height = height.max(MIN_HEIGHT);
-        let bank_left = width - 20. - banks::WIDTH;
+        let [_, time, _, bank, _] = arrange(
+            width,
+            &[
+                Track::fixed(722), // bass controls
+                Track::flex(0, Growth::new(0, 1)),
+                Track::fixed(GAP),
+                Track::fixed(138), // pattern bank
+                Track::fixed(20),
+            ],
+            None,
+        )
+        .expect("minimum rack width fits the controls and pattern bank");
         let time_area = Rect {
             origin: Point::new(0, 0),
-            width: (bank_left - 8. - TIME_X) as u32,
+            width: time.extent() as u32,
             height: 52,
         };
         let bass_columns = select_presentation(time_area, &[Presentation::new(STEPS, 16 * 47, 52)])
             .unwrap_or(STEPS / 2);
-        let mut extra = height - (CHROME - RULER_SPACE) - 4. * STRIP;
-        let mut collapsed = [true; 4];
-        let mut row_height = [STRIP; 4];
-        let mut show_ruler = false;
-        // An explicitly opened track has first claim. Automatic folds are
-        // recomputed from the available height and never overwrite preferences.
-        for track in core::iter::once(first).chain((0..4).filter(|&i| i != first)) {
-            let ruler = if track >= 2 && !show_ruler {
-                RULER_SPACE
+        // The drum editors share a ruler and grow by lane count. Bass editors
+        // are next in line, followed by the scope when only strips are showing.
+        const ROW_SLOTS: [usize; 4] = [1, 3, 6, 8];
+        const RULER_SLOT: usize = 5;
+        let row = |track: usize| {
+            if manually_folded[track] {
+                Track::fixed(STRIP)
+            } else if track < 2 {
+                Track::foldable(STRIP, EDITOR[track], Growth::new(1, 1), None)
             } else {
-                0.
-            };
-            let needed = ROW_H[track] - STRIP + ruler;
-            if !manually_folded[track] && extra >= needed {
-                row_height[track] = ROW_H[track];
-                collapsed[track] = false;
-                show_ruler |= track >= 2;
-                extra -= needed;
+                Track::foldable(
+                    STRIP,
+                    EDITOR[track],
+                    Growth::new(2, lanes(track).len() as u8),
+                    Some(RULER_SLOT),
+                )
             }
-        }
-        // Each visible drum lane gets an equal share. When both drums fold,
-        // grow the bass keyboards and step editors. With every track folded,
-        // the master scope takes the remaining rectangle below the strips.
-        let weights: [usize; 4] = core::array::from_fn(|t| {
-            if collapsed[t] {
-                0
-            } else if show_ruler {
-                lanes(t).len()
-            } else {
-                1
-            }
-        });
-        let total: usize = weights.iter().sum();
-        if total > 0 {
-            for (height, weight) in row_height.iter_mut().zip(weights) {
-                *height += extra * weight as f32 / total as f32;
-            }
-        }
-        let mut top = TOP;
-        let mut delta = 0.;
-        for t in 0..4 {
-            if t == 2 && !show_ruler {
-                delta -= RULER_SPACE;
-            }
-            top[t] += delta;
-            delta += row_height[t] - ROW_H[t];
-        }
+        };
+        let gap = Track::fixed(GAP);
+        let vertical = [
+            Track::fixed(HEADER),
+            row(0),
+            gap,
+            row(1),
+            gap,
+            Track::header(RULER),
+            row(2),
+            gap,
+            row(3),
+            Track::flex(0, Growth::new(0, 1)),
+            gap,
+            Track::fixed(FOOTER),
+        ];
+        let slots = arrange(height, &vertical, Some(ROW_SLOTS[first]))
+            .expect("minimum rack height fits the strips and fixed chrome");
         Self {
             width,
             height,
-            bank_left,
+            time,
+            bank,
             bass_columns,
-            collapsed,
-            top,
-            row_height,
+            rows: ROW_SLOTS.map(|i| slots[i]),
+            ruler: slots[RULER_SLOT],
+            scope: slots[9],
+            footer_top: slots[11].start,
         }
     }
 
     pub(crate) fn collapsed(&self, track: usize) -> bool {
-        self.collapsed[track]
+        !self.rows[track].expanded
     }
 
     pub(super) fn top(&self, track: usize) -> f32 {
-        self.top[track]
+        self.rows[track].start
     }
 
     pub(super) fn row_height(&self, track: usize) -> f32 {
-        self.row_height[track]
+        self.rows[track].extent()
+    }
+
+    pub(super) fn drum_ruler_y(&self) -> Option<f32> {
+        (self.ruler.extent() > 0.).then_some(self.ruler.start + 2.)
     }
 
     pub(super) fn fold_button(&self, track: usize) -> Bounds {
@@ -136,7 +143,7 @@ impl RackLayout {
         )
     }
     pub(super) fn column(&self) -> f32 {
-        (self.bank_left - 8. - GRID_X) / STEPS as f32
+        (self.time.end - GRID_X) / STEPS as f32
     }
 
     pub(super) fn cell(&self, track: usize, lane: usize, step: usize) -> Bounds {
@@ -197,7 +204,7 @@ impl RackLayout {
     }
 
     pub(crate) fn channel_scope(&self, track: usize) -> Bounds {
-        let bottom = self.top(track) + self.row_height(track);
+        let bottom = self.rows[track].end;
         if track < 2 {
             Bounds::new(
                 35.,
@@ -213,17 +220,17 @@ impl RackLayout {
     }
 
     pub(crate) fn master_scope(&self) -> Bounds {
-        if self.collapsed == [true; 4] {
-            let y = self.top(3) + self.row_height(3) + 25.;
-            Bounds::new(20., y, self.width - 40., self.footer_y(FOOTER_TOP) - 8. - y)
+        if self.scope.extent() > 0. {
+            let y = self.scope.start + 25.;
+            Bounds::new(20., y, self.width - 40., self.scope.end - y)
         } else {
             Bounds::new(649., 24., 270. + (self.width - WIDTH), 38.)
         }
     }
 
     pub(super) fn master_meter(&self, channel: usize) -> Bounds {
-        let end = self.bank_left - 10.;
-        let x = if self.collapsed == [true; 4] {
+        let end = self.bank.start - 10.;
+        let x = if self.scope.extent() > 0. {
             665.
         } else {
             end - 151.
@@ -232,12 +239,12 @@ impl RackLayout {
     }
 
     pub(super) fn bass_growth(&self, track: usize) -> f32 {
-        (self.row_height(track) - ROW_H[track]).max(0.)
+        (self.row_height(track) - f32::from(EDITOR[track])).max(0.)
     }
 
     pub(super) fn bank_key(&self, track: usize, slot: usize) -> Bounds {
         Bounds::new(
-            self.bank_left + 6. + 32. * (slot % 4) as f32,
+            self.bank.start + 6. + 32. * (slot % 4) as f32,
             self.top(track)
                 + if self.collapsed(track) { 8. } else { 23. }
                 + 24. * (slot / 4) as f32,
@@ -248,25 +255,21 @@ impl RackLayout {
 
     pub(super) fn bank_arrow(&self, track: usize, next: bool) -> Bounds {
         Bounds::new(
-            self.bank_left + if next { 106. } else { 6. },
+            self.bank.start + if next { 106. } else { 6. },
             self.top(track) + 91.,
             26.,
             20.,
         )
     }
 
-    fn bass_time_width(&self) -> f32 {
-        self.bank_left - 8. - TIME_X
-    }
-
     pub(super) fn bass_step(&self, track: usize, step: usize) -> Bounds {
         let cols = self.bass_columns;
-        let pitch = self.bass_time_width() / cols as f32;
+        let pitch = self.time.extent() / cols as f32;
         // Divide the space below the header between one or two rows,
         // including a six-unit gap below each step.
         let row_pitch = (58. + self.bass_growth(track)) / (STEPS / cols) as f32;
         Bounds::new(
-            TIME_X + pitch * (step % cols) as f32,
+            self.time.start + pitch * (step % cols) as f32,
             self.top(track) + 23. + row_pitch * (step / cols) as f32,
             pitch - 5.,
             row_pitch - 6.,
@@ -274,17 +277,17 @@ impl RackLayout {
     }
 
     pub(super) fn bass_action(&self, track: usize, action: BassAction) -> Bounds {
-        let pitch = (self.bass_time_width() - 1.) / BassAction::ALL.len() as f32;
+        let pitch = (self.time.extent() - 1.) / BassAction::ALL.len() as f32;
         Bounds::new(
-            TIME_X + pitch * f32::from(action as u8),
-            self.top(track) + self.row_height(track) - 34.,
+            self.time.start + pitch * f32::from(action as u8),
+            self.rows[track].end - 34.,
             pitch - 5.,
             25.,
         )
     }
 
     pub(super) fn footer_y(&self, y: f32) -> f32 {
-        y + (self.height - HEIGHT)
+        self.footer_top + (y - FOOTER_TOP)
     }
 
     pub(super) fn footer_bounds(&self, bounds: Bounds) -> Bounds {
@@ -310,7 +313,7 @@ mod tests {
                     let rows_end = rack.top(3) + rack.row_height(3);
                     let scope = rack.master_scope();
                     if folds == [true; 4] {
-                        assert_eq!(rack.row_height, [STRIP; 4]);
+                        assert_eq!(rack.rows.map(|row| row.extent()), [f32::from(STRIP); 4]);
                         assert!(scope.y > rows_end && scope.height > 0.);
                         assert_eq!(scope.y + scope.height, footer - 8.);
                     } else {
@@ -325,8 +328,8 @@ mod tests {
     #[test]
     fn bass_controls_use_the_height_released_by_the_drums() {
         let rack = RackLayout::new(WIDTH, HEIGHT);
-        assert_eq!(rack.row_height, ROW_H);
-        assert_eq!(rack.top, TOP);
+        assert_eq!(rack.rows.map(|row| row.extent()), EDITOR.map(f32::from));
+        assert_eq!(rack.rows.map(|row| row.start), [80., 206., 361., 511.]);
         assert_eq!(rack.master_scope(), Bounds::new(649., 24., 270., 38.));
 
         let bass = RackLayout::resolve(WIDTH, HEIGHT, [false, false, true, true], 0);
@@ -359,6 +362,6 @@ mod tests {
         let first = one_row.bass_step(0, 0);
         let last = one_row.bass_step(0, 15);
         assert!(last.y == first.y && last.x > first.x);
-        assert!(last.x + last.width < one_row.bank_left);
+        assert!(last.x + last.width < one_row.bank.start);
     }
 }
