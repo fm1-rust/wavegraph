@@ -137,6 +137,19 @@ impl BassDrum {
         self.hold = self.hold_frames;
     }
 
+    /// Mix a parallel overdrive into a dry kick for the rack's drum bus.
+    ///
+    /// The clean path carries the pitch sweep and attack. The driven path
+    /// brings up the decaying body and adds harmonics above the 50 Hz fundamental.
+    /// Returns PCM16 units in a wide accumulator. The original sample can also
+    /// feed a sidechain detector at its dry level.
+    #[must_use]
+    #[inline]
+    pub fn parallel_drive(dry: i16) -> i32 {
+        let dry = i32::from(dry);
+        dry.saturating_add(dry.clamp(-2_048, 2_048) << 2)
+    }
+
     pub(crate) fn stop(&mut self) {
         self.body = 0.0;
     }
