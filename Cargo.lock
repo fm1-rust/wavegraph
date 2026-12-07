@@ -4052,6 +4052,8 @@ dependencies = [
  "ab_glyph",
  "epaint_default_fonts",
  "midly",
+ "objc2-app-kit",
+ "objc2-foundation 0.2.2",
  "pollster",
  "softbuffer",
  "ttf-parser",

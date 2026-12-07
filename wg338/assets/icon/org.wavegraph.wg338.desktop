@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WG-338
+GenericName=Acid Rack
+Exec=wg338
+Icon=org.wavegraph.wg338
+StartupWMClass=org.wavegraph.wg338
+Categories=AudioVideo;Audio;Music;
+Terminal=false

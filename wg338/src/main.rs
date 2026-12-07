@@ -1,7 +1,11 @@
 //! WG-338 desktop instrument rack.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
+#![cfg_attr(not(target_os = "macos"), forbid(unsafe_code))]
 
+#[cfg(target_os = "linux")]
+mod desktop;
 mod graphics;
+mod icon;
 mod panel;
 mod patterns;
 mod splash;
@@ -35,6 +39,8 @@ fn main() -> Result<()> {
     let mut measure = false;
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
+            #[cfg(target_os = "linux")]
+            "--install-desktop-entry" => return Ok(desktop::install()?),
             "--headless-audio" => output = OutputMode::Headless,
             "--timings" => measure = true,
             "--pattern-credits" => {
@@ -45,6 +51,10 @@ fn main() -> Result<()> {
                 println!(
                     "wg338 [--headless-audio] [--timings] [--pattern-credits]\n\nRun the WaveGraph acid rack. --headless-audio uses a clocked silent output.\n--timings reports startup times and p99 frame acquisition, CPU draw, and input-to-submit times.\n--pattern-credits shows the factory pattern credits and license."
                 );
+                #[cfg(target_os = "linux")]
+                println!(
+                    "--install-desktop-entry registers this binary and its icon in your application menu."
+                );
                 return Ok(());
             }
             _ => return Err(format!("unknown option {arg}; see --help").into()),
@@ -52,6 +62,8 @@ fn main() -> Result<()> {
     }
 
     let events = EventLoop::<AppEvent>::with_user_event().build()?;
+    #[cfg(target_os = "macos")]
+    icon::set_dock_icon()?;
     let mut app = startup::Startup::new(events.create_proxy(), output, measure, started);
     let run = events.run_app(&mut app);
     app.finish()?;
@@ -236,7 +248,7 @@ struct App {
 }
 
 fn rack_window() -> winit::window::WindowAttributes {
-    Window::default_attributes()
+    icon::window_attributes()
         .with_title("WG-338")
         .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
         .with_min_inner_size(LogicalSize::new(WIDTH * 0.6, MIN_HEIGHT * 0.6))

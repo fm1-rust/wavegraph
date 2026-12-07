@@ -18,7 +18,7 @@ pub(super) struct Splash {
 impl Splash {
     pub fn show(events: &ActiveEventLoop) -> Result<Self> {
         let logical = LogicalSize::new(u32::from(WIDTH), u32::from(HEIGHT));
-        let mut attr = Window::default_attributes()
+        let mut attr = super::icon::window_attributes()
             .with_title("WG-338 — Loading")
             .with_decorations(false)
             .with_resizable(false)

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>WG-338</title>
+  <rect x="2" y="3" width="60" height="58" rx="12" fill="#202327"/>
+  <rect x="7" y="9" width="50" height="32" rx="5" fill="#0c1713"/>
+  <path d="M10 32 23 18v15l17-17v14l14-11" fill="none"
+        stroke="#55f997" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <rect x="8"  y="46" width="10" height="9" rx="2" fill="#f45a51"/>
+  <rect x="21" y="46" width="10" height="9" rx="2" fill="#ff903e"/>
+  <rect x="34" y="46" width="10" height="9" rx="2" fill="#ffd35a"/>
+  <rect x="47" y="46" width="10" height="9" rx="2" fill="#e6dfcf"/>
+</svg>

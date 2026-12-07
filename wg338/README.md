@@ -109,6 +109,26 @@ The desktop application uses the default output device on macOS, Windows and
 64-bit Linux. On Debian or Ubuntu install `libasound2-dev` and `pkg-config`
 before building. The graphics backend uses Metal, Direct3D 12 or Vulkan.
 
+Cargo builds use the WG-338 icon in the macOS Dock, on the Windows executable
+and taskbar, and on X11 windows. On Linux, register the executable with your
+application menu so Wayland can find its icon, including when you launch it
+from a terminal. From a checkout, run
+
+```sh
+cargo run --release --locked -p wg338 -- --install-desktop-entry
+```
+
+An installed binary accepts the same flag. It writes a desktop entry pointing
+to that executable and a scalable icon under `$XDG_DATA_HOME` (by default
+`~/.local/share`). Run it again if you move the executable.
+
+On macOS, to give a local release build a Finder icon as well, run
+
+```sh
+cargo build --release --locked -p wg338
+wg338/release/bundle-macos.sh target/release/wg338 target/release/WG-338.app
+```
+
 To try the editor with silent, clocked DSP, run
 
 ```sh
