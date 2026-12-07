@@ -12,6 +12,7 @@ use super::{
     song::Song,
 };
 use crate::{instrument::Part, panel::Channel};
+pub(crate) mod transfer;
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 
 const CLIPS: usize = 80;
@@ -103,7 +104,7 @@ fn split(bytes: &[u8]) -> Option<(&[u8], &[u8], Song)> {
         }
     }
     let (song, steps) = split_song(tail)?;
-    visit_bars(steps, |_, _| {})?;
+    index_bars(steps, None)?;
     Some((base, steps, song))
 }
 
@@ -244,7 +245,9 @@ impl<F: Fn(usize) -> Option<u8>> Input<F> {
     }
 }
 
-fn visit_bars(bytes: &[u8], mut visit: impl FnMut(Address, u16)) -> Option<()> {
+// Mount, inbound validation and installation share one parser in flash.
+#[inline(never)]
+fn index_bars(bytes: &[u8], offsets: Option<&[AtomicU16; BARS]>) -> Option<()> {
     let mut input = Input {
         read: |i| bytes.get(i).copied(),
         pos: 0,
@@ -262,17 +265,18 @@ fn visit_bars(bytes: &[u8], mut visit: impl FnMut(Address, u16)) -> Option<()> {
         if tag & PACKED_BAR != 0 {
             bytes.get(input.pos..input.pos.checked_add(32)?)?;
             input.pos += 32;
-            visit(at, offset | PACKED_BAR);
-            continue;
+        } else {
+            let mask = input.word()?;
+            if mask == 0 {
+                return None;
+            }
+            for _ in 0..mask.count_ones() {
+                input.step(at.part)?;
+            }
         }
-        let mask = input.word()?;
-        if mask == 0 {
-            return None;
+        if let Some(offsets) = offsets {
+            offsets[bar_index(at)].store(offset | (tag & PACKED_BAR), Ordering::Release);
         }
-        for _ in 0..mask.count_ones() {
-            input.step(at.part)?;
-        }
-        visit(at, offset);
     }
     Some(())
 }
@@ -298,10 +302,7 @@ impl SavedSteps {
         for (to, &byte) in self.bytes.iter().zip(bytes) {
             to.store(byte, Ordering::Relaxed);
         }
-        visit_bars(bytes, |at, pos| {
-            self.offsets[bar_index(at)].store(pos, Ordering::Release);
-        })
-        .expect("validated steps");
+        index_bars(bytes, Some(&self.offsets)).expect("validated steps");
     }
     pub(super) fn has_bar(&self, at: Address) -> bool {
         self.offsets[bar_index(at)].load(Ordering::Acquire) != 0
@@ -371,13 +372,7 @@ impl Output<'_> {
     }
 }
 
-fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
-    let mut output = Output {
-        bytes: buffer,
-        pos: 0,
-    };
-    output.push(base())?;
-    let start = output.pos;
+fn write_song(output: &mut Output<'_>, song: &Song) -> Option<()> {
     if *song != Song::INITIAL {
         output.push(SONG_PREFIX)?;
         let length_at = output.pos;
@@ -387,6 +382,17 @@ fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
             .copy_from_slice(&u16::try_from(length).ok()?.to_le_bytes());
         output.pos += length;
     }
+    Some(())
+}
+
+fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
+    let mut output = Output {
+        bytes: buffer,
+        pos: 0,
+    };
+    output.push(base())?;
+    let start = output.pos;
+    write_song(&mut output, song)?;
     for channel in Channel::ALL {
         // Stable numeric order for the serialized bar identities.
         for (part, house_m7) in (0..EDIT_BANKS).filter_map(bank_part) {
@@ -453,16 +459,8 @@ pub(crate) mod flash {
     use core::mem::MaybeUninit;
     use fm1_rticx::bsp::storage::{Error, StoragePort};
     use static_cell::StaticCell;
-
-    const fn fingerprint(bytes: &[u8]) -> u32 {
-        let mut hash = 2166136261_u32;
-        let mut i = 0;
-        while i < bytes.len() {
-            hash = (hash ^ bytes[i] as u32).wrapping_mul(16777619);
-            i += 1;
-        }
-        hash
-    }
+    use transfer::{Import, Transfer};
+    use wavegraph_remote::bank::{self, Failure, Record, fingerprint};
 
     fn retry_busy<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
         match attempt() {
@@ -471,9 +469,13 @@ pub(crate) mod flash {
         }
     }
 
-    pub(crate) struct Writer {
+    pub struct Writer {
         mounted: bool,
         work: &'static mut [u8; CAPACITY],
+        transfer: Transfer,
+        seed: u32,
+        saved_song: Song,
+        steps_len: usize,
     }
 
     pub(crate) fn mount(port: &mut StoragePort) -> (Writer, Song) {
@@ -502,8 +504,9 @@ pub(crate) mod flash {
             .ok()??;
             let (_, steps, song) = split(&initial[..len])?;
             SAVED.install(steps);
+            let steps_len = steps.len();
             MOUNTED.store(initial.as_mut_ptr(), Ordering::Release);
-            Some(song)
+            Some((song, steps_len))
         })();
         let mounted = song.is_some();
         if !mounted {
@@ -543,21 +546,83 @@ pub(crate) mod flash {
             }
         }
         CLIPS_IN_RAM.store(table, Ordering::Release);
-        (Writer { mounted, work }, song.unwrap_or(Song::INITIAL))
+        let (song, steps_len) = song.unwrap_or((Song::INITIAL, 0));
+        (
+            Writer {
+                mounted,
+                work,
+                transfer: Transfer::Idle,
+                seed: fingerprint(base()),
+                saved_song: song,
+                steps_len,
+            },
+            song,
+        )
     }
 
     impl Writer {
+        pub(crate) fn disconnect(&mut self) {
+            self.transfer = Transfer::Idle;
+        }
+
+        #[inline(never)]
+        pub(crate) fn reply(
+            &mut self,
+            id: u32,
+            record: Record<'_>,
+            import: &mut Import,
+            out: &mut [u8],
+        ) -> usize {
+            let start = base().len();
+            let tail = &mut self.work[start..CAPACITY.min(start + TAIL)];
+            let reply = if !self.mounted {
+                Record::Error(Failure::Storage)
+            } else if record == Record::Open && !import.busy() {
+                let mut output = Output {
+                    bytes: tail,
+                    pos: 0,
+                };
+                write_song(&mut output, &self.saved_song).expect("mounted song fits");
+                let end = output.pos + self.steps_len;
+                for (to, from) in output.bytes[output.pos..end].iter_mut().zip(&SAVED.bytes) {
+                    *to = from.load(Ordering::Relaxed);
+                }
+                self.transfer.open(id, self.seed, &output.bytes[..end])
+            } else {
+                self.transfer.handle(id, record, tail, import)
+            };
+            bank::encode(id, reply, out).unwrap_or(0)
+        }
+
         pub(crate) fn available(&self) -> bool {
             self.mounted
         }
 
         pub(crate) fn save(&mut self, port: &mut StoragePort, song: &Song) -> SaveStatus {
+            self.disconnect();
             if !self.mounted {
                 return SaveStatus::Unavailable;
             }
             let Some(len) = encode(&EDITS, song, self.work) else {
                 return SaveStatus::Full;
             };
+            self.persist(port, len)
+        }
+
+        pub(crate) fn import(&mut self, port: &mut StoragePort, id: u32) -> (SaveStatus, Song) {
+            let Transfer::Ready { id: staged, len } = core::mem::take(&mut self.transfer) else {
+                return (SaveStatus::Failed, self.saved_song);
+            };
+            if id != staged {
+                return (SaveStatus::Failed, self.saved_song);
+            }
+            let base = base();
+            self.work[..base.len()].copy_from_slice(base);
+            let status = self.persist(port, base.len() + usize::from(len));
+            (status, self.saved_song)
+        }
+
+        fn persist(&mut self, port: &mut StoragePort, len: usize) -> SaveStatus {
             // SAFETY: same system-wide ownership as mount. Audio has published
             // two silent DMA halves and stopped submitting worker jobs.
             let result = retry_busy(|| {
@@ -577,9 +642,11 @@ pub(crate) mod flash {
             if result.is_err() {
                 return SaveStatus::Failed;
             }
-            let (_, steps) = split_song(&self.work[base().len()..len]).expect("encoded song");
+            let (song, steps) = split_song(&self.work[base().len()..len]).expect("validated song");
             SAVED.install(steps);
             EDITS.saved();
+            self.steps_len = steps.len();
+            self.saved_song = song;
             SaveStatus::Saved
         }
     }

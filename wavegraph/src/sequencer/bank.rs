@@ -181,6 +181,8 @@ pub(crate) struct Bank {
     slots: Vec<Slot>,
     active: u8,
     requested: u8,
+    enabled: bool,
+    requested_enable: bool,
     bass: bool,
     cursor: Cursor,
 }
@@ -198,6 +200,8 @@ impl Bank {
             slots,
             active: 0,
             requested: 0,
+            enabled: true,
+            requested_enable: true,
             bass: is_bass,
             cursor: Cursor::default(),
         }
@@ -205,6 +209,10 @@ impl Bank {
 
     pub(crate) fn select(&mut self, slot: u8) {
         self.requested = slot;
+    }
+
+    pub(crate) fn enable(&mut self, enabled: bool) {
+        self.requested_enable = enabled;
     }
 
     pub(crate) fn position(&self) -> (u8, u8) {
@@ -239,16 +247,19 @@ impl Bank {
         emit(Message::EndClip);
         self.cursor = Cursor::default();
         self.active = self.requested;
+        self.enabled = self.requested_enable;
     }
 
     pub(crate) fn tick(&mut self, global_tick: u64, mut emit: impl FnMut(Message)) {
         let slot = &self.slots[usize::from(self.active)];
         let wrap = usize::from(self.cursor.tick / STEP_TICKS) == slot.clip.steps.len();
-        if wrap {
+        if wrap && self.enabled {
             // MIDI clips may end with a note-off exactly on the loop boundary.
             self.cursor.read(slot, self.bass, &mut emit);
         }
-        if global_tick.is_multiple_of(BAR_TICKS) && self.requested != self.active {
+        if global_tick.is_multiple_of(BAR_TICKS)
+            && (self.requested != self.active || self.enabled != self.requested_enable)
+        {
             self.reset(&mut emit);
         } else if wrap {
             // Retain ordinary controller values across a repeat. Only an
@@ -261,8 +272,13 @@ impl Bank {
             self.cursor.event = 0;
             self.cursor.tick = 0;
         }
-        self.cursor
-            .advance(&self.slots[usize::from(self.active)], self.bass, &mut emit);
+        if self.enabled {
+            self.cursor
+                .advance(&self.slots[usize::from(self.active)], self.bass, &mut emit);
+        } else {
+            self.cursor.step = u8::try_from(self.cursor.tick / STEP_TICKS).expect("four-bar clip");
+            self.cursor.tick = self.cursor.tick.saturating_add(1);
+        }
     }
 }
 
@@ -299,6 +315,24 @@ mod tests {
         let mut out = Vec::new();
         bank.tick(at, |m| out.push(m));
         out
+    }
+
+    #[test]
+    fn scene_mute_releases_the_bass_on_the_downbeat_and_reentry_starts_at_zero() {
+        let n = note(48, 100);
+        let mut bank = Bank::new(vec![clip(32, &[(0, MidiMessage::On(n))])], true);
+        assert!(tick(&mut bank, 0).contains(&Message::Midi(MidiMessage::On(n))));
+        bank.enable(false);
+        for at in 1..128 {
+            assert!(tick(&mut bank, at).is_empty());
+        }
+        assert!(tick(&mut bank, 128).contains(&Message::Midi(MidiMessage::Off(48))));
+        for at in 129..256 {
+            assert!(tick(&mut bank, at).is_empty());
+        }
+        bank.enable(true);
+        assert!(tick(&mut bank, 256).contains(&Message::Midi(MidiMessage::On(n))));
+        assert_eq!(bank.position(), (0, 0));
     }
 
     #[test]

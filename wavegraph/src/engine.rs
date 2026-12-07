@@ -473,6 +473,25 @@ impl Renderer<'_, '_> {
                     (None, Message::Resume)
                 }
                 Command::Pause(_) => continue,
+                Command::BankSteps(edits) => {
+                    for edit in edits {
+                        self.set_step(edit.node, edit.slot, edit.index, edit.notes);
+                        self.set_slide(edit.node, edit.slot, edit.index, edit.slide);
+                    }
+                    continue;
+                }
+                Command::Scene(lanes) => {
+                    for lane in lanes {
+                        let bank = self.tracks[usize::from(lane.node)]
+                            .sequence
+                            .as_mut()
+                            .and_then(|s| s.bank.as_mut())
+                            .expect("validated rack scene");
+                        bank.enable(lane.enabled);
+                        self.select_slot(lane.node, lane.slot);
+                    }
+                    continue;
+                }
                 Command::Tempo(bpm) => {
                     self.set_tempo(bpm);
                     continue;

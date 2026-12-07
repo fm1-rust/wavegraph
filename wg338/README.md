@@ -159,3 +159,26 @@ or the [MIT License](LICENSE-MIT).
 
 The embedded Ubuntu Light typeface from `epaint_default_fonts` is distributed
 under the [Ubuntu Font Licence 1.0](Ubuntu-FONT-LICENSE.txt).
+
+### Synchronize with an FM-1
+
+Connect an FM-1 running WaveGraph firmware with bank sync support by USB.
+Back up the FM-1 before installing new firmware. Installation restores
+the factory bank.
+**Receive from FM-1** loads the device's last saved sequence bank into
+WG-338. Save on the FM-1 first to include hardware edits. **Send to FM-1**
+replaces the two bass banks, the 808 bank, the 909 bank and all four scenes
+on the device. Stop the FM-1 and save pending edits before sending. The
+remaining instrument banks stay on the FM-1.
+
+Each scene stores a clip selection and a sequencer enable for each of the
+four lanes. Click a scene to launch it on the next bar, or shift-click to
+store the current combination. The lane buttons enable and mute sequencer
+lanes. Receiving also carries the FM-1's complete recorded take, including
+its opening scene and up to 32 bars of launches and holds. WG-338 returns
+that take on Send. A fresh desktop session preserves the device's take.
+Record and edit takes on the FM-1.
+
+Both builds must use the same factory clips. WG-338 discovers the MIDI
+port when a transfer starts. Set `WG338_FM1_PORT` to an exact MIDI port
+name to select a device explicitly.

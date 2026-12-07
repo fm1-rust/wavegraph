@@ -41,8 +41,36 @@ impl Playback {
     }
 }
 
+/// One complete step in a batch of bank edits.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BankStep {
+    /// Native instrument node.
+    pub node: u8,
+    /// Zero-based slot.
+    pub slot: u8,
+    /// Sixteenth within the clip.
+    pub index: usize,
+    /// Notes sounding on this step.
+    pub notes: Step,
+    /// Outgoing 303 slide.
+    pub slide: bool,
+}
+
+/// Slot and sequencer enable for one lane of a rack scene.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SceneLane {
+    /// Native instrument node.
+    pub node: u8,
+    /// Zero-based slot.
+    pub slot: u8,
+    /// Whether the sequencer plays this lane.
+    pub enabled: bool,
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Command {
+    BankSteps(Vec<BankStep>),
+    Scene([SceneLane; 4]),
     Midi(MidiCommand),
     Pause(bool),
     ToggleTransport,
@@ -287,21 +315,80 @@ impl Editor {
     /// Returns InvalidInput for an absent bank or slot, WouldBlock for a full queue,
     /// or BrokenPipe after shutdown. A failed send preserves the previous selection.
     pub fn select_slot(&mut self, node: u8, slot: u8) -> io::Result<()> {
+        self.check_bank(node, slot)?;
+        if self.selected_slot(node) != Some(slot) {
+            self.control.enqueue(Command::Select { node, slot })?;
+            self.show_slot(node, slot);
+        }
+        Ok(())
+    }
+
+    fn check_bank(&self, node: u8, slot: u8) -> io::Result<()> {
+        self.banks
+            .iter()
+            .any(|b| b.node == node && usize::from(slot) < b.slots.len())
+            .then_some(())
+            .ok_or_else(unknown_slot)
+    }
+
+    fn show_slot(&mut self, node: u8, slot: u8) {
         let bank = self
             .banks
             .iter_mut()
-            .find(|b| b.node == node && usize::from(slot) < b.slots.len())
-            .ok_or_else(unknown_slot)?;
+            .find(|b| b.node == node)
+            .expect("validated bank");
         if bank.selected != slot {
             let live = self
                 .patterns
                 .iter_mut()
                 .find(|p| p.node == node)
-                .ok_or_else(unknown_slot)?;
-            self.control.enqueue(Command::Select { node, slot })?;
+                .expect("validated pattern");
             core::mem::swap(live, &mut bank.slots[usize::from(bank.selected)]);
             core::mem::swap(live, &mut bank.slots[usize::from(slot)]);
             bank.selected = slot;
+        }
+    }
+
+    /// Apply a complete bank import at one audio block boundary.
+    ///
+    /// # Errors
+    /// Invalid slots, steps, pitches, slides or a full queue leave every lane intact.
+    pub fn apply_bank_steps(&mut self, edits: Vec<BankStep>) -> io::Result<()> {
+        for edit in &edits {
+            self.check_bank(edit.node, edit.slot)?;
+            let pattern = self
+                .slot_pattern(edit.node, edit.slot)
+                .ok_or_else(unknown_slot)?;
+            pattern.validate(edit.index, &edit.notes)?;
+            if edit.slide && pattern.kind != "tb303" {
+                return Err(unknown_slot());
+            }
+        }
+        if !edits.is_empty() {
+            self.control.enqueue(Command::BankSteps(edits.clone()))?;
+            for edit in edits {
+                let pattern = self.slot_pattern_mut(edit.node, edit.slot);
+                pattern.steps[edit.index] = edit.notes;
+                pattern.slide[edit.index] = edit.slide;
+            }
+        }
+        Ok(())
+    }
+
+    /// Launch all four scene lanes together at the next bar, or immediately when stopped.
+    ///
+    /// # Errors
+    /// Rejects unknown slots, duplicate instruments and a full control queue atomically.
+    pub fn launch_scene(&mut self, lanes: [SceneLane; 4]) -> io::Result<()> {
+        for (i, lane) in lanes.iter().enumerate() {
+            self.check_bank(lane.node, lane.slot)?;
+            if lanes[..i].iter().any(|other| other.node == lane.node) {
+                return Err(unknown_slot());
+            }
+        }
+        self.control.enqueue(Command::Scene(lanes))?;
+        for lane in lanes {
+            self.show_slot(lane.node, lane.slot);
         }
         Ok(())
     }

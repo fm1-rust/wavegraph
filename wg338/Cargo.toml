@@ -15,6 +15,7 @@ softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "
 ttf-parser = "0.25"
 vello_gpu = { version = "0.4", default-features = false, features = ["wgpu"] }
 wavegraph.workspace = true
+wavegraph-remote = { workspace = true, features = ["usb"] }
 wavegraph-ui.workspace = true
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan"] }
 winit = "0.30"

@@ -47,7 +47,13 @@ impl Panel {
         }
     }
 
-    fn show_bank(&mut self, editor: &Editor, track: usize, slot: u8, bar: usize) -> bool {
+    pub(super) fn show_bank(
+        &mut self,
+        editor: &Editor,
+        track: usize,
+        slot: u8,
+        bar: usize,
+    ) -> bool {
         let view = &mut self.banks[track];
         if view.slot == slot && view.bar == bar {
             return false;

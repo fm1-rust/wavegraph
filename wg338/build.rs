@@ -18,7 +18,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../wavegraph-fm1/assets/patterns.rs");
     patterns::compile_banks(
         Path::new("../wavegraph-fm1/patterns"),
-        &["tb303-low", "tb303-high", "tr808", "tr909"],
+        patterns::BANKS,
         &out,
     );
 }

@@ -6,6 +6,20 @@ use std::{fs, path::Path};
 const TICKS_PER_BEAT: u64 = 32;
 const BAR: u64 = TICKS_PER_BEAT * 4;
 
+/// Directory order in the WGS1 flash image.
+pub(super) const BANKS: &[&str] = &[
+    "mono",
+    "organ",
+    "tb303-low",
+    "tr909",
+    "tr808",
+    "supersaw",
+    "wavetable",
+    "tb303-high",
+    "sampler",
+    "house-m7",
+];
+
 #[allow(
     clippy::arithmetic_side_effects,
     reason = "The directory has exactly one two-byte entry per factory clip."

@@ -58,7 +58,7 @@ pub enum Phase {
     Idle,
     Muting,
     Muted,
-    Done(SaveStatus, super::song::Song),
+    Done(SaveStatus, super::song::Song, Option<u32>),
 }
 
 #[cfg(test)]
