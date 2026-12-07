@@ -20,6 +20,65 @@ example vector backend, render the 303 dial at double size:
 cargo run -p wavegraph-ui --example svg > dial.svg
 ```
 
+## Responsive instrument panels
+
+Give each instrument one musical state and several **presentations**. A folded
+303 might show its silver nameplate, cutoff and resonance. A performance view
+can add envelope modulation and decay. A wide editor can also expose accent
+and tuning. Across those views, a cutoff gesture still addresses the same
+parameter, and the knob still looks like it belongs to the same instrument.
+
+- **Measure the space the host assigns.** Give each presentation a minimum
+  usable width and height in logical units. Size it for its labels and input
+  targets. A touch host can reserve larger targets or offer fewer roles.
+  On iOS, use the space left after safe areas and host chrome. On the FM-1,
+  use the full panel allocation even when painting a single dirty strip.
+- **Let each group respond independently.** Call `layout::select_presentation`
+  with the group's rectangle and its alternatives in preference order. Within
+  a role, distribute spare space where it helps, such as a sequence's time
+  axis. When its controls would crowd each other, switch roles. The same rule
+  works inside a device for a knob bank or a step editor.
+- **Keep deliberate folds separate from automatic fits.** The host can offer
+  just the folded role when a producer tucks a device away. Remember this
+  preference through resizes. If no offered role fits, the selector returns
+  `None`. The host can offer navigation to a larger editor.
+- **Use one layout for drawing and input.** Bind each visible control's bounds
+  to an instrument instance and its parameter or action. The same binding
+  follows a control across rows, columns and views. `Rect::row` and `column`
+  partition odd sizes without gaps.
+  `layout::PanelTransform` maps logical coordinates to the surface and maps
+  pointer coordinates back. Recompute geometry when the allocation changes.
+- **Let the audio output drive visual time.** In WG-338 the faceplate is
+  cached. A presented frame reads the latest output snapshot for transport,
+  playheads and meters. Resizing invalidates artwork on the UI thread.
+  Playback and parameter edits continue through the audio host.
+
+The `responsive_303` example renders one parameter snapshot with stable MIDI
+CC identifiers. Open the resulting SVGs in a browser to see the same instrument
+in a rack strip, a portrait pane and a landscape pane.
+
+```sh
+cargo run -p wavegraph-ui --example responsive_303 -- 844 44 > strip.svg
+cargo run -p wavegraph-ui --example responsive_303 -- 390 844 > portrait.svg
+cargo run -p wavegraph-ui --example responsive_303 -- 844 390 > landscape.svg
+```
+
+### Vector backends
+
+`Painter` covers ordinary controls with rectangles, circles and lines. For a
+custom outline, a `PathPainter` accepts a borrowed slice of moves, lines,
+quadratic and cubic Béziers, and closes. A backend can fill or stroke the
+outline. This vocabulary maps directly to Pathfinder's `Path2D`, Linebender's
+`kurbo::PathEl`, and SVG path data. WG-338 sends paths to Vello GPU. The SVG
+example writes paths and groups knobs by parameter ID, which also gives a
+browser host a place to attach styles and input. Clipping, caching and frame
+scheduling belong to the host.
+[Pathfinder paths](https://docs.rs/pathfinder_canvas/0.5.0/pathfinder_canvas/struct.Path2D.html) ·
+[Kurbo path elements](https://docs.rs/kurbo/latest/kurbo/enum.PathEl.html) ·
+[SVG path commands](https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Attribute/d)
+
+## Embedded graphics
+
 Enable the `embedded-graphics` feature to draw into a `DrawTarget`. Pass the
 current strip or clipped target to `Embedded::new`. Use `target_mut()` to
 draw native labels or decorations between shared controls. The host decides
@@ -30,6 +89,10 @@ types. A panel can clear the background and lay out controls using the target's
 reported bounds. On the FM-1 the band reports the whole panel, so the dial
 keeps its position across dirty-strip repaints. An SVG surface reports its
 viewBox and also gives native code access to its writer.
+
+The VIBEFM 303 has a fixed 480 × 320 allocation and its four dials line up
+with the host's encoder columns. A hardware host can pick its presentation
+once and keep the physical control mapping throughout playback.
 
 Here `prepare_panel` works with either backend. The separate `draw_native`
 helper asks for a `DrawTarget` so it can draw an `embedded-graphics` shape.

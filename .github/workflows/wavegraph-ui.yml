@@ -33,6 +33,7 @@ jobs:
           cargo +stable test -p wavegraph-ui --no-default-features --locked
           cargo +stable test -p wavegraph-ui --all-features --locked
           cargo +stable test -p wavegraph-ui --example svg --no-default-features --locked
+          cargo +stable test -p wavegraph-ui --example responsive_303 --no-default-features --locked
           cargo +stable run -p wavegraph-ui --example svg --no-default-features --locked > /dev/null
       - name: no_std build with the embedded-graphics adapter
         run: cargo +stable build -p wavegraph-ui --lib --release --all-features --target thumbv7em-none-eabihf --locked

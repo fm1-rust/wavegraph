@@ -12,8 +12,8 @@ mod timings;
 extern crate alloc;
 use alloc::sync::Arc;
 use core::{error::Error, time::Duration};
-use graphics::{RackRenderer, Viewport};
-use panel::{HEIGHT, Panel, WIDTH};
+use graphics::RackRenderer;
+use panel::{HEIGHT, MIN_HEIGHT, Panel, WIDTH};
 use std::{io, sync::mpsc, thread, time::Instant};
 use timings::Timings;
 use wavegraph::{Editor, Host, OutputMode, PlaybackUpdates, RACK_3389};
@@ -24,7 +24,7 @@ use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::{KeyCode, ModifiersState, PhysicalKey},
-    window::{Window, WindowId},
+    window::{Fullscreen, Window, WindowId},
 };
 
 type Result<T> = core::result::Result<T, Box<dyn Error>>;
@@ -143,6 +143,7 @@ impl Display {
             config.format,
             width.try_into()?,
             height.try_into()?,
+            window.scale_factor(),
         );
         let (acquire, requests) = mpsc::sync_channel::<PhysicalSize<u32>>(1);
         let worker_device = device.clone();
@@ -231,7 +232,7 @@ fn rack_window() -> winit::window::WindowAttributes {
     Window::default_attributes()
         .with_title("WG-338")
         .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
-        .with_min_inner_size(LogicalSize::new(WIDTH * 0.6, HEIGHT * 0.6))
+        .with_min_inner_size(LogicalSize::new(WIDTH * 0.6, MIN_HEIGHT * 0.6))
 }
 
 impl App {
@@ -288,9 +289,12 @@ impl App {
 
     fn cursor_position(&self) -> Option<(f32, f32)> {
         let pos = self.cursor?;
-        let size = self.display.as_ref()?.window.inner_size();
-        (size.width != 0 && size.height != 0)
-            .then(|| Viewport::new(size.width, size.height).point(pos.x, pos.y))
+        let display = self.display.as_ref()?;
+        let size = display.window.inner_size();
+        if !self.presented || (size.width, size.height) != display.renderer.surface_size() {
+            return None;
+        }
+        Some(display.renderer.viewport().point(pos.x, pos.y))
     }
 }
 
@@ -320,7 +324,11 @@ impl ApplicationHandler<AppEvent> for App {
         }
         match event {
             WindowEvent::CloseRequested => events.exit(),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(true),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.pressed = false;
+                self.panel.release();
+                self.redraw(true);
+            }
             WindowEvent::Occluded(hidden) => {
                 self.occluded = hidden;
                 if !hidden {
@@ -388,6 +396,21 @@ impl ApplicationHandler<AppEvent> for App {
                 if event.state == ElementState::Pressed && !event.repeat =>
             {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if let Some(display) = &self.display {
+                        let window = &display.window;
+                        if code == KeyCode::F11 {
+                            let fullscreen = window
+                                .fullscreen()
+                                .is_none()
+                                .then_some(Fullscreen::Borderless(None));
+                            window.set_fullscreen(fullscreen);
+                            return;
+                        }
+                        if code == KeyCode::Escape && window.fullscreen().is_some() {
+                            window.set_fullscreen(None);
+                            return;
+                        }
+                    }
                     if let Some(timing) = &mut self.timings {
                         timing.input();
                     }
@@ -457,7 +480,9 @@ impl ApplicationHandler<AppEvent> for App {
                     &display.device,
                     u16::try_from(frame.size.width).expect("checked drawable width"),
                     u16::try_from(frame.size.height).expect("checked drawable height"),
+                    display.window.scale_factor(),
                 );
+                self.panel.set_layout(display.renderer.viewport().layout);
                 let view = texture.texture.create_view(&Default::default());
                 let playback = self.playback.current();
                 if self.panel.sync_playback(&self.editor, &playback) {

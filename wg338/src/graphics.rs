@@ -14,47 +14,53 @@ use vello_gpu::{
     peniko::Gradient,
 };
 use wavegraph::{Editor, Playback};
-use wavegraph_ui::{NativePainter, Painter, Point, Surface};
+use wavegraph_ui::{NativePainter, Painter, PathElement, PathPainter, Point, Surface};
 
-use crate::panel::{Bounds, Canvas, HEIGHT, Panel, WIDTH};
+use crate::panel::{Bounds, Canvas, MIN_HEIGHT, Panel, RackLayout, WIDTH};
+use wavegraph_ui::layout::PanelTransform;
 
 /// One transform for both HiDPI painting and pointer hit testing.
 #[derive(Clone, Copy)]
 pub(crate) struct Viewport {
-    scale: f64,
-    offset: (f64, f64),
+    mapping: PanelTransform,
+    density: f64,
+    pub(crate) layout: RackLayout,
 }
 
 impl Viewport {
-    pub(crate) fn new(width: u32, height: u32) -> Self {
-        let scale =
-            (f64::from(width) / f64::from(WIDTH)).min(f64::from(height) / f64::from(HEIGHT));
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "GPU surface dimensions are bounded and rack controls use f32 coordinates."
+    )]
+    pub(crate) fn new(width: u16, height: u16, density: f64) -> Self {
+        let width = f64::from(width);
+        let height = f64::from(height);
+        // Keep controls at the desktop's logical size whenever the full rack fits.
+        // Scale the compact rack only after it reaches its minimum dimensions.
+        let scale = density
+            .min(width / f64::from(WIDTH))
+            .min(height / f64::from(MIN_HEIGHT));
         Self {
-            scale,
-            offset: (
-                (f64::from(width) - f64::from(WIDTH) * scale) * 0.5,
-                (f64::from(height) - f64::from(HEIGHT) * scale) * 0.5,
-            ),
+            mapping: PanelTransform::new(scale, 0., 0.)
+                .expect("nonempty drawable and positive density"),
+            density,
+            layout: RackLayout::new((width / scale) as f32, (height / scale) as f32),
         }
     }
 
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "The fixed logical rack uses f32 hit-test coordinates."
+        reason = "Panel hit testing uses f32 logical coordinates."
     )]
     pub(crate) fn point(self, x: f64, y: f64) -> (f32, f32) {
-        (
-            ((x - self.offset.0) / self.scale) as f32,
-            ((y - self.offset.1) / self.scale) as f32,
-        )
+        let (x, y) = self.mapping.to_panel(x, y);
+        (x as f32, y as f32)
     }
 
-    #[allow(
-        clippy::arithmetic_side_effects,
-        reason = "Composition of floating-point affine transforms."
-    )]
     fn transform(self) -> Affine {
-        Affine::translate(self.offset) * Affine::scale(self.scale)
+        let scale = self.mapping.scale();
+        let (x, y) = self.mapping.offset();
+        Affine::new([scale, 0., 0., scale, x, y])
     }
 }
 
@@ -110,6 +116,7 @@ struct ScenePainter<'a> {
     scene: &'a mut Scene,
     font: &'a mut Font,
     transform: Affine,
+    layout: RackLayout,
 }
 
 impl ScenePainter<'_> {
@@ -156,13 +163,8 @@ impl Canvas for ScenePainter<'_> {
     }
 
     fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: u32) {
-        let mut path = BezPath::new();
-        path.move_to(a);
-        path.line_to(b);
-        path.line_to(c);
-        path.close_path();
-        self.color(color);
-        self.scene.fill_path(&path);
+        use PathElement::{Close, LineTo, MoveTo};
+        let Ok(()) = self.fill_path(&[MoveTo(a), LineTo(b), LineTo(c), Close], color);
     }
 
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
@@ -213,7 +215,7 @@ impl Canvas for ScenePainter<'_> {
 
 #[allow(
     clippy::cast_precision_loss,
-    reason = "These coordinates refer to the 1120 by 740 logical panel."
+    reason = "These coordinates lie within the logical panel."
 )]
 impl Painter for ScenePainter<'_> {
     type Color = u32;
@@ -255,6 +257,42 @@ impl Painter for ScenePainter<'_> {
     }
 }
 
+fn native_path(path: &[PathElement]) -> BezPath {
+    use vello_gpu::kurbo::PathEl;
+    path.iter()
+        .map(|element| match *element {
+            PathElement::MoveTo(p) => PathEl::MoveTo(p.into()),
+            PathElement::LineTo(p) => PathEl::LineTo(p.into()),
+            PathElement::QuadTo(c, p) => PathEl::QuadTo(c.into(), p.into()),
+            PathElement::CubicTo(c1, c2, p) => PathEl::CurveTo(c1.into(), c2.into(), p.into()),
+            PathElement::Close => PathEl::ClosePath,
+        })
+        .collect()
+}
+
+impl PathPainter for ScenePainter<'_> {
+    fn fill_path(&mut self, path: &[PathElement], color: u32) -> Result<(), Infallible> {
+        self.color(color);
+        self.scene.set_fill_rule(vello_gpu::peniko::Fill::NonZero);
+        self.scene.fill_path(&native_path(path));
+        Ok(())
+    }
+
+    fn stroke_path(
+        &mut self,
+        path: &[PathElement],
+        width: f32,
+        color: u32,
+    ) -> Result<(), Infallible> {
+        if width.is_finite() && width > 0. {
+            self.color(color);
+            self.scene.set_stroke(Stroke::new(f64::from(width)));
+            self.scene.stroke_path(&native_path(path));
+        }
+        Ok(())
+    }
+}
+
 impl NativePainter for ScenePainter<'_> {
     type Target = Self;
     fn target_mut(&mut self) -> &mut Self {
@@ -269,13 +307,13 @@ impl Surface for ScenePainter<'_> {
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "Panel dimensions are positive integer constants."
+        reason = "The logical rack fits the drawable and may end on a fractional pixel."
     )]
     fn bounds(&self) -> wavegraph_ui::Rect {
         wavegraph_ui::Rect {
             origin: Point::new(0, 0),
-            width: WIDTH as u32,
-            height: HEIGHT as u32,
+            width: self.layout.width.ceil() as u32,
+            height: self.layout.height.ceil() as u32,
         }
     }
 
@@ -308,6 +346,7 @@ impl RackRenderer {
         format: wgpu::TextureFormat,
         width: u16,
         height: u16,
+        density: f64,
     ) -> Self {
         let (renderer, resources) = Renderer::new(
             device,
@@ -321,31 +360,44 @@ impl RackRenderer {
         let cache = cache_view(device, format, width, height);
         let mut bindings = TextureBindings::new();
         bindings.insert(FACEPLATE, cache.clone());
+        let viewport = Viewport::new(width, height, density);
         Self {
             renderer,
             resources,
             scene: Scene::new(width, height),
             cache,
             bindings,
-            viewport: Viewport::new(width.into(), height.into()),
+            viewport,
             font: Font::new(),
-            scope: scope::Trace::new(scope::MASTER),
-            channels: core::array::from_fn(|t| scope::Trace::new(scope::Screen::channel(t))),
+            scope: scope::Trace::new(scope::Screen::master(viewport.layout)),
+            channels: core::array::from_fn(|t| {
+                scope::Trace::new(scope::Screen::channel(t, viewport.layout))
+            }),
             monitor: scope::Monitor::Idle,
             format,
             valid: false,
         }
     }
 
-    pub(crate) fn resize(&mut self, device: &wgpu::Device, width: u16, height: u16) {
-        if self.scene.width() == width && self.scene.height() == height {
+    pub(crate) fn viewport(&self) -> Viewport {
+        self.viewport
+    }
+
+    pub(crate) fn surface_size(&self) -> (u32, u32) {
+        (self.scene.width().into(), self.scene.height().into())
+    }
+
+    pub(crate) fn resize(&mut self, device: &wgpu::Device, width: u16, height: u16, density: f64) {
+        if self.scene.width() != width || self.scene.height() != height {
+            self.scene.reset_and_resize(width, height);
+            self.cache = cache_view(device, self.format, width, height);
+            self.bindings.insert(FACEPLATE, self.cache.clone());
+        } else if self.viewport.density == density {
             return;
         }
-        self.scene.reset_and_resize(width, height);
-        self.cache = cache_view(device, self.format, width, height);
-        self.bindings.insert(FACEPLATE, self.cache.clone());
-        self.viewport = Viewport::new(width.into(), height.into());
-        self.scope.clear();
+        let viewport = Viewport::new(width, height, density);
+        self.viewport = viewport;
+        self.scope.resize(scope::Screen::master(viewport.layout));
         self.channels.iter_mut().for_each(scope::Trace::clear);
         self.valid = false;
     }
@@ -368,6 +420,7 @@ impl RackRenderer {
         playback: Playback,
     ) -> Result<(), Box<dyn Error>> {
         let transform = self.viewport.transform();
+        let layout = panel.layout();
         if !self.valid {
             self.scene.reset();
             self.scene.set_transform(transform);
@@ -375,12 +428,18 @@ impl RackRenderer {
                 scene: &mut self.scene,
                 font: &mut self.font,
                 transform,
+                layout,
             };
             panel.draw(&mut painter, editor);
             painter.text(649., 7., 10., "MASTER SCOPE", 0xABB4AE);
             self.scope.background(&mut painter);
-            for trace in &self.channels {
-                trace.background(&mut painter);
+            for (t, trace) in self.channels.iter_mut().enumerate() {
+                if layout.collapsed(t) {
+                    trace.clear();
+                } else {
+                    trace.position(scope::Screen::channel(t, layout));
+                    trace.background(&mut painter);
+                }
             }
             render(
                 &mut self.renderer,
@@ -406,16 +465,19 @@ impl RackRenderer {
             self.scene.height().into(),
         ));
         self.scene.set_transform(transform);
-        let playback = self.update_scopes(editor, playback);
+        let playback = self.update_scopes(editor, playback, layout);
         let mut painter = ScenePainter {
             scene: &mut self.scene,
             font: &mut self.font,
             transform,
+            layout,
         };
         panel.draw_playback(&mut painter, editor, &playback);
         self.scope.draw(&mut painter);
-        for trace in &self.channels {
-            trace.draw(&mut painter);
+        for (t, trace) in self.channels.iter().enumerate() {
+            if !layout.collapsed(t) {
+                trace.draw(&mut painter);
+            }
         }
         render(
             &mut self.renderer,
@@ -428,7 +490,13 @@ impl RackRenderer {
         )
     }
 
-    fn update_scopes(&mut self, editor: &Editor, playback: Playback) -> Playback {
+    fn update_scopes(
+        &mut self,
+        editor: &Editor,
+        playback: Playback,
+        layout: RackLayout,
+    ) -> Playback {
+        let scale = self.viewport.mapping.scale();
         let above_floor = above_meter_floor(&playback);
         if playback.step.is_some() || (!self.monitor.active() && above_floor) {
             self.monitor = scope::Monitor::Playing;
@@ -440,19 +508,21 @@ impl RackRenderer {
         }
         let mut fresh = editor
             .waveform()
-            .is_some_and(|w| self.scope.update(&w, self.viewport.scale));
+            .is_some_and(|w| self.scope.update(&w, scale));
         for (input, trace) in self.channels.iter_mut().enumerate() {
-            if let Some(waveform) = editor.mixer_waveform(input) {
-                fresh |= trace.update(&waveform, self.viewport.scale);
+            if !layout.collapsed(input)
+                && let Some(waveform) = editor.mixer_waveform(input)
+            {
+                fresh |= trace.update(&waveform, scale);
             }
         }
         if playback.step.is_none() {
             let signal = above_floor
-                || self.scope.visible_signal(self.viewport.scale)
+                || self.scope.visible_signal(scale)
                 || self
                     .channels
                     .iter()
-                    .any(|trace| trace.visible_signal(self.viewport.scale));
+                    .any(|trace| trace.visible_signal(scale));
             self.monitor
                 .stopped(Instant::now(), fresh, signal, editor.tempo());
             if !self.monitor.active() {
@@ -528,11 +598,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hit_testing_uses_the_same_hidpi_and_letterbox_transform_as_paint() {
-        for (w, h) in [(2240, 1480), (2240, 740), (1120, 1480)] {
-            let viewport = Viewport::new(w, h);
+    fn paint_and_input_share_the_full_drawable_at_every_density() {
+        for (w, h, density) in [
+            (1264, 806, 1.),
+            (1920, 1080, 1.),
+            (1920, 930, 1.5),
+            (2528, 1612, 2.),
+            (850, 900, 1.),
+            (1120, 500, 2.),
+        ] {
+            let viewport = Viewport::new(w, h, density);
             let screen = viewport.transform() * vello_gpu::kurbo::Point::new(730., 515.);
             assert_eq!(viewport.point(screen.x, screen.y), (730., 515.));
+            assert_eq!(
+                viewport.point(w.into(), h.into()),
+                (viewport.layout.width, viewport.layout.height)
+            );
         }
+    }
+
+    #[test]
+    fn desktop_space_grows_at_the_displays_logical_density() {
+        let desktop = Viewport::new(1920, 1080, 1.);
+        let retina = Viewport::new(3840, 2160, 2.);
+        assert_eq!(
+            (desktop.layout.width, desktop.layout.height),
+            (1920., 1080.)
+        );
+        assert_eq!(retina.layout, desktop.layout);
     }
 }

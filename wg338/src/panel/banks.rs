@@ -1,6 +1,6 @@
 //! Each lane has its own clip origin and edit page. The rack follows submitted
 //! audio while playing, and keeps the stopped page available for editing.
-use super::{Bounds, Drag, Editor, Panel, STEPS, TOP};
+use super::{Drag, Editor, Panel, STEPS};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct BankView {
@@ -9,26 +9,7 @@ pub(super) struct BankView {
     sounding: u8,
 }
 
-pub(super) const LEFT: f32 = 1106.;
 pub(super) const WIDTH: f32 = 138.;
-
-pub(super) fn key(track: usize, slot: usize) -> Bounds {
-    Bounds::new(
-        LEFT + 6. + 32. * (slot % 4) as f32,
-        TOP[track] + 23. + 24. * (slot / 4) as f32,
-        29.,
-        21.,
-    )
-}
-
-pub(super) fn arrow(track: usize, next: bool) -> Bounds {
-    Bounds::new(
-        LEFT + if next { 106. } else { 6. },
-        TOP[track] + 91.,
-        26.,
-        20.,
-    )
-}
 
 impl Panel {
     pub(super) fn view_bar(&self, track: usize) -> usize {
@@ -118,12 +99,12 @@ impl Panel {
     }
 
     pub(super) fn press_bank(&mut self, x: f32, y: f32, editor: &mut Editor) -> bool {
-        if !(LEFT..LEFT + WIDTH).contains(&x) {
+        if !(self.layout.bank_left..self.layout.bank_left + WIDTH).contains(&x) {
             return false;
         }
         for track in 0..self.tracks.len() {
-            if let Some(slot) =
-                (0..crate::patterns::NAMES.len()).find(|&s| key(track, s).contains(x, y))
+            if let Some(slot) = (0..crate::patterns::NAMES.len())
+                .find(|&s| self.layout.bank_key(track, s).contains(x, y))
             {
                 let node = editor.patterns()[self.tracks[track].pattern].node;
                 let slot = slot as u8;
@@ -138,11 +119,11 @@ impl Panel {
                 }
                 return true;
             }
-            if self.playing {
+            if self.playing || self.layout.collapsed(track) {
                 continue;
             }
-            let prev = arrow(track, false).contains(x, y);
-            let next = arrow(track, true).contains(x, y);
+            let prev = self.layout.bank_arrow(track, false).contains(x, y);
+            let next = self.layout.bank_arrow(track, true).contains(x, y);
             if prev || next {
                 let last = self.pattern(editor, track).steps.len() / STEPS - 1;
                 let bar = self.view_bar(track);
@@ -162,6 +143,7 @@ impl Panel {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Bounds;
     use super::*;
     use crate::patterns;
     use wavegraph::{Host, OutputMode, RACK_3389};
@@ -189,8 +171,9 @@ mod tests {
             patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor)?;
+        let layout = panel.layout();
         let low = panel.pattern(&editor, 0).node;
-        click(&mut panel, &mut editor, key(0, 4));
+        click(&mut panel, &mut editor, layout.bank_key(0, 4));
         let stopped = editor.playback();
         panel.transport(&editor, false);
         panel.sync_playback(&editor, &stopped);
@@ -209,7 +192,7 @@ mod tests {
         assert!(panel.sync_playback(&editor, &playing));
         assert!(panel.is_playing());
         assert_eq!(playing.slot(low).expect("playing bass clip").slot, 4);
-        click(&mut panel, &mut editor, key(0, 6));
+        click(&mut panel, &mut editor, layout.bank_key(0, 6));
         assert_eq!(editor.selected_slot(low), Some(6));
         panel.sync_playback(&editor, &playing);
         assert_eq!(panel.sounding_slot(0), 4);
@@ -228,39 +211,41 @@ mod tests {
             patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor)?;
+        panel.set_layout(super::super::RackLayout::new(1920., 1080.));
+        let layout = panel.layout();
         let low = panel.pattern(&editor, 0).node;
         assert!(!panel.is_playing());
-        click(&mut panel, &mut editor, key(0, 1));
+        click(&mut panel, &mut editor, layout.bank_key(0, 1));
         assert_eq!(editor.selected_slot(low), Some(1));
         assert_eq!(panel.visible_slot(0), 1);
-        click(&mut panel, &mut editor, key(0, 0));
+        click(&mut panel, &mut editor, layout.bank_key(0, 0));
         assert_eq!(editor.selected_slot(low), Some(0));
         // The 909's Original clip is four bars. Browse the final bar.
         for _ in 0..4 {
-            click(&mut panel, &mut editor, arrow(3, true));
+            click(&mut panel, &mut editor, layout.bank_arrow(3, true));
         }
         assert_eq!(panel.view_bar(3), 3);
         assert_eq!(panel.selected.track, 3);
         assert_eq!(panel.selected.step, 48);
         // A selection on the other drum leaves this page in place.
-        click(&mut panel, &mut editor, key(2, 7));
+        click(&mut panel, &mut editor, layout.bank_key(2, 7));
         assert_eq!(panel.visible_slot(2), 7);
         assert_eq!(panel.pattern(&editor, 2).steps.len(), 16);
         assert_eq!(panel.view_bar(3), 3);
-        click(&mut panel, &mut editor, key(3, 6));
+        click(&mut panel, &mut editor, layout.bank_key(3, 6));
         assert_eq!(panel.visible_slot(3), 6);
         assert_eq!(panel.view_bar(3), 0);
-        click(&mut panel, &mut editor, arrow(3, true));
+        click(&mut panel, &mut editor, layout.bank_arrow(3, true));
         assert_eq!(panel.view_bar(3), 1);
-        let kick = super::super::cell(3, 0, 0);
+        let kick = layout.cell(3, 0, 0);
         let before = panel.pattern(&editor, 3).steps.clone();
         click(&mut panel, &mut editor, kick);
         let edited = &panel.pattern(&editor, 3).steps;
         assert_eq!(before[..STEPS], edited[..STEPS]);
         assert_ne!(before[STEPS], edited[STEPS]);
         let saved_step = edited[STEPS].clone();
-        click(&mut panel, &mut editor, key(3, 0));
-        click(&mut panel, &mut editor, key(3, 6));
+        click(&mut panel, &mut editor, layout.bank_key(3, 0));
+        click(&mut panel, &mut editor, layout.bank_key(3, 6));
         assert_eq!(panel.pattern(&editor, 3).steps[STEPS], saved_step);
         host.shutdown()?;
         Ok(())

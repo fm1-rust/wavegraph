@@ -1,7 +1,7 @@
 //! Independent, triggered oscilloscope paths for the transport and mixer inputs.
 
 use super::ScenePainter;
-use crate::panel::{Bounds, Canvas, channel_scope};
+use crate::panel::{Bounds, Canvas, RackLayout, WIDTH};
 use core::time::Duration;
 use std::time::Instant;
 use vello_gpu::kurbo::{BezPath, Point};
@@ -26,7 +26,13 @@ pub(super) const MASTER: Screen = Screen {
 };
 
 impl Screen {
-    pub(super) fn channel(track: usize) -> Self {
+    pub(super) fn master(layout: RackLayout) -> Self {
+        let mut screen = MASTER;
+        screen.area.width += layout.width - WIDTH;
+        screen
+    }
+
+    pub(super) fn channel(track: usize, layout: RackLayout) -> Self {
         let (glass, grid, ink, gain) = match track {
             0 => (0x27191C, 0x4E3033, 0xFF7967, 4.),
             1 => (0x281A20, 0x50313A, 0xFF8796, 4.),
@@ -34,7 +40,7 @@ impl Screen {
             _ => (0x2B211C, 0x514035, 0xFF9F60, 2.),
         };
         Self {
-            area: channel_scope(track),
+            area: layout.channel_scope(track),
             glass,
             grid,
             ink,
@@ -82,6 +88,17 @@ impl Trace {
         self.sequence = None;
         self.path.truncate(0);
         self.peak = 0;
+    }
+
+    pub(super) fn resize(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.clear();
+    }
+
+    pub(super) fn position(&mut self, screen: Screen) {
+        if self.screen.area != screen.area {
+            self.resize(screen);
+        }
     }
 
     pub(super) fn draw(&self, painter: &mut ScenePainter<'_>) {

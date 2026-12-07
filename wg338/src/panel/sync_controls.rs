@@ -65,7 +65,7 @@ impl Panel {
         if self.sync.direction == Some(Direction::Receive) {
             return true;
         }
-        if let Some(i) = (0..4).find(|&i| scene_key(i).contains(x, y)) {
+        if let Some(i) = (0..4).find(|&i| self.layout.footer_bounds(scene_key(i)).contains(x, y)) {
             if shift {
                 self.sync.bank.song.scenes[i] = self.current_scene(editor);
             } else if let Err(e) = self.recall(editor, self.sync.bank.song.scenes[i]) {
@@ -73,15 +73,15 @@ impl Panel {
             }
             return true;
         }
-        if let Some(i) = (0..4).find(|&i| lane_key(i).contains(x, y)) {
+        if let Some(i) = (0..4).find(|&i| self.layout.footer_bounds(lane_key(i)).contains(x, y)) {
             if let Err(e) = self.recall(editor, self.current_scene(editor) ^ (1 << (12 + i))) {
                 self.sync.status = e.to_string();
             }
             return true;
         }
-        let direction = if SEND.contains(x, y) {
+        let direction = if self.layout.footer_bounds(SEND).contains(x, y) {
             Direction::Send
-        } else if RECEIVE.contains(x, y) {
+        } else if self.layout.footer_bounds(RECEIVE).contains(x, y) {
             Direction::Receive
         } else {
             return false;
@@ -154,11 +154,23 @@ mod tests {
         let scene = 0xa35a;
         panel.recall(&mut editor, scene)?;
         let key = scene_key(3);
-        assert!(panel.sync_press(key.x + 1., key.y + 1., true, &mut editor));
+        assert!(panel.press(key.x + 1., key.y + 1., true, &mut editor));
         panel.recall(&mut editor, 0xf000)?;
-        assert!(panel.sync_press(key.x + 1., key.y + 1., false, &mut editor));
+        // Shorten the rack between store and recall. The scenes and transfer
+        // buttons follow the footer while individual tracks fold above it.
+        let short = crate::panel::RackLayout::new(1500., 680.);
+        panel.set_layout(short);
+        let key = short.footer_bounds(key);
+        assert!(panel.press(key.x + 1., key.y + 1., false, &mut editor));
         assert_eq!(panel.current_scene(&editor), scene);
         assert_eq!(panel.sync.enabled, [false, true, false, true]);
+        let send = short.footer_bounds(SEND);
+        assert!(panel.press(send.x + 1., send.y + 1., false, &mut editor));
+        assert!(matches!(panel.take_sync_job(), Some(Job::Send(_, false))));
+        panel.sync_finished(Ok(Outcome::Unchanged), &mut editor);
+        let receive = short.footer_bounds(RECEIVE);
+        assert!(panel.press(receive.x + 1., receive.y + 1., false, &mut editor));
+        assert!(matches!(panel.take_sync_job(), Some(Job::Receive)));
         host.shutdown()
     }
 }
