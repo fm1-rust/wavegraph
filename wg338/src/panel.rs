@@ -72,8 +72,6 @@ const SLIDE: Bounds = Bounds::new(623.0, FOOT_Y, 70.0, 27.0);
 
 const ALIASES: [&str; 4] = ["acid", "harmony", "drums808", "drums909"];
 const TITLES: [&str; 4] = ["TB-303 A", "TB-303 B", "TR-808", "TR-909"];
-const TOP: [f32; 4] = [80., 206., 361., 511.];
-const ROW_H: [f32; 4] = [118., 118., 142., 176.];
 const DRUM808: &[(u8, &str)] = &[(36, "KICK"), (38, "SNARE"), (42, "CH"), (46, "OH")];
 const DRUM909: &[(u8, &str)] = &[
     (36, "KICK"),
@@ -258,15 +256,11 @@ impl Panel {
         self.layout
     }
 
-    pub(crate) fn set_layout(&mut self, layout: RackLayout) {
-        if self.layout.width != layout.width || self.layout.height != layout.height {
+    pub(crate) fn resize(&mut self, width: f32, height: f32) {
+        if self.layout.width != width || self.layout.height != height {
             self.release();
-            self.layout = RackLayout::resolve(
-                layout.width,
-                layout.height,
-                self.manually_folded,
-                self.first_expanded,
-            );
+            self.layout =
+                RackLayout::resolve(width, height, self.manually_folded, self.first_expanded);
         }
     }
 
@@ -684,8 +678,8 @@ mod tests {
             crate::patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor)?;
-        let wide = RackLayout::new(1920., 1080.);
-        panel.set_layout(wide);
+        panel.resize(1920., 1080.);
+        let wide = panel.layout();
         click(&mut panel, &mut editor, wide.bank_key(0, 1));
         click(&mut panel, &mut editor, wide.bass_step(0, 15));
         click(&mut panel, &mut editor, wide.bass_key(0, 1));
@@ -699,15 +693,14 @@ mod tests {
         panel.press(x, y, false, &mut editor);
         panel.drag(x, y - 2., false, &mut editor);
         assert_eq!(panel.tracks[0].knobs[1].value, cutoff + 2);
-        let short = RackLayout::new(WIDTH, MIN_HEIGHT);
-        panel.set_layout(short);
+        panel.resize(WIDTH, MIN_HEIGHT);
         assert!(panel.drag.is_none());
         assert!(panel.layout().collapsed(3));
         let toggle_909 = panel.layout().fold_button(3);
         click(&mut panel, &mut editor, toggle_909);
         assert!(!panel.layout().collapsed(3));
         // Automatic folds unwind; the explicit bass fold survives.
-        panel.set_layout(wide);
+        panel.resize(wide.width, wide.height);
         assert!(panel.layout().collapsed(0));
         assert!((1..4).all(|i| !panel.layout().collapsed(i)));
         let toggle_bass = panel.layout().fold_button(0);

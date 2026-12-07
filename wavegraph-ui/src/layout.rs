@@ -3,6 +3,9 @@
 
 use crate::{Point, Rect};
 
+mod linear;
+pub use linear::{Growth, Slot, Track, arrange};
+
 /// A role offered by the instrument and the space its controls require.
 /// The role can be an application enum, so a synth and a sequencer can
 /// offer different presentations.

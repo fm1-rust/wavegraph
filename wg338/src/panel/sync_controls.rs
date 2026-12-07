@@ -158,8 +158,8 @@ mod tests {
         panel.recall(&mut editor, 0xf000)?;
         // Shorten the rack between store and recall. The scenes and transfer
         // buttons follow the footer while individual tracks fold above it.
-        let short = crate::panel::RackLayout::new(1500., 680.);
-        panel.set_layout(short);
+        panel.resize(1500., 680.);
+        let short = panel.layout();
         let key = short.footer_bounds(key);
         assert!(panel.press(key.x + 1., key.y + 1., false, &mut editor));
         assert_eq!(panel.current_scene(&editor), scene);

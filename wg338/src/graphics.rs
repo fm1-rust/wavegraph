@@ -24,7 +24,7 @@ use wavegraph_ui::layout::PanelTransform;
 pub(crate) struct Viewport {
     mapping: PanelTransform,
     density: f64,
-    pub(crate) layout: RackLayout,
+    pub(crate) logical_size: (f32, f32),
 }
 
 impl Viewport {
@@ -44,7 +44,7 @@ impl Viewport {
             mapping: PanelTransform::new(scale, 0., 0.)
                 .expect("nonempty drawable and positive density"),
             density,
-            layout: RackLayout::new((width / scale) as f32, (height / scale) as f32),
+            logical_size: ((width / scale) as f32, (height / scale) as f32),
         }
     }
 
@@ -360,18 +360,19 @@ impl RackRenderer {
         let cache = cache_view(device, format, width, height);
         let mut bindings = TextureBindings::new();
         bindings.insert(FACEPLATE, cache.clone());
-        let viewport = Viewport::new(width, height, density);
+        // The first faceplate draw positions each visible scope from the panel layout.
+        let unpositioned = Bounds::new(0., 0., 0., 0.);
         Self {
             renderer,
             resources,
             scene: Scene::new(width, height),
             cache,
             bindings,
-            viewport,
+            viewport: Viewport::new(width, height, density),
             font: Font::new(),
-            scope: scope::Trace::new(scope::Screen::master(viewport.layout.master_scope())),
+            scope: scope::Trace::new(scope::Screen::master(unpositioned)),
             channels: core::array::from_fn(|t| {
-                scope::Trace::new(scope::Screen::channel(t, viewport.layout))
+                scope::Trace::new(scope::Screen::channel(t, unpositioned))
             }),
             monitor: scope::Monitor::Idle,
             format,
@@ -395,8 +396,7 @@ impl RackRenderer {
         } else if self.viewport.density == density {
             return;
         }
-        let viewport = Viewport::new(width, height, density);
-        self.viewport = viewport;
+        self.viewport = Viewport::new(width, height, density);
         self.scope.clear();
         self.channels.iter_mut().for_each(scope::Trace::clear);
         self.valid = false;
@@ -439,7 +439,7 @@ impl RackRenderer {
                 if layout.collapsed(t) {
                     trace.clear();
                 } else {
-                    trace.position(scope::Screen::channel(t, layout));
+                    trace.position(scope::Screen::channel(t, layout.channel_scope(t)));
                     trace.background(&mut painter);
                 }
             }
@@ -610,11 +610,13 @@ mod tests {
             (1120, 500, 2.),
         ] {
             let viewport = Viewport::new(w, h, density);
+            let (width, height) = viewport.logical_size;
+            let layout = RackLayout::new(width, height);
             let screen = viewport.transform() * vello_gpu::kurbo::Point::new(730., 515.);
             assert_eq!(viewport.point(screen.x, screen.y), (730., 515.));
             assert_eq!(
                 viewport.point(w.into(), h.into()),
-                (viewport.layout.width, viewport.layout.height)
+                (layout.width, layout.height)
             );
         }
     }
@@ -623,10 +625,7 @@ mod tests {
     fn desktop_space_grows_at_the_displays_logical_density() {
         let desktop = Viewport::new(1920, 1080, 1.);
         let retina = Viewport::new(3840, 2160, 2.);
-        assert_eq!(
-            (desktop.layout.width, desktop.layout.height),
-            (1920., 1080.)
-        );
-        assert_eq!(retina.layout, desktop.layout);
+        assert_eq!(desktop.logical_size, (1920., 1080.));
+        assert_eq!(retina.logical_size, desktop.logical_size);
     }
 }

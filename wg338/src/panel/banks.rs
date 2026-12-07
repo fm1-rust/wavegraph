@@ -9,8 +9,6 @@ pub(super) struct BankView {
     sounding: u8,
 }
 
-pub(super) const WIDTH: f32 = 138.;
-
 impl Panel {
     pub(super) fn view_bar(&self, track: usize) -> usize {
         self.banks[track].bar
@@ -99,7 +97,7 @@ impl Panel {
     }
 
     pub(super) fn press_bank(&mut self, x: f32, y: f32, editor: &mut Editor) -> bool {
-        if !(self.layout.bank_left..self.layout.bank_left + WIDTH).contains(&x) {
+        if !(self.layout.bank.start..self.layout.bank.end).contains(&x) {
             return false;
         }
         for track in 0..self.tracks.len() {
@@ -211,7 +209,7 @@ mod tests {
             patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor)?;
-        panel.set_layout(super::super::RackLayout::new(1920., 1080.));
+        panel.resize(1920., 1080.);
         let layout = panel.layout();
         let low = panel.pattern(&editor, 0).node;
         assert!(!panel.is_playing());

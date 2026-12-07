@@ -215,7 +215,7 @@ impl Panel {
             fill(c, meter, INK);
         }
 
-        if let Some(ruler_y) = self.drum_ruler_y() {
+        if let Some(ruler_y) = layout.drum_ruler_y() {
             c.text(36., ruler_y + 2., 11., "RHYTHM", MUTED);
             for s in 0..STEPS {
                 let x = GRID_X + layout.column() * s as f32;
@@ -237,7 +237,7 @@ impl Panel {
             let base = layout.top(t);
             let face = FACES[t];
             // Six logical units separate the faceplate from its bank panel.
-            let width = layout.bank_left - 6. - 20.;
+            let width = layout.bank.start - 6. - 20.;
             let height = layout.row_height(t);
             c.rect(20., base, width, height, face.body);
             c.rect(20., base, width, 1., face.edge);
@@ -281,18 +281,14 @@ impl Panel {
     }
 
     fn overview_step(&self, track: usize, step: usize) -> Bounds {
-        let left = layout::TIME_X;
-        let column = (self.layout.bank_left - 8. - left) / STEPS as f32;
+        let time = self.layout.time;
+        let column = time.extent() / STEPS as f32;
         Bounds::new(
-            left + column * step as f32,
+            time.start + column * step as f32,
             self.layout.top(track) + 27.,
             column - 3.,
             11.,
         )
-    }
-
-    fn drum_ruler_y(&self) -> Option<f32> {
-        (!self.layout.collapsed(2) || !self.layout.collapsed(3)).then(|| self.layout.top(2) - 27.)
     }
 
     fn draw_overview(&self, c: &mut impl Canvas, track: usize, editor: &Editor) {
@@ -436,13 +432,7 @@ impl Panel {
         let n = self.note(editor, at);
         let color = FACES[at.track].accent;
         let layout = self.layout;
-        c.rect(
-            0.,
-            layout.footer_y(layout::FOOTER_TOP),
-            layout.width,
-            45.,
-            ROW,
-        );
+        c.rect(0., layout.footer_top, layout.width, 45., ROW);
         c.text(23., layout.footer_y(708.), 15., TITLES[at.track], color);
         c.text(
             133.,
@@ -496,7 +486,7 @@ impl Panel {
     ) {
         if let Some(step) = playback.step {
             let col = (step % STEPS as u64) as usize;
-            if let Some(ruler_y) = self.drum_ruler_y() {
+            if let Some(ruler_y) = self.layout.drum_ruler_y() {
                 let x = GRID_X + col as f32 * self.layout.column();
                 c.rect(x, ruler_y + 17., self.layout.column() - 3., 3., LIVE);
             }
