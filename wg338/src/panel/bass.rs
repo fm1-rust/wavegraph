@@ -38,10 +38,11 @@ impl RackLayout {
         const SLOT: [u8; 13] = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7];
         let x = 214. + f32::from(SLOT[usize::from(semitone)]) * WHITE_KEY;
         let y = self.top(track) + 61.;
+        let height = 52. + self.bass_growth(track);
         if is_black(semitone) {
-            Bounds::new(x - 11., y, 22., 29.)
+            Bounds::new(x - 11., y, 22., height * (29. / 52.))
         } else {
-            Bounds::new(x, y, WHITE_KEY, 52.)
+            Bounds::new(x, y, WHITE_KEY, height)
         }
     }
 
