@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## 0.1.2 (2026-12-08)
+
+### Changed
+
+- Draw the WaveGraph splash at 1× or 2× and redraw it when the window
+  changes size or moves between displays with different scale factors.
+- Publish the crates.io package and the attested desktop downloads independently.
+
 ## 0.1.1 (2026-12-08)
+
+### Changed
 
 - Keep the splash visible for at least one second while the rack loads.
 - Zoom the rack proportionally and switch all four instruments to
