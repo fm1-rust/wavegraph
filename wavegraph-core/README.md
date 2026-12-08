@@ -28,6 +28,21 @@ Oscillators can share a `Tuning` with MIDI phase increments and the output sampl
 The core crate has no dependencies. The scalar implementations and interpreter
 live in `wavegraph-dsp`.
 
+## Components
+
+WaveGraph borrows its component model from entity-component-system (ECS)
+architectures. The host gives a process instance or a shared clip an entity
+ID and attaches optional, typed data to that ID. A system can be an ordinary
+Rust function that borrows the stores it needs through `ComponentStore<E, C>`
+or `ComponentStoreMut<E, C>`. For small embedded racks, `ComponentTable<E, C, N>`
+stores up to `N` entries inline.
+
+For example, each sampler deck owns its playback position. The host can key
+the selected clip by deck ID and the beat grid by clip revision. Two decks
+can play different parts of the same recording and share one beat grid.
+The [two-sampler integration test][components] uses a peak measurement to
+demonstrate the same lookup as one deck switches clips.
+
 ## Patch bytecode
 
 The same `Op` enum is available to host compilers and embedded interpreters.
@@ -74,6 +89,7 @@ license) under both licenses above, without additional terms or conditions.
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [sample]: https://docs.rs/wavegraph-sample/latest/wavegraph_sample/trait.Sample.html
+[components]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-sampler/tests/components.rs
 [patch]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/tests/patch.rs
 [apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-core/LICENSE-APACHE
 [mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-core/LICENSE-MIT

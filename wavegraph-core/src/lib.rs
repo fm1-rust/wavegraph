@@ -6,6 +6,7 @@ mod sine;
 mod tuning;
 
 pub mod bytecode;
+pub mod component;
 pub mod midi;
 pub mod polyphony;
 pub use bytecode::Op;
