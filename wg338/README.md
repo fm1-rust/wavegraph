@@ -285,9 +285,13 @@ release `wavegraph/v0.1.4`. When that version appears, tag `wg338/v0.1.0`.
 For a desktop release, update the version in `wg338/Cargo.toml` and the
 workspace lockfile, and add a matching section to `wg338/CHANGELOG.md`.
 Push a tag matching the package version, such as `wg338/v0.1.0`.
-The **Release WG-338** workflow builds and tests all four native targets,
-runs the binaries from their archives, and verifies the source package
-against crates.io. On a tag it signs and verifies the release files
+The **Release WG-338** workflow runs the tests and the archived executables
+on Windows x64, Linux x64 and Intel macOS. The Intel Mac also cross-compiles
+the Apple Silicon app and its test binary. It checks the Mach-O architecture
+and code signature of each Mac app after unzipping it. Running the Apple
+Silicon build requires an Apple Silicon Mac.
+The workflow verifies the source package against crates.io.
+On a tag it signs and verifies the release files
 against the workflow, tag and source commit before publishing the crate.
 The GitHub release includes the archives, checksums and Sigstore bundle.
 The workflow downloads the public assets and checks them against the signed
