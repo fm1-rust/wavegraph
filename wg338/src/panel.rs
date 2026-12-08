@@ -266,7 +266,7 @@ impl Panel {
             drag: None,
             error: None,
             sync: Default::default(),
-            devices: devices::Devices::new(editor),
+            devices: devices::Devices::new(editor, layout),
         })
     }
 
@@ -955,6 +955,7 @@ mod tests {
         assert!(!panel.layout().collapsed(3));
         assert!((0..3).all(|track| panel.layout().collapsed(track)));
 
+        click(&mut panel, &mut editor, wide.master_fx());
         click(
             &mut panel,
             &mut editor,

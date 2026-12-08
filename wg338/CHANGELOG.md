@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   Drag beyond a playable minimum to fold a single instrument.
 - Fill the window around the scaled instruments. The master waveform uses
   extra height, and wide windows give monitoring and mixer faders more room.
+- Open Master FX by default when the rack starts.
 
 ## 0.1.0 (2026-12-06)
 Initial release

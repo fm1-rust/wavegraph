@@ -45,12 +45,14 @@ pub(super) struct Devices {
 }
 
 impl Devices {
-    pub fn new(editor: &Editor) -> Self {
-        Self {
+    pub fn new(editor: &Editor, layout: RackLayout) -> Self {
+        let mut devices = Self {
             rack: Rack::new(editor),
-            page: None,
+            page: Some(Page::Master),
             widgets: Widgets::default(),
-        }
+        };
+        devices.refresh(layout);
+        devices
     }
 
     pub fn open(&self) -> bool {

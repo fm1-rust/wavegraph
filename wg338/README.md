@@ -43,10 +43,10 @@ positions.
 
 ## Mixer and effects
 
-Click **MASTER FX** beside the stereo meters, or **FX** on an instrument,
-including a folded instrument. Its devices open across the bottom of the
-rack while the sequencer stays playable. Click the same button again to
-return to the step and scene controls.
+The rack starts with **MASTER FX** lit and the master devices open across
+the bottom. Click **FX** on any instrument, including a folded one, to
+show its devices while the sequencer stays playable. Click the lit FX
+button to return to the step and scene controls.
 
 | View | Controls |
 | --- | --- |
