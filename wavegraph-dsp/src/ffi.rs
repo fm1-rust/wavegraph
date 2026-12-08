@@ -1,5 +1,5 @@
 //! Allocation-free C ABI for the graph interpreter.
-//! See the [C embedding guide](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/FFI.md).
+//! See the [C embedding guide](https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-dsp/FFI.md).
 
 use core::{ffi::c_void, ptr, slice};
 use heapless::Vec;

@@ -128,7 +128,7 @@ jobs:
         run: |
           # The 0.1.1 host shipped only a binary. Resume checking it when a library is published.
           exclusions=()
-          baseline=$(curl -fsSL --retry 3 -A 'wavegraph CI (https://github.com/fm1-rust/wavegraph)' \
+          baseline=$(curl -fsSL --retry 3 -A 'wavegraph CI (https://github.com/wavegraph-audio/wavegraph)' \
             https://crates.io/api/v1/crates/wavegraph | \
             jq -er '.crate.max_stable_version')
           if [[ "$baseline" == 0.1.1 ]]; then

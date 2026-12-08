@@ -127,17 +127,17 @@ Unless you explicitly state otherwise, you license any contribution you
 intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
-[render]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/tests/render.rs
-[tr909-wg]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
-[stereo]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/tests/fixtures/stereo.wg
-[grammar]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/GRAMMAR.md
+[render]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/tests/render.rs
+[tr909-wg]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
+[stereo]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/tests/fixtures/stereo.wg
+[grammar]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/GRAMMAR.md
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-compiler?logo=rust
 [crate]: https://crates.io/crates/wavegraph-compiler
 [docs-badge]: https://docs.rs/wavegraph-compiler/badge.svg
 [docs]: https://docs.rs/wavegraph-compiler/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-compiler.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-compiler.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-compiler.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-compiler.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/LICENSE-MIT

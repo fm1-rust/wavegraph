@@ -23,6 +23,7 @@ members = [
 [workspace.package]
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
+repository = "https://github.com/wavegraph-audio/wavegraph"
 
 [workspace.dependencies]
 fm1 = "0.2.4"

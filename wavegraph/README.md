@@ -83,11 +83,11 @@ license) under both licenses above, without additional terms or conditions.
 [player]: https://docs.rs/wavegraph/latest/wavegraph/#play-a-patch
 [patches]: https://docs.rs/wavegraph/latest/wavegraph/#write-a-patch
 [c-api]: https://docs.rs/wavegraph/latest/wavegraph/#start-and-stop-the-host-from-c
-[ruby]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-ruby
+[ruby]: https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-ruby
 [core]: https://docs.rs/wavegraph-core/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph/LICENSE-MIT

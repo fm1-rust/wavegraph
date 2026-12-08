@@ -36,7 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 Skipped. The packaged host resolved `wavegraph-remote` 0.1.1, which lacked
 `protocol::is_shutdown`. Verification failed before the upload to crates.io.
-[Failed release job](https://github.com/fm1-rust/wavegraph/actions/runs/47577495710/job/145854059479)
+[Failed release job](https://github.com/wavegraph-audio/wavegraph/actions/runs/47577495710/job/145854059479)
 
 ## 0.1.1 (2026-12-04)
 

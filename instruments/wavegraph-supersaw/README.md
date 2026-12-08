@@ -88,14 +88,14 @@ license) under both licenses above, without additional terms or conditions.
 [Adam Szabo’s JP recordings]: https://www.adamszabo.com/internet/adam_szabo_how_to_emulate_the_super_saw.pdf
 [Joakim's JE-8086 traces]: https://atosynth.blogspot.com/2026/02/confirming-that-code-is-correct.html
 [control measurements]: https://atosynth.blogspot.com/2026/02/jp80x0-midi-to-coefficient-mapping.html
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-supersaw/LICENSE-MIT
 
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-supersaw?logo=rust
 [crate]: https://crates.io/crates/wavegraph-supersaw
 [docs-badge]: https://docs.rs/wavegraph-supersaw/badge.svg
 [docs]: https://docs.rs/wavegraph-supersaw/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-supersaw.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-supersaw.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-supersaw.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-supersaw.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5

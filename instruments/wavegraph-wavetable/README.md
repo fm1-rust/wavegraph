@@ -55,7 +55,7 @@ The Waldorf WAVE's stepped/smooth control inspired the position modes. The
 FIZMO manual describes a Transwave as ordered frames whose selection can be
 modulated. The timed modes are our own take on that idea. The two supplied
 banks come from WaveEdit Online. [WAVE parameter reference][wave] ·
-[FIZMO User’s Guide, printed pp. 26–27][fizmo] · [Bank sources and importer](https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/banks/README.md).
+[FIZMO User’s Guide, printed pp. 26–27][fizmo] · [Bank sources and importer](https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-wavetable/banks/README.md).
 
 [wave]: https://unofficial.waldorf-wave.de/os/OS_1-900_WAVE_Sysex_manual.pdf
 [fizmo]: https://synthmanuals.com/manuals/ensoniq/fizmo/owners_manual/fizmoownersmanual.pdf
@@ -81,10 +81,10 @@ license) under both licenses above, without additional terms or conditions.
 [crate]: https://crates.io/crates/wavegraph-wavetable
 [docs-badge]: https://docs.rs/wavegraph-wavetable/badge.svg
 [docs]: https://docs.rs/wavegraph-wavetable/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-wavetable.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-wavetable.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-wavetable.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-wavetable.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/LICENSE-MIT
-[cc0]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-wavetable/banks/LICENSE-CC0
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-wavetable/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-wavetable/LICENSE-MIT
+[cc0]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-wavetable/banks/LICENSE-CC0

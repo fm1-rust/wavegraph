@@ -1,6 +1,6 @@
 # WG-338
 
-[![Build status](https://github.com/fm1-rust/wavegraph/actions/workflows/wg338.yml/badge.svg?branch=main)](https://github.com/fm1-rust/wavegraph/actions/workflows/wg338.yml)
+[![Build status](https://github.com/wavegraph-audio/wavegraph/actions/workflows/wg338.yml/badge.svg?branch=main)](https://github.com/wavegraph-audio/wavegraph/actions/workflows/wg338.yml)
 
 Play two 303 bass lines, a four-voice 808 and a six-voice 909 in a single
 window. The rack starts with the [3389 patch](../wavegraph/patches/3389.wg) at
@@ -105,7 +105,7 @@ to read the notice in the built application. [FM-1 pattern sources](../wavegraph
 ## Run
 
 Download the archive for your platform from the
-[WG-338 releases](https://github.com/fm1-rust/wavegraph/releases?q=WG-338).
+[WG-338 releases](https://github.com/wavegraph-audio/wavegraph/releases?q=WG-338).
 On Windows, unzip it and run `wg338.exe`. On macOS, choose
 `aarch64-apple-darwin` for Apple Silicon or `x86_64-apple-darwin` for
 Intel, unzip it and open `WG-338.app`. The Mac bundles are ad-hoc signed
@@ -275,22 +275,26 @@ name to select a device explicitly.
 ## Releases
 
 Each desktop release includes a GitHub build attestation for the four
-archives, the four executables inside them, and `SHA256SUMS`. To verify
-the Apple Silicon download for 0.1.1, run
+archives, the four executables inside them, and `SHA256SUMS`. Download the
+Sigstore bundle alongside the archive. To check an Apple Silicon download,
+set `version` to the release version and `repo` to the repository that
+built it. Builds made before the transfer use `fm1-rust/wavegraph`.
 
 ```sh
-gh attestation verify wg338-0.1.1-aarch64-apple-darwin.zip \
-  --repo fm1-rust/wavegraph \
-  --signer-workflow fm1-rust/wavegraph/.github/workflows/release-wg338.yml \
-  --source-ref refs/tags/wg338/v0.1.1
+version=0.1.1
+repo=wavegraph-audio/wavegraph
+gh attestation verify "wg338-$version-aarch64-apple-darwin.zip" \
+  --bundle "wg338-$version.sigstore.json" \
+  --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/release-wg338.yml" \
+  --source-ref "refs/tags/wg338/v$version"
 ```
 
 The same command accepts an extracted executable, such as `wg338.exe` or
-`WG-338.app/Contents/MacOS/wg338`. To verify with the signed bundle from
-the release, add `--bundle wg338-0.1.1.sigstore.json`.
+`WG-338.app/Contents/MacOS/wg338`.
 
 On crates.io, configure the `wg338` trusted publisher for
-`fm1-rust/wavegraph`, workflow `release-wg338.yml`, environment `publish`.
+`wavegraph-audio/wavegraph`, workflow `release-wg338.yml`, environment `publish`.
 Publish new versions of the rack's dependencies in dependency order. Cargo
 resolves the source package against crates.io, so wait for each prerequisite
 to appear there before tagging its dependents.

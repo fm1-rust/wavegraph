@@ -119,8 +119,8 @@ bundled samples, wavetables and firmware assets.
 [dsp-crate]: https://crates.io/crates/wavegraph-dsp
 [dsp-docs-badge]: https://docs.rs/wavegraph-dsp/badge.svg
 [dsp-docs]: https://docs.rs/wavegraph-dsp/
-[fm1-version]: https://img.shields.io/github/v/release/fm1-rust/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
-[fm1-firmware]: https://github.com/fm1-rust/wavegraph/releases/latest
+[fm1-version]: https://img.shields.io/github/v/release/wavegraph-audio/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
+[fm1-firmware]: https://github.com/wavegraph-audio/wavegraph/releases/latest
 [fm1-hub]: https://thefirmwarehub.com/firmware/wavegraphfm1/
 [fm1-demo]: https://www.youtube.com/watch?v=Igtve30bLk8
 [fm1-demo-thumbnail]: https://i.ytimg.com/vi/Igtve30bLk8/hq2.jpg

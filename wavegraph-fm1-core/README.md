@@ -23,7 +23,7 @@ The smallest complete firmware is [`examples/tone.rs`][tone]. Install the
 described in the [firmware build instructions][build].
 
 ```sh
-git clone https://github.com/fm1-rust/wavegraph.git
+git clone https://github.com/wavegraph-audio/wavegraph.git
 cd wavegraph
 ./wavegraph-fm1-core/build-tone.sh
 ```
@@ -165,15 +165,15 @@ CPU1 finishes its current block and can park in SRAM between jobs. Retry
 `Error::Busy` with the same bank snapshot. The DMA and interrupt requirements
 for `StoragePort::open` are in the [BSP flash storage guide][storage].
 
-[app]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-fm1
-[tone]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/examples/tone.rs
-[patch]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-dsp#rendering-a-compiled-patch
-[build]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/README.md#build-and-flash
+[app]: https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-fm1
+[tone]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1-core/examples/tone.rs
+[patch]: https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-dsp#rendering-a-compiled-patch
+[build]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/README.md#build-and-flash
 [flasher]: https://github.com/jvitkauskas/m-flasher/blob/main/docs/usage.md
 [emu]: https://github.com/joakimeriksson/fm1-emu#on-your-computer
-[firmware]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/src/firmware.rs
-[renderer]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/src/firmware/render.rs
-[timing]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/README.md#audio-timing-and-stack-measurements
+[firmware]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/src/firmware.rs
+[renderer]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/src/firmware/render.rs
+[timing]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/README.md#audio-timing-and-stack-measurements
 [storage]: https://github.com/fm1-rust/fm1-rust/tree/main/fm1#flash-storage
 
 ## License
@@ -195,9 +195,9 @@ license) under both licenses above, without additional terms or conditions.
 [crate]: https://crates.io/crates/wavegraph-fm1-core
 [docs-badge]: https://docs.rs/wavegraph-fm1-core/badge.svg
 [docs]: https://docs.rs/wavegraph-fm1-core/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1-core.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1-core.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-fm1-core.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-fm1-core.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1-core/LICENSE-MIT

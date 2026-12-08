@@ -229,7 +229,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in this work shall be dual licensed as above, without additional
 terms or conditions.
 
-[dsp]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-dsp
+[dsp]: https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-dsp
 [cbindgen]: https://github.com/mozilla/cbindgen/blob/main/docs.md
 [safer-ffi]: https://docs.rs/safer-ffi/latest/safer_ffi/
 [diplomat]: https://rust-diplomat.github.io/diplomat/basics

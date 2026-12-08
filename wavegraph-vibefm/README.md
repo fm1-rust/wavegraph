@@ -84,7 +84,7 @@ node ../vibe-fm-sdk/tools/vibe-check.mjs target/vibefm/wavegraph-303.wasm \
 The 303 voice descends from theotherson's CHOMPI x0x. The [notices](NOTICES)
 and SDK license and font notices accompany the plugin bundle.
 
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-vibefm.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-vibefm.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-vibefm.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-vibefm.yml
 [playground]: https://play.thefirmwarehub.com/
 [plugin]: https://thefirmwarehub.com/convert/#plugdl

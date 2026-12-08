@@ -88,16 +88,16 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [voice]: https://github.com/fm1-rust/fm1-rust/blob/a4a770c8743cee972cfbfb5478145e5198be4550/fm1-rticx/examples/rticx-waveform/voice.rs
-[engine]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-dsp#rendering-a-compiled-patch
+[engine]: https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-dsp#rendering-a-compiled-patch
 [SH-101]: https://support.roland.com/hc/en-us/articles/201921519-SH-101-Technical-Specifications
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-MIT
 
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-monosynth?logo=rust
 [crate]: https://crates.io/crates/wavegraph-monosynth
 [docs-badge]: https://docs.rs/wavegraph-monosynth/badge.svg
 [docs]: https://docs.rs/wavegraph-monosynth/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-monosynth.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-monosynth.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-monosynth.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-monosynth.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
