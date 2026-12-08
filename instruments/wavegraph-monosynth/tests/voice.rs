@@ -445,3 +445,42 @@ fn conditional_render_waits_for_the_filter_release_before_skipping_the_buffer() 
     assert!(!voice.render_if_active(&mut samples));
     assert_eq!(samples, [123; 32]);
 }
+
+#[test]
+fn one_shot_process_retriggers_at_the_event_frame_and_suspends_its_tail() {
+    use wavegraph_monosynth::percussion::{Strike, SweptTone};
+
+    let mut tone = SweptTone::new(0.01, 0.0, 0.5);
+    let strike = Strike {
+        bend: 3.0,
+        hold_frames: 2,
+    };
+    let run = |tone: &mut SweptTone, output: &mut [f32], events: &[Event<Strike>]| {
+        tone.process(&mut ProcessContext {
+            frames: output.len(),
+            inputs: &[],
+            outputs: &mut [output],
+            events,
+            emit: &mut Err,
+        });
+    };
+    let hit = |frame| Event {
+        frame,
+        port: 0,
+        message: strike,
+    };
+    let mut once = tone;
+    let mut output = [0.0; 12];
+    run(&mut once, &mut output, &[hit(2), hit(7)]);
+    assert_eq!(&output[0..2], &[0.0; 2]);
+    assert!(output[2..5].iter().all(|&s| s > 0.0));
+    assert_eq!(&output[5..7], &[0.0; 2]);
+    assert_eq!(output[2..5], output[7..10]);
+    assert_eq!(&output[10..], &[0.0; 2]);
+
+    run(&mut tone, &mut [], &[hit(0)]);
+    let mut split = [0.0; 5];
+    run(&mut tone, &mut split[..1], &[]);
+    run(&mut tone, &mut split[1..], &[]);
+    assert_eq!(split, output[2..7]);
+}

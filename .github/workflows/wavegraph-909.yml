@@ -4,6 +4,9 @@ on:
   pull_request:
     paths: &tr909-paths
       - 'instruments/wavegraph-909/**'
+      - 'instruments/wavegraph-monosynth/**'
+      - 'wavegraph-compiler/**'
+      - 'wavegraph-adsr/**'
       - 'instruments/wavegraph-sampler/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'

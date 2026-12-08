@@ -16,6 +16,7 @@ on:
       - 'instruments/wavegraph-303/**'
       - 'instruments/wavegraph-808/**'
       - 'instruments/wavegraph-909/**'
+      - 'instruments/wavegraph-monosynth/**'
       - 'instruments/wavegraph-sampler/**'
       - Cargo.toml
       - Cargo.lock

@@ -5,6 +5,8 @@
 mod filter;
 mod shape;
 
+pub mod percussion;
+
 pub use filter::FourPoleLowPass;
 pub use wavegraph_adsr::Adsr;
 pub use wavegraph_core::Tuning;

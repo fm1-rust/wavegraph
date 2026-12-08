@@ -269,11 +269,7 @@ impl Voice {
                 _ => (),
             },
             Self::Kit909(kit) => match midi {
-                On(note) => {
-                    if let Some(hit) = wavegraph_909::Voice::from_midi_note(note.number) {
-                        kit.trigger(hit);
-                    }
-                }
+                On(note) => kit.note_on(note),
                 Control(120 | 123, _) => kit.stop(),
                 Control(75, value) => kit.set_decay(
                     [u8::try_from(u16::from(value) * 100 / 127).expect("seven-bit MIDI"); 3],

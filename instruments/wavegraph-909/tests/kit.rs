@@ -308,3 +308,52 @@ fn active_stems_match_samplewise_strikes_chokes_and_releases() {
         }
     }
 }
+
+#[test]
+fn midi_wiring_selects_one_voice_and_round_trips_the_primary_keys() {
+    use wavegraph_dsp::midi::{MidiMessage, Note};
+
+    for (voice, keys) in [
+        (Kick, &[36, 35][..]),
+        (Snare, &[38, 40]),
+        (Clap, &[39]),
+        (ClosedHat, &[42, 44]),
+        (OpenHat, &[46]),
+        (Ride, &[51]),
+    ] {
+        assert_eq!(voice.midi_note(), keys[0]);
+        for &key in keys {
+            assert_eq!(Voice::from_midi_note(key), Some(voice));
+            let mut kit = Tr909::new(SAMPLES).expect("kit");
+            let mut direct = kit;
+            let note = Note {
+                number: key,
+                velocity: 103,
+            };
+            assert_eq!(
+                MidiMessage::decode([0x99, key, 103]),
+                Some(MidiMessage::On(note))
+            );
+            kit.note_on(note);
+            direct.trigger(voice);
+            for _ in 0..64 {
+                assert_eq!(kit.next_voices(), direct.next_voices());
+            }
+        }
+    }
+    for number in 0..=255 {
+        let mapped = matches!(number, 35 | 36 | 38 | 39 | 40 | 42 | 44 | 46 | 51);
+        assert_eq!(Voice::from_midi_note(number).is_some(), mapped);
+        let mut kit = Tr909::new(SAMPLES).expect("kit");
+        for velocity in [0, 128, 255] {
+            kit.note_on(Note { number, velocity });
+        }
+        if !mapped {
+            kit.note_on(Note {
+                number,
+                velocity: 127,
+            });
+        }
+        assert_eq!(kit.next_voices(), [0; 6]);
+    }
+}

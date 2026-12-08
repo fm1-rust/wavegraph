@@ -13,6 +13,14 @@ pub(super) struct Endpoint<'a> {
 
 #[derive(Debug)]
 pub(super) enum Statement<'a> {
+    Patch(&'a str),
+    End,
+    Inlet(&'a str),
+    Outlet {
+        name: &'a str,
+        from: Endpoint<'a>,
+        keys: Option<Vec<u8>>,
+    },
     Node {
         alias: &'a str,
         kind: &'a str,
@@ -62,6 +70,15 @@ peg::parser! {
               / expected!("gain level from 0 to 255 (128 is unity)")
         rule side() -> &'input str
             = quiet!{s:$("left" / "right") boundary() { s }} / expected!("left or right")
+        rule key() -> u8
+            = n:$(['0'..='9']+) {? n.parse::<u8>().ok().filter(|&n| n < 128).ok_or("MIDI key 0..127") }
+        rule interface() -> Statement<'input>
+            = "patch" gap() name:alias() { Statement::Patch(name) }
+            / "end" boundary() { Statement::End }
+            / "inlet" gap() name:alias() { Statement::Inlet(name) }
+            / "outlet" gap() name:alias() gap() from:endpoint()
+              keys:(gap() "keys=" list:(key() ++ ",") { list })?
+              { Statement::Outlet { name, from, keys } }
 
         rule node() -> Statement<'input>
             = "node" boundary() gap() alias:alias() gap() kind:word() options:(gap() o:option() { o })*
@@ -79,7 +96,7 @@ peg::parser! {
             = "output" boundary() gap() side:side() gap() from:endpoint()
                 { Statement::Output { side, from } }
         rule statement() -> Statement<'input>
-            = node() / connect() / gain() / mix() / output()
+            = node() / connect() / gain() / mix() / output() / interface()
             / expected!("statement keyword")
 
         rule end() = quiet!{("#" [_]*)? ![_]} / expected!("end of statement")
@@ -98,7 +115,7 @@ pub(super) fn parse_line(text: &str, line: usize) -> Result<Option<Statement<'_>
         let message = if !token.is_empty() && expected("object alias") {
             format!("invalid object alias '{token}'")
         } else if !token.is_empty() && expected("statement keyword") {
-            format!("invalid '{token}' statement (expected node, connect, output, gain or mix)")
+            format!("invalid '{token}' statement")
         } else if expected("key=value") {
             format!("expected key=value, found '{token}'")
         } else if token.is_empty() {

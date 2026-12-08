@@ -1027,7 +1027,7 @@ enum Kit {
     Tr909(Tr909<'static>),
 }
 
-fn voice808(voice: Voice) -> Option<wavegraph_808::Voice> {
+pub(super) fn voice808(voice: Voice) -> Option<wavegraph_808::Voice> {
     use wavegraph_808::Voice as V;
     Some(match voice {
         Voice::Kick => V::Kick,

@@ -42,26 +42,39 @@ impl Voice {
         Self::Ride,
     ];
 
-    /// Look up a supported voice using the TR-909's MIDI key assignments.
-    #[must_use]
-    pub const fn from_midi_note(note: u8) -> Option<Self> {
-        Some(match note {
-            35 | 36 => Self::Kick,
-            38 | 40 => Self::Snare,
-            39 => Self::Clap,
-            42 | 44 => Self::ClosedHat,
-            46 => Self::OpenHat,
-            51 => Self::Ride,
-            _ => return None,
-        })
-    }
-
     /// This voice's dry signal outlet. Outlet zero carries the kit mix.
     #[must_use]
     pub const fn outlet(self) -> usize {
         (self as usize).saturating_add(1)
     }
 }
+
+// Match exhaustiveness checks that each patch outlet names a real voice and
+// that every voice has a transmit key. This kit binds each key to one trigger.
+macro_rules! midi_wiring {
+    ($( $voice:ident => [$primary:literal $(, $alias:literal)*] ),+ $(,)?) => {
+        impl Voice {
+            /// The voice triggered by this MIDI key in `tr909.wg`.
+            #[must_use]
+            #[deny(unreachable_patterns)]
+            pub const fn from_midi_note(note: u8) -> Option<Self> {
+                match note {
+                    $( $primary $(| $alias)* => Some(Self::$voice), )+
+                    _ => None,
+                }
+            }
+
+            /// Preferred MIDI key for transmitting a strike to an external kit.
+            #[must_use]
+            #[deny(unreachable_patterns)]
+            pub const fn midi_note(self) -> u8 {
+                match self { $( Self::$voice => $primary, )+ }
+            }
+        }
+    }
+}
+
+include!(concat!(env!("OUT_DIR"), "/midi.rs"));
 
 /// Mono s16le clips at the graph's playback rate. Empty clips are silent.
 #[derive(Clone, Copy, Debug)]
@@ -173,6 +186,16 @@ impl<'a> Tr909<'a> {
         self.kick.set_decay(self.clock, kick);
         self.snare.set_decay(self.clock, snare);
         self.clap.set_decay(self.clock, clap);
+    }
+
+    /// Deliver a MIDI note-on at the current frame. One-shots play at their
+    /// instrument level. Zero velocity, invalid data and unmapped keys are silent.
+    pub fn note_on(&mut self, note: wavegraph_core::midi::Note) {
+        if (1..=127).contains(&note.velocity)
+            && let Some(voice) = Voice::from_midi_note(note.number)
+        {
+            self.trigger(voice);
+        }
     }
 
     /// Strike a voice at the current audio frame.

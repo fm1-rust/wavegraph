@@ -77,8 +77,7 @@ impl Step {
             let bit = 1 << voice as usize;
             step.mask |= bit; // An absent hit also replaces its factory drum.
             if value & bit != 0 {
-                step.notes[voice as usize] =
-                    u16::from_le_bytes([crate::instrument::drum_note(voice), velocity]);
+                step.notes[voice as usize] = u16::from_le_bytes([part.pad_note(voice), velocity]);
             }
         }
         step
@@ -97,9 +96,7 @@ impl Step {
             replaced |= bit;
             let [pitch, strength] = self.notes[voice as usize].to_le_bytes();
             if strength != 0 {
-                if pitch != crate::instrument::drum_note(voice)
-                    || (velocity != 0 && velocity != strength)
-                {
+                if pitch != part.pad_note(voice) || (velocity != 0 && velocity != strength) {
                     return None;
                 }
                 hits |= bit;
