@@ -5,12 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.1.1 (2026-12-08)
 
 ### Added
 
 - Add an optional `stereo` feature for one-shot and pitched playback of
   interleaved PCM16 clips through separate left and right signal outlets.
+
+### Changed
+
+- **[BREAKING]** `Clip<'a>` and `PitchedSampler<'a>` are now type aliases
+  for `ChannelClip<'a, 1>` and `ChannelSampler<'a, 1>`. Mono callers can
+  keep their existing imports and constructors. The stereo aliases use the
+  same types with two channels.
 
 ## 0.1.0 (2026-12-01)
 Initial release

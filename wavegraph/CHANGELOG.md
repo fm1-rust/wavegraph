@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## 0.1.5 (2026-12-08)
+
+### Added
+
+- Load patches containing named WGL subpatches. A 909 inside a subpatch
+  receives live notes on its assigned MIDI channel, with separate kit-mix
+  and kick outputs.
+
 ## 0.1.4
 
 - Add the host editor for live rack controls, named pattern banks and scene
