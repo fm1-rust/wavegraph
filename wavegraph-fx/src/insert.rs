@@ -4,11 +4,13 @@ mod chorus;
 pub use chorus::{Chorus, ChorusControls};
 mod flanger;
 mod pattern_filter;
+mod scatter;
 mod slicer;
 pub use flanger::Flanger;
 pub use pattern_filter::{
     FILTER_PATTERNS, FilterMode, FilterPattern, PatternFilter, PatternFilterControls,
 };
+pub use scatter::Scatter;
 pub use slicer::{Slicer, SlicerControls};
 
 use super::{Message, clamp_pcm, pcm};
@@ -444,6 +446,7 @@ node!(Saturator, Saturator => set_controls);
 node!(Phaser, Phaser => set_controls);
 node!(Chorus, Chorus => set_controls, Enabled => set_enabled);
 node!(Flanger, Flanger => set_controls, Enabled => set_enabled, BeatTime => set_clock, BeatPhase => anchor);
+node!(Scatter<'_>, Enabled => set_enabled, BeatTime => set_clock, BeatPhase => anchor);
 node!(Slicer, Slicer => set_controls, StepPattern => set_pattern, Enabled => set_enabled, BeatTime => set_clock, BeatPhase => anchor);
 node!(super::ThreeBandEq, Eq => set_controls);
 node!(PatternFilter, PatternFilter => set_controls, FilterTrigger => trigger, Enabled => set_enabled);

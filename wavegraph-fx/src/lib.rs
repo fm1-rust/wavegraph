@@ -25,7 +25,7 @@ pub use insert::{
     Chorus, ChorusControls, FILTER_PATTERNS, FilterMode, FilterPattern, Flanger,
     ModulationControls, ModulationControls as FlangerControls,
     ModulationControls as PhaserControls, PatternFilter, PatternFilterControls, Phaser, Saturator,
-    SaturatorControls, Slicer, SlicerControls,
+    SaturatorControls, Scatter, Slicer, SlicerControls,
 };
 pub use master::{Dynamics, MasterBus, MasterControls};
 pub use mixer::{ChannelMixer, MixerMessage};
