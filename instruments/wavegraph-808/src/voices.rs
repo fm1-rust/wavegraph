@@ -2,7 +2,11 @@
 
 use core::f32::consts::TAU;
 use wavegraph_core::{Port, Process, ProcessContext};
+use wavegraph_monosynth::percussion::{DampedResonator, LfsrNoise};
 use wavegraph_sample::FromSample;
+
+// Maximum drive on a retrigger, including the kit's shared accent.
+const PULSE_LIMIT: f32 = 1.25;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Clock(f32);
@@ -19,6 +23,10 @@ impl Clock {
 
     fn decay(self, seconds: f32) -> f32 {
         1.0 - 1.0 / (1.0 + self.0 * seconds)
+    }
+
+    fn resonator(self, hz: f32, seconds: f32) -> DampedResonator {
+        DampedResonator::new((TAU * hz / self.0).min(1.75), self.decay(seconds))
     }
 
     fn lowpass(self, hz: f32) -> f32 {
@@ -40,50 +48,11 @@ fn pcm(value: f32) -> i16 {
     value as i16
 }
 
-// A damped quadrature resonator. A new pulse adds energy to the current
-// motion, so a second kick can reinforce or cancel part of the ringing body.
-#[derive(Clone, Copy, Debug)]
-struct Resonator {
-    x: f32,
-    y: f32,
-    step: f32,
-    decay: f32,
-}
-
-impl Resonator {
-    fn new(clock: Clock, hz: f32, seconds: f32) -> Self {
-        Self {
-            x: 0.0,
-            y: 0.0,
-            step: (TAU * hz / clock.0).min(1.75),
-            decay: clock.decay(seconds),
-        }
-    }
-
-    fn excite(&mut self, pulse: f32) {
-        self.x = (self.x + pulse).clamp(-1.25, 1.25);
-    }
-
-    #[inline]
-    fn next(&mut self, bend: f32) -> f32 {
-        let step = self.step * bend;
-        self.y += step * self.x;
-        self.x = (self.x - step * self.y) * self.decay;
-        self.y *= self.decay;
-        self.y
-    }
-
-    fn stop(&mut self) {
-        self.x = 0.0;
-        self.y = 0.0;
-    }
-}
-
 /// Pulse-excited bass drum, with separate body decay and transient tone.
 #[derive(Clone, Copy, Debug)]
 pub struct BassDrum {
     clock: Clock,
-    body: Resonator,
+    body: DampedResonator,
     bend: f32,
     click: f32,
     bend_decay: f32,
@@ -101,29 +70,32 @@ impl BassDrum {
     }
 
     pub(super) fn from_clock(clock: Clock) -> Self {
-        let mut drum = Self {
+        let controls = super::Controls::INITIAL;
+        Self {
             clock,
-            body: Resonator::new(clock, 51.0, 0.13),
+            body: clock.resonator(51.0, Self::decay_seconds(controls.kick_decay)),
             bend: 0.0,
             click: 0.0,
             bend_decay: clock.decay(0.004),
             click_decay: clock.decay(0.0012),
-            tone: 0.0,
+            tone: unit(controls.kick_tone),
             level: 1.0,
             active: false,
-        };
-        drum.set_tone(super::Controls::INITIAL.kick_tone);
-        drum.set_decay(super::Controls::INITIAL.kick_decay);
-        drum
+        }
+    }
+
+    fn decay_seconds(value: u8) -> f32 {
+        0.042 + 0.245 * unit(value)
     }
 
     /// Adjust the brightness of the attack pulse.
     pub fn set_tone(&mut self, value: u8) {
         self.tone = unit(value);
     }
-    /// Adjust the damping of the ringing body.
+    /// Adjust the body's decay time constant from 42 to 287 ms.
     pub fn set_decay(&mut self, value: u8) {
-        self.body.decay = self.clock.decay(0.042 + 0.245 * unit(value));
+        self.body
+            .set_decay(self.clock.decay(Self::decay_seconds(value)));
     }
     /// Set the dry voice level (127 is unity).
     pub fn set_level(&mut self, value: u8) {
@@ -136,7 +108,7 @@ impl BassDrum {
 
     pub(super) fn excite(&mut self, strength: f32) {
         if strength > 0.0 {
-            self.body.excite(strength);
+            self.body.excite(strength, PULSE_LIMIT);
             self.bend = strength * 2.6;
             self.click = strength * (0.035 + 0.32 * self.tone);
             self.active = true;
@@ -161,10 +133,10 @@ impl BassDrum {
         if !self.active {
             return 0;
         }
-        let sample = self.body.next(1.0 + self.bend) + self.click;
+        let sample = self.body.next_frame(1.0 + self.bend) + self.click;
         self.bend *= self.bend_decay;
         self.click *= self.click_decay;
-        if self.body.x.abs() + self.body.y.abs() < 0.00006 {
+        if self.body.is_quiet(0.00006) {
             self.stop();
         }
         pcm(sample * (16_000.0 * self.level))
@@ -174,11 +146,11 @@ impl BassDrum {
 /// Two pitched snare resonators and an independently enveloped noise path.
 #[derive(Clone, Copy, Debug)]
 pub struct SnareDrum {
-    shells: [Resonator; 2],
+    shells: [DampedResonator; 2],
     tone: f32,
     snappy: f32,
     level: f32,
-    noise: u32,
+    noise: LfsrNoise,
     low: f32,
     low_step: f32,
     wires: f32,
@@ -194,14 +166,11 @@ impl SnareDrum {
 
     pub(super) fn from_clock(clock: Clock) -> Self {
         Self {
-            shells: [
-                Resonator::new(clock, 180.0, 0.044),
-                Resonator::new(clock, 330.0, 0.033),
-            ],
+            shells: [clock.resonator(180.0, 0.044), clock.resonator(330.0, 0.033)],
             tone: unit(super::Controls::INITIAL.snare_tone),
             snappy: unit(super::Controls::INITIAL.snappy),
             level: 1.0,
-            noise: 0xb27a_c189,
+            noise: LfsrNoise::new(0xb27a_c189),
             low: 0.0,
             low_step: clock.lowpass(1_900.0),
             wires: 0.0,
@@ -229,7 +198,7 @@ impl SnareDrum {
     pub(super) fn excite(&mut self, strength: f32) {
         if strength > 0.0 {
             for shell in &mut self.shells {
-                shell.excite(strength);
+                shell.excite(strength, PULSE_LIMIT);
             }
             self.wires = strength;
         }
@@ -254,12 +223,10 @@ impl SnareDrum {
         if !self.is_active() {
             return 0;
         }
-        let bit = self.noise & 1;
-        self.noise = (self.noise >> 1) ^ (bit.wrapping_neg() & 0x8020_0003);
-        let noise = if bit == 0 { -1.0 } else { 1.0 };
+        let noise = self.noise.next_frame();
         self.low += self.low_step * (noise - self.low);
-        let low = self.shells[0].next(1.0);
-        let high = self.shells[1].next(1.0);
+        let low = self.shells[0].next_frame(1.0);
+        let high = self.shells[1].next_frame(1.0);
         let shell = low + self.tone * (high - low);
         let wire = (noise - self.low) * self.wires * self.snappy;
         self.wires *= self.decay;

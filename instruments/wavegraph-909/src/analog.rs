@@ -1,6 +1,6 @@
 //! Signal models for the bass drum and snare circuits.
 
-use wavegraph_monosynth::percussion::{RoundedTriangle, Strike, SweptTone};
+use wavegraph_monosynth::percussion::{LfsrNoise, RoundedTriangle, Strike, SweptTone};
 
 /// A rational graph clock converted once, before rendering.
 #[derive(Clone, Copy, Debug)]
@@ -40,14 +40,6 @@ impl Clock {
     }
 }
 
-/// A bipolar bit from a maximal 32-bit shift register.
-#[inline]
-pub(crate) fn noise(state: &mut u32) -> f32 {
-    let bit = *state & 1;
-    *state = (*state >> 1) ^ (bit.wrapping_neg() & 0x8020_0003);
-    if bit == 0 { -1.0 } else { 1.0 }
-}
-
 #[inline]
 #[allow(
     clippy::cast_possible_truncation,
@@ -61,7 +53,7 @@ pub(crate) fn pcm(signal: f32) -> i16 {
 #[derive(Clone, Copy, Debug)]
 pub struct BassDrum {
     tone: SweptTone,
-    noise: u32,
+    noise: LfsrNoise,
     click: f32,
     hold_frames: u32,
     click_decay: f32,
@@ -83,7 +75,7 @@ impl BassDrum {
                 clock.decay(0.070 * decay),
                 clock.decay(0.0107),
             ),
-            noise: 0x8469_f235,
+            noise: LfsrNoise::new(0x8469_f235),
             click: 0.0,
             hold_frames: clock.frames(0.049),
             click_decay: clock.decay(0.0014),
@@ -130,7 +122,7 @@ impl BassDrum {
         let Some(tone) = self.tone.next_frame(Self::FLOOR) else {
             return 0;
         };
-        let signal = tone + self.click * noise(&mut self.noise);
+        let signal = tone + self.click * self.noise.next_frame();
         self.click *= self.click_decay;
         pcm(signal * 12_000.0)
     }
@@ -140,7 +132,7 @@ impl BassDrum {
 #[derive(Clone, Copy, Debug)]
 pub struct SnareDrum {
     shells: [RoundedTriangle; 2],
-    noise: u32,
+    noise: LfsrNoise,
     low: f32,
     high_cut: f32,
     low_step: f32,
@@ -163,7 +155,7 @@ impl SnareDrum {
     pub(crate) fn from_clock(clock: Clock, decay: f32) -> Self {
         let mut voice = Self {
             shells: [172.0, 272.0].map(|hz| RoundedTriangle::new(hz / clock.hz())),
-            noise: 0x9352_6a7d,
+            noise: LfsrNoise::new(0x9352_6a7d),
             low: 0.0,
             high_cut: 0.0,
             low_step: clock.filter_step(1_100.0),
@@ -208,7 +200,7 @@ impl SnareDrum {
         if !self.is_active() {
             return 0;
         }
-        let raw = noise(&mut self.noise);
+        let raw = self.noise.next_frame();
         self.low += self.low_step * (raw - self.low);
         self.high_cut += self.high_step * (raw - self.high_cut);
         let wires = 0.65 * (raw - self.high_cut) + 0.35 * self.low;

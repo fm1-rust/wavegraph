@@ -1,6 +1,7 @@
 //! The TR-909 hand clap's noise filter and two amplitude envelopes.
 
-use crate::analog::{Clock, noise, pcm};
+use crate::analog::{Clock, pcm};
+use wavegraph_monosynth::percussion::LfsrNoise;
 
 /// A circuit-inspired hand clap. A message on inlet 0 retriggers both envelopes.
 /// The noise and filter keep their state across strikes.
@@ -16,7 +17,7 @@ pub struct HandClap {
     a3: f32,
     direct_filter_step: f32,
     tail_filter_step: f32,
-    noise: u32,
+    noise: LfsrNoise,
     direct: f32,
     tail: f32,
     burst_decay: f32,
@@ -56,7 +57,7 @@ impl HandClap {
             // Effective voicing of the bright, AC-coupled VCA and darker tail.
             direct_filter_step: clock.filter_step(1_250.0),
             tail_filter_step: clock.filter_step(430.0),
-            noise: 0xa924_6d3b,
+            noise: LfsrNoise::new(0xa924_6d3b),
             direct: 0.0,
             tail: 0.0,
             burst_decay: clock.decay(0.0022),
@@ -120,7 +121,7 @@ impl HandClap {
             self.until_burst -= 1;
         }
 
-        let input = noise(&mut self.noise) - self.low_state;
+        let input = self.noise.next_frame() - self.low_state;
         let band = self.a1 * self.band_state + self.a2 * input;
         let low = self.low_state + self.a2 * self.band_state + self.a3 * input;
         self.band_state = 2.0 * band - self.band_state;

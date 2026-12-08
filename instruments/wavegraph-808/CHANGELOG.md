@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - Compile the kit's receive and transmit note assignments from `tr808.wg`.
+- Build the kick body and snare shells from the monosynth's damped resonator
+  and use its bipolar noise source for the snare wires.
 
 ## 0.1.1 (2026-12-08)
 
