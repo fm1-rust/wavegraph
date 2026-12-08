@@ -4,6 +4,7 @@ on:
   pull_request:
     paths: &tr808-paths
       - 'instruments/wavegraph-808/**'
+      - 'wavegraph-compiler/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'
       - 'wavegraph-dsp/**'

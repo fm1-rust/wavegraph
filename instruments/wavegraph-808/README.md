@@ -17,6 +17,10 @@ square waves. These are original, lightweight voice models.
 | Closed hi-hat | 42 | 3 |
 | Open hi-hat | 46 | 4 |
 
+`Voice::from_midi_note` accepts each key in a voice's `keys=` list.
+`Voice::midi_note` returns its first key for outgoing strikes. Both
+methods are generated at build time from [tr808.wg][wiring].
+
 Outlet 0 carries the mono mix. The four stems and the mix come from the same
 render. To insert an effect on a child, route its stem through the effect and
 sum the desired stems. A meter or sidechain can tap a stem alongside the mix.
@@ -50,6 +54,7 @@ Unless you explicitly state otherwise, you license any contribution you
 intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
+[wiring]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-808/tr808.wg
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-808?logo=rust
 [crate]: https://crates.io/crates/wavegraph-808
 [docs-badge]: https://docs.rs/wavegraph-808/badge.svg

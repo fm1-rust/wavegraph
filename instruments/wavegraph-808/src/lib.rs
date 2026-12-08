@@ -26,37 +26,39 @@ impl Voice {
     /// All voices, in dry-stem order.
     pub const ALL: [Self; 4] = [Self::Kick, Self::Snare, Self::ClosedHat, Self::OpenHat];
 
-    /// Translate one of the four kit notes.
-    #[must_use]
-    pub const fn from_midi_note(note: u8) -> Option<Self> {
-        let mut i = 0;
-        while i < Self::ALL.len() {
-            let voice = Self::ALL[i];
-            if voice.midi_note() == note {
-                return Some(voice);
-            }
-            i = i.saturating_add(1);
-        }
-        None
-    }
-
-    /// MIDI key for this voice when transmitting a strike.
-    #[must_use]
-    pub const fn midi_note(self) -> u8 {
-        match self {
-            Self::Kick => 36,
-            Self::Snare => 38,
-            Self::ClosedHat => 42,
-            Self::OpenHat => 46,
-        }
-    }
-
     /// Dry signal outlet (the kit mix is outlet zero).
     #[must_use]
     pub const fn outlet(self) -> usize {
         (self as usize).saturating_add(1)
     }
 }
+
+// The transmit match covers every voice. A repeated key is an unreachable
+// pattern in the receive match.
+macro_rules! midi_wiring {
+    ($( $voice:ident => [$primary:literal $(, $alias:literal)*] ),+ $(,)?) => {
+        impl Voice {
+            /// The voice triggered by this MIDI key in `tr808.wg`.
+            #[must_use]
+            #[deny(unreachable_patterns)]
+            pub const fn from_midi_note(note: u8) -> Option<Self> {
+                match note {
+                    $( $primary $(| $alias)* => Some(Self::$voice), )+
+                    _ => None,
+                }
+            }
+
+            /// Preferred MIDI key for transmitting a strike to an external kit.
+            #[must_use]
+            #[deny(unreachable_patterns)]
+            pub const fn midi_note(self) -> u8 {
+                match self { $( Self::$voice => $primary, )+ }
+            }
+        }
+    }
+}
+
+include!(concat!(env!("OUT_DIR"), "/midi.rs"));
 
 /// Bass and snare panel settings, each in the range 0 to 127.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
