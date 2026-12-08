@@ -95,9 +95,16 @@ to read the notice in the built application. [FM-1 pattern sources](../wavegraph
 
 ## Run
 
-The initial crates.io release is a command-line preview of the factory rack.
-Install it with `cargo install --locked wg338 --version 0.0.1` and start
-playback with `wg338 --play`.
+Download the archive for your platform from the
+[WG-338 releases](https://github.com/fm1-rust/wavegraph/releases?q=WG-338).
+On Windows, unzip it and run `wg338.exe`. On macOS, choose
+`aarch64-apple-darwin` for Apple Silicon or `x86_64-apple-darwin` for
+Intel, unzip it and open `WG-338.app`. The Mac bundles are ad-hoc signed
+and have no Apple notarization. On x86-64 Linux, extract the tarball and
+run `./wg338`. The Linux build uses Ubuntu 24.04.
+
+To build the desktop app from crates.io, run `cargo install --locked wg338`.
+Version 0.0.1 is the earlier command-line preview.
 
 From the workspace checkout, run
 
@@ -254,9 +261,43 @@ name to select a device explicitly.
 
 ## Releases
 
-The `0.0.1` preview uses WaveGraph crates already on crates.io. From the
-repository root, publish it with
+Each desktop release includes a GitHub build attestation for the four
+archives, the four executables inside them, and `SHA256SUMS`. To verify
+the Apple Silicon download for 0.1.0, run
 
 ```sh
-cargo publish --locked --manifest-path wg338/release/0.0.1/Cargo.toml
+gh attestation verify wg338-0.1.0-aarch64-apple-darwin.zip \
+  --repo fm1-rust/wavegraph \
+  --signer-workflow fm1-rust/wavegraph/.github/workflows/release-wg338.yml \
+  --source-ref refs/tags/wg338/v0.1.0
+```
+
+The same command accepts an extracted executable, such as `wg338.exe` or
+`WG-338.app/Contents/MacOS/wg338`. To verify with the signed bundle from
+the release, add `--bundle wg338-0.1.0.sigstore.json`.
+
+On crates.io, configure the `wg338` trusted publisher for
+`fm1-rust/wavegraph`, workflow `release-wg338.yml`, environment `publish`.
+For 0.1.0, release `wavegraph-909/v0.1.1`, `wavegraph-remote/v0.1.3`
+and `wavegraph-ui/v0.0.3` in any order. Once all three appear on crates.io,
+release `wavegraph/v0.1.4`. When that version appears, tag `wg338/v0.1.0`.
+
+For a desktop release, update the version in `wg338/Cargo.toml` and the
+workspace lockfile, and add a matching section to `wg338/CHANGELOG.md`.
+Push a tag matching the package version, such as `wg338/v0.1.0`.
+The **Release WG-338** workflow builds and tests all four native targets,
+runs the binaries from their archives, and verifies the source package
+against crates.io. On a tag it signs and verifies the release files
+against the workflow, tag and source commit before publishing the crate.
+The GitHub release includes the archives, checksums and Sigstore bundle.
+The workflow downloads the public assets and checks them against the signed
+checksums. **Run workflow** on a branch builds the archives and verifies
+the source package ahead of tagging.
+
+The workspace builds directly from the FM-1's editable MIDI files. After
+changing the factory patterns, wordmark or credits, refresh the copies
+shipped in the source package with
+
+```sh
+WG338_UPDATE_FACTORY_ASSETS=1 cargo test -p wg338 packaged_factory_assets
 ```

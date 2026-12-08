@@ -43,13 +43,17 @@ fn main() -> Result<()> {
             "--install-desktop-entry" => return Ok(desktop::install()?),
             "--headless-audio" => output = OutputMode::Headless,
             "--timings" => measure = true,
+            "--version" | "-V" => {
+                println!("WG-338 {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             "--pattern-credits" => {
                 print!("{}", patterns::NOTICE);
                 return Ok(());
             }
             "--help" | "-h" => {
                 println!(
-                    "wg338 [--headless-audio] [--timings] [--pattern-credits]\n\nRun the WaveGraph acid rack. --headless-audio uses a clocked silent output.\n--timings reports startup times and p99 frame acquisition, CPU draw, and input-to-submit times.\n--pattern-credits shows the factory pattern credits and license."
+                    "wg338 [--headless-audio] [--timings] [--pattern-credits] [--version]\n\nRun the WaveGraph acid rack. --headless-audio uses a clocked silent output.\n--timings reports startup times and p99 frame acquisition, CPU draw, and input-to-submit times.\n--pattern-credits shows the factory pattern credits and license."
                 );
                 #[cfg(target_os = "linux")]
                 println!(

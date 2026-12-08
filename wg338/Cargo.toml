@@ -1,7 +1,11 @@
 [package]
 name = "wg338"
-version = "0.0.1"
-publish = false
+version = "0.1.0"
+include = [
+    "/src/**", "/build/**", "/build.rs", "/assets/**",
+    "/release/bundle-macos.sh", "/release/Info.plist",
+    "/README.md", "/CHANGELOG.md", "/LICENSE-*", "/Ubuntu-FONT-LICENSE.txt",
+]
 description = "A four-instrument WaveGraph desktop acid rack"
 edition = "2024"
 rust-version = "1.95"

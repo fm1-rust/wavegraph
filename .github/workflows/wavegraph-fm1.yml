@@ -4,6 +4,7 @@ on:
   pull_request:
     paths: &firmware-paths
       - 'wavegraph-fm1/**'
+      - 'wg338/build/patterns.rs'
       - 'wavegraph-fm1-core/**'
       - 'wavegraph-audio/**'
       - 'wavegraph-compiler/Cargo.toml'

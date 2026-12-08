@@ -7,7 +7,6 @@ on:
       - 'wavegraph/**'
       - 'wavegraph-remote/**'
       - 'wavegraph-ui/**'
-      - 'wavegraph-fm1/assets/patterns.rs'
       - 'wavegraph-fm1/assets/wordmark.2bpp'
       - 'wavegraph-fm1/patterns/**'
       - 'wavegraph-audio/**'
