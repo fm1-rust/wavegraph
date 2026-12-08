@@ -7,9 +7,11 @@
 use alloc::collections::BTreeMap;
 use std::io;
 use wavegraph::{BankStep, Editor, Note, Step};
+use wavegraph_808::Voice as Drum808;
+use wavegraph_909::Voice as Drum909;
 
 const RACK: [u16; 4] = [0x0200, 0x1200, 0x2400, 0x3300];
-const PADS: [u8; 6] = [36, 38, 39, 42, 46, 51];
+const LANES_808: [usize; 4] = [0, 1, 3, 4];
 pub(super) const MAX_TAIL: usize = 19_968 - crate::patterns::DATA.len();
 pub(super) fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid FM-1 sequence bank")
@@ -69,16 +71,23 @@ fn byte(input: &mut &[u8]) -> Option<u8> {
 fn kit(id: u16) -> bool {
     matches!((id >> 8) & 15, 3 | 4)
 }
-fn voice(note: u8) -> Option<usize> {
-    match note {
-        35 | 36 => Some(0),
-        38 | 40 => Some(1),
-        39 => Some(2),
-        42 | 44 => Some(3),
-        46 => Some(4),
-        51 => Some(5),
-        _ => None,
+fn pads(id: u16) -> [u8; 6] {
+    let mut keys = Drum909::ALL.map(Drum909::midi_note);
+    if (id >> 8) & 15 == 4 {
+        // WGS1 uses the same six lane bits for both kits. Four belong to the 808.
+        for (lane, voice) in LANES_808.into_iter().zip(Drum808::ALL) {
+            keys[lane] = voice.midi_note();
+        }
     }
+    keys
+}
+fn voice(track: usize, note: u8) -> Option<usize> {
+    if track == 2
+        && let Some(voice) = Drum808::from_midi_note(note)
+    {
+        return Some(LANES_808[voice as usize]);
+    }
+    Drum909::from_midi_note(note).map(|voice| voice as usize)
 }
 fn row(input: &mut &[u8], tag: u16) -> Option<[NativeStep; 16]> {
     let mut steps = [NativeStep::default(); 16];
@@ -89,7 +98,7 @@ fn row(input: &mut &[u8], tag: u16) -> Option<[NativeStep; 16]> {
             let [hits, vel] = note.to_le_bytes();
             if drums {
                 step.mask = 0x80 | if (tag >> 8) & 15 == 4 { 0x1b } else { 0x3f };
-                for (i, pitch) in PADS.into_iter().enumerate() {
+                for (i, pitch) in pads(tag).into_iter().enumerate() {
                     if step.mask & hits & (1 << i) != 0 {
                         step.notes[i] = u16::from_le_bytes([pitch, vel]);
                     }
@@ -138,6 +147,7 @@ impl NativeStep {
         }
         let mut hits = 0;
         let mut velocity = 0;
+        let keys = pads(id);
         for (i, word) in self.notes.into_iter().enumerate() {
             if word == 0 {
                 continue;
@@ -145,7 +155,7 @@ impl NativeStep {
             let [pitch, strength] = word.to_le_bytes();
             if voices & (1 << i) == 0
                 || strength == 0
-                || pitch != PADS[i]
+                || pitch != keys[i]
                 || (velocity != 0 && velocity != strength)
             {
                 return None;
@@ -309,7 +319,7 @@ impl Bank {
                             notes.clear();
                         } else {
                             notes.retain(|n| {
-                                voice(n.number).is_none_or(|v| edit.mask & (1 << v) == 0)
+                                voice(track, n.number).is_none_or(|v| edit.mask & (1 << v) == 0)
                             });
                         }
                         for (v, n) in edit.notes.into_iter().enumerate() {
@@ -382,15 +392,18 @@ impl Bank {
                         let notes = &live.steps[index];
                         let old = &grid.notes[index];
                         if track >= 2 {
-                            for (v, pad) in PADS.into_iter().enumerate() {
+                            for v in 0..step.notes.len() {
                                 let hit = |notes: &Step| {
-                                    notes.iter().copied().find(|n| voice(n.number) == Some(v))
+                                    notes
+                                        .iter()
+                                        .copied()
+                                        .find(|n| voice(track, n.number) == Some(v))
                                 };
                                 if hit(notes) != hit(old) {
                                     changed = true;
                                     step.mask |= 0x80 | (1 << v);
                                     step.notes[v] = hit(notes)
-                                        .map_or(0, |n| u16::from_le_bytes([pad, n.velocity]));
+                                        .map_or(0, |n| u16::from_le_bytes([n.number, n.velocity]));
                                 }
                             }
                         } else {
@@ -521,6 +534,15 @@ mod tests {
             }
         );
         assert!(grid[1][5].slide[3]);
+        // A changed strike can address an alternate sound on external hardware.
+        let alt = Note {
+            number: 44,
+            velocity: 91,
+        };
+        editor.set_slot_step(nodes[3], 0, 0, &[alt])?;
+        let edited = received.capture(&editor, nodes)?.encode()?;
+        let round_trip = Bank::decode(&edited).ok_or_else(invalid)?.slots()?;
+        assert_eq!(round_trip[3][0].notes[0].as_slice(), &[alt]);
         host.shutdown()
     }
     #[test]

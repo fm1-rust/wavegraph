@@ -10,6 +10,13 @@ velocity, waveform, filter cutoff and envelopes, and one mono signal outlet. Sin
 sawtooth and square share a continuous 32-bit phase accumulator. Events take
 effect at their frame offset. The oscillator keeps advancing through note-off.
 
+For pitched percussion, `percussion::SweptTone` combines a phase-reset
+rounded triangle with independent pitch and amplitude decay. A `Strike`
+sets the initial bend and the length of the full-level attack. It runs as a
+one-inlet, one-outlet process or renders a sample at a time. The 909 uses it
+for the kick body and adds a short noise transient. Its snare uses two
+instances of the same `RoundedTriangle` oscillator.
+
 `Message::OscillatorShape(0)` selects each waveform's original shape.
 Increasing it toward 100 narrows the square's duty cycle from 50% to 12.5%,
 shortens the rising portion of the sine and triangle, or bends the second

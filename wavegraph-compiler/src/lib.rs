@@ -4,7 +4,11 @@
 
 extern crate alloc;
 
+mod notes;
+mod subpatch;
 mod syntax;
+
+pub use notes::{NoteOutlet, compile_note_patch};
 
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -14,7 +18,7 @@ use alloc::{
     vec::Vec,
 };
 use core::fmt;
-use syntax::{Endpoint, Statement};
+use subpatch::{Domain, Graph, Leaf, Pin, Wire};
 use wavegraph_core::bytecode::{Op, VERSION};
 
 /// Signal inlet and outlet names in the order declared by a native processor.
@@ -126,12 +130,6 @@ struct Object<'a> {
     sources: Vec<Option<PortRef>>,
 }
 
-struct Wiring<'a> {
-    line: usize,
-    from: Endpoint<'a>,
-    to: Endpoint<'a>,
-}
-
 const GAIN: NodeSpec = NodeSpec {
     inputs: &["in"],
     outputs: &["out"],
@@ -153,25 +151,14 @@ pub fn compile(
     source: &str,
     catalog: impl Fn(&str) -> Option<NodeSpec>,
 ) -> Result<CompiledPatch, CompileError> {
+    let graph = Graph::expand(source, Domain::Signal)?;
     let mut nodes = Vec::new();
     let mut objects = Vec::new();
     let mut ids = BTreeMap::new();
-    let mut connections = Vec::new();
-    let mut outputs = [None; 2];
-    let mut last_line = 1;
-
-    for (index, text) in source.lines().enumerate() {
-        let line = index.saturating_add(1);
-        last_line = line;
-        let Some(statement) = syntax::parse_line(text, line)? else {
-            continue;
-        };
-        let (alias, spec, instruction) = match statement {
-            Statement::Node {
-                alias,
-                kind,
-                options,
-            } => {
+    for (line, alias, leaf) in &graph.leaves {
+        let line = *line;
+        let (spec, instruction) = match leaf {
+            Leaf::Native(kind, options) => {
                 let id = u8::try_from(nodes.len())
                     .map_err(|_| CompileError::new(line, "patch exceeds 256 native nodes"))?;
                 let spec = catalog(kind).ok_or_else(|| {
@@ -179,53 +166,12 @@ pub fn compile(
                 })?;
                 spec.validate(kind, line)?;
                 nodes.push(bind_node(line, alias, kind, options)?);
-                (alias, spec, Instruction::Native(id))
+                (spec, Instruction::Native(id))
             }
-            Statement::Gain { alias, from, level } => {
-                connections.push(Wiring {
-                    line,
-                    from,
-                    to: Endpoint { alias, port: "in" },
-                });
-                (alias, GAIN, Instruction::Gain(level))
-            }
-            Statement::Mix { alias, left, right } => {
-                connections.push(Wiring {
-                    line,
-                    from: left,
-                    to: Endpoint {
-                        alias,
-                        port: "left",
-                    },
-                });
-                connections.push(Wiring {
-                    line,
-                    from: right,
-                    to: Endpoint {
-                        alias,
-                        port: "right",
-                    },
-                });
-                (alias, MIX, Instruction::Mix)
-            }
-            Statement::Connect { from, to } => {
-                connections.push(Wiring { line, from, to });
-                continue;
-            }
-            Statement::Output { side, from } => {
-                let channel = usize::from(side == "right");
-                if outputs[channel].replace((line, from)).is_some() {
-                    return Err(CompileError::new(line, format!("duplicate {side} output")));
-                }
-                continue;
-            }
+            Leaf::Gain(level) => (GAIN, Instruction::Gain(*level)),
+            Leaf::Mix => (MIX, Instruction::Mix),
         };
-        if ids.insert(alias, objects.len()).is_some() {
-            return Err(CompileError::new(
-                line,
-                format!("duplicate object '{alias}'"),
-            ));
-        }
+        ids.insert(alias.as_str(), objects.len());
         objects.push(Object {
             alias,
             line,
@@ -235,8 +181,20 @@ pub fn compile(
         });
     }
 
-    for Wiring { line, from, to } in connections {
-        let source = resolve_port(&objects, &ids, line, from, false)?;
+    // Check exported ports even if this parent instance leaves one unused.
+    for binding in graph.links.values() {
+        let pin = graph.source(&binding.from, binding.line, |_| {})?;
+        resolve_port(&objects, &ids, binding.line, pin, false)?;
+    }
+    for Wire { line, from, to } in &graph.wires {
+        let line = *line;
+        let source = resolve_port(
+            &objects,
+            &ids,
+            line,
+            graph.source(from, line, |_| {})?,
+            false,
+        )?;
         let inlet = resolve_port(&objects, &ids, line, to, true)?;
         if objects[inlet.object].sources[inlet.port]
             .replace(source)
@@ -249,9 +207,11 @@ pub fn compile(
         }
     }
     let output_port = |index: usize, side: &str| {
-        let (line, port) = outputs[index]
-            .ok_or_else(|| CompileError::new(last_line, format!("missing {side} output")))?;
-        resolve_port(&objects, &ids, line, port, false)
+        let binding = graph.stereo[index]
+            .as_ref()
+            .ok_or_else(|| CompileError::new(graph.last_line, format!("missing {side} output")))?;
+        let pin = graph.source(&binding.from, binding.line, |_| {})?;
+        resolve_port(&objects, &ids, binding.line, pin, false)
     };
     let stereo = [output_port(0, "left")?, output_port(1, "right")?];
     let (bytecode, bases) = schedule(&objects)?;
@@ -275,7 +235,7 @@ fn bind_node(
     line: usize,
     alias: &str,
     kind: &str,
-    options: Vec<(&str, &str)>,
+    options: &[(&str, &str)],
 ) -> Result<Node, CompileError> {
     let mut node = Node {
         alias: alias.into(),
@@ -283,7 +243,7 @@ fn bind_node(
         options: Vec::with_capacity(options.len()),
         line,
     };
-    for (key, value) in options {
+    for &(key, value) in options {
         if node.options.iter().any(|(name, _)| name == key) {
             return Err(CompileError::new(line, format!("duplicate '{key}' option")));
         }
@@ -296,9 +256,10 @@ fn resolve_port(
     objects: &[Object<'_>],
     ids: &BTreeMap<&str, usize>,
     line: usize,
-    Endpoint { alias, port: name }: Endpoint<'_>,
+    pin: &Pin<'_>,
     inlet: bool,
 ) -> Result<PortRef, CompileError> {
+    let (alias, name) = (pin.alias.as_str(), pin.port);
     let &object = ids
         .get(alias)
         .ok_or_else(|| CompileError::new(line, format!("unknown object '{alias}'")))?;

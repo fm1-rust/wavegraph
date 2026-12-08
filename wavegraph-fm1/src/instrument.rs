@@ -196,6 +196,16 @@ impl Part {
         }
     }
 
+    pub(super) fn pad_note(self, voice: Drum) -> u8 {
+        if self == Self::Tr808 {
+            crate::sequencer::voice808(voice)
+                .expect("808 pad")
+                .midi_note()
+        } else {
+            voice.midi_note()
+        }
+    }
+
     fn picker_index(self) -> i8 {
         let row = Self::ALL
             .iter()
@@ -230,10 +240,6 @@ impl Part {
             Self::Sampler => "SAMPLER",
         }
     }
-}
-
-pub(super) fn drum_note(voice: Drum) -> u8 {
-    [36, 38, 39, 42, 46, 51][voice as usize]
 }
 
 pub(super) use wavegraph_dsp::midi::Note;

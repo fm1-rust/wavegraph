@@ -582,7 +582,7 @@ impl Panel {
             );
             for (s, notes) in p.steps.iter().skip(first_step).take(STEPS).enumerate() {
                 let b = self.artwork.cell(t, lane, s);
-                let hit = notes.iter().find(|n| n.number == pitch);
+                let hit = notes.iter().find(|n| lane_pitch(t, n.number) == pitch);
                 c.rect(
                     b.x,
                     b.y,
@@ -703,7 +703,7 @@ impl Panel {
                         face.accent,
                     );
                     for (lane, &(pitch, _)) in lanes(t).iter().enumerate() {
-                        if notes.iter().any(|n| n.number == pitch) {
+                        if notes.iter().any(|n| lane_pitch(t, n.number) == pitch) {
                             drum_lamp(c, t, self.artwork.cell(t, lane, col), Lamp::Strike);
                         }
                     }

@@ -29,13 +29,26 @@ impl Voice {
     /// Translate one of the four kit notes.
     #[must_use]
     pub const fn from_midi_note(note: u8) -> Option<Self> {
-        Some(match note {
-            36 => Self::Kick,
-            38 => Self::Snare,
-            42 => Self::ClosedHat,
-            46 => Self::OpenHat,
-            _ => return None,
-        })
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            let voice = Self::ALL[i];
+            if voice.midi_note() == note {
+                return Some(voice);
+            }
+            i = i.saturating_add(1);
+        }
+        None
+    }
+
+    /// MIDI key for this voice when transmitting a strike.
+    #[must_use]
+    pub const fn midi_note(self) -> u8 {
+        match self {
+            Self::Kick => 36,
+            Self::Snare => 38,
+            Self::ClosedHat => 42,
+            Self::OpenHat => 46,
+        }
     }
 
     /// Dry signal outlet (the kit mix is outlet zero).

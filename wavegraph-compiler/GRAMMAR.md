@@ -61,22 +61,27 @@ PEG choice is ordered. In `A / B`, a successful `A` wins. Adding a broad
 bare-word alternative before a more specific form can silently shadow it.
 Keep keyword boundaries explicit and require the entire statement to match.
 For example, `gainful` is a valid alias, and using it as a statement keyword in
-`gainful v.out 64` should produce an error. These five keyword forms need
+`gainful v.out 64` should produce an error. These keyword forms need
 little of the conflict analysis an LR generator offers. If expressions become
 part of WGL, `peg` also supplies precedence climbing for a local expression rule.
 [Rust PEG reference][peg]
 
+## Subpatches
+
+The PEG still parses one physical line at a time. A file-level pass pairs
+`patch` with `end`, records source lines, then expands each `node` that names
+a definition. Following a cable through an inlet or outlet resolves directly
+to a leaf. Two instances can both have a `body` oscillator and retain
+independent oscillator state. A patch boundary has no scheduling semantics.
+Native calls run in the existing signal schedule. A note patch can resolve
+all destinations for a MIDI key before the renderer starts.
+
 ## Open questions
 
-These are design sketches. The current compiler parses each physical line
-independently. Multiline blocks would need a patch-level rule that consumes
-newlines explicitly and keeps their locations for diagnostics.
-
-- A reusable `patch Acid(in notes: Note, out audio: Signal)` needs scoped
-  names and per-instance state. In Pd, `$1` in an abstraction's object box
-  names its first creation argument. Inside a message box the same text
-  selects the first argument of an incoming message. WGL parameters and event
-  arguments should name their bindings where each enters scope.
+- Creation arguments for subpatches remain open. In Pd, `$1` in an
+  abstraction's object box names its first creation argument. Inside a message
+  box it selects the first argument of an incoming message. WGL parameters and
+  event arguments should name their bindings where each enters scope.
 - In `every 1/16 as step`, the duration belongs to the clock. In the accent
   expression `step % 4 == 0`, remainder binds more tightly than equality.
   The grammar can express both, but a scheduler still has to decide when an
@@ -112,4 +117,4 @@ newlines explicitly and keeps their locations for diagnostics.
 [faust]: https://faustdoc.grame.fr/manual/syntax/#diagram-composition-operations
 [tidal]: https://tidalcycles.org/docs/reference/mini_notation/
 [peg]: https://docs.rs/peg/
-[peg-grammar]: ./src/syntax.rs#L41-L89
+[peg-grammar]: ./src/syntax.rs

@@ -50,6 +50,21 @@ assert_eq!(buses[Voice::ClosedHat.outlet()], [0.0, 0.0, 0.5, 0.0]);
 assert_eq!(buses[0], buses[Voice::ClosedHat.outlet()]);
 ```
 
+## MIDI wiring
+
+[tr909.wg][wiring] connects one MIDI inlet to the six voice triggers. Edit its
+outlet keys to change the kit's routing. The first key on each filtered outlet
+is the transmit key. The build checks the voice names and rejects ambiguous
+assignments. At run time `Tr909::note_on` accepts a decoded strike,
+`Voice::from_midi_note` identifies its lane, and `Voice::midi_note` supplies
+the preferred key for an outgoing strike. The parent rack chooses the channel.
+
+Keys 36, 38, 39, 42, 46 and 51 select kick, snare, clap, closed hat, open hat
+and ride on the factory maps of the [TR-8][tr8], [TR-8S][tr8s] and
+[TR-1000][tr1000]. The WaveGraph patch also accepts 35, 40 and 44. Hardware
+expansions, alternate sounds, layers and user note assignments can change
+what those alternate keys play.
+
 ## Modeled drums
 
 The [service notes][service] describe the original analog signal paths. The
@@ -130,6 +145,10 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [service]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TR-909_SERVICE_NOTES.pdf#page=5
+[wiring]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
+[tr8]: https://cdn.roland.com/assets/media/pdf/TR-8_MIDI_Imple_Chart_e02_W.pdf
+[tr8s]: https://static.roland.com/assets/media/pdf/TR-8S_MIDIImpleChart_eng01_W.pdf
+[tr1000]: https://static.roland.com/assets/media/pdf/TR-1000_MIDI_ImpleChart_eng01_W.pdf
 [rebirth]: https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=35
 [pack]: https://audiorealism.se/TR-909-SamplePack.html
 [jgb]: https://freesound.org/people/altemark/packs/1643/

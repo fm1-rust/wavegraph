@@ -39,6 +39,10 @@ reference, the first dot separates the alias from the catalog's port name.
 | `gain NAME SOURCE.OUTLET LEVEL` | Scale a signal by LEVEL/128 (0–255). The result is `NAME.out`. |
 | `mix NAME A.OUTLET B.OUTLET` | Sum two signals with saturation. The result is `NAME.out`. |
 | `output left SOURCE.OUTLET`, `output right SOURCE.OUTLET` | Bind the two physical outputs. Both can use the same bus. |
+| `patch TYPE` … `end` | Define a reusable patch at file scope. Instantiate it with `node NAME TYPE`. |
+| `inlet NAME` | Receive a cable from the parent. Use `NAME.out` inside the patch. |
+| `outlet NAME SOURCE.OUTLET` | Expose a source as a named outlet of this instance. |
+| `outlet NAME SOURCE.OUTLET keys=36,35` | Forward these keys on a MIDI note outlet. The first key is preferred for transmission. |
 
 Connections may precede declarations. Native object IDs follow declaration
 order. The compiler schedules producers before consumers, breaking ties by
@@ -50,7 +54,43 @@ On a `node` line, each option occupies one token. Its first `=` separates a
 nonempty key and value. Each key may appear once per node. The compiler passes
 options to the host in source order. For example, the desktop sequencer reads
 `steps=36!+39,42,-` as an accented 36 together with 39, then 42, then a rest.
-Both `left` and `right` outputs must be bound exactly once per patch.
+Both `left` and `right` must be bound once in the top-level signal patch.
+
+### Subpatches
+
+```text
+patch Half
+    inlet audio
+    gain trim audio.out 64
+    outlet out trim.out
+end
+
+node input stereo
+node monitor Half
+connect input.left monitor.audio
+output left monitor.out
+output right input.right
+```
+
+Definitions may follow their instances and refer to other definitions in the
+same file. Local patch types take precedence over native types. Each instance
+gets its own native leaves, identified by paths such as `kit.snare`. The
+compiler expands them in declaration order. Wiring through a boundary adds
+no native call, bus or audio block of latency. Constructor options belong to
+native leaves. Recursive instantiation, feedback through transparent ports,
+and expansion beyond 4,096 subpatch instances produce compile errors.
+
+### MIDI note routing
+
+`compile_note_patch` compiles a single MIDI inlet and named message outlets.
+An outlet without a filter forwards everything it receives. Chaining filters
+intersects their key sets. Separate outlets can select the same key to layer
+voices, in outlet declaration order. Routing selects destinations for the
+original note. The host retains its frame, velocity and channel binding.
+
+The [909 patch][tr909-wg] uses a shared inlet and a two-outlet hat subpatch.
+Its build script binds the result to the kit's Rust voices. The firmware
+executes static dispatch on the strike frame.
 
 See the [grammar design notes][grammar] for the rationale behind the syntax
 and the PEG parser.
@@ -88,6 +128,7 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [render]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/tests/render.rs
+[tr909-wg]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
 [stereo]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/tests/fixtures/stereo.wg
 [grammar]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-compiler/GRAMMAR.md
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-compiler?logo=rust

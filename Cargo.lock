@@ -3640,8 +3640,10 @@ dependencies = [
 name = "wavegraph-909"
 version = "0.1.1"
 dependencies = [
+ "wavegraph-compiler",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-monosynth",
  "wavegraph-sample 0.1.1",
  "wavegraph-sampler",
 ]
@@ -4059,6 +4061,8 @@ dependencies = [
  "ttf-parser",
  "vello_gpu",
  "wavegraph",
+ "wavegraph-808",
+ "wavegraph-909",
  "wavegraph-remote",
  "wavegraph-ui",
  "wgpu",

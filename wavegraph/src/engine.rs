@@ -751,6 +751,34 @@ output right desk.dry";
     }
 
     #[test]
+    fn a_909_subpatch_routes_live_midi_on_its_assigned_channel() -> io::Result<()> {
+        let source = "patch Drums
+            node kit tr909 ch=10
+            outlet mix kit.out
+            outlet key kit.kick
+        end
+        node drums Drums
+        output left drums.mix
+        output right drums.key";
+        let hit = |ch, note| MidiCommand::NoteOn {
+            channel: Channel::new(ch).unwrap(),
+            note,
+            velocity: 110,
+        };
+        with_renderer(compile(source)?, 122, |renderer, _| {
+            let mut block = [[0; 2]; FRAMES];
+            renderer.render(&[hit(4, 36), hit(10, 49)], &mut block)?;
+            assert_eq!(block, [[0; 2]; FRAMES]);
+            renderer.render(&[hit(10, 40)], &mut block)?;
+            assert!(block.iter().any(|frame| frame[0] != 0));
+            assert!(block.iter().all(|frame| frame[1] == 0));
+            renderer.render(&[hit(10, 35)], &mut block)?;
+            assert!(block.iter().any(|frame| frame[1] != 0));
+            Ok(())
+        })
+    }
+
+    #[test]
     fn bytecode_outputs_and_midi_bindings_determine_the_rendered_pcm() {
         let source = "node kick tr808 ch=3\ngain muted kick.out 0\noutput left kick.out\noutput right muted.out";
         let strike = |ch| MidiCommand::NoteOn {

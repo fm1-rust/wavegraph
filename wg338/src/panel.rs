@@ -22,6 +22,8 @@ pub(crate) use layout::{FULL_RACK_HEIGHT, RackLayout};
 pub(crate) use presentation::RackView;
 
 use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
+use wavegraph_808::Voice as Drum808;
+use wavegraph_909::Voice as Drum909;
 use winit::keyboard::KeyCode;
 
 pub(crate) const WIDTH: f32 = 1264.0;
@@ -80,14 +82,19 @@ const SLIDE: Bounds = Bounds::new(623.0, FOOT_Y, 70.0, 27.0);
 
 const ALIASES: [&str; 4] = ["acid", "harmony", "drums808", "drums909"];
 const TITLES: [&str; 4] = ["TB-303 A", "TB-303 B", "TR-808", "TR-909"];
-const DRUM808: &[(u8, &str)] = &[(36, "KICK"), (38, "SNARE"), (42, "CH"), (46, "OH")];
+const DRUM808: &[(u8, &str)] = &[
+    (Drum808::Kick.midi_note(), "KICK"),
+    (Drum808::Snare.midi_note(), "SNARE"),
+    (Drum808::ClosedHat.midi_note(), "CH"),
+    (Drum808::OpenHat.midi_note(), "OH"),
+];
 const DRUM909: &[(u8, &str)] = &[
-    (36, "KICK"),
-    (38, "SNARE"),
-    (39, "CLAP"),
-    (42, "CH"),
-    (46, "OH"),
-    (51, "RIDE"),
+    (Drum909::Kick.midi_note(), "KICK"),
+    (Drum909::Snare.midi_note(), "SNARE"),
+    (Drum909::Clap.midi_note(), "CLAP"),
+    (Drum909::ClosedHat.midi_note(), "CH"),
+    (Drum909::OpenHat.midi_note(), "OH"),
+    (Drum909::Ride.midi_note(), "RIDE"),
 ];
 
 fn lanes(track: usize) -> &'static [(u8, &'static str)] {
@@ -95,6 +102,14 @@ fn lanes(track: usize) -> &'static [(u8, &'static str)] {
         2 => DRUM808,
         3 => DRUM909,
         _ => &[],
+    }
+}
+
+fn lane_pitch(track: usize, note: u8) -> u8 {
+    if track == 3 {
+        Drum909::from_midi_note(note).map_or(note, Drum909::midi_note)
+    } else {
+        note
     }
 }
 
@@ -340,7 +355,7 @@ impl Panel {
             step.first().copied()
         } else {
             step.iter()
-                .find(|n| n.number == lanes(at.track)[at.lane].0)
+                .find(|n| lane_pitch(at.track, n.number) == lanes(at.track)[at.lane].0)
                 .copied()
         }
     }
@@ -376,7 +391,7 @@ impl Panel {
         if at.track < 2 {
             notes.clear();
         } else {
-            notes.retain(|n| n.number != lanes(at.track)[at.lane].0);
+            notes.retain(|n| lane_pitch(at.track, n.number) != lanes(at.track)[at.lane].0);
         }
         if let Some(note) = replacement {
             // Each displayed lane has one unique note in the factory drum maps.

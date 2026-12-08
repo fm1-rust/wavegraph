@@ -1,0 +1,29 @@
+# MIDI note routing for WaveGraph's six-voice TR-909 kit.
+#
+# The parent rack selects the MIDI channel. This patch routes Note On
+# messages by note number. At build time, each named outlet is bound to
+# the drum voice it triggers. The Hats subpatch separates open and closed
+# hi-hat strikes. The kit lets each hat cut off the other.
+#
+# Every note in a keys= list triggers the same voice. The first is also
+# its default transmit note. For example, keys=36,35 lets either note
+# play the kick and tells the sequencer to send 36 for a kick strike.
+
+# One-shot trigger cables. The first key on each outlet is also its transmit key.
+# Both hat players belong to the same choke group in the kit.
+patch Hats
+    inlet notes
+    outlet closed notes.out keys=42,44
+    outlet open   notes.out keys=46
+end
+
+inlet midi
+node hats Hats
+connect midi.out hats.notes
+
+outlet Kick      midi.out keys=36,35
+outlet Snare     midi.out keys=38,40
+outlet Clap      midi.out keys=39
+outlet ClosedHat hats.closed
+outlet OpenHat   hats.open
+outlet Ride      midi.out keys=51
