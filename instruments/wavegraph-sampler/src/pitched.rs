@@ -40,9 +40,17 @@ pub type SliceTrims = [[u8; 2]; 8];
 pub const FULL_SLICES: SliceTrims = [[0, 100]; 8];
 
 /// Mono PCM16 with its recording rate and the MIDI key that plays it at native speed.
+pub type Clip<'a> = ChannelClip<'a, 1>;
+
+/// Interleaved left/right PCM16 with its recording rate and root key.
+#[cfg(feature = "stereo")]
+pub type StereoClip<'a> = ChannelClip<'a, 2>;
+
+/// Sample data and frame-based playback metadata. Use [`Clip`] for mono or
+/// `StereoClip` (feature `stereo`) for interleaved left/right audio.
 #[derive(Clone, Copy, Debug)]
-pub struct Clip<'a> {
-    pcm: Pcm<'a>,
+pub struct ChannelClip<'a, const CHANNELS: usize> {
+    pcm: Pcm<'a, CHANNELS>,
     source_hz: u32,
     root: u8,
     native_bpm: u16,
@@ -50,6 +58,13 @@ pub struct Clip<'a> {
 }
 
 impl<'a> Clip<'a> {
+    /// Borrow signed little-endian mono PCM16. Reject partial samples,
+    /// a zero source rate or a non-MIDI root.
+    #[must_use]
+    pub const fn from_pcm16le(bytes: &'a [u8], source_hz: u32, root: u8) -> Option<Self> {
+        Self::interleaved(bytes, source_hz, root)
+    }
+
     /// Borrow the data chunk of a mono IMA ADPCM WAV with 64-byte blocks.
     /// `frames` excludes encoder padding in the final block.
     #[cfg(feature = "ima-adpcm")]
@@ -72,16 +87,6 @@ impl<'a> Clip<'a> {
             remaining = rest;
         }
         Self::new(Pcm::Ima { blocks, frames }, source_hz, root)
-    }
-
-    /// Borrow signed little-endian PCM. Reject incomplete frames, zero Hz or a non-MIDI root.
-    #[must_use]
-    pub const fn from_pcm16le(bytes: &'a [u8], source_hz: u32, root: u8) -> Option<Self> {
-        let (pcm, tail) = bytes.as_chunks::<2>();
-        if !tail.is_empty() {
-            return None;
-        }
-        Self::new(Pcm::Raw(pcm), source_hz, root)
     }
 
     /// A published region of shared native-endian PCM16 recording memory.
@@ -126,8 +131,27 @@ impl<'a> Clip<'a> {
             root,
         )
     }
+}
 
-    const fn new(pcm: Pcm<'a>, source_hz: u32, root: u8) -> Option<Self> {
+#[cfg(feature = "stereo")]
+impl<'a> StereoClip<'a> {
+    /// Borrow signed little-endian PCM, with left then right samples in each stereo frame.
+    /// Reject incomplete frames, zero Hz or a non-MIDI root.
+    #[must_use]
+    pub const fn from_pcm16le(bytes: &'a [u8], source_hz: u32, root: u8) -> Option<Self> {
+        Self::interleaved(bytes, source_hz, root)
+    }
+}
+
+impl<'a, const CHANNELS: usize> ChannelClip<'a, CHANNELS> {
+    const fn interleaved(bytes: &'a [u8], source_hz: u32, root: u8) -> Option<Self> {
+        let Some(frames) = crate::pcm16le_frames::<CHANNELS>(bytes) else {
+            return None;
+        };
+        Self::new(Pcm::Raw(frames), source_hz, root)
+    }
+
+    const fn new(pcm: Pcm<'a, CHANNELS>, source_hz: u32, root: u8) -> Option<Self> {
         if source_hz == 0 || root > 127 {
             return None;
         }
@@ -270,34 +294,44 @@ pub enum PitchedMessage {
 }
 
 /// Four chromatic voices share the bank and stream independently into one mono outlet.
+pub type PitchedSampler<'a> = ChannelSampler<'a, 1>;
+
+/// Four chromatic voices with separate left and right signal outlets. The two
+/// channels of a voice share its playhead, pitch, gate and amplitude envelope.
+#[cfg(feature = "stereo")]
+pub type StereoPitchedSampler<'a> = ChannelSampler<'a, 2>;
+
+/// Polyphonic playback of a bank of clips of the same channel layout. Use
+/// [`PitchedSampler`] for mono or `StereoPitchedSampler` (feature `stereo`)
+/// for left and right outlets.
 #[derive(Clone, Debug)]
-pub struct PitchedSampler<'a> {
-    bank: &'a [Clip<'a>],
-    selected: &'a Clip<'a>,
+pub struct ChannelSampler<'a, const CHANNELS: usize> {
+    bank: &'a [ChannelClip<'a, CHANNELS>],
+    selected: &'a ChannelClip<'a, CHANNELS>,
     #[cfg(feature = "recording")]
-    recording: Option<Clip<'a>>,
+    recording: Option<ChannelClip<'a, CHANNELS>>,
     program: Timbre,
     playback: Playback,
     trims: SliceTrims,
     bpm: u16,
     output_hz: u32,
     period: f32,
-    voices: [Voice<'a>; POLYPHONY],
+    voices: [Voice<'a, CHANNELS>; POLYPHONY],
     // Oldest strike first. Rotate indices so live decoders and filters stay in place.
     order: [u8; POLYPHONY],
 }
 
 #[derive(Clone, Debug)]
-struct Voice<'a> {
-    clip: &'a Clip<'a>,
-    tone: VoiceTone,
+struct Voice<'a, const CHANNELS: usize> {
+    clip: &'a ChannelClip<'a, CHANNELS>,
+    tone: VoiceTone<CHANNELS>,
     active: Playback,
-    start: Cursor<'a>,
-    cursor: Cursor<'a>,
+    start: Cursor<'a, CHANNELS>,
+    cursor: Cursor<'a, CHANNELS>,
     region_frames: u32,
     remaining: u32,
-    current: Option<i16>,
-    next: Option<i16>,
+    current: Option<[i16; CHANNELS]>,
+    next: Option<[i16; CHANNELS]>,
     step_whole: u32,
     step_fraction: u32,
     fraction: u32,
@@ -308,11 +342,11 @@ struct Voice<'a> {
     release_step: u32,
 }
 
-impl<'a> PitchedSampler<'a> {
+impl<'a, const CHANNELS: usize> ChannelSampler<'a, CHANNELS> {
     /// Start silent with the first clip selected and gate mode enabled.
     /// An empty bank or zero output rate returns `None`.
     #[must_use]
-    pub fn new(bank: &'a [Clip<'a>], output_hz: u32) -> Option<Self> {
+    pub fn new(bank: &'a [ChannelClip<'a, CHANNELS>], output_hz: u32) -> Option<Self> {
         #[allow(
             clippy::cast_precision_loss,
             reason = "Audio sample rates are represented in Hz."
@@ -328,7 +362,7 @@ impl<'a> PitchedSampler<'a> {
         clippy::cast_sign_loss,
         reason = "Validated positive clock, rounded for the original PCM playback and release rates."
     )]
-    pub fn at_sample_rate(bank: &'a [Clip<'a>], rate: f32) -> Option<Self> {
+    pub fn at_sample_rate(bank: &'a [ChannelClip<'a, CHANNELS>], rate: f32) -> Option<Self> {
         let clip = bank.first()?;
         if !rate.is_finite() || rate < 1.0 {
             return None;
@@ -354,7 +388,7 @@ impl<'a> PitchedSampler<'a> {
     /// Replace the last bank entry with a recorded take. Voices using that entry
     /// stop at this block boundary. Passing `None` restores its factory clip.
     #[cfg(feature = "recording")]
-    pub fn replace_recording(&mut self, recording: Option<Clip<'a>>) {
+    pub fn replace_recording(&mut self, recording: Option<ChannelClip<'a, CHANNELS>>) {
         let Some(slot) = self.bank.last() else { return };
         for voice in &mut self.voices {
             if core::ptr::eq(voice.clip, slot) {
@@ -364,7 +398,7 @@ impl<'a> PitchedSampler<'a> {
         self.recording = recording;
     }
 
-    fn source(&self, slot: &Clip<'a>) -> Clip<'a> {
+    fn source(&self, slot: &ChannelClip<'a, CHANNELS>) -> ChannelClip<'a, CHANNELS> {
         #[cfg(feature = "recording")]
         if let Some(take) = self.recording
             && self
@@ -473,37 +507,52 @@ impl<'a> PitchedSampler<'a> {
         }
     }
 
-    fn render<S: FromSample<i16>>(&mut self, output: &mut [S]) {
+    fn render<S: FromSample<i16>>(
+        &mut self,
+        outputs: &mut [&mut [S]; CHANNELS],
+        frames: core::ops::Range<usize>,
+    ) {
         // The decoder and filter run only for voices that actually sound in this span.
         let mut active = self.voices.iter_mut().filter(|v| v.current.is_some());
         let Some(first) = active.next() else {
-            output.fill_with(|| S::from_sample_(0));
+            for output in outputs {
+                output[frames.clone()].fill_with(|| S::from_sample_(0));
+            }
             return;
         };
+        let mut write = |i: usize, frame: [i16; CHANNELS]| {
+            for (output, sample) in outputs.iter_mut().zip(frame) {
+                output[i] = S::from_sample_(sample);
+            }
+        };
         if active.next().is_none() {
-            for sample in output {
-                *sample = S::from_sample_(first.next_frame());
+            for i in frames {
+                write(i, first.next_frame());
             }
             return;
         }
-        for sample in output {
-            let sum: i32 = self
-                .voices
-                .iter_mut()
-                .map(|v| i32::from(v.next_frame()))
-                .sum();
+        for i in frames {
+            let mut sums = [0i32; CHANNELS];
+            for voice in &mut self.voices {
+                for (sum, sample) in sums.iter_mut().zip(voice.next_frame()) {
+                    #[allow(clippy::arithmetic_side_effects, reason = "Four PCM16 voices fit i32.")]
+                    {
+                        *sum += i32::from(sample);
+                    }
+                }
+            }
             #[allow(
                 clippy::cast_possible_truncation,
                 reason = "Saturate the wide mix once, after summing four PCM16 voices."
             )]
-            let mixed = sum.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-            *sample = S::from_sample_(mixed);
+            let mixed = sums.map(|sum| sum.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16);
+            write(i, mixed);
         }
     }
 }
 
-impl<'a> Voice<'a> {
-    fn new(clip: &'a Clip<'a>, period: f32) -> Self {
+impl<'a, const CHANNELS: usize> Voice<'a, CHANNELS> {
+    fn new(clip: &'a ChannelClip<'a, CHANNELS>, period: f32) -> Self {
         Self {
             clip,
             tone: VoiceTone::new(period),
@@ -532,7 +581,13 @@ impl<'a> Voice<'a> {
         clippy::arithmetic_side_effects,
         reason = "Playback speed is nonnegative, fixed-point fractions are less than one and MIDI intervals fit eleven octaves."
     )]
-    fn update_step(&mut self, clip: Clip<'_>, output_hz: u32, period: f32, bpm: u16) {
+    fn update_step(
+        &mut self,
+        clip: ChannelClip<'_, CHANNELS>,
+        output_hz: u32,
+        period: f32,
+        bpm: u16,
+    ) {
         let key = if self.active.mode == PlaybackMode::Slice {
             clip.root
         } else {
@@ -586,7 +641,7 @@ impl<'a> Voice<'a> {
     )]
     fn strike(
         &mut self,
-        clip: Clip<'a>,
+        clip: ChannelClip<'a, CHANNELS>,
         note: Note,
         playback: Playback,
         program: Timbre,
@@ -617,7 +672,7 @@ impl<'a> Voice<'a> {
         clippy::arithmetic_side_effects,
         reason = "A nonempty loop wraps before subtraction; skip then fits the remaining region."
     )]
-    fn read(&mut self, mut skip: u32) -> Option<i16> {
+    fn read(&mut self, mut skip: u32) -> Option<[i16; CHANNELS]> {
         if skip >= self.remaining {
             if self.active.mode != PlaybackMode::Loop || self.region_frames == 0 {
                 self.remaining = 0;
@@ -637,12 +692,18 @@ impl<'a> Voice<'a> {
         clippy::cast_possible_wrap,
         reason = "The Q15 fraction times any PCM16 difference fits i32. Interpolation and both envelope gains stay within PCM16."
     )]
-    fn next_frame(&mut self) -> i16 {
-        let Some(first) = self.current else { return 0 };
-        let a = i32::from(first);
-        let b = i32::from(self.next.unwrap_or(0));
-        let value = a + (((b - a) * (self.fraction >> (32 - FRAC_BITS)) as i32) >> FRAC_BITS);
-        let mut value = (value * self.gain) >> FRAC_BITS;
+    fn next_frame(&mut self) -> [i16; CHANNELS] {
+        let Some(first) = self.current else {
+            return [0; CHANNELS];
+        };
+        let next = self.next.unwrap_or([0; CHANNELS]);
+        let fraction = (self.fraction >> (32 - FRAC_BITS)) as i32;
+        let mut frame = core::array::from_fn(|channel| {
+            let a = i32::from(first[channel]);
+            let b = i32::from(next[channel]);
+            let value = a + (((b - a) * fraction) >> FRAC_BITS);
+            ((value * self.gain) >> FRAC_BITS) as i16
+        });
         let (phase, carry) = self.fraction.overflowing_add(self.step_fraction);
         let advance = self.step_whole.saturating_add(u32::from(carry));
         self.fraction = phase;
@@ -655,13 +716,14 @@ impl<'a> Voice<'a> {
             self.next = self.read(0);
         }
         if self.release_step != 0 {
-            value = (value * (self.envelope >> 9) as i32) >> FRAC_BITS;
+            let gain = (self.envelope >> 9) as i32;
+            frame = frame.map(|value| ((i32::from(value) * gain) >> FRAC_BITS) as i16);
             self.envelope = self.envelope.saturating_sub(self.release_step);
             if self.envelope == 0 {
                 self.current = None;
             }
         }
-        let out = self.tone.process(value as i16);
+        let out = self.tone.process(frame);
         if self.tone.finished() {
             self.current = None;
         }
@@ -669,22 +731,27 @@ impl<'a> Voice<'a> {
     }
 }
 
-impl<S: FromSample<i16>> Process<PitchedMessage, S> for PitchedSampler<'_> {
+impl<S: FromSample<i16>, const CHANNELS: usize> Process<PitchedMessage, S>
+    for ChannelSampler<'_, CHANNELS>
+{
     fn inlets(&self) -> &[Port] {
         &[Port::Message]
     }
     fn outlets(&self) -> &[Port] {
-        &[Port::Signal]
+        &[Port::Signal; CHANNELS]
     }
 
     fn process(&mut self, cx: &mut ProcessContext<'_, '_, PitchedMessage, S>) {
-        let output = &mut cx.outputs[0];
+        let outputs = cx
+            .outputs
+            .first_chunk_mut::<CHANNELS>()
+            .expect("sampler signal outlets");
         let mut start = 0;
         for event in cx.events {
-            self.render(&mut output[start..event.frame]);
+            self.render(outputs, start..event.frame);
             self.apply(event.message);
             start = event.frame;
         }
-        self.render(&mut output[start..]);
+        self.render(outputs, start..cx.frames);
     }
 }

@@ -34,5 +34,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
       - name: Host tests
         run: cargo +stable test -p wavegraph-sampler --all-features --locked
-      - name: no_std build
-        run: cargo +stable build -p wavegraph-sampler --lib --release --no-default-features --target thumbv7em-none-eabihf --locked
+      - name: no_std builds
+        run: |
+          cargo +stable build -p wavegraph-sampler --lib --release --no-default-features --target thumbv7em-none-eabihf --locked
+          cargo +stable build -p wavegraph-sampler --lib --release --no-default-features --features stereo --target thumbv7em-none-eabihf --locked
