@@ -5,7 +5,8 @@
 [![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
-A one-shot PCM player with one message inlet and one mono signal outlet.
+A PCM sample player with one message inlet. Mono voices have one signal
+outlet. The optional `stereo` feature adds players with left and right outlets.
 Each `Sampler` borrows a clip and has its own playback position. A drum kit
 can give each voice a separate output and use `Stop` to choke an open hat.
 
@@ -39,6 +40,35 @@ assert_eq!(output, [0.0, -0.5, 0.5, 0.0]);
 
 `Trigger` restarts the clip at frame zero. `Stop` and the end of the clip
 both produce silence. Messages at the same frame take effect in slice order.
+
+## Stereo playback
+
+Enable the `stereo` crate feature and use `StereoSampler` for a one-shot or
+`StereoPitchedSampler` with a bank of `StereoClip`s for chromatic playback.
+Both read interleaved, signed 16-bit little-endian PCM. Each four-byte source
+frame holds the left sample followed by the right. Connect signal outlet 0
+to the left bus and outlet 1 to the right bus.
+
+```rust
+# #[cfg(feature = "stereo")] {
+use wavegraph_sampler::StereoSampler;
+
+let pcm = [0x00, 0x40, 0x00, 0xc0]; // One frame: left +16384, right -16384.
+let mut sampler = StereoSampler::from_pcm16le(&pcm).expect("one stereo frame");
+sampler.trigger();
+assert_eq!(sampler.next_frame(), [16384, -16384]);
+# }
+```
+
+Both channels of a pitched voice share its playhead, loop boundaries and
+envelopes. Each channel has its own filter history. Slice positions count
+source frames, so moving a slice by one advances both channels together.
+
+The `one_shot` example can audition a stereo PCM file at 44.1 kHz through both graph outlets.
+
+```sh
+cargo run -q -p wavegraph-sampler --features stereo --example one_shot -- --stereo track.s16le | ffplay -autoexit -nodisp -f s16le -ch_layout stereo -sample_rate 44100 -i -
+```
 
 ## Chromatic playback
 

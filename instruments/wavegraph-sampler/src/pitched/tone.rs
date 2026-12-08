@@ -40,7 +40,7 @@ impl Timbre {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct VoiceTone {
+pub(super) struct VoiceTone<const CHANNELS: usize> {
     program: Timbre,
     amp: Envelope,
     filter: Envelope,
@@ -51,14 +51,14 @@ pub(super) struct VoiceTone {
     base_cycles: f32,
     bypass: bool,
     dry_gate: bool,
-    state: [f32; 4],
+    state: [[f32; 4]; CHANNELS],
     g: f32,
     feedback: f32,
     reciprocal: f32,
     phase: u8,
 }
 
-impl VoiceTone {
+impl<const CHANNELS: usize> VoiceTone<CHANNELS> {
     pub(super) fn new(period: f32) -> Self {
         let time = Timbre::DRY.amp.adsr().at_sample_period(period);
         Self {
@@ -72,7 +72,7 @@ impl VoiceTone {
             base_cycles: 0.0,
             bypass: true,
             dry_gate: false,
-            state: [0.0; 4],
+            state: [[0.0; 4]; CHANNELS],
             g: 0.0,
             feedback: 0.0,
             reciprocal: 1.0,
@@ -85,7 +85,7 @@ impl VoiceTone {
         self.velocity = note.velocity.min(127);
         self.amp = Envelope::IDLE;
         self.filter = Envelope::IDLE;
-        self.state = [0.0; 4];
+        self.state = [[0.0; 4]; CHANNELS];
         self.configure(program, period);
         self.amp.gate_on(&self.amp_time);
         self.filter.gate_on(&self.filter_time);
@@ -121,7 +121,7 @@ impl VoiceTone {
         }
         self.phase = 0;
         if self.bypass {
-            self.state = [0.0; 4];
+            self.state = [[0.0; 4]; CHANNELS];
         }
     }
 
@@ -146,49 +146,52 @@ impl VoiceTone {
         clippy::cast_possible_truncation,
         reason = "The final float-to-PCM16 cast saturates resonance peaks."
     )]
-    pub(super) fn process(&mut self, sample: i16) -> i16 {
+    pub(super) fn process(&mut self, mut samples: [i16; CHANNELS]) -> [i16; CHANNELS] {
         if self.dry_gate {
-            return sample;
+            return samples;
         }
         // Keep both contours in time even when the player opens the filter mid-note.
         let amp = self.amp.advance(&self.amp_time);
         let env = self.filter.advance(&self.filter_time);
-        if self.bypass && amp == 1.0 {
-            // After a flat gate reaches its plateau, the break can stream straight from PCM.
-            self.dry_gate = self.program.amp == Timbre::DRY.amp
-                && self.program.filter == Timbre::DRY.filter
-                && env == 1.0
-                && self.amp.is_gated()
-                && self.filter.is_gated();
-            return sample;
-        }
-        let mut x = f32::from(sample);
-        if !self.bypass {
-            // Prewarp at control rate. A static cutoff needs only one coefficient update.
-            if self.phase == 0 {
-                let octaves = env * f32::from(self.program.env_semitones) / 12.0;
-                let cycles = self.base_cycles * F32(octaves).exp2().0;
-                let warp = F32(PI * cycles.clamp(0.00001, 0.45)).tan().0;
-                self.g = warp / (1.0 + warp);
-                let square = self.g * self.g;
-                self.reciprocal = 1.0 / (1.0 + self.feedback * square * square);
+        if self.bypass {
+            if amp == 1.0 {
+                // After a flat gate reaches its plateau, the break can stream straight from PCM.
+                self.dry_gate = self.program.amp == Timbre::DRY.amp
+                    && self.program.filter == Timbre::DRY.filter
+                    && env == 1.0
+                    && self.amp.is_gated()
+                    && self.filter.is_gated();
+                return samples;
             }
-            self.phase = if self.program.env_semitones == 0 {
-                1
-            } else {
-                self.phase.wrapping_add(1) & 15
-            };
+            return samples.map(|sample| (f32::from(sample) * amp) as i16);
+        }
+        // Prewarp at control rate. A static cutoff needs only one coefficient update.
+        if self.phase == 0 {
+            let octaves = env * f32::from(self.program.env_semitones) / 12.0;
+            let cycles = self.base_cycles * F32(octaves).exp2().0;
+            let warp = F32(PI * cycles.clamp(0.00001, 0.45)).tan().0;
+            self.g = warp / (1.0 + warp);
+            let square = self.g * self.g;
+            self.reciprocal = 1.0 / (1.0 + self.feedback * square * square);
+        }
+        self.phase = if self.program.env_semitones == 0 {
+            1
+        } else {
+            self.phase.wrapping_add(1) & 15
+        };
+        let g = self.g;
+        for (sample, state) in samples.iter_mut().zip(&mut self.state) {
             // Solve the four trapezoidal one-poles' feedback loop at the current sample.
-            let g = self.g;
-            let [a, b, c, d] = self.state;
+            let [a, b, c, d] = *state;
             let memory = (1.0 - g) * (((a * g + b) * g + c) * g + d);
-            x = (x - self.feedback * memory) * self.reciprocal;
-            for stage in &mut self.state {
+            let mut x = (f32::from(*sample) - self.feedback * memory) * self.reciprocal;
+            for stage in state {
                 let delta = (x - *stage) * g;
                 x = *stage + delta;
                 *stage = x + delta;
             }
+            *sample = (x * amp) as i16;
         }
-        (x * amp) as i16
+        samples
     }
 }

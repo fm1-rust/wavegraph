@@ -3,11 +3,18 @@
 #![doc = include_str!("../README.md")]
 
 mod pitched;
+#[cfg(feature = "stereo")]
+mod stereo;
+
+#[cfg(feature = "stereo")]
+pub use stereo::StereoSampler;
 
 pub use pitched::{
-    Clip, FULL_SLICES, POLYPHONY, PitchedMessage, PitchedSampler, Playback, PlaybackMode, Slice,
-    SliceTrims, Timbre,
+    ChannelClip, ChannelSampler, Clip, FULL_SLICES, POLYPHONY, PitchedMessage, PitchedSampler,
+    Playback, PlaybackMode, Slice, SliceTrims, Timbre,
 };
+#[cfg(feature = "stereo")]
+pub use pitched::{StereoClip, StereoPitchedSampler};
 
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::FromSample;
@@ -21,16 +28,79 @@ pub enum Message {
     Stop,
 }
 
+/// Split interleaved PCM16LE into complete channel frames without copying.
+const fn pcm16le_frames<const CHANNELS: usize>(bytes: &[u8]) -> Option<&[[[u8; 2]; CHANNELS]]> {
+    let (samples, partial_sample) = bytes.as_chunks::<2>();
+    let (frames, partial_frame) = samples.as_chunks::<CHANNELS>();
+    if partial_sample.is_empty() && partial_frame.is_empty() {
+        Some(frames)
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RawPcm<'a, const CHANNELS: usize> {
+    frames: &'a [[[u8; 2]; CHANNELS]],
+    remaining: &'a [[[u8; 2]; CHANNELS]],
+}
+
+impl<'a, const CHANNELS: usize> RawPcm<'a, CHANNELS> {
+    const fn from_pcm16le(bytes: &'a [u8]) -> Option<Self> {
+        match pcm16le_frames(bytes) {
+            Some(frames) => Some(Self {
+                frames,
+                remaining: &[],
+            }),
+            None => None,
+        }
+    }
+
+    fn trigger(&mut self) {
+        self.remaining = self.frames;
+    }
+
+    fn stop(&mut self) {
+        self.remaining = &[];
+    }
+
+    const fn is_active(&self) -> bool {
+        !self.remaining.is_empty()
+    }
+
+    fn next_frame(&mut self) -> [i16; CHANNELS] {
+        let Some((&frame, tail)) = self.remaining.split_first() else {
+            return [0; CHANNELS];
+        };
+        self.remaining = tail;
+        frame.map(i16::from_le_bytes)
+    }
+
+    fn mix_into<I: ExactSizeIterator>(
+        &mut self,
+        mut output: I,
+        mut mix: impl FnMut(I::Item, [i16; CHANNELS]),
+    ) {
+        let (frames, tail) = self
+            .remaining
+            .split_at(self.remaining.len().min(output.len()));
+        for (&frame, dst) in frames.iter().zip(&mut output) {
+            mix(dst, frame.map(i16::from_le_bytes));
+        }
+        self.remaining = tail;
+        for dst in output {
+            mix(dst, [0; CHANNELS]);
+        }
+    }
+}
+
 /// One mono voice. Copies share the immutable clip and play independently.
 #[derive(Clone, Copy, Debug)]
 pub struct Sampler<'a>(Storage<'a>);
 
 #[derive(Clone, Copy, Debug)]
 enum Storage<'a> {
-    Raw {
-        pcm: &'a [[u8; 2]],
-        remaining: &'a [[u8; 2]],
-    },
+    Raw(RawPcm<'a, 1>),
     #[cfg(feature = "packed-pcm")]
     Packed {
         clip: fm1_assets::pcm::PackedPcm16<'a>,
@@ -44,14 +114,9 @@ impl<'a> Sampler<'a> {
     /// Returns `None` if the last frame is missing a byte.
     #[must_use]
     pub const fn from_pcm16le(bytes: &'a [u8]) -> Option<Self> {
-        let (pcm, trailing) = bytes.as_chunks::<2>();
-        if trailing.is_empty() {
-            Some(Self(Storage::Raw {
-                pcm,
-                remaining: &[],
-            }))
-        } else {
-            None
+        match RawPcm::from_pcm16le(bytes) {
+            Some(pcm) => Some(Self(Storage::Raw(pcm))),
+            None => None,
         }
     }
 
@@ -65,7 +130,7 @@ impl<'a> Sampler<'a> {
     /// Play from the beginning on the next frame.
     pub fn trigger(&mut self) {
         match &mut self.0 {
-            Storage::Raw { pcm, remaining } => *remaining = pcm,
+            Storage::Raw(pcm) => pcm.trigger(),
             #[cfg(feature = "packed-pcm")]
             Storage::Packed { clip, cursor } => *cursor = Some(clip.samples()),
         }
@@ -74,7 +139,7 @@ impl<'a> Sampler<'a> {
     /// Silence this voice immediately.
     pub fn stop(&mut self) {
         match &mut self.0 {
-            Storage::Raw { remaining, .. } => *remaining = &[],
+            Storage::Raw(pcm) => pcm.stop(),
             #[cfg(feature = "packed-pcm")]
             Storage::Packed { cursor, .. } => *cursor = None,
         }
@@ -84,7 +149,7 @@ impl<'a> Sampler<'a> {
     #[must_use]
     pub const fn is_active(&self) -> bool {
         match &self.0 {
-            Storage::Raw { remaining, .. } => !remaining.is_empty(),
+            Storage::Raw(pcm) => pcm.is_active(),
             #[cfg(feature = "packed-pcm")]
             Storage::Packed { cursor, .. } => matches!(cursor, Some(c) if c.remaining() != 0),
         }
@@ -93,13 +158,7 @@ impl<'a> Sampler<'a> {
     /// Read one mono frame for a containing instrument. An idle voice yields zero.
     pub fn next_frame(&mut self) -> i16 {
         match &mut self.0 {
-            Storage::Raw { remaining, .. } => {
-                let Some((&bytes, tail)) = remaining.split_first() else {
-                    return 0;
-                };
-                *remaining = tail;
-                i16::from_le_bytes(bytes)
-            }
+            Storage::Raw(pcm) => pcm.next_frame()[0],
             #[cfg(feature = "packed-pcm")]
             Storage::Packed { cursor, .. } => cursor.as_mut().and_then(Iterator::next).unwrap_or(0),
         }
@@ -107,30 +166,21 @@ impl<'a> Sampler<'a> {
 
     /// Mix the next PCM sample into each destination frame. Frames beyond
     /// the end of the clip receive a zero sample.
-    pub fn mix_into<I: ExactSizeIterator>(
-        &mut self,
-        mut output: I,
-        mut mix: impl FnMut(I::Item, i16),
-    ) {
+    pub fn mix_into<I: ExactSizeIterator>(&mut self, output: I, mut mix: impl FnMut(I::Item, i16)) {
         match &mut self.0 {
-            Storage::Raw { remaining, .. } => {
-                let (frames, tail) = remaining.split_at(remaining.len().min(output.len()));
-                for (&bytes, dst) in frames.iter().zip(&mut output) {
-                    mix(dst, i16::from_le_bytes(bytes));
-                }
-                *remaining = tail;
-            }
+            Storage::Raw(pcm) => pcm.mix_into(output, |dst, [sample]| mix(dst, sample)),
             #[cfg(feature = "packed-pcm")]
             Storage::Packed { cursor, .. } => {
+                let mut output = output;
                 if let Some(samples) = cursor {
                     for (pcm, dst) in samples.take(output.len()).zip(&mut output) {
                         mix(dst, pcm);
                     }
                 }
+                for dst in output {
+                    mix(dst, 0);
+                }
             }
-        }
-        for dst in output {
-            mix(dst, 0);
         }
     }
 

@@ -1,8 +1,8 @@
 //! Forward-only PCM reads for the pitch interpolator.
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Pcm<'a> {
-    Raw(&'a [[u8; 2]]),
+pub(super) enum Pcm<'a, const CHANNELS: usize> {
+    Raw(&'a [[[u8; 2]; CHANNELS]]),
     #[cfg(feature = "recording")]
     Shared(&'a [core::sync::atomic::AtomicI16]),
     #[cfg(feature = "ima-adpcm")]
@@ -18,7 +18,7 @@ pub(super) enum Pcm<'a> {
     },
 }
 
-impl<'a> Pcm<'a> {
+impl<'a, const CHANNELS: usize> Pcm<'a, CHANNELS> {
     pub(super) fn frames(self) -> u32 {
         match self {
             #[cfg(feature = "recording")]
@@ -31,7 +31,7 @@ impl<'a> Pcm<'a> {
         }
     }
 
-    pub(super) fn cursor(self) -> Cursor<'a> {
+    pub(super) fn cursor(self) -> Cursor<'a, CHANNELS> {
         match self {
             Self::Raw(frames) => Cursor::Raw(frames.iter()),
             #[cfg(feature = "recording")]
@@ -65,8 +65,8 @@ impl<'a> Pcm<'a> {
 }
 
 #[derive(Clone, Debug)]
-pub(super) enum Cursor<'a> {
-    Raw(core::slice::Iter<'a, [u8; 2]>),
+pub(super) enum Cursor<'a, const CHANNELS: usize> {
+    Raw(core::slice::Iter<'a, [[u8; 2]; CHANNELS]>),
     #[cfg(feature = "recording")]
     Shared(core::slice::Iter<'a, core::sync::atomic::AtomicI16>),
     #[cfg(feature = "ima-adpcm")]
@@ -82,22 +82,23 @@ pub(super) enum Cursor<'a> {
     },
 }
 
-impl Cursor<'_> {
+impl<const CHANNELS: usize> Cursor<'_, CHANNELS> {
     /// Skip source frames and consume the next one.
-    pub(super) fn nth(&mut self, skip: u32) -> Option<i16> {
+    pub(super) fn nth(&mut self, skip: u32) -> Option<[i16; CHANNELS]> {
+        // Encoded and shared PCM sources are currently constructed only for mono clips.
         match self {
             #[cfg(feature = "recording")]
             Self::Shared(frames) => frames
                 .nth(usize::try_from(skip).ok()?)
-                .map(|s| s.load(core::sync::atomic::Ordering::Relaxed)),
+                .map(|s| [s.load(core::sync::atomic::Ordering::Relaxed); CHANNELS]),
             Self::Raw(frames) => frames
                 .nth(usize::try_from(skip).unwrap_or(usize::MAX))
                 .copied()
-                .map(i16::from_le_bytes),
+                .map(|frame| frame.map(i16::from_le_bytes)),
             #[cfg(feature = "ima-adpcm")]
-            Self::Ima(cursor) => cursor.nth(skip),
+            Self::Ima(cursor) => cursor.nth(skip).map(|sample| [sample; CHANNELS]),
             #[cfg(feature = "packed-pcm")]
-            Self::Packed(cursor) => cursor.nth(skip),
+            Self::Packed(cursor) => cursor.nth(skip).map(|sample| [sample; CHANNELS]),
             #[cfg(feature = "packed-pcm")]
             Self::Predictive {
                 packed,
@@ -127,7 +128,7 @@ impl Cursor<'_> {
                     *sample = sample.wrapping_add(*delta);
                 }
                 *phase = offset.to_le_bytes()[0].wrapping_add(1) & 127;
-                Some(*sample)
+                Some([*sample; CHANNELS])
             }
         }
     }
