@@ -196,6 +196,9 @@ impl ApplicationHandler<AppEvent> for Startup {
         {
             match event {
                 WindowEvent::CloseRequested => events.exit(),
+                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                    splash.window.request_redraw();
+                }
                 WindowEvent::RedrawRequested => {
                     if let Err(error) = splash.paint() {
                         eprintln!("wg338 splash: {error}");

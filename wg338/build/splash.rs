@@ -8,25 +8,42 @@ const HEIGHT: usize = 260;
 type Rgb = [u8; 3];
 const PANEL: Rgb = [28, 30, 32];
 
+pub(super) fn write(out: &Path) {
+    bake(
+        &out.join("splash.rle"),
+        1,
+        include_bytes!("../assets/splash/wordmark-414.rgba"),
+    );
+    bake(
+        &out.join("splash-2x.rle"),
+        2,
+        include_bytes!("../assets/splash/wordmark-828.rgba"),
+    );
+}
+
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     clippy::arithmetic_side_effects,
-    reason = "Pixel positions are bounded by the fixed 560 × 260 artwork."
+    reason = "Pixel positions are bounded by the 560 × 260 artwork at 1× or 2×."
 )]
-pub(super) fn write(out: &Path, wordmark: &[u8]) {
-    let mut pixels = vec![PANEL; WIDTH * HEIGHT];
-    let mut last_y = 67;
-    for x in 0..WIDTH {
-        let t = x as f32 / WIDTH as f32;
+fn bake(path: &Path, scale: u16, wordmark: &[u8]) {
+    let zoom = f32::from(scale);
+    let scale = usize::from(scale);
+    let (width, height) = (WIDTH * scale, HEIGHT * scale);
+    let mut pixels = vec![PANEL; width * height];
+    let mut last_y = 67 * scale;
+    let grid = 28 * scale;
+    for x in 0..width {
+        let t = x as f32 / width as f32;
         // The FM-1 boot scope's phase-modulated trace and second harmonic.
         let phase = TAU * (1.8 * t + 0.14 * (TAU * 3.0 * t).sin());
-        let y = (67.0 - 32.0 * phase.sin() - 8.0 * (2.0 * phase).sin()).round() as usize;
-        for row in 0..136 {
-            pixels[row * WIDTH + x] = if (last_y.min(y)..=last_y.max(y)).contains(&row) {
+        let y = (zoom * (67.0 - 32.0 * phase.sin() - 8.0 * (2.0 * phase).sin())).round() as usize;
+        for row in 0..136 * scale {
+            pixels[row * width + x] = if (last_y.min(y)..last_y.max(y) + scale).contains(&row) {
                 [27, 124, 67]
-            } else if x % 28 == 0 || row % 28 == 0 {
+            } else if x % grid < scale || row % grid < scale {
                 [28, 49, 40]
             } else {
                 [17, 30, 24]
@@ -35,22 +52,21 @@ pub(super) fn write(out: &Path, wordmark: &[u8]) {
         last_y = y;
     }
 
-    let green = [[0, 69, 33], [0, 142, 58], [49, 255, 123]];
-    for (i, &byte) in wordmark.iter().enumerate() {
-        for sub in 0..4 {
-            let ink = (byte >> (6 - 2 * sub)) & 3;
-            if ink != 0 {
-                let x = 24 + (i * 4 + sub) % 208;
-                let y = 26 + (i * 4 + sub) / 208;
-                pixels[y * WIDTH + x] = green[usize::from(ink - 1)];
-            }
+    let mark_width = 414 * scale;
+    assert_eq!(wordmark.len(), mark_width * 72 * scale * 4);
+    for (i, rgba) in wordmark.as_chunks::<4>().0.iter().enumerate() {
+        let x = 24 * scale + i % mark_width;
+        let y = 32 * scale + i / mark_width;
+        let alpha = u16::from(rgba[3]);
+        for (bg, &fg) in pixels[y * width + x].iter_mut().zip(rgba) {
+            *bg = ((u16::from(*bg) * (255 - alpha) + u16::from(fg) * alpha + 127) / 255) as u8;
         }
     }
 
     let face = FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT).expect("bundled font");
     let mut label = |text: &str, x: f32, baseline: f32, size: f32, ink: Rgb| {
-        let font = face.as_scaled(size);
-        let mut pos = point(x, baseline);
+        let font = face.as_scaled(size * zoom);
+        let mut pos = point(x * zoom, baseline * zoom);
         for c in text.chars() {
             let mut glyph = font.scaled_glyph(c);
             glyph.position = pos;
@@ -60,8 +76,8 @@ pub(super) fn write(out: &Path, wordmark: &[u8]) {
                 shape.draw(|dx, dy, a| {
                     let x = bounds.min.x as usize + dx as usize;
                     let y = bounds.min.y as usize + dy as usize;
-                    if x < WIDTH && y < HEIGHT {
-                        let pixel = &mut pixels[y * WIDTH + x];
+                    if x < width && y < height {
+                        let pixel = &mut pixels[y * width + x];
                         *pixel = core::array::from_fn(|i| {
                             (f32::from(pixel[i]) * (1.0 - a) + f32::from(ink[i]) * a) as u8
                         });
@@ -82,7 +98,7 @@ pub(super) fn write(out: &Path, wordmark: &[u8]) {
     // The flat colors form long runs. Store dimensions, then (length, RGB)
     // so the first paint only has to fill spans of native screen pixels.
     let mut packed = Vec::new();
-    for dimension in [WIDTH, HEIGHT] {
+    for dimension in [width, height] {
         packed.extend_from_slice(
             &u16::try_from(dimension)
                 .expect("splash dimension")
@@ -99,5 +115,5 @@ pub(super) fn write(out: &Path, wordmark: &[u8]) {
             packed.extend_from_slice(&chunk[0]);
         }
     }
-    fs::write(out.join("splash.rle"), packed).expect("write splash artwork");
+    fs::write(path, packed).expect("write splash artwork");
 }

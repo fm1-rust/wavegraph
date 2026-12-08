@@ -2,7 +2,7 @@
 
 [![Project Chat][chat-image]][chat-link]
 
-[![WaveGraph boot screen with pink FM-1 lettering over the green waveform](wavegraph-fm1/assets/boot-screen.png)](wavegraph-fm1/)
+[<img src="assets/wavegraph-icon.svg" alt="WaveGraph" width="240" height="240">](assets/)
 
 WaveGraph runs Pure Data-like audio patches on the FM-1, macOS, 64-bit Linux and
 Windows. The engine interprets a compiled signal graph and processes frame-timed

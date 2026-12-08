@@ -193,9 +193,10 @@ restarting playback releases it.
 
 ## Architecture
 
-The first native window paints the FM-1 wordmark and boot waveform with the
-WG-338 version. The build embeds the artwork and text as runs of pixels. Once
-that window submits its first paint, the audio host and GPU renderer initialize
+The first native window paints the WaveGraph wordmark and boot waveform with
+the WG-338 version. The build embeds 1× and 2× artwork as runs of pixels so
+the lettering stays sharp on Retina displays. After the window submits its
+first paint, the audio host and GPU renderer initialize
 in parallel. The rack window opens as soon as setup is complete and the splash
 has been visible for one second. The first rack frame dismisses the splash.
 
@@ -311,9 +312,13 @@ checksums. **Run workflow** on a branch builds the archives and verifies
 the source package ahead of tagging.
 
 The workspace builds directly from the FM-1's editable MIDI files. After
-changing the factory patterns, wordmark or credits, refresh the copies
+changing the factory patterns or credits, refresh the copies
 shipped in the source package with
 
 ```sh
 WG338_UPDATE_FACTORY_ASSETS=1 cargo test -p wg338 packaged_factory_assets
 ```
+
+The desktop splash uses exports of the [project wordmark](../assets/wavegraph-wordmark.svg).
+After editing the SVG, run `assets/render.sh` from the repository root with
+Inkscape and ImageMagick. Ordinary builds use the packaged artwork.

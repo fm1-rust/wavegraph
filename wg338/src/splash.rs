@@ -6,9 +6,14 @@ use std::time::Instant;
 use winit::{dpi::PhysicalPosition, event_loop::ActiveEventLoop};
 
 const ART: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/splash.rle"));
-const WIDTH: u16 = u16::from_le_bytes([ART[0], ART[1]]);
-const HEIGHT: u16 = u16::from_le_bytes([ART[2], ART[3]]);
-const PIXELS: usize = WIDTH as usize * HEIGHT as usize;
+const ART_2X: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/splash-2x.rle"));
+
+const fn dimensions(art: &[u8]) -> (u16, u16) {
+    (
+        u16::from_le_bytes([art[0], art[1]]),
+        u16::from_le_bytes([art[2], art[3]]),
+    )
+}
 
 pub(super) struct Splash {
     pub window: Arc<Window>,
@@ -19,7 +24,8 @@ pub(super) struct Splash {
 
 impl Splash {
     pub fn show(events: &ActiveEventLoop) -> Result<Self> {
-        let logical = LogicalSize::new(u32::from(WIDTH), u32::from(HEIGHT));
+        let (width, height) = dimensions(ART);
+        let logical = LogicalSize::new(u32::from(width), u32::from(height));
         let mut attr = super::icon::window_attributes()
             .with_title("WG-338 — Loading")
             .with_decorations(false)
@@ -41,19 +47,11 @@ impl Splash {
         let window = Arc::new(events.create_window(attr)?);
         let context = Context::new(Arc::clone(&window))?;
         let surface = Surface::new(&context, Arc::clone(&window))?;
-        let mut pixels = Vec::with_capacity(PIXELS);
-        for &[lo, hi, r, g, b] in ART[4..].as_chunks::<5>().0 {
-            let count = usize::from(u16::from_le_bytes([lo, hi]));
-            pixels.extend(core::iter::repeat_n(
-                u32::from_be_bytes([0, r, g, b]),
-                count,
-            ));
-        }
         let mut splash = Self {
             window,
             first_paint: None,
             surface,
-            pixels,
+            pixels: Vec::new(),
         };
         splash.paint()?;
         Ok(splash)
@@ -68,11 +66,29 @@ impl Splash {
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
             return Ok(());
         };
-        self.surface.resize(w, h)?;
-        let mut buffer = self.surface.buffer_mut()?;
         let width = w.get() as usize;
         let height = h.get() as usize;
-        let (sw, sh) = (usize::from(WIDTH), usize::from(HEIGHT));
+        let (logical_width, logical_height) = dimensions(ART);
+        let art = if width > usize::from(logical_width) || height > usize::from(logical_height) {
+            ART_2X
+        } else {
+            ART
+        };
+        let (sw, sh) = dimensions(art);
+        let (sw, sh) = (usize::from(sw), usize::from(sh));
+        if self.pixels.len() != sw * sh {
+            self.pixels.clear();
+            self.pixels.reserve(sw * sh);
+            for &[lo, hi, r, g, b] in art[4..].as_chunks::<5>().0 {
+                let count = usize::from(u16::from_le_bytes([lo, hi]));
+                self.pixels.extend(core::iter::repeat_n(
+                    u32::from_be_bytes([0, r, g, b]),
+                    count,
+                ));
+            }
+        }
+        self.surface.resize(w, h)?;
+        let mut buffer = self.surface.buffer_mut()?;
         if (width, height) == (sw, sh) {
             buffer.copy_from_slice(&self.pixels);
         } else {
@@ -96,12 +112,16 @@ mod tests {
 
     #[test]
     fn compiled_artwork_fills_the_splash_window() {
-        let (runs, tail) = ART[4..].as_chunks::<5>();
-        assert!(tail.is_empty());
-        let total = runs
-            .iter()
-            .map(|&[lo, hi, ..]| usize::from(u16::from_le_bytes([lo, hi])))
-            .sum::<usize>();
-        assert_eq!(total, PIXELS);
+        for (art, expected) in [(ART, (560, 260)), (ART_2X, (1120, 520))] {
+            let (w, h) = dimensions(art);
+            assert_eq!((w, h), expected);
+            let (runs, tail) = art[4..].as_chunks::<5>();
+            assert!(tail.is_empty());
+            let total = runs
+                .iter()
+                .map(|&[lo, hi, ..]| usize::from(u16::from_le_bytes([lo, hi])))
+                .sum::<usize>();
+            assert_eq!(total, usize::from(w) * usize::from(h));
+        }
     }
 }

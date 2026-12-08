@@ -98,7 +98,7 @@ mod tests {
         let built = Path::new(env!("OUT_DIR"));
         let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let update = std::env::var("WG338_UPDATE_FACTORY_ASSETS").as_deref() == Ok("1");
-        for name in ["patterns.bin", "wordmark.2bpp", "Pattern-NOTICE.txt"] {
+        for name in ["patterns.bin", "Pattern-NOTICE.txt"] {
             let actual = fs::read(built.join(name)).expect("built factory asset");
             let path = bundled.join(name);
             if update {
