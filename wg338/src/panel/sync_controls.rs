@@ -151,6 +151,8 @@ mod tests {
             crate::patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
+        let master = panel.layout().master_fx();
+        assert!(panel.press(master.x + 1., master.y + 1., false, &mut editor));
         let scene = 0xa35a;
         panel.recall(&mut editor, scene)?;
         let key = scene_key(3);

@@ -28,7 +28,7 @@ fn a_wider_master_tray_repositions_its_output_fader_and_navigation()
     let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
     let mut panel = Panel::new(&editor)?;
     let master = panel.layout.master_fx();
-    click(&mut panel, &mut editor, master);
+    assert!(panel.devices.master_open());
     let output = Action::Field(Group::Master(4), 0);
     let original = bounds(&panel, output);
     let width = panel.layout.width;
@@ -65,8 +65,6 @@ fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
 -> Result<(), Box<dyn core::error::Error>> {
     let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
     let mut panel = Panel::new(&editor)?;
-    let master = panel.layout.master_fx();
-    click(&mut panel, &mut editor, master);
     let output = bounds(&panel, Action::Field(Group::Master(4), 0));
     panel.press(output.x + 4., output.y + 15., false, &mut editor);
     assert_eq!(panel.devices.rack.master[4], Device::Output(0));
