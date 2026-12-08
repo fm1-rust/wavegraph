@@ -147,20 +147,15 @@ impl Widgets {
     pub fn build(&mut self, page: Option<Page>, rack: &mut Rack, layout: RackLayout) {
         self.0.clear();
         let Some(page) = page else { return };
-        let area = Bounds::new(
-            0.,
-            layout.footer_top,
-            layout.width,
-            layout.height - layout.footer_top,
-        );
+        let area = layout.master_tray();
         let [nav, body] = arrange(
             area.width,
             &[Track::fixed(132), Track::flex(0, Growth::new(0, 1))],
             None,
         )
         .expect("minimum rack width fits device navigation");
-        let nav = Bounds::new(nav.start, area.y, nav.extent(), area.height);
-        let b = Bounds::new(body.start, area.y, body.extent(), area.height);
+        let nav = Bounds::new(area.x + nav.start, area.y, nav.extent(), area.height);
+        let b = Bounds::new(area.x + body.start, area.y, body.extent(), area.height);
         let t = match page {
             Page::Inserts(t) | Page::Beat(t, _) => Some(t),
             _ => None,
@@ -176,7 +171,7 @@ impl Widgets {
         for (row, (next, label)) in [(one, labels[0]), (two, labels[1])].into_iter().enumerate() {
             let active = next == page || matches!((next, page), (Page::Beat(..), Page::Beat(..)));
             self.button(
-                Bounds::new(9., area.y + 33. + 33. * row as f32, 112., 26.),
+                Bounds::new(nav.x + 9., area.y + 33. + 33. * row as f32, 112., 26.),
                 Action::Page(next),
                 label,
                 active,

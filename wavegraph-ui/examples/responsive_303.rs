@@ -1,5 +1,5 @@
-//! Render the same 303 snapshot in a host-supplied rectangle.
-//! Run with a logical width and height, e.g. `-- 390 844` or `-- 844 390`.
+//! Choose a 303 faceplate for a host-supplied rectangle and zoom it to fit.
+//! Try `-- 390 844` for a phone or `-- 240 240` for an FM-1-sized panel.
 
 #[path = "support/svg.rs"]
 mod backend;
@@ -9,7 +9,7 @@ use core::error::Error;
 use std::io::{self, Write};
 use wavegraph_ui::{
     Dial, DialColors, Paint, Painter, PathElement, PathPainter, Point, Rect, Surface, dial_pointer,
-    layout::{PanelTransform, Presentation, select_presentation},
+    layout::{Layout, PanelTransform, Presentation, Scaled, select_presentation},
 };
 
 // One snapshot in parameter priority order. MIDI CC identifies a control across layouts.
@@ -25,22 +25,41 @@ const KNOBS: [(u8, &str, u8); 6] = [
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Role {
     Folded,
+    Square,
     Performance,
     Editor,
 }
 
-const ROLES: [Presentation<Role>; 3] = [
+const ROLES: [Presentation<Role>; 4] = [
     Presentation::new(Role::Editor, 480, 120),
-    Presentation::new(Role::Performance, 160, 200),
+    Presentation::new(Role::Performance, 160, 300),
+    Presentation::new(Role::Square, 160, 200),
     Presentation::new(Role::Folded, 240, 44),
 ];
 
 impl Role {
+    /// Authored artwork dimensions, in faceplate coordinates.
+    fn artboard(self) -> Rect {
+        let (width, height) = match self {
+            Self::Folded => (240, 44),
+            Self::Square => (240, 240),
+            Self::Performance => (200, 300),
+            Self::Editor => (480, 120),
+        };
+        Rect {
+            origin: Point::new(0, 0),
+            width,
+            height,
+        }
+    }
+
     // The folded strip has a nameplate in column zero. Taller roles have a
     // header above the bank. Each dial, legend and input target share a cell.
-    fn controls(self, bounds: Rect) -> impl Iterator<Item = ((u8, &'static str, u8), Rect)> {
+    fn controls(self) -> impl Iterator<Item = ((u8, &'static str, u8), Rect)> {
+        let bounds = self.artboard();
         let (columns, rows, first, count): (u32, u32, u32, usize) = match self {
             Self::Folded => (3, 1, 1, 2),
+            Self::Square => (3, 2, 0, 6),
             Self::Performance => (2, 2, 0, 4),
             Self::Editor => (6, 1, 0, 6),
         };
@@ -76,13 +95,28 @@ fn dial_transform(cell: Rect) -> Option<PanelTransform> {
 
 fn paint(writer: impl Write, bounds: Rect, role: Role) -> io::Result<()> {
     let mut svg = Svg::begin(writer, bounds)?;
-    svg.clear("#c8cbce")?;
-    let Point { x, y } = bounds.origin;
+    svg.clear("#222526")?;
+    let art = role.artboard();
+    let faceplate = Scaled {
+        width: f64::from(art.width),
+        height: f64::from(art.height),
+    }
+    .allocate((f64::from(bounds.width), f64::from(bounds.height)))
+    .ok_or(io::ErrorKind::InvalidInput)?;
+    let (dx, dy) = faceplate.transform.offset();
+    let x = f64::from(bounds.origin.x) + dx;
+    let y = f64::from(bounds.origin.y) + dy;
+    let scale = faceplate.transform.scale();
     writeln!(
         svg.writer,
         r#"<title>WaveGraph TB-303</title>
 <style>text {{ font-family: system-ui, sans-serif; fill: #232628 }} g[id]:hover text {{ fill: #ae2820 }}</style>
-<g transform="translate({x} {y})"><text x="27" y="24" font-size="14" font-weight="bold">TB-303</text>"#
+<g transform="translate({x} {y}) scale({scale})">"#
+    )?;
+    svg.fill_rect(art, "#c8cbce")?;
+    writeln!(
+        svg.writer,
+        r#"<text x="27" y="24" font-size="14" font-weight="bold">TB-303</text>"#
     )?;
     // The waveform mark stays a single stroked path at every display scale.
     use PathElement::{LineTo, MoveTo};
@@ -96,9 +130,7 @@ fn paint(writer: impl Write, bounds: Rect, role: Role) -> io::Result<()> {
         2.,
         "#bc3126",
     )?;
-    writeln!(svg.writer, "</g>")?;
-
-    for ((cc, name, value), cell) in role.controls(bounds) {
+    for ((cc, name, value), cell) in role.controls() {
         writeln!(
             svg.writer,
             r#"<g id="cc-{cc}" pointer-events="all"><title>{name} {value}</title>"#
@@ -132,7 +164,7 @@ fn paint(writer: impl Write, bounds: Rect, role: Role) -> io::Result<()> {
             r#"</g><text x="{x}" y="{y}" text-anchor="middle" font-size="11">{name}</text></g>"#
         )?;
     }
-    writeln!(svg.writer, "</svg>")
+    writeln!(svg.writer, "</g></svg>")
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -161,8 +193,10 @@ mod tests {
     fn rotation_and_folding_keep_visible_parameters_addressable() -> Result<(), Box<dyn Error>> {
         for (width, height, role, count) in [
             (844, 44, Role::Folded, 2),
+            (240, 240, Role::Square, 6),
             (390, 844, Role::Performance, 4),
             (844, 390, Role::Editor, 6),
+            (1600, 900, Role::Editor, 6),
         ] {
             let bounds = Rect {
                 origin: Point::new(0, 0),
@@ -170,8 +204,8 @@ mod tests {
                 height,
             };
             assert_eq!(select_presentation(bounds, &ROLES), Some(role));
-            assert_eq!(role.controls(bounds).count(), count);
-            for (knob, cell) in role.controls(bounds) {
+            assert_eq!(role.controls().count(), count);
+            for (knob, cell) in role.controls() {
                 let transform = dial_transform(cell).ok_or("dial does not fit")?;
                 let (left, top) = transform.to_surface(-14., -14.);
                 let (right, bottom) = transform.to_surface(14., 14.);
@@ -182,7 +216,7 @@ mod tests {
                     assert!(transform.scale() > 0. && transform.scale() < 1.);
                 }
                 let mut hits = role
-                    .controls(bounds)
+                    .controls()
                     .filter(|(_, area)| area.contains(cell.center()));
                 assert_eq!(hits.next(), Some((knob, cell)));
                 assert_eq!(hits.next(), None);
@@ -193,6 +227,31 @@ mod tests {
             assert!(svg.contains(r#"id="cc-74""#));
             assert_eq!(svg.matches(r#"<g id="cc-"#).count(), count);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_wider_window_translates_the_same_magnified_artwork() -> Result<(), Box<dyn Error>> {
+        let render = |width| -> Result<String, Box<dyn Error>> {
+            let mut svg = Vec::new();
+            let bounds = Rect {
+                origin: Point::new(0, 0),
+                width,
+                height: 240,
+            };
+            paint(&mut svg, bounds, Role::Editor)?;
+            Ok(String::from_utf8(svg)?)
+        };
+        // The plate, type, knobs and SVG pointer regions all share the outer transform.
+        let fitted = render(960)?;
+        let wide = render(1200)?;
+        let (_, fitted_art) = fitted
+            .split_once(r#"<g transform="translate(0 0) scale(2)">"#)
+            .ok_or("missing 2× faceplate")?;
+        let (_, wide_art) = wide
+            .split_once(r#"<g transform="translate(120 0) scale(2)">"#)
+            .ok_or("missing centered 2× faceplate")?;
+        assert_eq!(fitted_art, wide_art);
         Ok(())
     }
 }

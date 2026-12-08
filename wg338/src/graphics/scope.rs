@@ -47,7 +47,8 @@ impl Screen {
 
 pub(super) struct Trace {
     screen: Screen,
-    sequence: Option<u64>,
+    // Both the envelope bin count and the trace thickness use physical zoom.
+    capture: Option<(u64, f64)>,
     path: BezPath,
     lower_edge: Vec<Point>,
     peak: u16,
@@ -57,7 +58,7 @@ impl Trace {
     pub(super) fn new(screen: Screen) -> Self {
         Self {
             screen,
-            sequence: None,
+            capture: None,
             path: BezPath::new(),
             lower_edge: Vec::new(),
             peak: 0,
@@ -81,7 +82,7 @@ impl Trace {
 
     /// Keep the path storage across resize, stop, and the next acquisition.
     pub(super) fn clear(&mut self) {
-        self.sequence = None;
+        self.capture = None;
         self.path.truncate(0);
         self.peak = 0;
     }
@@ -94,7 +95,7 @@ impl Trace {
     }
 
     pub(super) fn draw(&self, painter: &mut ScenePainter<'_>) {
-        if self.sequence.is_some() {
+        if self.capture.is_some() {
             painter.color(self.screen.ink);
             painter.scene.fill_path(&self.path);
         } else {
@@ -115,15 +116,19 @@ impl Trace {
         reason = "Bin count is bounded by the positive on-screen width and the length of this fixed capture."
     )]
     pub(super) fn update(&mut self, waveform: &Waveform, scale: f64) -> bool {
-        if self.sequence == Some(waveform.sequence) {
+        let capture = (waveform.sequence, scale);
+        if self.capture == Some(capture) {
             return false;
         }
+        let fresh = self
+            .capture
+            .is_none_or(|(sequence, _)| sequence != waveform.sequence);
         let columns = (f64::from(self.screen.area.width - 4.) * scale)
             .round()
             .clamp(1., f64::from(u16::MAX)) as u16;
         self.build(&waveform.samples, columns, scale);
-        self.sequence = Some(waveform.sequence);
-        true
+        self.capture = Some(capture);
+        fresh
     }
 
     pub(super) fn visible_signal(&self, scale: f64) -> bool {
@@ -241,6 +246,22 @@ mod tests {
         assert!(signal.y0 < silence.y0 - 12. && signal.y1 > silence.y1 + 12.);
         trace.build(&samples, 1, 1.);
         assert!(trace.path.bounding_box().width() > 0.);
+    }
+
+    #[test]
+    fn zoom_resamples_the_last_capture_without_signalling_new_audio() {
+        let mut trace = Trace::new(Screen::channel(0, Bounds::new(0., 0., 270., 38.)));
+        let waveform = Waveform {
+            sequence: 1,
+            samples: [0; 1024],
+        };
+        assert!(trace.update(&waveform, 0.5));
+        let points = trace.path.elements().len();
+        assert!(!trace.update(&waveform, 1.));
+        assert!(trace.path.elements().len() > points);
+        let original = trace.path.clone();
+        assert!(!trace.update(&waveform, 1.));
+        assert_eq!(trace.path, original);
     }
 
     #[test]

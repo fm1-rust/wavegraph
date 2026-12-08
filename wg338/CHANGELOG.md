@@ -4,5 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+- Zoom the rack proportionally and switch all four instruments to
+  performance strips together in small windows.
+- Drag the grips between open instruments to adjust their relative heights.
+  Drag beyond a playable minimum to fold a single instrument.
+- Fill the window around the scaled instruments. The master waveform uses
+  extra height, and wide windows give monitoring and mixer faders more room.
+
 ## 0.1.0 (2026-12-06)
 Initial release

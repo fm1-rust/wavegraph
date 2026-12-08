@@ -96,44 +96,42 @@ impl Panel {
         changed
     }
 
-    pub(super) fn press_bank(&mut self, x: f32, y: f32, editor: &mut Editor) -> bool {
-        if !(self.layout.bank.start..self.layout.bank.end).contains(&x) {
+    pub(super) fn press_bank(&mut self, track: usize, x: f32, y: f32, editor: &mut Editor) -> bool {
+        if !(self.artwork.bank.start..self.artwork.bank.end).contains(&x) {
             return false;
         }
-        for track in 0..self.tracks.len() {
-            if let Some(slot) = (0..crate::patterns::NAMES.len())
-                .find(|&s| self.layout.bank_key(track, s).contains(x, y))
-            {
-                let node = editor.patterns()[self.tracks[track].pattern].node;
-                let slot = slot as u8;
-                if let Err(error) = editor.select_slot(node, slot) {
-                    self.error = Some(error.to_string());
-                } else {
-                    self.error = None;
-                    if !self.playing {
-                        self.show_bank(editor, track, slot, 0);
-                    }
-                    self.focus_bank(editor, track);
+        if let Some(slot) = (0..crate::patterns::NAMES.len())
+            .find(|&s| self.artwork.bank_key(track, s).contains(x, y))
+        {
+            let node = editor.patterns()[self.tracks[track].pattern].node;
+            let slot = slot as u8;
+            if let Err(error) = editor.select_slot(node, slot) {
+                self.error = Some(error.to_string());
+            } else {
+                self.error = None;
+                if !self.playing {
+                    self.show_bank(editor, track, slot, 0);
                 }
-                return true;
-            }
-            if self.playing || self.layout.collapsed(track) {
-                continue;
-            }
-            let prev = self.layout.bank_arrow(track, false).contains(x, y);
-            let next = self.layout.bank_arrow(track, true).contains(x, y);
-            if prev || next {
-                let last = self.pattern(editor, track).steps.len() / STEPS - 1;
-                let bar = self.view_bar(track);
-                let bar = if next {
-                    (bar + 1).min(last)
-                } else {
-                    bar.saturating_sub(1)
-                };
-                self.show_bank(editor, track, self.visible_slot(track), bar);
                 self.focus_bank(editor, track);
-                return true;
             }
+            return true;
+        }
+        if self.playing || self.artwork.collapsed(track) {
+            return false;
+        }
+        let prev = self.artwork.bank_arrow(track, false).contains(x, y);
+        let next = self.artwork.bank_arrow(track, true).contains(x, y);
+        if prev || next {
+            let last = self.pattern(editor, track).steps.len() / STEPS - 1;
+            let bar = self.view_bar(track);
+            let bar = if next {
+                (bar + 1).min(last)
+            } else {
+                bar.saturating_sub(1)
+            };
+            self.show_bank(editor, track, self.visible_slot(track), bar);
+            self.focus_bank(editor, track);
+            return true;
         }
         false
     }
@@ -209,7 +207,6 @@ mod tests {
             patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor)?;
-        panel.resize(1920., 1080.);
         let layout = panel.layout();
         let low = panel.pattern(&editor, 0).node;
         assert!(!panel.is_playing());

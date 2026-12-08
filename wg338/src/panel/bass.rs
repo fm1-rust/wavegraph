@@ -1,5 +1,6 @@
 //! Pitch and time entry are separate on each bass line. Changing the edit step
 //! never writes a note. A pitch key writes to that step without advancing it.
+use super::layout::{KEY_HEIGHT, KEYBOARD_MARGIN, KEYBOARD_TOP};
 use super::{Bounds, Drag, Editor, Note, PaintMode, Panel, RackLayout, STEPS, Selection};
 
 pub(super) struct BassEdit {
@@ -37,10 +38,15 @@ impl RackLayout {
         // Black keys are centered on the leading edge of the next natural.
         const SLOT: [u8; 13] = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7];
         let x = 214. + f32::from(SLOT[usize::from(semitone)]) * WHITE_KEY;
-        let y = self.top(track) + 61.;
-        let height = 52. + self.bass_growth(track);
+        let y = self.top(track) + f32::from(KEYBOARD_TOP);
+        let height = self.row_height(track) - f32::from(KEYBOARD_TOP + KEYBOARD_MARGIN);
         if is_black(semitone) {
-            Bounds::new(x - 11., y, 22., height * (29. / 52.))
+            Bounds::new(
+                x - 11.,
+                y,
+                22.,
+                (height * (29. / f32::from(KEY_HEIGHT.preferred))).max(20.),
+            )
         } else {
             Bounds::new(x, y, WHITE_KEY, height)
         }
@@ -138,7 +144,7 @@ impl Panel {
         shift: bool,
         editor: &mut Editor,
     ) -> bool {
-        if let Some(step) = self.layout.step_hit(track, x, y) {
+        if let Some(step) = self.artwork.step_hit(track, x, y) {
             self.select_step(editor, track, self.view_bar(track) * STEPS + step);
             let accent = shift.then(|| self.new_note(editor, self.selected).velocity < 100);
             if let Some(enabled) = accent {
@@ -147,7 +153,7 @@ impl Panel {
             self.drag = Some(Drag::BassStep(track, accent));
             return true;
         }
-        if self.layout.pitch_hit(track, x, y).is_some() {
+        if self.artwork.pitch_hit(track, x, y).is_some() {
             self.selected = self.bass_selection(track);
             self.drag = Some(Drag::Pitch(track));
             self.drag_pitch(track, x, y, editor);
@@ -155,7 +161,7 @@ impl Panel {
         }
         let Some(action) = BassAction::ALL
             .into_iter()
-            .find(|&action| self.layout.bass_action(track, action).contains(x, y))
+            .find(|&action| self.artwork.bass_action(track, action).contains(x, y))
         else {
             return false;
         };
@@ -175,7 +181,7 @@ impl Panel {
     }
 
     pub(super) fn drag_pitch(&mut self, track: usize, x: f32, y: f32, editor: &mut Editor) -> bool {
-        let Some(key) = self.layout.pitch_hit(track, x, y) else {
+        let Some(key) = self.artwork.pitch_hit(track, x, y) else {
             return false;
         };
         let pitch = self.bass_octave(track) + key;
@@ -206,7 +212,7 @@ impl Panel {
         accent: Option<bool>,
         editor: &mut Editor,
     ) -> bool {
-        let Some(end) = self.layout.step_hit(track, x, y) else {
+        let Some(end) = self.artwork.step_hit(track, x, y) else {
             return false;
         };
         let end = self.view_bar(track) * STEPS + end;
@@ -217,7 +223,7 @@ impl Panel {
         if let Some(enabled) = accent {
             // Fill skipped columns on a fast stroke along the same visible row.
             // Crossing between banks edits the pointed-at step only.
-            if start / self.layout.bass_columns == end / self.layout.bass_columns {
+            if start / self.artwork.bass_columns == end / self.artwork.bass_columns {
                 for step in start.min(end)..=start.max(end) {
                     self.select_step(editor, track, step);
                     self.write(editor, self.selected, PaintMode::Accent(enabled));

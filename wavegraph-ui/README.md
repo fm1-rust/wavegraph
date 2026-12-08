@@ -33,11 +33,11 @@ parameter, and the knob still looks like it belongs to the same instrument.
   targets. A touch host can reserve larger targets or offer fewer roles.
   On iOS, use the space left after safe areas and host chrome. On the FM-1,
   use the full panel allocation even when painting a single dirty strip.
-- **Let each group respond independently.** Call `layout::select_presentation`
-  with the group's rectangle and its alternatives in preference order. Within
-  a role, distribute spare space where it helps, such as a sequence's time
-  axis. When its controls would crowd each other, switch roles. The same rule
-  works inside a device for a knob bank or a step editor.
+- **Choose a layout policy per component.** `Scaled` fits an authored faceplate
+  with one uniform transform. `Responsive` accepts the offered size and can
+  divide a row or column into fixed and flexible spans. Both implement
+  `layout::Layout`. Use `select_presentation` for alternative sets of controls.
+  A rack can coordinate this choice for all its instruments.
 - **Keep deliberate folds separate from automatic fits.** The host can offer
   just the folded role when a producer tucks a device away. Remember this
   preference through resizes. If no offered role fits, the selector returns
@@ -55,12 +55,13 @@ parameter, and the knob still looks like it belongs to the same instrument.
 
 The `responsive_303` example renders one parameter snapshot with stable MIDI
 CC identifiers. Open the resulting SVGs in a browser to see the same instrument
-in a rack strip, a portrait pane and a landscape pane.
+in a rack strip, a portrait pane, a landscape pane and an FM-1-sized panel.
 
 ```sh
 cargo run -p wavegraph-ui --example responsive_303 -- 844 44 > strip.svg
 cargo run -p wavegraph-ui --example responsive_303 -- 390 844 > portrait.svg
 cargo run -p wavegraph-ui --example responsive_303 -- 844 390 > landscape.svg
+cargo run -p wavegraph-ui --example responsive_303 -- 240 240 > square.svg
 ```
 
 ### Allocating a rack
@@ -87,11 +88,16 @@ assert!(editor.expanded);
 assert_eq!((editor.extent(), scope.extent()), (152., 16.));
 ```
 
-WG-338 gives open drum lanes first claim on additional height, then bass
-editors, then the master scope. Both drum grids reference one ruler. Opening
-either grid pays for the ruler once. Compute the layout on a resize or fold
-change and reuse it during playback. The resolver makes linear passes over
-fixed-size arrays and requires only `core`.
+For user-adjustable dividers, measure each presentation's minimum and
+preferred size. Use the preferred size as its initial weight in
+`layout::arrange_split`. The panes share the available extent in that
+proportion. A pane that reaches its minimum keeps it while the others
+divide the remaining space. `layout::drag_split` updates the weights of
+two panes from their sizes at pointer-down. WG-338 remembers these weights
+through window zooms and switches to compact strips as a rack. A
+presentation may request an exception with `SizeRequest::keep_open_at`, and
+the rack grants it only if its remaining width and height allow it. Both
+layout functions work on fixed-size arrays and require only `core`.
 
 ### Vector backends
 
