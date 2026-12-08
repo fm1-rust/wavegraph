@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Keep the splash visible for at least one second while the rack loads.
 - Zoom the rack proportionally and switch all four instruments to
   performance strips together in small windows.
 - Drag the grips between open instruments to adjust their relative heights.

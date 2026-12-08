@@ -2,6 +2,7 @@
 use super::{Arc, LogicalSize, Result, Window};
 use core::num::NonZeroU32;
 use softbuffer::{Context, Surface};
+use std::time::Instant;
 use winit::{dpi::PhysicalPosition, event_loop::ActiveEventLoop};
 
 const ART: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/splash.rle"));
@@ -11,6 +12,7 @@ const PIXELS: usize = WIDTH as usize * HEIGHT as usize;
 
 pub(super) struct Splash {
     pub window: Arc<Window>,
+    pub first_paint: Option<Instant>,
     surface: Surface<Arc<Window>, Arc<Window>>,
     pixels: Vec<u32>,
 }
@@ -49,6 +51,7 @@ impl Splash {
         }
         let mut splash = Self {
             window,
+            first_paint: None,
             surface,
             pixels,
         };
@@ -82,6 +85,7 @@ impl Splash {
         }
         self.window.pre_present_notify();
         buffer.present()?;
+        self.first_paint.get_or_insert_with(Instant::now);
         Ok(())
     }
 }

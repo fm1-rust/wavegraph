@@ -151,8 +151,8 @@ To try the editor with silent, clocked DSP, run
 cargo run --release --locked -p wg338 -- --headless-audio
 ```
 
-With `--timings`, the app reports when it submits the splash and the first rack
-frame, measured from program entry. Every 240 presented frames and on clean
+With `--timings`, the app reports elapsed time from entry to splash submission,
+rack preparation, and the first rack frame. Every 240 presented frames and on clean
 exit, it also reports p99 drawable acquisition, CPU draw and submit, and time
 from the oldest pending input to submission. Measuring physical display latency
 requires compositor feedback or an external measurement.
@@ -196,7 +196,8 @@ restarting playback releases it.
 The first native window paints the FM-1 wordmark and boot waveform with the
 WG-338 version. The build embeds the artwork and text as runs of pixels. Once
 that window submits its first paint, the audio host and GPU renderer initialize
-in parallel. The splash closes on the first rack presentation.
+in parallel. The rack window opens as soon as setup is complete and the splash
+has been visible for one second. The first rack frame dismisses the splash.
 
 The window uses `Host::start_with_pattern_banks` to start the
 [WaveGraph host](../wavegraph/README.md) and obtain an in-process editor.
