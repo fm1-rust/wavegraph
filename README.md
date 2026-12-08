@@ -5,10 +5,12 @@ Press **Space** or click **PLAY** for the factory arrangement. Playing the
 panel also enables sound if the browser initially blocks it.
 
 The [Pages workflow](.github/workflows/pages.yml) publishes on pushes to
-`gh-pages` and after the [firmware release workflow](https://github.com/fm1-rust/wavegraph/blob/main/.github/workflows/release-fm1.yml)
+`gh-pages` and after the [firmware release workflow](https://github.com/wavegraph-audio/wavegraph/blob/main/.github/workflows/release-fm1.yml)
 verifies a release. It downloads the highest stable FM-1 release from GitHub,
 verifies the raw image's attestation, and packages the image and its manifest
 with the site. The emulator fetches both from wavegraph.org on startup.
+The site includes the signed bundle for v0.1.7, the last image built in
+`fm1-rust/wavegraph`. Later releases use the new repository's attestations.
 Set the repository's Pages publishing source to **GitHub Actions** to enable
 artifact deployments.
 

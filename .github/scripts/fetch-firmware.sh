@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo=${GITHUB_REPOSITORY:-fm1-rust/wavegraph}
+repo=${GITHUB_REPOSITORY:-wavegraph-audio/wavegraph}
 tag=$(gh api --paginate "repos/$repo/releases?per_page=100" \
   --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name
     | select(test("^wavegraph-fm1/v[0-9]+\\.[0-9]+\\.[0-9]+(\\+[A-Za-z0-9.-]+)?$"))' |
@@ -20,7 +20,12 @@ trap 'rm -rf "$stage"' EXIT
 
 gh release download "$tag" --repo "$repo" --pattern "$image" --dir "$stage"
 source_commit=$(gh api "repos/$repo/commits/$tag" --jq '.sha')
-gh attestation verify "$stage/$image" --repo "$repo" \
+provenance=(--repo "$repo")
+if [[ "$tag" == wavegraph-fm1/v0.1.7 ]]; then
+  # The last image built before the repository transfer has the original source identity.
+  provenance=(--repo fm1-rust/wavegraph --bundle .github/attestations/wavegraph-fm1-0.1.7.sigstore.json)
+fi
+gh attestation verify "$stage/$image" "${provenance[@]}" \
   --source-ref "refs/tags/$tag" --source-digest "$source_commit" \
   --signer-workflow zvenson/fm1-build/.github/workflows/build.yml \
   --signer-digest 5ba8c359b1744cc53c4530b15eff52d0d5c1255b # fm1-build v1 tag object
