@@ -36,13 +36,117 @@ preference order. `select_presentation` returns the first role that fits
 or navigation to an editor. A child group can make the same decision inside
 its own rectangle.
 
-For example, the responsive 303 example shows two dials in an 844 × 44
-strip, four in a 390 × 844 portrait panel, and six in an 844 × 390
-landscape editor. All three use the same parameter identifiers. Rotating
-the display gives the player access to more knobs while a gesture on cutoff
-still reaches the same parameter.
+An artist can draw a family of faceplates for one instrument. Choose the
+artwork and controls for each role deliberately. A desktop editor might
+show a keyboard and step grid, a phone view might put cutoff under a
+thumb, and the FM-1 can group parameters around its physical encoders.
+Keep the colors, knob order and parameter bindings that identify the
+instrument. Each view has its own readable minimum and authored proportions.
+The 303 SVG example demonstrates a six-dial landscape editor, a four-dial
+phone portrait, a six-dial 240 × 240 panel and a two-dial rack strip.
 
-## Allocate the whole window
+## Two ways to use a rectangle
+
+The parent offers a rectangle. The component's `Layout` implementation
+returns its local size and the transform into that rectangle. A container
+can choose either policy for each child.
+
+- **Scaled.** Give an authored faceplate a design width and height. Fit it
+  with one zoom factor, the smaller of the available width and height
+  ratios, and center it on both axes. Its labels, dials, pointers and hit
+  targets keep their proportions. The surrounding frame takes up any
+  difference in aspect ratio. WG-338 uses this policy for all four instruments.
+- **Responsive.** Give a group the offered width and height. Declare a row
+  or column of fixed and flexible spans. A fixed span acts as a strut.
+  A flexible span acts as a spring with a minimum and a share of spare
+  space. Either can describe a margin or a control. Two equal spring
+  margins center a fixed button. Shrinking the parent retraces the same
+  allocation down to the minima. Interface Builder exposed this choice
+  for a view's dimensions and margins through its autoresizing mask. [12]
+
+WG-338 composes the two. A wide window buys the master scope and stereo
+meters more horizontal resolution. They divide the extra header width
+two to one. The transport buttons keep their size, the Master FX button
+stays at the right, and the open master mixer gives its faders a longer
+travel. The instrument rack keeps its own centered coordinate system.
+Both policies work with explicit Rust values and fixed-size arrays.
+
+## Compose the rack as a page
+
+Think of the rack as a page in PageMaker. Each instrument occupies a frame
+on the page. Dragging a frame edge changes the composition. Fitting the page
+in a larger window magnifies the composition the producer already made.
+WG-338 centers that page and draws its lettering, dials and grid lines at
+the new display resolution. A single scale preserves their proportions,
+and its inverse maps the pointer back to the same controls. InDesign's
+*Fit Page in Window* illustrates the viewing operation. [9, 10]
+
+Moving a divider enlarges one frame and reduces its neighbor. Each
+instrument fits its entire chosen faceplate inside the new frame. The
+diameter of a 303 dial changes in the same proportion as the width of
+its keys and the distance to its legend. When width limits further
+growth, leave room above and below the faceplate. Drawing its paths at
+the output resolution keeps the lettering and outlines sharp. [7, 8]
+
+**Measure the controls in each presentation.** At the available logical
+width, work out how many rows each group occupies. Sixteen step buttons
+in one row cost one row of height. A second row adds its own button height
+and spacing. For groups placed side by side, take the height of the tallest
+group. Include room for legends, hit targets and the gaps between groups.
+Do this before assigning the frames, so the choice to hide controls cannot
+feed back into the weight calculation during the same layout.
+
+Each editor reports two heights. Its **minimum** is the smallest frame in
+which the visible controls can be played. Its **preferred height** gives
+them their normal spacing and supplies the initial weight. A presentation
+with a requirement its ordinary measurement cannot express may raise its
+minimum with `SizeRequest::with_minimum`. That request is a hard floor
+for this presentation. For example, a future editor could reserve enough
+height to read two traces against the same scale. A larger preferred
+height is enough when extra space is simply desirable. The factory
+instruments use their measured sizes directly.
+
+**Allocate the frames together.** Reserve space for transport, footer,
+gutters, folded strips and the shared drum ruler. Divide the available
+editor height in proportion to the weights, as with fractional tracks in
+a typeset grid. If a share falls below an editor's minimum, give it that
+minimum and divide the remaining height among the other editors. Repeat
+until the frames fit. Equal weights yield equal frame heights whenever
+both minima permit. `layout::arrange_split` reports an infeasible budget
+if the minima themselves cannot fit. [11]
+
+In the factory rack a 303 prefers 118 logical units for its dial row,
+keyboard and margins. The 909 grid prefers 178 for six lanes and their
+margins. The 808 and 909 share the larger drum preference, giving the
+rack weights of 118, 118, 178 and 178. Of the 554 units available for
+editors, each 303 gets about 110 and each drum machine about 167. The
+four-lane 808 and six-lane 909 keep their individual playable minima.
+Drag the grip below the second 303 downward and the 808 gives it room
+until the 808 reaches its own minimum. Drag another gutter width
+(8 rack units) and the 808 folds into a strip. The second 303 receives
+the released space. Reverse the gesture before releasing to recover the
+earlier split, or reopen the strip with its triangle. Intervening strips
+keep their height and the other editors keep their allocation.
+
+**Choose a presentation for the rack.** The full 303 exposes pitch keys
+and a step editor. Its performance strip keeps the knobs, level, bank and
+running pattern overview. A manual fold chooses that strip for one
+instrument. As the window changes size, WG-338 zooms the composed rack.
+If the full page would fall below 70% zoom in desktop points, the rack
+proposes compact mode for everyone at once. All four factory instruments
+accept. Store manual folds and weights separately from this temporary
+choice so zooming back restores the producer's layout.
+
+A future instrument can ask to keep its full editor with
+`SizeRequest::keep_open_at`. The host decides once for the rack. It first
+reserves every strip, then considers requests in rack order. A grant
+requires sufficient width at the readable zoom and enough remaining
+height for the editor and any shared ruler. An unsuccessful candidate
+takes its strip, leaving later candidates eligible. A manual fold always
+takes precedence. This puts a bound on negotiation even when several
+editors ask for more room at once.
+
+### Fixed controls and foldable groups
 
 Flutter describes how constraints flow from a parent to its children and the
 parent places them. SwiftUI's `ViewThatFits` tries presentations in preference
@@ -50,8 +154,10 @@ order. Linebender's Xilem/Masonry flex layout establishes each child's starting
 size and distributes spare space by weight. WaveGraph takes one further
 step. **A successful row or column covers the entire assigned axis.** [4, 5, 6]
 
-Use `layout::arrange` for either axis. Declare what belongs in each track and
-let the resolver calculate its edges.
+Use `layout::arrange` for groups that offer discrete presentations and
+priorities for spare space. The horizontal controls and time axis of
+WG-338 are one example. Declare the tracks and let the resolver calculate
+their edges.
 
 1. Reserve minima first. Use `Track::fixed` for controls or gaps with a
    known extent, `Track::flex` for a minimum that can grow, and
@@ -96,23 +202,37 @@ assert!(steps.expanded);
 assert_eq!([ruler.extent(), steps.extent(), scope.extent()], [12., 92., 16.]);
 ```
 
-In WG-338, extra width goes to the sequencer between the fixed controls and
-the pattern bank. Extra height goes first to open drum lanes, with each grid
-weighted by its lane count. Fold both drums and the open 303s gain room for
-their keyboards, steps and scopes. Fold all four tracks and the master scope
-takes the space below the strips. Another instrument can choose a different
-use for that space by changing its declarations.
+## Keep the instruments in sync
+
+Design the rack for someone listening to the whole pattern. A producer
+following a 303 accent against the 909 kick should be able to glance from
+one to the other and keep their place in the bar. Give each faceplate its
+own character. Give the instruments one transport and draw their playheads
+from the same playback snapshot. Each playhead can then show the correct
+step in its own clip, even when the clips have different lengths.
+
+At the factory size, align the drum lanes under a common ruler and the
+pattern banks in one column. If a deliberate divider edit gives the two
+drums different horizontal scales, WG-338 puts two labeled counts in the
+same ruler lane, each aligned with its own grid. In either case the 909
+kick and the 303 accent still show where they land in the bar.
 
 ## Keep layout off the playback path
 
-Resolve geometry when the allocation, available roles or fold preference
-changes. The resolver makes linear passes over fixed-size arrays, requires
-only `core`, and performs no heap allocation. A host with physical encoders
+Resolve geometry when the allocation, available roles or sizing preference
+changes. Both policies require only `core` and use fixed-size storage.
+The responsive axis takes a linear pass over each stage. The weighted
+split may revisit its handful of panes as they reach their minima.
+A host with physical encoders
 can choose its presentation once and keep the controls aligned with them.
 
 Cache the resolved spans. Paint from them and use the inverse of the same
-`PanelTransform` for pointer input. In WG-338, the GPU reuses the faceplate
-while playheads, meters and scopes follow snapshots from the audio engine.
+`PanelTransform` for pointer input. WG-338 retains each static faceplate's
+vector commands in its authored coordinates. On a zoom, the desktop renderer
+replays the commands with the new transform and paints the result at the
+display's resolution. The instrument only supplies new artwork when its
+presentation or content changes. During playback the GPU reuses the cached
+rack image while playheads, meters and scopes follow the audio engine.
 A transport tick needs fresh playback data. It can reuse the existing layout.
 
 Use `Painter` for common controls and `PathPainter` for custom vector outlines.
@@ -139,3 +259,6 @@ and frame scheduling. [7, 8, 9]
 7. Pathfinder, [Canvas and Path2D](https://docs.rs/pathfinder_canvas/latest/pathfinder_canvas/).
 8. Linebender, [Kurbo path elements](https://docs.rs/kurbo/latest/kurbo/enum.PathEl.html).
 9. W3C, [SVG 2 paths](https://www.w3.org/TR/SVG2/paths.html).
+10. Adobe, [InDesign zoom and view controls](https://helpx.adobe.com/indesign/desktop/get-started/settings-and-preferences/zoom-and-view-options.html).
+11. Typst, [Fractional space in a layout](https://typst.app/docs/reference/layout/fraction/).
+12. Apple, [Cocoa View Programming Guide, resizing subviews](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/CocoaViewsGuide/WorkingWithAViewHierarchy/WorkingWithAViewHierarchy.html).

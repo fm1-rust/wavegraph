@@ -17,7 +17,7 @@ extern crate alloc;
 use alloc::sync::Arc;
 use core::{error::Error, time::Duration};
 use graphics::RackRenderer;
-use panel::{HEIGHT, MIN_HEIGHT, Panel, WIDTH};
+use panel::{FULL_RACK_HEIGHT, Panel, WIDTH};
 use std::{io, sync::mpsc, thread, time::Instant};
 use timings::Timings;
 use wavegraph::{Editor, Host, OutputMode, PlaybackUpdates, RACK_3389};
@@ -28,7 +28,7 @@ use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::{KeyCode, ModifiersState, PhysicalKey},
-    window::{Fullscreen, Window, WindowId},
+    window::{CursorIcon, Fullscreen, Window, WindowId},
 };
 
 type Result<T> = core::result::Result<T, Box<dyn Error>>;
@@ -100,6 +100,7 @@ struct Display {
     renderer: RackRenderer,
     acquire: mpsc::SyncSender<PhysicalSize<u32>>,
     pending: bool,
+    cursor_icon: Option<CursorIcon>,
 }
 
 impl Display {
@@ -199,6 +200,7 @@ impl Display {
             renderer,
             acquire,
             pending: false,
+            cursor_icon: None,
         })
     }
 
@@ -252,8 +254,8 @@ struct App {
 fn rack_window() -> winit::window::WindowAttributes {
     icon::window_attributes()
         .with_title("WG-338")
-        .with_inner_size(LogicalSize::new(WIDTH, HEIGHT))
-        .with_min_inner_size(LogicalSize::new(WIDTH * 0.6, MIN_HEIGHT * 0.6))
+        .with_inner_size(LogicalSize::new(WIDTH, FULL_RACK_HEIGHT))
+        .with_min_inner_size(LogicalSize::new(WIDTH * 0.6, 368.))
 }
 
 impl App {
@@ -279,6 +281,13 @@ impl App {
             if base_changed {
                 display.renderer.invalidate();
             }
+            display.window.request_redraw();
+        }
+    }
+
+    fn redraw_layout(&mut self) {
+        if let Some(display) = &mut self.display {
+            display.renderer.invalidate_geometry();
             display.window.request_redraw();
         }
     }
@@ -312,10 +321,36 @@ impl App {
         let pos = self.cursor?;
         let display = self.display.as_ref()?;
         let size = display.window.inner_size();
-        if !self.presented || (size.width, size.height) != display.renderer.surface_size() {
+        if !self.presented
+            || !display.renderer.matches_drawable(
+                size.width,
+                size.height,
+                display.window.scale_factor(),
+            )
+        {
             return None;
         }
-        Some(display.renderer.viewport().point(pos.x, pos.y))
+        let viewport = display.renderer.viewport();
+        let point = viewport.point(pos.x, pos.y);
+        // A captured control tracks the pointer beyond its own bounds.
+        (self.pressed || self.panel.shell_contains(point.0, point.1)).then_some(point)
+    }
+
+    fn update_cursor(&mut self) {
+        let resize = self
+            .cursor_position()
+            .is_some_and(|(x, y)| self.panel.resize_cursor(x, y));
+        let icon = if resize {
+            CursorIcon::RowResize
+        } else {
+            CursorIcon::Default
+        };
+        if let Some(display) = &mut self.display
+            && display.cursor_icon != Some(icon)
+        {
+            display.window.set_cursor(icon);
+            display.cursor_icon = Some(icon);
+        }
     }
 }
 
@@ -335,6 +370,7 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.display = None;
+        self.cursor = None;
         self.pressed = false;
         self.panel.release();
     }
@@ -348,12 +384,13 @@ impl ApplicationHandler<AppEvent> for App {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.pressed = false;
                 self.panel.release();
-                self.redraw(true);
+                self.update_cursor();
+                self.redraw(false);
             }
             WindowEvent::Occluded(hidden) => {
                 self.occluded = hidden;
                 if !hidden {
-                    self.redraw(true);
+                    self.redraw(false);
                 }
             }
             WindowEvent::Focused(false) => {
@@ -361,9 +398,13 @@ impl ApplicationHandler<AppEvent> for App {
                 self.cursor = None;
                 self.modifiers = ModifiersState::empty();
                 self.panel.release();
-                self.redraw(true);
+                self.update_cursor();
+                self.redraw(false);
             }
-            WindowEvent::CursorLeft { .. } if !self.pressed => self.cursor = None,
+            WindowEvent::CursorLeft { .. } if !self.pressed => {
+                self.cursor = None;
+                self.update_cursor();
+            }
             WindowEvent::ModifiersChanged(mods) => self.modifiers = mods.state(),
             WindowEvent::MouseInput {
                 state,
@@ -373,17 +414,24 @@ impl ApplicationHandler<AppEvent> for App {
                 if let Some(timing) = &mut self.timings {
                     timing.input();
                 }
-                self.pressed = state.is_pressed();
-                let base_changed = if self.pressed {
-                    self.cursor_position().is_some_and(|(x, y)| {
-                        self.panel
-                            .press(x, y, self.modifiers.shift_key(), &mut self.editor)
-                    })
+                let folds = self.panel.manual_folds();
+                let base_changed = if state.is_pressed()
+                    && let Some((x, y)) = self.cursor_position()
+                {
+                    self.pressed = true;
+                    self.panel
+                        .press(x, y, self.modifiers.shift_key(), &mut self.editor)
                 } else {
+                    self.pressed = false;
                     self.panel.release();
                     false
                 };
-                self.redraw(base_changed);
+                self.update_cursor();
+                if folds != self.panel.manual_folds() {
+                    self.redraw_layout();
+                } else {
+                    self.redraw(base_changed);
+                }
                 if let Some(job) = self.panel.take_sync_job() {
                     let proxy = self.proxy.clone();
                     self.host.runtime().spawn_blocking(move || {
@@ -410,8 +458,13 @@ impl ApplicationHandler<AppEvent> for App {
                     let base_changed =
                         self.panel
                             .drag(x, y, self.modifiers.shift_key(), &mut self.editor);
-                    self.redraw(base_changed);
+                    if base_changed && self.panel.dragging_divider() {
+                        self.redraw_layout();
+                    } else {
+                        self.redraw(base_changed);
+                    }
                 }
+                self.update_cursor();
             }
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed && !event.repeat =>
@@ -460,6 +513,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::Synced(result) => {
                 self.panel.sync_finished(result, &mut self.editor);
+                self.update_cursor();
                 self.redraw(true);
                 return;
             }
@@ -507,14 +561,17 @@ impl ApplicationHandler<AppEvent> for App {
             CurrentSurfaceTexture::Success(texture)
             | CurrentSurfaceTexture::Suboptimal(texture) => {
                 let start = self.timings.as_ref().map(|_| Instant::now());
-                display.renderer.resize(
+                let resized = display.renderer.resize(
                     &display.device,
                     u16::try_from(frame.size.width).expect("checked drawable width"),
                     u16::try_from(frame.size.height).expect("checked drawable height"),
                     display.window.scale_factor(),
+                    self.panel.manual_folds(),
                 );
-                let (width, height) = display.renderer.viewport().logical_size;
-                self.panel.resize(width, height);
+                let update_cursor = resized || !self.presented || display.cursor_icon.is_none();
+                let viewport = display.renderer.viewport();
+                self.panel
+                    .set_window(viewport.view, viewport.width, viewport.height);
                 let view = texture.texture.create_view(&Default::default());
                 let playback = self.playback.current();
                 if self.panel.sync_playback(&self.editor, &playback) {
@@ -544,6 +601,9 @@ impl ApplicationHandler<AppEvent> for App {
                     display.window.request_redraw();
                 } else {
                     self.wait_for_audio(playback.paused_step);
+                }
+                if update_cursor {
+                    self.update_cursor();
                 }
             }
             CurrentSurfaceTexture::Lost => {

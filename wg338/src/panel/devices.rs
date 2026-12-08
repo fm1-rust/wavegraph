@@ -329,9 +329,6 @@ fn type_index(insert: Insert) -> usize {
 }
 
 impl RackLayout {
-    pub(super) fn master_fx(&self) -> Bounds {
-        Bounds::new(self.bank.start, 8., self.bank.extent(), 31.)
-    }
     pub(super) fn channel_fx(&self, t: usize) -> Bounds {
         Bounds::new(175., self.top(t) + 4., 27., 22.)
     }

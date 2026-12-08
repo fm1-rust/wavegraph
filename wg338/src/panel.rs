@@ -11,10 +11,15 @@ mod bass;
 mod devices;
 mod draw;
 mod layout;
+mod presentation;
 mod sync_controls;
 
 use bass::{BassAction, BassEdit, is_black};
-pub(crate) use layout::{MIN_HEIGHT, RackLayout};
+#[cfg(test)]
+pub(crate) use layout::COMPACT_HEIGHT;
+use layout::{DividerDrag, RackSizing};
+pub(crate) use layout::{FULL_RACK_HEIGHT, RackLayout};
+pub(crate) use presentation::RackView;
 
 use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
 use winit::keyboard::KeyCode;
@@ -28,6 +33,8 @@ const MIXER: u8 = 9;
 pub(crate) trait Canvas:
     wavegraph_ui::NativePainter<Color = u32, Error = core::convert::Infallible>
 {
+    /// Compose a faceplate's uniform fit with the rack transform, or return to rack coordinates.
+    fn set_face(&mut self, fit: Option<wavegraph_ui::layout::PanelTransform>);
     /// Colors are opaque 0xRRGGBB. Text is positioned by its top-left corner.
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32);
     fn line(&mut self, x: f32, y: f32, x2: f32, y2: f32, width: f32, color: u32);
@@ -128,6 +135,7 @@ enum PaintMode {
 
 #[derive(Clone, Copy)]
 enum Drag {
+    Divider(DividerDrag),
     Grid(Selection, PaintMode),
     BassStep(usize, Option<bool>),
     Pitch(usize),
@@ -151,8 +159,10 @@ enum Drag {
 
 pub(crate) struct Panel {
     layout: RackLayout,
-    manually_folded: [bool; 4],
-    first_expanded: usize,
+    artwork: RackLayout,
+    sizing: RackSizing,
+    view: RackView,
+    window_size: (f32, f32),
     sync: sync_controls::SyncControls,
     devices: devices::Devices,
     tracks: Vec<Track>,
@@ -226,10 +236,13 @@ impl Panel {
             let initial = pattern.steps.iter().find_map(|s| s.first());
             BassEdit::new(initial.map_or(48, |n| n.number))
         });
+        let layout = RackLayout::for_view(RackView::FULL, RackSizing::default());
         Ok(Self {
-            layout: RackLayout::new(WIDTH, HEIGHT),
-            manually_folded: [false; 4],
-            first_expanded: 0,
+            layout,
+            artwork: layout.authored(),
+            sizing: RackSizing::default(),
+            view: RackView::FULL,
+            window_size: (WIDTH, FULL_RACK_HEIGHT),
             tracks,
             banks: Default::default(),
             selected: Selection::default(),
@@ -246,6 +259,10 @@ impl Panel {
         self.layout
     }
 
+    pub(crate) fn shell_contains(&self, x: f32, y: f32) -> bool {
+        self.layout.window_bounds().contains(x, y)
+    }
+
     pub(crate) fn echo_interval(&self, bpm: u16) -> core::time::Duration {
         self.devices.echo_interval(bpm)
     }
@@ -259,26 +276,51 @@ impl Panel {
         )
     }
 
-    pub(crate) fn resize(&mut self, width: f32, height: f32) {
-        if self.layout.width != width || self.layout.height != height {
+    pub(crate) fn manual_folds(&self) -> [bool; 4] {
+        self.sizing.folded
+    }
+
+    pub(crate) fn set_window(&mut self, view: RackView, width: f32, height: f32) {
+        if self.view != view || self.window_size != (width, height) {
             self.release();
-            self.layout =
-                RackLayout::resolve(width, height, self.manually_folded, self.first_expanded);
+            self.view = view;
+            self.window_size = (width, height);
+            self.place_rows();
             self.devices.refresh(self.layout);
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_view(&mut self, view: RackView) {
+        self.set_window(view, WIDTH, view.height());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_shell_size(&mut self, width: f32, height: f32) {
+        self.set_window(self.view, width, height);
+    }
+
+    fn place_rows(&mut self) {
+        self.layout = RackLayout::for_window(self.view, self.sizing, self.window_size);
+        self.artwork = self.layout.authored();
+    }
+
     fn toggle_fold(&mut self, track: usize) {
-        self.manually_folded[track] = !self.layout.collapsed(track);
-        if !self.manually_folded[track] {
-            self.first_expanded = track;
+        self.sizing.toggle_fold(track);
+        // A compact frame stays valid until the viewport reconsiders its grants.
+        if !self.view.is_compact() {
+            self.place_rows();
         }
-        self.layout = RackLayout::resolve(
-            self.layout.width,
-            self.layout.height,
-            self.manually_folded,
-            self.first_expanded,
-        );
+    }
+
+    pub(crate) fn resize_cursor(&self, x: f32, y: f32) -> bool {
+        self.sync.direction != Some(crate::sync::Direction::Receive)
+            && (self.dragging_divider()
+                || (self.drag.is_none() && self.layout.divider_at(x, y).is_some()))
+    }
+
+    pub(crate) fn dragging_divider(&self) -> bool {
+        matches!(self.drag, Some(Drag::Divider(_)))
     }
 
     pub(crate) fn is_playing(&self) -> bool {
@@ -416,7 +458,7 @@ impl Panel {
     }
 
     fn volume(&mut self, editor: &Editor, t: usize, x: f32) {
-        let box_ = self.layout.fader(t);
+        let box_ = self.artwork.fader(t);
         let value = (255. * ((x - box_.x) / box_.width).clamp(0., 1.)).round() as i16;
         self.error = self
             .devices
@@ -430,12 +472,17 @@ impl Panel {
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
             return false;
         }
+        if let Some(pair) = self.layout.divider_at(x, y) {
+            self.drag = Some(Drag::Divider(DividerDrag::new(
+                self.layout,
+                self.sizing,
+                pair,
+                y,
+            )));
+            return false;
+        }
         if self.layout.master_fx().contains(x, y) {
             self.devices.show(devices::Page::Master, self.layout);
-            return true;
-        }
-        if let Some(t) = (0..4).find(|&t| self.layout.channel_fx(t).contains(x, y)) {
-            self.devices.show(devices::Page::Inserts(t), self.layout);
             return true;
         }
         if self.devices.open() && y >= self.layout.footer_top {
@@ -454,20 +501,14 @@ impl Panel {
         if self.sync_press(x, y, shift, editor) {
             return true;
         }
-        if let Some(t) = (0..4).find(|&t| self.layout.fold_button(t).contains(x, y)) {
-            self.toggle_fold(t);
-            return true;
-        }
-        if self.press_bank(x, y, editor) {
-            return true;
-        }
         if PLAY.contains(x, y) {
             self.transport(editor, shift);
             return false;
         }
-        if SLOWER.contains(x, y) || FASTER.contains(x, y) {
+        let slower = SLOWER.contains(x, y);
+        if slower || FASTER.contains(x, y) {
             let increment = if shift { 10 } else { 1 };
-            let bpm = if SLOWER.contains(x, y) {
+            let bpm = if slower {
                 editor.tempo().saturating_sub(increment)
             } else {
                 editor.tempo().saturating_add(increment)
@@ -506,82 +547,113 @@ impl Panel {
             self.toggle(editor, true);
             return true;
         }
-        for t in 0..4 {
-            if !(self.layout.top(t)..self.layout.top(t) + self.layout.row_height(t)).contains(&y) {
-                continue;
-            }
-            let switch = self.layout.waveform(t);
-            if t < 2
-                && !self.layout.collapsed(t)
-                && let Some(detent) =
-                    (0..3).find(|&d| self.layout.muffler_switch(t, d).contains(x, y))
+        let Some((t, (x, y))) = self.layout.face_at(x, y) else {
+            return false;
+        };
+        self.press_face(t, x, y, shift, editor)
+    }
+
+    /// Coordinates below are local to the instrument's authored artwork.
+    fn press_face(&mut self, t: usize, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
+        if self.artwork.channel_fx(t).contains(x, y) {
+            self.devices.show(devices::Page::Inserts(t), self.layout);
+            return true;
+        }
+        if (!self.view.is_compact() || !self.artwork.collapsed(t))
+            && self.artwork.fold_button(t).contains(x, y)
+        {
+            self.toggle_fold(t);
+            return true;
+        }
+        if self.press_bank(t, x, y, editor) {
+            return true;
+        }
+        let switch = self.artwork.waveform(t);
+        if t < 2
+            && !self.artwork.collapsed(t)
+            && let Some(detent) = (0..3).find(|&d| self.artwork.muffler_switch(t, d).contains(x, y))
+        {
+            if self.tracks[t].muffler != detent
+                && self.cc(editor, t as u8 + 1, 18, [0, 64, 127][usize::from(detent)])
             {
-                if self.tracks[t].muffler != detent
-                    && self.cc(editor, t as u8 + 1, 18, [0, 64, 127][usize::from(detent)])
-                {
-                    self.tracks[t].muffler = detent;
-                }
-                return true;
+                self.tracks[t].muffler = detent;
             }
-            if !self.layout.collapsed(t) && t < 2 && switch.contains(x, y) {
-                let square = x >= switch.x + switch.width * 0.5;
-                if square != self.tracks[t].square
-                    && self.cc(editor, t as u8 + 1, 70, if square { 127 } else { 0 })
-                {
-                    self.tracks[t].square = square;
-                }
-                return true;
+            return true;
+        }
+        if !self.artwork.collapsed(t) && t < 2 && switch.contains(x, y) {
+            let square = x >= switch.x + switch.width * 0.5;
+            if square != self.tracks[t].square
+                && self.cc(editor, t as u8 + 1, 70, if square { 127 } else { 0 })
+            {
+                self.tracks[t].square = square;
             }
-            if self.layout.fader(t).contains(x, y) {
-                self.drag = Some(Drag::Volume(t));
-                self.volume(editor, t, x);
-                return false;
-            }
-            let knob_hit = self.track_knobs(t).enumerate().find(|(index, _)| {
-                let index = *index;
-                let (cx, cy) = self.layout.knob_center(t, index);
-                let hit = if t < 2 && index == 6 {
-                    Bounds::new(cx - 14., cy - 14., 28., 28.)
-                } else {
-                    Bounds::new(cx - 22., cy - 20., 44., 43.)
-                };
-                hit.contains(x, y)
+            return true;
+        }
+        if self.artwork.fader(t).contains(x, y) {
+            self.drag = Some(Drag::Volume(t));
+            self.volume(editor, t, x);
+            return false;
+        }
+        let knob_hit = self.track_knobs(t).enumerate().find(|(index, _)| {
+            let index = *index;
+            let (cx, cy) = self.artwork.knob_center(t, index);
+            let hit = if t < 2 && index == 6 {
+                Bounds::new(cx - 14., cy - 14., 28., 28.)
+            } else {
+                Bounds::new(cx - 22., cy - 20., 44., 43.)
+            };
+            hit.contains(x, y)
+        });
+        if let Some((index, knob)) = knob_hit {
+            self.drag = Some(Drag::Knob {
+                track: t,
+                knob: index,
+                y,
+                value: f32::from(knob.value),
             });
-            if let Some((index, knob)) = knob_hit {
-                self.drag = Some(Drag::Knob {
-                    track: t,
-                    knob: index,
-                    y,
-                    value: f32::from(knob.value),
-                });
-                return false;
-            }
-            if self.layout.collapsed(t) {
-                return false;
-            }
-            if t < 2 {
-                return self.press_bass(t, x, y, shift, editor);
-            }
-            if let Some(at) = self.layout.grid_hit(t, self.view_bar(t), x, y) {
-                let existing = self.note(editor, at);
-                let note = self.new_note(editor, at);
-                let mode = if shift && t != 3 {
-                    PaintMode::Accent(note.velocity < 100)
-                } else if existing.is_some() {
-                    PaintMode::Clear
-                } else {
-                    PaintMode::Write(note)
-                };
-                self.write(editor, at, mode);
-                self.drag = Some(Drag::Grid(at, mode));
-                return true;
-            }
+            return false;
+        }
+        if self.artwork.collapsed(t) {
+            return false;
+        }
+        if t < 2 {
+            return self.press_bass(t, x, y, shift, editor);
+        }
+        if let Some(at) = self.artwork.grid_hit(t, self.view_bar(t), x, y) {
+            let existing = self.note(editor, at);
+            let note = self.new_note(editor, at);
+            let mode = if shift && t != 3 {
+                PaintMode::Accent(note.velocity < 100)
+            } else if existing.is_some() {
+                PaintMode::Clear
+            } else {
+                PaintMode::Write(note)
+            };
+            self.write(editor, at, mode);
+            self.drag = Some(Drag::Grid(at, mode));
+            return true;
         }
         false
     }
 
     pub(crate) fn drag(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
+        let (x, y) = match self.drag {
+            Some(
+                Drag::Pitch(t)
+                | Drag::BassStep(t, _)
+                | Drag::Volume(t)
+                | Drag::Knob { track: t, .. }
+                | Drag::Grid(Selection { track: t, .. }, _),
+            ) => self.layout.face_point(t, x, y),
+            _ => (x, y),
+        };
         match self.drag {
+            Some(Drag::Divider(drag)) => {
+                if drag.update(y, &mut self.sizing) {
+                    self.place_rows();
+                    return true;
+                }
+            }
             Some(Drag::Fader(group, b, max)) => {
                 self.error = self
                     .devices
@@ -628,7 +700,7 @@ impl Panel {
                 });
             }
             Some(Drag::Grid(start, mode)) => {
-                let Some(end) = self.layout.grid_hit(start.track, start.step / STEPS, x, y) else {
+                let Some(end) = self.artwork.grid_hit(start.track, start.step / STEPS, x, y) else {
                     return false;
                 };
                 if start.lane != end.lane || start.step == end.step {
@@ -723,7 +795,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_and_automatic_folds_preserve_edits_and_leave_strip_controls_live()
+    fn divider_drag_transfers_height_and_survives_compact_mode()
     -> Result<(), Box<dyn core::error::Error>> {
         let (host, mut editor) = Host::start_with_pattern_banks(
             RACK_3389,
@@ -732,7 +804,90 @@ mod tests {
             crate::patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor)?;
-        panel.resize(1920., 1080.);
+        let original = panel.layout();
+        // Track edges are rounded to logical f32 coordinates after solving.
+        let close = |actual: f32, expected: f32| {
+            assert!((actual - expected).abs() < 0.001, "{actual} vs {expected}");
+        };
+        for upper in 0..3 {
+            let (gap, pair) = original
+                .divider(upper)
+                .expect("divider between open editors");
+            assert_eq!(pair, [upper, upper + 1]);
+            let (x, y) = (gap.x + 1., gap.y + gap.height * 0.5);
+            assert!(panel.resize_cursor(x, y));
+            panel.press(x, y, false, &mut editor);
+            assert!(panel.drag(x, y + 12., false, &mut editor));
+            let adjusted = panel.layout();
+            for track in 0..4 {
+                let delta = if track == upper {
+                    12.
+                } else if track == upper + 1 {
+                    -12.
+                } else {
+                    0.
+                };
+                close(
+                    adjusted.split_heights[track],
+                    original.split_heights[track] + delta,
+                );
+            }
+            // Deliberate overshoot folds the shrinking row alone. Pulling the
+            // same handle back before release restores the previous split.
+            assert!(panel.drag(x, y + 500., false, &mut editor));
+            assert_eq!(panel.manual_folds(), core::array::from_fn(|i| i == pair[1]));
+            for track in 0..4 {
+                if !pair.contains(&track) {
+                    close(panel.layout().row_height(track), original.row_height(track));
+                }
+            }
+            assert!(panel.drag(x, y + 12., false, &mut editor));
+            assert_eq!(panel.layout(), adjusted);
+            panel.release();
+            assert!(!panel.resize_cursor(x, y));
+            panel.set_view(RackView::STRIPS);
+            assert!((0..4).all(|i| panel.layout().collapsed(i)));
+            assert!((0..4).all(|i| panel.layout().divider(i).is_none()));
+            panel.set_view(RackView::FULL);
+            assert_eq!(panel.layout(), adjusted);
+            panel.press(x, y + 12., false, &mut editor);
+            panel.drag(x, y, false, &mut editor);
+            panel.release();
+            for track in 0..4 {
+                close(panel.layout().top(track), original.top(track));
+                close(panel.layout().row_height(track), original.row_height(track));
+            }
+        }
+        // A fixed strip between two open editors keeps its height.
+        click(&mut panel, &mut editor, original.fold_button(1));
+        let folded = panel.layout();
+        let (gap, pair) = folded.divider(0).expect("divider across the folded strip");
+        assert_eq!(pair, [0, 2]);
+        let y = gap.y + 4.;
+        panel.press(200., y, false, &mut editor);
+        panel.drag(200., y - 10., false, &mut editor);
+        close(panel.layout().row_height(1), folded.row_height(1));
+        close(panel.layout().row_height(3), folded.row_height(3));
+        // The intervening strip stays adjacent as the master consumes any
+        // height its width-limited neighbors cannot use.
+        close(
+            panel.layout().top(1),
+            panel.layout().top(0) + panel.layout().row_height(0) + 8.,
+        );
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn compact_rack_restores_manual_folds_and_keeps_strip_controls_live()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_pattern_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let mut panel = Panel::new(&editor)?;
         let wide = panel.layout();
         click(&mut panel, &mut editor, wide.bank_key(0, 1));
         click(&mut panel, &mut editor, wide.bass_step(0, 15));
@@ -741,20 +896,21 @@ mod tests {
         click(&mut panel, &mut editor, wide.fold_button(0));
         let folded = panel.layout();
         assert!(folded.collapsed(0));
-        assert!(folded.row_height(2) > wide.row_height(2));
+        assert!(folded.split_heights[2] > wide.split_heights[2]);
+        assert!((folded.row_height(2) - wide.row_height(2)).abs() < 0.001);
         let cutoff = panel.tracks[0].knobs[1].value;
         let (x, y) = folded.knob_center(0, 1);
         panel.press(x, y, false, &mut editor);
         panel.drag(x, y - 2., false, &mut editor);
         assert_eq!(panel.tracks[0].knobs[1].value, cutoff + 2);
-        panel.resize(WIDTH, MIN_HEIGHT);
+        panel.set_view(RackView::STRIPS);
         assert!(panel.drag.is_none());
-        assert!(panel.layout().collapsed(3));
-        let toggle_909 = panel.layout().fold_button(3);
-        click(&mut panel, &mut editor, toggle_909);
-        assert!(!panel.layout().collapsed(3));
-        // Automatic folds unwind; the explicit bass fold survives.
-        panel.resize(wide.width, wide.height);
+        assert!((0..4).all(|i| panel.layout().collapsed(i)));
+        assert_eq!(panel.layout.height, COMPACT_HEIGHT);
+        let old_toggle = panel.layout.fold_button(3);
+        assert!(!panel.press(old_toggle.x + 8., old_toggle.y + 8., false, &mut editor));
+        panel.set_view(RackView::FULL);
+        assert_eq!(panel.layout(), folded);
         assert!(panel.layout().collapsed(0));
         assert!((1..4).all(|i| !panel.layout().collapsed(i)));
         let toggle_bass = panel.layout().fold_button(0);
@@ -763,8 +919,13 @@ mod tests {
         assert_eq!(panel.bass_step_index(0), 15);
         assert_eq!(panel.bass_note(&editor, 0), saved);
         for track in 0..4 {
-            let fold = panel.layout().fold_button(track);
-            click(&mut panel, &mut editor, fold);
+            let fold = panel.artwork.fold_button(track);
+            let (x, y) = panel
+                .layout()
+                .face_fit(track)
+                .to_surface((fold.x + 8.).into(), (fold.y + 8.).into());
+            assert!(panel.press(x as f32, y as f32, false, &mut editor));
+            panel.release();
         }
         let strips = panel.layout();
         assert!((0..4).all(|track| strips.collapsed(track)));
@@ -788,7 +949,7 @@ mod tests {
         click(
             &mut panel,
             &mut editor,
-            wide.footer_bounds(sync_controls::RECEIVE),
+            wide.footer_right_bounds(sync_controls::RECEIVE),
         );
         assert!(matches!(
             panel.take_sync_job(),

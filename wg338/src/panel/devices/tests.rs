@@ -23,6 +23,44 @@ fn activate(panel: &mut Panel, editor: &mut Editor, action: Action) {
 }
 
 #[test]
+fn a_wider_master_tray_repositions_its_output_fader_and_navigation()
+-> Result<(), Box<dyn core::error::Error>> {
+    let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
+    let mut panel = Panel::new(&editor)?;
+    let master = panel.layout.master_fx();
+    click(&mut panel, &mut editor, master);
+    let output = Action::Field(Group::Master(4), 0);
+    let original = bounds(&panel, output);
+    let width = panel.layout.width;
+    let height = panel.layout.height;
+    panel.set_shell_size(width + 840., height);
+    let wide = bounds(&panel, output);
+    assert!(wide.width > original.width && wide.x > panel.layout.width);
+    assert!(panel.shell_contains(wide.x, wide.y));
+    panel.press(wide.x + 2., wide.y + 12., false, &mut editor);
+    assert_eq!(panel.devices.rack.master[4], Device::Output(0));
+    panel.drag(wide.x + wide.width, wide.y + 12., false, &mut editor);
+    panel.release();
+    assert_eq!(panel.devices.rack.master[4], Device::Output(128));
+    let mixer = bounds(&panel, Action::Page(Page::Sends));
+    assert!(mixer.x >= 0. && mixer.x < 132.);
+    click(&mut panel, &mut editor, mixer);
+    assert_eq!(panel.devices.page, Some(Page::Sends));
+    let close = panel.layout.master_fx();
+    assert!(close.x > panel.layout.width);
+    click(&mut panel, &mut editor, close);
+    assert!(!panel.devices.open());
+    assert!(panel.shell_contains(wide.x, wide.y));
+    assert!(!panel.press(wide.x + 2., wide.y + 12., false, &mut editor));
+    assert_eq!(panel.devices.rack.master[4], Device::Output(128));
+    panel.set_shell_size(width, height);
+    click(&mut panel, &mut editor, master);
+    assert_eq!(bounds(&panel, output), original);
+    host.shutdown()?;
+    Ok(())
+}
+
+#[test]
 fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
 -> Result<(), Box<dyn core::error::Error>> {
     let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
@@ -147,8 +185,9 @@ fn folded_tracks_keep_their_insert_chain_and_beat_edits_when_the_tray_closes()
         Action::Step(2, Beat::Filter, step as u8),
     );
     assert_eq!(panel.devices.rack.channels[2].filter, original);
-    for (w, h) in [(1264., crate::panel::MIN_HEIGHT), (1920.5, 1080.5)] {
-        panel.resize(w, h);
+    for view in [crate::panel::RackView::STRIPS, crate::panel::RackView::FULL] {
+        panel.set_view(view);
+        let (w, h) = (panel.layout.width, panel.layout.height);
         for (action, b, _) in panel.devices.widgets.controls() {
             assert!(
                 b.x >= 0.

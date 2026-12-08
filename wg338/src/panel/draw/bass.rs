@@ -83,7 +83,13 @@ fn wave_switch(c: &mut impl Canvas, b: Bounds, square: bool) {
 }
 
 fn muffler(c: &mut impl Canvas, layout: RackLayout, t: usize, selected: u8) {
-    c.text(35., layout.top(t) + 44., 10., "MUFFLER", BASS.ink);
+    c.text(
+        35.,
+        layout.muffler_switch(t, 0).y + 4.,
+        10.,
+        "MUFFLER",
+        BASS.ink,
+    );
     for (detent, label) in (0..3).zip(["OFF", "1", "2"]) {
         let b = layout.muffler_switch(t, detent);
         let active = detent == selected;
@@ -177,7 +183,7 @@ fn step_light(c: &mut impl Canvas, b: Bounds, state: Lamp) {
 impl Panel {
     pub(super) fn bass_dials(&self, c: &mut impl Canvas, t: usize) {
         for (index, knob) in self.tracks[t].knobs.iter().enumerate() {
-            let (x, cy) = self.layout.knob_center(t, index);
+            let (x, cy) = self.artwork.knob_center(t, index);
             dial(c, x, cy, index);
             let label_y = cy + if index < 6 { 23. } else { 12. };
             let size = if index < 6 { 11. } else { 10. };
@@ -186,7 +192,7 @@ impl Panel {
     }
 
     pub(super) fn draw_bass(&self, c: &mut impl Canvas, t: usize, editor: &Editor) {
-        let y = self.layout.top(t);
+        let y = self.artwork.top(t);
         let track = &self.tracks[t];
         let step = self.bass_step_index(t);
         let first_step = self.view_bar(t) * STEPS;
@@ -194,11 +200,23 @@ impl Panel {
         let pattern = self.pattern(editor, t);
         c.text(34., y + 3., 18., "Bass Line", BASS.ink);
         c.text(35., y + 24., 12., TITLES[t], BASS.ink);
-        wave_switch(c, self.layout.waveform(t), track.square);
-        muffler(c, self.layout, t, track.muffler);
-        c.rect(203., y + 7., 1., self.layout.row_height(t) - 15., BASS.seam);
-        c.rect(703., y + 7., 1., self.layout.row_height(t) - 15., BASS.seam);
-        meter_leds(c, self.layout.channel_scope(t).y - 7., VU_LEDS, false);
+        wave_switch(c, self.artwork.waveform(t), track.square);
+        muffler(c, self.artwork, t, track.muffler);
+        c.rect(
+            203.,
+            y + 7.,
+            1.,
+            self.artwork.row_height(t) - 15.,
+            BASS.seam,
+        );
+        c.rect(
+            703.,
+            y + 7.,
+            1.,
+            self.artwork.row_height(t) - 15.,
+            BASS.seam,
+        );
+        meter_leds(c, self.artwork.channel_scope(t).y - 7., VU_LEDS, false);
 
         let octave = self.bass_octave(t);
         // Paint the five shorter accidentals last, like a physical keyboard.
@@ -207,7 +225,7 @@ impl Panel {
                 let key = octave + pitch;
                 pitch_key(
                     c,
-                    self.layout.bass_key(t, pitch),
+                    self.artwork.bass_key(t, pitch),
                     pitch,
                     key <= 127,
                     note.is_some_and(|n| n.number == key),
@@ -215,7 +233,7 @@ impl Panel {
             }
         }
 
-        c.text(self.layout.time.start, y + 4., 12., "EDIT STEP", BASS.ink);
+        c.text(self.artwork.time.start, y + 4., 12., "EDIT STEP", BASS.ink);
         c.text(
             801.,
             y + 4.,
@@ -238,7 +256,7 @@ impl Panel {
             .take(STEPS)
             .enumerate()
         {
-            let b = self.layout.bass_step(t, s);
+            let b = self.artwork.bass_step(t, s);
             let selected = step == s;
             fill(c, b, if selected { BASS.ink } else { BASS.seam });
             c.rect(
@@ -288,7 +306,7 @@ impl Panel {
             ),
             (BassAction::Slide, "SLIDE", pattern.slide[first_step + step]),
         ] {
-            let b = self.layout.bass_action(t, action);
+            let b = self.artwork.bass_action(t, action);
             fill(c, b, BASS.seam);
             c.rect(
                 b.x + 1.,
@@ -319,9 +337,9 @@ impl Panel {
         step: usize,
         note: Option<&Note>,
     ) {
-        step_light(c, self.layout.bass_step(t, step), Lamp::Strike);
+        step_light(c, self.artwork.bass_step(t, step), Lamp::Strike);
         if let Some(pitch @ 0..=12) = note.and_then(|n| n.number.checked_sub(self.bass_octave(t))) {
-            pitch_lamp(c, self.layout.bass_key(t, pitch), Lamp::Strike);
+            pitch_lamp(c, self.artwork.bass_key(t, pitch), Lamp::Strike);
         }
     }
 }

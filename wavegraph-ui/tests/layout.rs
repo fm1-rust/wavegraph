@@ -1,7 +1,9 @@
 //! Contracts shared by renderers and input handlers.
 use wavegraph_ui::{
     Point, Rect,
-    layout::{PanelTransform, Presentation, select_presentation},
+    layout::{
+        Layout, PanelTransform, Presentation, Responsive, Scaled, SizeRequest, select_presentation,
+    },
 };
 
 const fn region(width: u32, height: u32) -> Rect {
@@ -10,6 +12,20 @@ const fn region(width: u32, height: u32) -> Rect {
         width,
         height,
     }
+}
+
+#[test]
+fn a_keep_open_request_is_optional_and_uses_the_complete_editors_floor() {
+    let knobs = SizeRequest::new(30, 40);
+    let keys = SizeRequest::new(60, 75);
+    assert_eq!(knobs.with_minimum(100).keep_open_minimum(), None);
+    let editor = knobs.keep_open_at(45).max(keys);
+    assert_eq!((editor.minimum, editor.preferred), (60, 75));
+    assert_eq!(editor.keep_open_minimum(), Some(60));
+    let larger = keys.keep_open_at(90);
+    assert_eq!(editor.max(larger).keep_open_minimum(), Some(90));
+    assert_eq!(larger.max(editor).keep_open_minimum(), Some(90));
+    assert_eq!(editor.keep_open_at(0).keep_open_minimum(), None);
 }
 
 #[test]
@@ -84,4 +100,60 @@ fn drawing_and_input_share_a_fractional_transform() {
     for scale in [0.0, -1.0, f64::INFINITY, f64::NAN] {
         assert!(PanelTransform::new(scale, 0.0, 0.0).is_none());
     }
+}
+
+#[test]
+fn components_choose_their_own_coordinates_in_the_same_frame() {
+    let offered = (100.5, 48.);
+    let faceplate = Scaled {
+        width: 32.,
+        height: 24.,
+    };
+    let art = faceplate.allocate(offered).expect("faceplate fits");
+    assert_eq!(art.size, (32., 24.));
+    assert_eq!(art.transform.scale(), 2.);
+    let center = art.transform.to_surface(16., 12.);
+    assert_eq!(center, (50.25, 24.));
+    assert_eq!(art.transform.to_panel(center.0, center.1), (16., 12.));
+
+    let mixer = Responsive.allocate(offered).expect("mixer fits");
+    assert_eq!(mixer.size, offered);
+    assert_eq!(mixer.transform.scale(), 1.);
+    assert_eq!(mixer.transform.offset(), (0., 0.));
+    for invalid in [(0., 10.), (10., f64::NAN)] {
+        assert!(faceplate.allocate(invalid).is_none());
+        assert!(Responsive.allocate(invalid).is_none());
+    }
+}
+
+#[test]
+fn centered_fit_uses_one_scale_and_centers_the_unused_axis() {
+    for (surface, scale, offset) in [
+        ((7., 3.), 1.5, (0.5, 0.)),
+        ((2., 4.), 0.5, (0., 1.5)),
+        ((4., 2.), 1., (0., 0.)),
+    ] {
+        let fit = PanelTransform::fit_centered((4., 2.), surface).expect("finite dimensions");
+        assert_eq!(fit.scale(), scale);
+        assert_eq!(fit.offset(), offset);
+        assert_eq!(fit.to_panel(surface.0 * 0.5, surface.1 * 0.5), (2., 1.));
+    }
+}
+
+#[test]
+fn centered_fit_requires_positive_finite_dimensions_and_scale() {
+    for value in [0., -1., f64::INFINITY, f64::NAN] {
+        for (panel, surface) in [
+            ((value, 1.), (1., 1.)),
+            ((1., value), (1., 1.)),
+            ((1., 1.), (value, 1.)),
+            ((1., 1.), (1., value)),
+        ] {
+            assert!(PanelTransform::fit_centered(panel, surface).is_none());
+        }
+    }
+    let large = (f64::MAX, f64::MAX);
+    let small = (f64::MIN_POSITIVE, f64::MIN_POSITIVE);
+    assert!(PanelTransform::fit_centered(large, small).is_none());
+    assert!(PanelTransform::fit_centered(small, large).is_none());
 }

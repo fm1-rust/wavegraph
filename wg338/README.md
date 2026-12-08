@@ -19,18 +19,27 @@ level. The scope traces are red and rose on the two bass lines, amber on the
 808 and orange on the 909. On the 808, four groups of colored keys sit on a
 charcoal panel. The 909 uses orange indicators on ivory.
 
-Widen the window to spread the drum steps across the time axis and give the
-master scope more room. When sixteen bass steps fit side by side, each 303
-shows the whole phrase in a single row. A taller window gives the drum lanes
-more room to edit. With both drum grids folded, the open 303s use the
-extra height for their keyboards, step buttons and scopes. Fold all four
-tracks to give the master scope the width of the rack below the strips.
+Resize the window to zoom the entire rack. Knobs stay round, steps keep
+their proportions, and the vector artwork is drawn at the display's
+resolution. In a tall window the master waveform grows into the extra
+height. In a wide window the rack gains room for audio monitoring beside
+the instruments, and the master mixer faders gain travel. The transport
+and footer stay at the window edges.
 
-Click the triangle at the left of any instrument to fold it into a performance
-strip. Its knobs, volume fader, pattern bank and running step overview stay
-visible. Click again to open the editor. Short windows fold tracks
-automatically. Opening a track gives it priority for the available space.
-Resizing preserves manual folds, the selected clip and the current edit step.
+The 808 and 909 start at the same height, with more space than either 303.
+Drag the grip below an open instrument to trade height with the next open
+instrument. Each faceplate zooms inside its frame. To fold one, drag the
+grip past its playable minimum by one gutter width, or click the triangle
+at the left of its faceplate. Pulling the grip back before releasing
+undoes the fold. The performance strip keeps its knobs,
+volume fader, pattern bank and running step overview. Click the triangle
+again to reopen it. Folding all four instruments gives the master scope
+the space below the strips.
+
+When the full rack would fit at less than 70% of its design size in desktop
+points (about 885 × 565), all four instruments switch to performance strips
+together. Enlarge the window to restore the previous folds and divider
+positions.
 
 ## Mixer and effects
 
@@ -199,7 +208,10 @@ and meters all use that snapshot. Device buffering can put them ahead of the
 speakers.
 
 The panel draws with a Vello GPU backend for [wavegraph-ui](../wavegraph-ui/).
-The rack artwork and grid are cached in a GPU texture. During
+The renderer retains the paths and lettering for each instrument's current
+faceplate. A zoom or divider drag replays that artwork with a new transform
+at the display resolution. Changing the presentation or editing its static
+controls records fresh artwork. The rack is then cached in a GPU texture. During
 playback or a knob drag, the renderer composites moving pointers, faders,
 meters, the playhead and five scope traces over that image. Each scope has
 its own rising-edge trigger and retains the minimum and maximum sample in
@@ -210,7 +222,6 @@ After a pause, the scopes and meters follow the instrument and effect tails.
 The window sleeps once they settle below display resolution for one echo
 interval. An idle window uses the host's Tokio runtime to wake on a transport
 change or a visible signal. Silent blocks leave it asleep.
-Pattern edits and resizes rebuild the faceplate cache.
 
 ### Audio and display timing
 

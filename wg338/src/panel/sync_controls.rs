@@ -79,9 +79,9 @@ impl Panel {
             }
             return true;
         }
-        let direction = if self.layout.footer_bounds(SEND).contains(x, y) {
+        let direction = if self.layout.footer_right_bounds(SEND).contains(x, y) {
             Direction::Send
-        } else if self.layout.footer_bounds(RECEIVE).contains(x, y) {
+        } else if self.layout.footer_right_bounds(RECEIVE).contains(x, y) {
             Direction::Receive
         } else {
             return false;
@@ -157,18 +157,18 @@ mod tests {
         assert!(panel.press(key.x + 1., key.y + 1., true, &mut editor));
         panel.recall(&mut editor, 0xf000)?;
         // Shorten the rack between store and recall. The scenes and transfer
-        // buttons follow the footer while individual tracks fold above it.
-        panel.resize(1500., 680.);
+        // buttons follow the footer in the compact rack.
+        panel.set_view(crate::panel::RackView::STRIPS);
         let short = panel.layout();
         let key = short.footer_bounds(key);
         assert!(panel.press(key.x + 1., key.y + 1., false, &mut editor));
         assert_eq!(panel.current_scene(&editor), scene);
         assert_eq!(panel.sync.enabled, [false, true, false, true]);
-        let send = short.footer_bounds(SEND);
+        let send = short.footer_right_bounds(SEND);
         assert!(panel.press(send.x + 1., send.y + 1., false, &mut editor));
         assert!(matches!(panel.take_sync_job(), Some(Job::Send(_, false))));
         panel.sync_finished(Ok(Outcome::Unchanged), &mut editor);
-        let receive = short.footer_bounds(RECEIVE);
+        let receive = short.footer_right_bounds(RECEIVE);
         assert!(panel.press(receive.x + 1., receive.y + 1., false, &mut editor));
         assert!(matches!(panel.take_sync_job(), Some(Job::Receive)));
         host.shutdown()
