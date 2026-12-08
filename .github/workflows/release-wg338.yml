@@ -52,8 +52,6 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-          - os: macos-15
-            target: aarch64-apple-darwin
           - os: macos-15-intel
             target: x86_64-apple-darwin
           - os: ubuntu-24.04
@@ -78,6 +76,12 @@ jobs:
           rustc -vV | grep -Fx "host: $TARGET"
           cargo test --locked --release --target "$TARGET" -p wg338
           cargo build --locked --release --target "$TARGET" -p wg338 --bin wg338
+      - name: Cross-compile the Apple Silicon rack and its tests
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo test --locked --release --target aarch64-apple-darwin -p wg338 --no-run
+          cargo build --locked --release --target aarch64-apple-darwin -p wg338 --bin wg338
       - name: Collect licenses and factory pattern credits
         if: runner.os != 'macOS'
         run: |
@@ -90,25 +94,34 @@ jobs:
           cp "target/$TARGET/release/wg338.exe" stage/
           (cd stage && 7z a -tzip "../dist/$ARCHIVE.zip" .)
           7z x "dist/$ARCHIVE.zip" -osmoke
-      - name: Package the macOS app
+      - name: Package and verify the Intel and Apple Silicon apps
         if: runner.os == 'macOS'
         run: |
-          mkdir dist smoke
-          wg338/release/bundle-macos.sh "target/$TARGET/release/wg338" WG-338.app
-          ditto -c -k --keepParent WG-338.app "dist/$ARCHIVE.zip"
-          ditto -x -k "dist/$ARCHIVE.zip" smoke
-          test -s smoke/WG-338.app/Contents/Resources/WG-338.icns
-          codesign --verify --strict smoke/WG-338.app
+          mkdir dist
+          package_app() {
+            local target=$1 arch=$2
+            local app="stage/$target/WG-338.app" archive="dist/wg338-$VERSION-$target.zip"
+            local extracted="smoke/$target/WG-338.app"
+            wg338/release/bundle-macos.sh "target/$target/release/wg338" "$app"
+            ditto -c -k --keepParent "$app" "$archive"
+            mkdir -p "smoke/$target"
+            ditto -x -k "$archive" "smoke/$target"
+            lipo "$extracted/Contents/MacOS/wg338" -verify_arch "$arch"
+            test -s "$extracted/Contents/Resources/WG-338.icns"
+            codesign --verify --strict "$extracted"
+          }
+          package_app "$TARGET" x86_64
+          package_app aarch64-apple-darwin arm64
       - name: Package the Linux executable
         if: runner.os == 'Linux'
         run: |
           cp "target/$TARGET/release/wg338" stage/
           tar -czf "dist/$ARCHIVE.tar.gz" -C stage .
           tar -xzf "dist/$ARCHIVE.tar.gz" -C smoke
-      - name: Run the extracted binary without a display or audio device
+      - name: Run the extracted native binary without a display or audio device
         run: |
           case "$RUNNER_OS" in
-            macOS)   binary=smoke/WG-338.app/Contents/MacOS/wg338 ;;
+            macOS)   binary="smoke/$TARGET/WG-338.app/Contents/MacOS/wg338" ;;
             Windows) binary=smoke/wg338.exe ;;
             Linux)   binary=smoke/wg338 ;;
           esac
@@ -118,7 +131,16 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wg338-dist-${{ matrix.target }}
-          path: dist/*
+          path: dist/${{ env.ARCHIVE }}.*
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+      - name: Upload the Apple Silicon archive
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wg338-dist-aarch64-apple-darwin
+          path: dist/wg338-${{ env.VERSION }}-aarch64-apple-darwin.zip
           if-no-files-found: error
           compression-level: 0
           overwrite: true
