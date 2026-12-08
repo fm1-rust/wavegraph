@@ -4,14 +4,23 @@ use super::{
     rack_window, splash::Splash,
 };
 use alloc::sync::Arc;
+use core::time::Duration;
 use std::{io, thread, time::Instant};
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
-    event_loop::{ActiveEventLoop, EventLoopProxy},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy},
     keyboard::ModifiersState,
     window::WindowId,
 };
+
+const MIN_SPLASH_TIME: Duration = Duration::from_secs(1);
+
+fn reveal_deadline(first_paint: Option<Instant>, now: Instant) -> Option<Instant> {
+    first_paint?
+        .checked_add(MIN_SPLASH_TIME)
+        .filter(|&deadline| now < deadline)
+}
 
 pub(super) struct Prepared {
     host: Host,
@@ -133,8 +142,6 @@ impl Prepared {
             panel,
             display,
         } = self;
-        display.window.set_visible(true);
-        display.window.request_redraw();
         App {
             host,
             playback: editor.subscribe_playback(),
@@ -174,6 +181,7 @@ impl ApplicationHandler<AppEvent> for Startup {
     }
 
     fn suspended(&mut self, events: &ActiveEventLoop) {
+        events.set_control_flow(ControlFlow::Wait);
         self.splash = None;
         self.loading = false;
         self.generation = self.generation.wrapping_add(1);
@@ -196,7 +204,9 @@ impl ApplicationHandler<AppEvent> for Startup {
                 }
                 _ => {}
             }
-        } else if let Some(app) = &mut self.app {
+        } else if !self.loading
+            && let Some(app) = &mut self.app
+        {
             app.window_event(events, id, event);
         } else if matches!(event, WindowEvent::CloseRequested) {
             events.exit();
@@ -213,9 +223,9 @@ impl ApplicationHandler<AppEvent> for Startup {
             AppEvent::Ready(generation, result)
                 if self.loading && generation == self.generation =>
             {
-                self.loading = false;
                 match *result {
                     Ok(ready) => {
+                        self.timing("rack prepared");
                         self.app =
                             Some(ready.into_app(self.proxy.clone(), generation, self.measure))
                     }
@@ -234,5 +244,47 @@ impl ApplicationHandler<AppEvent> for Startup {
                 }
             }
         }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if !self.loading {
+            return;
+        }
+        let Some(display) = self.app.as_ref().and_then(|app| app.display.as_ref()) else {
+            return;
+        };
+        let painted = self.splash.as_ref().and_then(|splash| splash.first_paint);
+        if let Some(deadline) = reveal_deadline(painted, Instant::now()) {
+            events.set_control_flow(ControlFlow::WaitUntil(deadline));
+            return;
+        }
+        // Wayland maps the window on its first buffer commit. Enable rack
+        // redraws and native window visibility together.
+        self.loading = false;
+        events.set_control_flow(ControlFlow::Wait);
+        display.window.set_visible(true);
+        display.window.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_startup_waits_only_until_the_original_deadline() {
+        let paint = Instant::now();
+        let ready = paint + MIN_SPLASH_TIME / 2;
+        let deadline = paint + MIN_SPLASH_TIME;
+        assert_eq!(reveal_deadline(Some(paint), ready), Some(deadline));
+        assert_eq!(reveal_deadline(Some(paint), deadline), None);
+    }
+
+    #[test]
+    fn slow_startup_or_missing_splash_can_reveal_immediately() {
+        let paint = Instant::now();
+        let ready = paint + MIN_SPLASH_TIME + Duration::from_millis(1);
+        assert_eq!(reveal_deadline(Some(paint), ready), None);
+        assert_eq!(reveal_deadline(None, paint), None);
     }
 }
