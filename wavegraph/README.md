@@ -26,7 +26,7 @@ a patch and controlling a running rack with `wr` on Unix.
 
 ```toml
 [dependencies]
-wavegraph = { version = "0.1.4", default-features = false }
+wavegraph = { version = "0.1.5", default-features = false }
 ```
 
 ```rust

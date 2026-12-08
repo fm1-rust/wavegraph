@@ -275,28 +275,28 @@ name to select a device explicitly.
 
 Each desktop release includes a GitHub build attestation for the four
 archives, the four executables inside them, and `SHA256SUMS`. To verify
-the Apple Silicon download for 0.1.0, run
+the Apple Silicon download for 0.1.1, run
 
 ```sh
-gh attestation verify wg338-0.1.0-aarch64-apple-darwin.zip \
+gh attestation verify wg338-0.1.1-aarch64-apple-darwin.zip \
   --repo fm1-rust/wavegraph \
   --signer-workflow fm1-rust/wavegraph/.github/workflows/release-wg338.yml \
-  --source-ref refs/tags/wg338/v0.1.0
+  --source-ref refs/tags/wg338/v0.1.1
 ```
 
 The same command accepts an extracted executable, such as `wg338.exe` or
 `WG-338.app/Contents/MacOS/wg338`. To verify with the signed bundle from
-the release, add `--bundle wg338-0.1.0.sigstore.json`.
+the release, add `--bundle wg338-0.1.1.sigstore.json`.
 
 On crates.io, configure the `wg338` trusted publisher for
 `fm1-rust/wavegraph`, workflow `release-wg338.yml`, environment `publish`.
-For 0.1.0, release `wavegraph-909/v0.1.1`, `wavegraph-remote/v0.1.3`
-and `wavegraph-ui/v0.0.3` in any order. Once all three appear on crates.io,
-release `wavegraph/v0.1.4`. When that version appears, tag `wg338/v0.1.0`.
+Publish new versions of the rack's dependencies in dependency order. Cargo
+resolves the source package against crates.io, so wait for each prerequisite
+to appear there before tagging its dependents.
 
 For a desktop release, update the version in `wg338/Cargo.toml` and the
 workspace lockfile, and add a matching section to `wg338/CHANGELOG.md`.
-Push a tag matching the package version, such as `wg338/v0.1.0`.
+Push a tag matching the package version, such as `wg338/v0.1.1`.
 The **Release WG-338** workflow runs the tests and the archived executables
 on Windows x64, Linux x64 and Intel macOS. The Intel Mac also cross-compiles
 the Apple Silicon app and its test binary. It checks the Mach-O architecture

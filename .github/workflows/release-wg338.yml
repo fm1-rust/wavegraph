@@ -161,7 +161,11 @@ jobs:
           packages=(-p wg338)
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
             # Cargo stages the pending prerequisites in a local registry for PRs.
-            packages+=(-p wavegraph-909 -p wavegraph-ui -p wavegraph-remote -p wavegraph)
+            packages+=(
+              -p wavegraph-core -p wavegraph-ui
+              -p wavegraph-808 -p wavegraph-compiler -p wavegraph-fx -p wavegraph-monosynth -p wavegraph-sampler
+              -p wavegraph-909 -p wavegraph
+            )
           fi
           cargo package --locked --registry crates-io "${packages[@]}"
 

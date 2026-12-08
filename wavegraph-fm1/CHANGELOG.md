@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.7 (2026-12-08)
+
+### Added
+
+- Launch four-strip scenes on bar boundaries from the JAM page. Record and
+  edit takes of up to 32 bars, and sync pattern banks, scenes and takes with
+  WG-338 over USB MIDI.
+
+### Changed
+
+- Give the 909 kick more body with parallel drive. The dry kick still drives
+  the bass channels' sidechain compressors.
+
 ## 0.1.6 (2026-12-05)
 
 ### Changed
