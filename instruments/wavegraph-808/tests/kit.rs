@@ -1,6 +1,9 @@
 //! Dry outlets, independently patchable voices and sample-timed kit behavior.
 
-use wavegraph_808::{BassDrum, Controls, HiHat, Message, Metal, SnareDrum, Tr808, Voice, Voice::*};
+use wavegraph_808::{
+    BassDrum, Controls, Cowbell as CowbellVoice, HandClap, HiHat, Message, Metal, SnareDrum, Tr808,
+    Voice, Voice::*,
+};
 use wavegraph_dsp::{Event, Process, bytecode::Program, dsp::Software};
 use wavegraph_sample::{I24, Sample};
 
@@ -18,13 +21,13 @@ fn event<M>(frame: usize, message: M) -> Event<M> {
     }
 }
 
-fn render<const N: usize>(kit: &mut Tr808, events: &[Event<Message>]) -> [[i16; N]; 5] {
-    let program = Program::<1>::decode(&[1, 1, 0, 0, 5]).expect("kit call");
+fn render<const N: usize>(kit: &mut Tr808, events: &[Event<Message>]) -> [[i16; N]; 7] {
+    let program = Program::<1>::decode(&[1, 1, 0, 0, 7]).expect("kit call");
     let mut nodes: [&mut dyn Process<Message, I24>; 1] = [kit];
-    let mut buses = [[I24::from_sample(17_i16); N]; 5];
+    let mut buses = [[I24::from_sample(17_i16); N]; 7];
     program
         .bind(&mut nodes)
-        .expect("one mix and four stems")
+        .expect("one mix and six stems")
         .render(&mut Software, &mut buses, &[events], |_, e| Err(e))
         .expect("timed hits");
     buses.map(|b| b.map(Sample::to_sample))
@@ -32,7 +35,14 @@ fn render<const N: usize>(kit: &mut Tr808, events: &[Event<Message>]) -> [[i16; 
 
 #[test]
 fn midi_wiring_round_trips_and_matches_direct_strikes() {
-    let routes = [(36, Kick), (38, Snare), (42, ClosedHat), (46, OpenHat)];
+    let routes = [
+        (36, Kick),
+        (38, Snare),
+        (42, ClosedHat),
+        (46, OpenHat),
+        (39, Clap),
+        (56, Cowbell),
+    ];
 
     for (key, voice) in routes {
         assert_eq!(voice.midi_note(), key);
@@ -62,12 +72,14 @@ fn midi_retriggers_chords_and_mix_taps_survive_block_boundaries() {
         strike(19, 36, 84),
         strike(19, 38, 72),
         strike(19, 42, 60),
+        strike(19, 39, 72),
+        strike(19, 56, 93),
         strike(65, 38, 111),
         strike(127, 36, 83),
         strike(128, 46, 113),
     ];
     let all = render::<256>(&mut whole, &hits);
-    let a = render::<128>(&mut split, &hits[..5]);
+    let a = render::<128>(&mut split, &hits[..hits.len() - 1]);
     let b = render::<128>(&mut split, &[strike(0, 46, 113)]);
     for ((bus, a), b) in all.iter().zip(a).zip(b) {
         assert_eq!(bus[..128], a);
@@ -76,47 +88,66 @@ fn midi_retriggers_chords_and_mix_taps_survive_block_boundaries() {
     }
     for i in 0..256 {
         let sum: i32 = all[1..].iter().map(|bus| i32::from(bus[i])).sum();
-        assert_eq!(i32::from(all[0][i]), sum);
+        assert_eq!(
+            i32::from(all[0][i]),
+            sum.clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+        );
     }
     for voice in Voice::ALL {
         assert!(all[voice.outlet()].iter().any(|&s| s != 0));
     }
     assert_eq!(Message::note_on(36, 0), None);
-    assert_eq!(Message::note_on(39, 127), None);
+    assert_eq!(Message::note_on(51, 127), None);
 }
 
 #[test]
 fn a_patch_of_standalone_children_matches_the_kit_stems() {
     let mut kick = BassDrum::new(RATE.0, RATE.1).expect("clock");
     let mut snare = SnareDrum::new(RATE.0, RATE.1).expect("clock");
-    let mut metal = Metal::new(RATE.0, RATE.1).expect("clock");
+    let mut metal = Metal::new(RATE.0, RATE.1)
+        .expect("clock")
+        .with_cowbell_outlet();
     let mut closed = HiHat::closed(RATE.0, RATE.1).expect("clock");
     let mut open = HiHat::open(RATE.0, RATE.1).expect("clock");
-    let mut nodes: [&mut dyn Process<u8, I24>; 5] =
-        [&mut kick, &mut snare, &mut metal, &mut closed, &mut open];
-    // The same metal bus (2) feeds the two hat nodes.
-    let program = Program::<5>::decode(&[
-        1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 2, 0, 1, 1, 3, 1, 1, 2, 1, 4, 1, 1, 2,
+    let mut clap = HandClap::new(RATE.0, RATE.1).expect("clock");
+    let mut cowbell = CowbellVoice::new(RATE.0, RATE.1).expect("clock");
+    let mut nodes: [&mut dyn Process<u8, I24>; 7] = [
+        &mut kick,
+        &mut snare,
+        &mut metal,
+        &mut closed,
+        &mut open,
+        &mut clap,
+        &mut cowbell,
+    ];
+    // Both hats take bus 2. The cowbell takes the oscillator pair on bus 3.
+    let program = Program::<7>::decode(&[
+        1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 2, 0, 2, 1, 3, 1, 1, 2, 1, 4, 1, 1, 2, 1, 5, 0, 1, 1, 6, 1,
+        1, 3,
     ])
-    .expect("five voices/sources");
+    .expect("six voices and one source");
     let mut patch = program.bind(&mut nodes).expect("patchable voice ports");
-    let mut kits = [kit(); 4];
+    let mut kits = [kit(); 6];
     for block in 0..4 {
         let hits: &[Event<u8>] = if block == 2 {
             &[event(23, 71), event(108, 90)]
         } else {
             &[]
         };
-        let mut buses = [[I24::default(); 128]; 5];
+        let mut buses = [[I24::default(); 128]; 8];
         patch
             .render(
                 &mut Software,
                 &mut buses,
-                &[hits, hits, &[], hits, hits],
+                &[hits, hits, &[], hits, hits, hits, hits],
                 |_, e| Err(e),
             )
             .expect("render");
-        for ((voice, kit), bus) in Voice::ALL.into_iter().zip(&mut kits).zip([0, 1, 3, 4]) {
+        for ((voice, kit), bus) in Voice::ALL
+            .into_iter()
+            .zip(&mut kits)
+            .zip([0, 1, 4, 5, 6, 7])
+        {
             let strikes: Vec<_> = hits
                 .iter()
                 .map(|h| event(h.frame, Message::Strike(voice, h.message)))
@@ -128,6 +159,106 @@ fn a_patch_of_standalone_children_matches_the_kit_stems() {
             );
             assert_eq!(outputs[0], outputs[voice.outlet()]);
         }
+    }
+}
+
+#[test]
+fn overlapping_hats_and_cowbell_share_phase_and_ring_independently() {
+    let mut hats = kit();
+    let mut bell = kit();
+    let mut both = kit();
+    for (frame, voice) in [(0, Cowbell), (7, OpenHat), (31, ClosedHat), (99, Cowbell)] {
+        let solo = if voice == Cowbell {
+            &mut bell
+        } else {
+            &mut hats
+        };
+        solo.trigger(voice, 103);
+        both.trigger(voice, 103);
+        for _ in 0..frame + 128 {
+            let a = hats.next_voices();
+            let b = bell.next_voices();
+            let c = both.next_voices();
+            for i in 0..6 {
+                assert_eq!(i32::from(c[i]), i32::from(a[i]) + i32::from(b[i]));
+            }
+        }
+    }
+    assert!(both.voice_active(Cowbell));
+    both.send(Message::Stop);
+    assert_eq!(both.next_voices(), [0; 6]);
+}
+
+#[test]
+fn mix_and_sidechain_match_the_stems_across_retriggers_and_silent_spans() {
+    let mut stems = kit();
+    let mut rack = kit();
+    for (frames, hits) in [
+        (0, &[OpenHat][..]),
+        (3, &[ClosedHat, Clap, Cowbell][..]),
+        (1, &[Kick, Snare][..]),
+        (33, &[Cowbell, Clap][..]),
+        (79, &[OpenHat, Kick][..]),
+        (30_000, &[][..]),
+        (17, &[Cowbell, ClosedHat][..]),
+    ] {
+        for &voice in hits {
+            stems.trigger(voice, 119);
+            rack.trigger(voice, 119);
+        }
+        let mut mix = vec![1_i16; frames];
+        let mut key = mix.clone();
+        rack.render_mix_kick(&mut mix, &mut key);
+        for (mix, key) in mix.into_iter().zip(key) {
+            let voices = stems.next_voices();
+            let sum: i32 = voices.into_iter().map(i32::from).sum();
+            assert_eq!(
+                i32::from(mix),
+                sum.clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+            );
+            assert_eq!(key, voices[0]);
+        }
+    }
+}
+
+#[test]
+fn cowbell_has_both_tuned_partials_and_clap_has_four_noise_bursts() {
+    for rate in [32_000, 48_000] {
+        let mut kit = Tr808::new(rate, 1).expect("clock");
+        kit.trigger(Cowbell, 110);
+        kit.trigger(Clap, 110);
+        let frames: Vec<_> = (0..rate / 4).map(|_| kit.next_voices()).collect();
+        let frames_per_ms = usize::try_from(rate / 1_000).expect("32 or 48 frames per ms");
+        let ms = |time: usize| time * frames_per_ms;
+        // A Hann window keeps the abrupt strike out of the frequency estimate.
+        let window = &frames[ms(10)..ms(70)];
+        let window_len = f64::from(u32::try_from(window.len()).expect("60 ms of samples"));
+        let power = |hz: f64| {
+            let mut real = 0.;
+            let mut imag = 0.;
+            for (i, frame) in (0_u32..).zip(window) {
+                let t = f64::from(i) * core::f64::consts::TAU;
+                let hann = 0.5 - 0.5 * (t / window_len).cos();
+                let (sin, cos) = (t * hz / f64::from(rate)).sin_cos();
+                let sample = hann * f64::from(frame[Cowbell as usize]);
+                real += sample * cos;
+                imag += sample * sin;
+            }
+            real * real + imag * imag
+        };
+        let between = power(660.0);
+        assert!(power(540.5) > 100.0 * between && power(800.0) > 100.0 * between);
+
+        let clap_energy = |start| {
+            frames[ms(start)..ms(start + 3)]
+                .iter()
+                .map(|f| i64::from(f[Clap as usize]).pow(2))
+                .sum::<i64>()
+        };
+        for onset in [0, 10, 20, 30] {
+            assert!(clap_energy(onset) > 2 * clap_energy(onset + 6));
+        }
+        assert!(clap_energy(60) > 4 * clap_energy(180));
     }
 }
 

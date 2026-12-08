@@ -2,7 +2,7 @@
 
 use core::f32::consts::TAU;
 use wavegraph_core::{Port, Process, ProcessContext};
-use wavegraph_monosynth::percussion::{DampedResonator, LfsrNoise};
+use wavegraph_monosynth::percussion::{BandPass, DampedResonator, LfsrNoise};
 use wavegraph_sample::FromSample;
 
 // Maximum drive on a retrigger, including the kit's shared accent.
@@ -237,11 +237,119 @@ impl SnareDrum {
     }
 }
 
-/// Free-running bank of six rectangular oscillators for the hat signal inlet.
+/// Band-limited noise with a train of short bursts and a longer diffuse tail.
+#[derive(Clone, Copy, Debug)]
+pub struct HandClap {
+    filter: BandPass,
+    noise: LfsrNoise,
+    burst: f32,
+    tail: f32,
+    strength: f32,
+    burst_decay: f32,
+    tail_decay: f32,
+    spacing: u32,
+    until_burst: u32,
+    bursts_left: u8,
+    level: f32,
+}
+
+impl HandClap {
+    /// Construct at a rational sample rate between 1 and 384 kHz.
+    #[must_use]
+    pub fn new(numerator: u32, denominator: u32) -> Option<Self> {
+        Some(Self::from_clock(Clock::new(numerator, denominator)?))
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Ten milliseconds at the supported sample rates fits in u32."
+    )]
+    pub(super) fn from_clock(clock: Clock) -> Self {
+        Self {
+            filter: BandPass::new(clock.0, 1_000.0, 1.8),
+            noise: LfsrNoise::new(0x81c4_703b),
+            burst: 0.0,
+            tail: 0.0,
+            strength: 0.0,
+            burst_decay: clock.decay(0.0025),
+            tail_decay: clock.decay(0.072),
+            spacing: (clock.0 * 0.010 + 0.5) as u32,
+            until_burst: 0,
+            bursts_left: 0,
+            level: 1.0,
+        }
+    }
+
+    /// Set the dry voice level (127 is unity).
+    pub fn set_level(&mut self, value: u8) {
+        self.level = unit(value);
+    }
+
+    /// Start the burst train at the given MIDI velocity.
+    pub fn trigger(&mut self, velocity: u8) {
+        self.excite(unit(velocity));
+    }
+
+    pub(super) fn excite(&mut self, strength: f32) {
+        if strength > 0.0 {
+            self.strength = strength;
+            self.burst = strength;
+            self.tail = 0.24 * strength;
+            self.bursts_left = 3;
+            self.until_burst = self.spacing;
+        }
+    }
+
+    /// Whether the clap is sounding.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.tail > 0.0
+    }
+
+    /// Silence the bursts and their tail.
+    pub fn stop(&mut self) {
+        self.burst = 0.0;
+        self.tail = 0.0;
+        self.bursts_left = 0;
+        self.filter.clear();
+    }
+
+    /// Render one signed PCM16 sample.
+    #[inline]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "The burst counter and spacing are positive here."
+    )]
+    pub fn next_frame(&mut self) -> i16 {
+        if !self.is_active() {
+            return 0;
+        }
+        if self.bursts_left != 0 {
+            if self.until_burst == 0 {
+                self.burst = self.strength;
+                self.bursts_left -= 1;
+                self.until_burst = self.spacing;
+            }
+            self.until_burst -= 1;
+        }
+        let band = self.filter.next_frame(self.noise.next_frame());
+        let sample = pcm(band * (self.burst + self.tail) * (13_000.0 * self.level));
+        self.burst *= self.burst_decay;
+        self.tail *= self.tail_decay;
+        if self.tail < 0.00004 {
+            self.stop();
+        }
+        sample
+    }
+}
+
+/// Free-running bank of six rectangular oscillators shared by the hats and cowbell.
 #[derive(Clone, Copy, Debug)]
 pub struct Metal {
     phases: [u32; 6],
     steps: [u32; 6],
+    cowbell_outlet: bool,
 }
 
 impl Metal {
@@ -268,12 +376,30 @@ impl Metal {
             ],
             steps: [205.0, 369.6, 304.4, 522.7, 800.0, 540.5]
                 .map(|hz| ((hz / clock.0).min(0.49) * 4_294_967_296.0 + 0.5) as u32),
+            cowbell_outlet: false,
         }
+    }
+
+    /// Expose the 800 and 540.5 Hz pair on a second signal outlet for a cowbell.
+    #[must_use]
+    pub fn with_cowbell_outlet(mut self) -> Self {
+        self.cowbell_outlet = true;
+        self
+    }
+
+    /// Read the bipolar mix of the two cowbell oscillators at the current frame.
+    #[inline]
+    #[must_use]
+    #[allow(clippy::arithmetic_side_effects, reason = "Sum of two sign bits.")]
+    pub fn cowbell_tap(&self) -> f32 {
+        let high = u8::from(self.phases[4] >= 1 << 31) + u8::from(self.phases[5] >= 1 << 31);
+        // All three tap levels are exact on signed fixed-point signal buses.
+        f32::from(high) * 0.5 - 0.5
     }
 
     /// Advance through a silent interval without synthesizing it.
     pub fn advance(&mut self, frames: u32) {
-        for (phase, step) in self.phases.iter_mut().zip(self.steps) {
+        for (phase, &step) in self.phases.iter_mut().zip(&self.steps) {
             *phase = phase.wrapping_add(step.wrapping_mul(frames));
         }
     }
@@ -286,7 +412,7 @@ impl Metal {
     )]
     pub fn next_frame(&mut self) -> f32 {
         let mut high = 0_u8;
-        for (phase, step) in self.phases.iter_mut().zip(self.steps) {
+        for (phase, &step) in self.phases.iter_mut().zip(&self.steps) {
             *phase = phase.wrapping_add(step);
             high += u8::from(*phase >= 1 << 31);
         }
@@ -299,12 +425,99 @@ impl<M, S: FromSample<f32>> Process<M, S> for Metal {
         &[]
     }
     fn outlets(&self) -> &[Port] {
-        &[Port::Signal]
+        if self.cowbell_outlet {
+            &[Port::Signal; 2]
+        } else {
+            &[Port::Signal]
+        }
     }
     fn process(&mut self, cx: &mut ProcessContext<'_, '_, M, S>) {
-        for out in &mut cx.outputs[0][..cx.frames] {
-            *out = S::from_sample_(self.next_frame());
+        let (hat, bell) = cx.outputs.split_at_mut(1);
+        if let Some(bell) = bell.first_mut() {
+            for (hat, bell) in hat[0][..cx.frames].iter_mut().zip(bell.iter_mut()) {
+                *hat = S::from_sample_(self.next_frame());
+                *bell = S::from_sample_(self.cowbell_tap());
+            }
+        } else {
+            for out in &mut hat[0][..cx.frames] {
+                *out = S::from_sample_(self.next_frame());
+            }
         }
+    }
+}
+
+/// Cowbell envelope and band-pass. Feed its signal inlet from the two-oscillator metal tap.
+#[derive(Clone, Copy, Debug)]
+pub struct Cowbell {
+    filter: BandPass,
+    strike: f32,
+    tail: f32,
+    strike_decay: f32,
+    tail_decay: f32,
+    level: f32,
+}
+
+impl Cowbell {
+    /// Construct at a rational sample rate between 1 and 384 kHz.
+    #[must_use]
+    pub fn new(numerator: u32, denominator: u32) -> Option<Self> {
+        Some(Self::from_clock(Clock::new(numerator, denominator)?))
+    }
+
+    pub(super) fn from_clock(clock: Clock) -> Self {
+        Self {
+            filter: BandPass::new(clock.0, 1_000.0, 1.0),
+            strike: 0.0,
+            tail: 0.0,
+            strike_decay: clock.decay(0.008),
+            tail_decay: clock.decay(0.065),
+            level: 1.0,
+        }
+    }
+
+    /// Set the dry voice level (127 is unity).
+    pub fn set_level(&mut self, value: u8) {
+        self.level = unit(value);
+    }
+
+    /// Retrigger the short strike and longer ring at the given velocity.
+    pub fn trigger(&mut self, velocity: u8) {
+        self.excite(unit(velocity));
+    }
+
+    pub(super) fn excite(&mut self, strength: f32) {
+        if strength > 0.0 {
+            self.strike = 0.60 * strength;
+            self.tail = 0.40 * strength;
+        }
+    }
+
+    /// Whether the cowbell is ringing.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.tail > 0.0
+    }
+
+    /// Silence the cowbell and clear the filter memory.
+    pub fn stop(&mut self) {
+        self.strike = 0.0;
+        self.tail = 0.0;
+        self.filter.clear();
+    }
+
+    /// Render one signed PCM16 sample from [the metal pair](Metal::cowbell_tap).
+    #[inline]
+    pub fn next_frame(&mut self, pair: f32) -> i16 {
+        if !self.is_active() {
+            return 0;
+        }
+        let band = self.filter.next_frame(pair * (self.strike + self.tail));
+        self.strike *= self.strike_decay;
+        self.tail *= self.tail_decay;
+        if self.tail < 0.00004 {
+            self.stop();
+        }
+        pcm(band * (18_000.0 * self.level))
     }
 }
 
@@ -428,5 +641,12 @@ drum_process!(BassDrum, &[Port::Message], |drum, cx, frame| drum
     .next_frame());
 drum_process!(SnareDrum, &[Port::Message], |drum, cx, frame| drum
     .next_frame());
+drum_process!(HandClap, &[Port::Message], |clap, cx, frame| clap
+    .next_frame());
 drum_process!(HiHat, &[Port::Message, Port::Signal], |hat, cx, frame| hat
     .next_frame(f32::from_sample_(cx.inputs[0][frame])));
+drum_process!(
+    Cowbell,
+    &[Port::Message, Port::Signal],
+    |bell, cx, frame| bell.next_frame(f32::from_sample_(cx.inputs[0][frame]))
+);

@@ -89,6 +89,34 @@ improvement under their specified workloads. Actual-device playback remains
 the final timing confirmation, particularly with simultaneous USB traffic or
 more demanding user patches.
 
+## Six-voice TR-808
+
+These matched runs compare the four-voice kit at `42b08fc` with the addition
+of handclap and cowbell. They use the 240 MHz strict FM-1 emulator at
+`badaa012`, timed LCD transfers and 32-instruction slices. The 122 BPM factory
+rack starts at 2 s with 808 kick decay at 127. From 4.2 s, strike all six
+white-key pads at velocity 112 every 112 ms and retrigger the open hat
+66 ms later at velocity 96. The original kit responds to the first four
+pads. Both images ran to 12.8 s with zero DMA overruns, silent halves or
+discarded blocks.
+
+| 303 presets | Worst worker, four voices | Worst worker, six voices | Minimum ready margin, four voices | Minimum ready margin, six voices |
+| --- | ---: | ---: | ---: | ---: |
+| Factory | 2,336 µs | 2,341 µs | 229 µs | 79 µs |
+| Pump Panel on both | 2,337 µs | 2,373 µs | 184 µs | 61 µs |
+
+The 128-frame DMA period is 2,901 µs. The ready margin measures how early
+the job finished relative to the expected refill. The linked 808 state grows
+from 236 to 340 bytes, including 40 bytes for the cowbell and 60 for the
+handclap. The standalone application used for these emulator runs grew by
+1,632 bytes and left one 4 KiB flash sector free.
+
+The Firmware Hub build includes the USB updater. With pattern-save handling
+in flash, its 437,512-byte application ends 472 bytes before the next flash
+sector. The assets end 1,151 bytes before the first writable pattern copy.
+The linker leaves 1,504 bytes between the CPU1 stack top and the CPU0
+supervisor stack floor, against a 1,024-byte minimum.
+
 ## Validation and limits
 
 The 303, effects and FM-1 suites pass 226 tests, along with formatting and

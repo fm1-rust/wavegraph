@@ -139,6 +139,10 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event.message, MidiMessage::Control(20, 127)))
         );
+        let bell = wavegraph_808::Voice::Cowbell.midi_note();
+        assert!(banks[2].clips[0].events.iter().any(|event| {
+            event.tick == 63 * 8 && matches!(event.message, MidiMessage::On(n) if n.number == bell)
+        }));
         let hats = &banks[3].clips[4].steps[0];
         assert_eq!((hats[0].number, hats[1].number), (36, 42));
         assert!(banks[2].clips[4].steps[0].is_empty());

@@ -51,7 +51,7 @@ on screen with a step editor for each and a live master oscilloscope.
 | Crate | Description | Release | Documentation |
 | --- | --- | --- | --- |
 | [`wavegraph-303`](instruments/wavegraph-303/) | Roland TB-303 emulation adapted from CHOMPI x0x | [![crates.io][303-version]][303-crate] | [![docs.rs][303-docs-badge]][303-docs] |
-| [`wavegraph-808`](instruments/wavegraph-808/) | Synthesized 808 kick, snare and shared-source hats with individual outputs | [![crates.io][808-version]][808-crate] | [![docs.rs][808-docs-badge]][808-docs] |
+| [`wavegraph-808`](instruments/wavegraph-808/) | Synthesized 808 kick, snare, hats, handclap and cowbell with individual outputs | [![crates.io][808-version]][808-crate] | [![docs.rs][808-docs-badge]][808-docs] |
 | [`wavegraph-909`](instruments/wavegraph-909/) | Six-voice hybrid 909 with a mono mix and individual outputs | [![crates.io][909-version]][909-crate] | [![docs.rs][909-docs-badge]][909-docs] |
 | [`wavegraph-fm`](instruments/wavegraph-fm/) | Four-voice, two-operator FM electric piano, bell and bass | [![crates.io][fm-version]][fm-crate] | [![docs.rs][fm-docs-badge]][fm-docs] |
 | [`wavegraph-hoover`](instruments/wavegraph-hoover/) | Four-voice PWM synth with a seven-parameter envelope and ensemble chorus | [![crates.io][hoover-version]][hoover-crate] | [![docs.rs][hoover-docs-badge]][hoover-docs] |

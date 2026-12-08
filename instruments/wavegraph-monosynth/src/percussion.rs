@@ -3,6 +3,50 @@
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::FromSample;
 
+/// Two-pole state-variable band-pass for coloring a percussion source.
+#[derive(Clone, Copy, Debug)]
+pub struct BandPass {
+    band: f32,
+    low: f32,
+    a1: f32,
+    a2: f32,
+    a3: f32,
+}
+
+impl BandPass {
+    /// Construct at rest with a positive sample rate, center frequency and Q.
+    #[must_use]
+    pub fn new(sample_rate: f32, hz: f32, q: f32) -> Self {
+        let g = core::f32::consts::PI * hz / sample_rate;
+        let a1 = 1.0 / (1.0 + g * (g + 1.0 / q));
+        let a2 = g * a1;
+        Self {
+            band: 0.0,
+            low: 0.0,
+            a1,
+            a2,
+            a3: g * a2,
+        }
+    }
+
+    /// Advance both integrators and return the band-pass output.
+    #[inline]
+    pub fn next_frame(&mut self, sample: f32) -> f32 {
+        let input = sample - self.low;
+        let band = self.a1 * self.band + self.a2 * input;
+        let low = self.low + self.a2 * self.band + self.a3 * input;
+        self.band = 2.0 * band - self.band;
+        self.low = 2.0 * low - self.low;
+        band
+    }
+
+    /// Clear the filter memory while retaining its tuning.
+    pub fn clear(&mut self) {
+        self.band = 0.0;
+        self.low = 0.0;
+    }
+}
+
 /// A damped quadrature resonator. A pulse adds to the current oscillation,
 /// so successive strikes can reinforce or partially cancel the ringing tail.
 #[derive(Clone, Copy, Debug)]

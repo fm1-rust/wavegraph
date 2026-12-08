@@ -190,7 +190,15 @@ impl Part {
 
     pub(super) const fn pads(self) -> &'static [Drum] {
         match self {
-            Self::Tr808 => &[Drum::Kick, Drum::Snare, Drum::ClosedHat, Drum::OpenHat],
+            // Keep the original four panel keys. The shared sixth lane holds the cowbell.
+            Self::Tr808 => &[
+                Drum::Kick,
+                Drum::Snare,
+                Drum::ClosedHat,
+                Drum::OpenHat,
+                Drum::Clap,
+                Drum::Ride,
+            ],
             Self::Tr909 => &Drum::ALL,
             _ => &[],
         }
@@ -198,9 +206,7 @@ impl Part {
 
     pub(super) fn pad_note(self, voice: Drum) -> u8 {
         if self == Self::Tr808 {
-            crate::sequencer::voice808(voice)
-                .expect("808 pad")
-                .midi_note()
+            crate::sequencer::voice808(voice).midi_note()
         } else {
             voice.midi_note()
         }
@@ -5060,7 +5066,7 @@ mod tests {
     }
 
     #[test]
-    fn an_808_in_any_slot_accepts_only_its_own_midi_and_four_panel_pads() -> Result<(), Error> {
+    fn an_808_in_any_slot_accepts_its_six_panel_pads_and_midi_keys() -> Result<(), Error> {
         for channel in Channel::ALL {
             with_instrument(44_118, |instrument| {
                 let mut tracks = Track::TEST_TRACKS;
@@ -5074,14 +5080,19 @@ mod tests {
                 let mut piano = Piano::<2>::new();
                 let mut buses = [[I24::default(); 128]; BUS_COUNT];
                 let mut reference = wavegraph_808::Tr808::new(44_118, 1).expect("audio clock");
-                // A fresh assignment plus a completed panel tap and two MIDI
-                // strikes (with different velocities) all precede its first render.
-                for pad in [53, 55, 57] {
+                // Panel taps and USB MIDI strikes all precede the first render.
+                for pad in [53, 55, 57, 59, 60, 62] {
                     piano.press(channel, assignment, note(pad, 64));
                     piano.release(pad);
                 }
                 piano.pads[i].apply(&mut tracks[i]);
-                for n in [note(38, 31), note(38, 105), note(39, 127)] {
+                for n in [
+                    note(38, 31),
+                    note(38, 105),
+                    note(39, 127),
+                    note(56, 83),
+                    note(51, 127),
+                ] {
                     let packet = [9, 0x90 | channel as u8, n.number, n.velocity];
                     let (dest, action) = decode_midi(packet).expect("USB MIDI note");
                     keys.midi(dest, action, &mut tracks[dest.index()]);
@@ -5090,8 +5101,13 @@ mod tests {
                     (wavegraph_808::Voice::Kick, 64),
                     (wavegraph_808::Voice::Snare, 64),
                     (wavegraph_808::Voice::ClosedHat, 64),
+                    (wavegraph_808::Voice::OpenHat, 64),
+                    (wavegraph_808::Voice::Clap, 64),
+                    (wavegraph_808::Voice::Cowbell, 64),
                     (wavegraph_808::Voice::Snare, 31),
                     (wavegraph_808::Voice::Snare, 105),
+                    (wavegraph_808::Voice::Clap, 127),
+                    (wavegraph_808::Voice::Cowbell, 83),
                 ] {
                     reference.trigger(voice, velocity);
                 }
@@ -5106,17 +5122,10 @@ mod tests {
                         assert!(buses[other.source_bus()].iter().all(|s| s.inner() == 0));
                     }
                 }
-                assert_eq!(
-                    instrument.drums[i],
-                    [
-                        DrumLamp::Strike,
-                        DrumLamp::Strike,
-                        DrumLamp::Off,
-                        DrumLamp::Strike,
-                        DrumLamp::Off,
-                        DrumLamp::Off
-                    ]
-                );
+                let mut lamps = [DrumLamp::Strike; 6];
+                // Both hats struck together produce the short open hat.
+                lamps[Drum::ClosedHat as usize] = DrumLamp::Off;
+                assert_eq!(instrument.drums[i], lamps);
                 Ok(())
             })?;
         }

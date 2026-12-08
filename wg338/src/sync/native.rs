@@ -11,7 +11,8 @@ use wavegraph_808::Voice as Drum808;
 use wavegraph_909::Voice as Drum909;
 
 const RACK: [u16; 4] = [0x0200, 0x1200, 0x2400, 0x3300];
-const LANES_808: [usize; 4] = [0, 1, 3, 4];
+// Dry-stem order to WGS1 lane bit. The 808 cowbell shares the 909 ride's slot.
+const LANES_808: [usize; 6] = [0, 1, 3, 4, 2, 5];
 pub(super) const MAX_TAIL: usize = 19_968 - crate::patterns::DATA.len();
 pub(super) fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid FM-1 sequence bank")
@@ -74,7 +75,6 @@ fn kit(id: u16) -> bool {
 fn pads(id: u16) -> [u8; 6] {
     let mut keys = Drum909::ALL.map(Drum909::midi_note);
     if (id >> 8) & 15 == 4 {
-        // WGS1 uses the same six lane bits for both kits. Four belong to the 808.
         for (lane, voice) in LANES_808.into_iter().zip(Drum808::ALL) {
             keys[lane] = voice.midi_note();
         }
@@ -82,10 +82,8 @@ fn pads(id: u16) -> [u8; 6] {
     keys
 }
 fn voice(track: usize, note: u8) -> Option<usize> {
-    if track == 2
-        && let Some(voice) = Drum808::from_midi_note(note)
-    {
-        return Some(LANES_808[voice as usize]);
+    if track == 2 {
+        return Drum808::from_midi_note(note).map(|voice| LANES_808[voice as usize]);
     }
     Drum909::from_midi_note(note).map(|voice| voice as usize)
 }
@@ -97,7 +95,7 @@ fn row(input: &mut &[u8], tag: u16) -> Option<[NativeStep; 16]> {
             let note = word(input)?;
             let [hits, vel] = note.to_le_bytes();
             if drums {
-                step.mask = 0x80 | if (tag >> 8) & 15 == 4 { 0x1b } else { 0x3f };
+                step.mask = 0x80 | 0x3f;
                 for (i, pitch) in pads(tag).into_iter().enumerate() {
                     if step.mask & hits & (1 << i) != 0 {
                         step.notes[i] = u16::from_le_bytes([pitch, vel]);
@@ -141,7 +139,7 @@ impl NativeStep {
         if !kit(id) {
             return (self.mask & 0x40 != 0).then_some(self.notes[0]);
         }
-        let voices = if (id >> 8) & 15 == 4 { 0x1b } else { 0x3f };
+        let voices = 0x3f;
         if self.mask != 0x80 | voices {
             return None;
         }
@@ -458,6 +456,27 @@ fn bar_id(track: usize, slot: usize, bar: usize) -> u16 {
 mod tests {
     use super::*;
     use wavegraph::{Host, OutputMode, RACK_3389};
+
+    #[test]
+    fn packed_808_bars_keep_old_hat_bits_and_round_trip_clap_and_cowbell() {
+        let id = bar_id(2, 0, 0);
+        let mut bytes = [0; 32];
+        bytes[..4].copy_from_slice(&[0x18, 79, 0x24, 103]);
+        let steps = row(&mut bytes.as_slice(), id | 0x8000).expect("packed bar");
+        for (index, hits) in [(0, [(3, 42), (4, 46)]), (1, [(2, 39), (5, 56)])] {
+            for (lane, key) in hits {
+                assert_eq!(steps[index].notes[lane].to_le_bytes()[0], key);
+                assert_eq!(voice(2, key), Some(lane));
+            }
+            assert_eq!(
+                steps[index].packed(id).expect("compact step").to_le_bytes(),
+                bytes[index * 2..][..2]
+            );
+        }
+        assert_eq!(voice(2, Drum909::Ride.midi_note()), None);
+        assert_eq!(voice(3, Drum808::Cowbell.midi_note()), None);
+    }
+
     #[test]
     fn edit_receive_send_keeps_take_ties_other_parts_and_untouched_drum_voices() -> io::Result<()> {
         let (host, mut editor) = Host::start_with_pattern_banks(

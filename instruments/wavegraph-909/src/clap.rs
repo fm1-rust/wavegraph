@@ -1,20 +1,16 @@
 //! The TR-909 hand clap's noise filter and two amplitude envelopes.
 
 use crate::analog::{Clock, pcm};
-use wavegraph_monosynth::percussion::LfsrNoise;
+use wavegraph_monosynth::percussion::{BandPass, LfsrNoise};
 
 /// A circuit-inspired hand clap. A message on inlet 0 retriggers both envelopes.
 /// The noise and filter keep their state across strikes.
 #[derive(Clone, Copy, Debug)]
 pub struct HandClap {
     // State-variable band-pass filter (IC26b), plus the darker pseudo-reverb path.
-    band_state: f32,
-    low_state: f32,
+    filter: BandPass,
     direct_low: f32,
     tail_filter: f32,
-    a1: f32,
-    a2: f32,
-    a3: f32,
     direct_filter_step: f32,
     tail_filter_step: f32,
     noise: LfsrNoise,
@@ -42,18 +38,11 @@ impl HandClap {
         let rate = clock.hz();
         // IC26b: C42 = C43 = 4.7 nF, with 47k, 10k and 150k resistors.
         // Bilinear transform of the nominal 963 Hz band-pass (Q = 2.14).
-        let g = core::f32::consts::PI * 963.0 / rate;
-        let a1 = 1.0 / (1.0 + g * (g + 1.0 / 2.14));
-        let a2 = g * a1;
         // One-pole RC decay; coefficients change at control boundaries.
         let mut voice = Self {
-            band_state: 0.0,
-            low_state: 0.0,
+            filter: BandPass::new(rate, 963.0, 2.14),
             direct_low: 0.0,
             tail_filter: 0.0,
-            a1,
-            a2,
-            a3: g * a2,
             // Effective voicing of the bright, AC-coupled VCA and darker tail.
             direct_filter_step: clock.filter_step(1_250.0),
             tail_filter_step: clock.filter_step(430.0),
@@ -121,11 +110,7 @@ impl HandClap {
             self.until_burst -= 1;
         }
 
-        let input = self.noise.next_frame() - self.low_state;
-        let band = self.a1 * self.band_state + self.a2 * input;
-        let low = self.low_state + self.a2 * self.band_state + self.a3 * input;
-        self.band_state = 2.0 * band - self.band_state;
-        self.low_state = 2.0 * low - self.low_state;
+        let band = self.filter.next_frame(self.noise.next_frame());
         self.direct_low += self.direct_filter_step * (band - self.direct_low);
         self.tail_filter += self.tail_filter_step * (band - self.tail_filter);
 

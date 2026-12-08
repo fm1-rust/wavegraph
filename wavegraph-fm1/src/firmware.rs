@@ -818,56 +818,6 @@ mod app {
             self.leds = base;
             let song = self.shared().motion.lock(|m| m.song);
             self.seq.follow_song(song, self.nav.assignments);
-            if let Some((status, song, import)) =
-                self.shared().save_phase.lock(|phase| match *phase {
-                    Phase::Done(status, song, import) => {
-                        *phase = Phase::Idle;
-                        Some((status, song, import))
-                    }
-                    _ => None,
-                })
-            {
-                if let Some(id) = import {
-                    let result = if status == SaveStatus::Saved {
-                        self.seq.jam.song = song;
-                        self.seq.jam.locked = false;
-                        Ok(())
-                    } else {
-                        Err(wavegraph_remote::bank::Failure::Storage)
-                    };
-                    self.shared()
-                        .bank_import
-                        .lock(|s| *s = Import::Finished(id, result));
-                }
-                if status == SaveStatus::Saved {
-                    self.saved_song = song;
-                    self.seq.full = false;
-                }
-                self.seq.save =
-                    if status == SaveStatus::Saved && self.seq.jam.song != self.saved_song {
-                        SaveStatus::Changed
-                    } else {
-                        status
-                    };
-                self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
-            }
-            let ready = !self.seq.transport.playing()
-                && self.seq.can_save(song)
-                && matches!(self.seq.save, SaveStatus::Clean | SaveStatus::Saved);
-            if let Some(id) = self.shared().bank_import.lock(|s| {
-                if let Import::Request(id) = *s {
-                    if ready {
-                        *s = Import::Saving(id);
-                        return Some(id);
-                    }
-                    *s = Import::Finished(id, Err(wavegraph_remote::bank::Failure::Busy));
-                }
-                None
-            }) {
-                self.seq.save = SaveStatus::Saving;
-                self.shared().save_phase.lock(|s| *s = Phase::Muting);
-                SavePatterns::spawn((self.seq.jam.song, Some(id))).expect("one bank import");
-            }
             self.save_sequence(&scan, song);
             // This task owns the sequencer. Publishing through its ordinary
             // snapshot keeps remote transport changes across every later scan.
@@ -1176,8 +1126,59 @@ mod app {
     }
 
     impl Panel {
+        // Keep bank handling in flash with the SAVE button handler. The panel
+        // scanner runs from SRAM on every column interrupt.
         #[inline(never)]
         fn save_sequence(&mut self, scan: &Scan, song: Progress) {
+            if let Some((status, song, import)) =
+                self.shared().save_phase.lock(|phase| match *phase {
+                    Phase::Done(status, song, import) => {
+                        *phase = Phase::Idle;
+                        Some((status, song, import))
+                    }
+                    _ => None,
+                })
+            {
+                if let Some(id) = import {
+                    let result = if status == SaveStatus::Saved {
+                        self.seq.jam.song = song;
+                        self.seq.jam.locked = false;
+                        Ok(())
+                    } else {
+                        Err(wavegraph_remote::bank::Failure::Storage)
+                    };
+                    self.shared()
+                        .bank_import
+                        .lock(|s| *s = Import::Finished(id, result));
+                }
+                if status == SaveStatus::Saved {
+                    self.saved_song = song;
+                    self.seq.full = false;
+                }
+                self.seq.save =
+                    if status == SaveStatus::Saved && self.seq.jam.song != self.saved_song {
+                        SaveStatus::Changed
+                    } else {
+                        status
+                    };
+                self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
+            }
+            let ready = !self.seq.transport.playing()
+                && self.seq.can_save(song)
+                && matches!(self.seq.save, SaveStatus::Clean | SaveStatus::Saved);
+            if let Some(id) = self.shared().bank_import.lock(|s| {
+                if let Import::Request(id) = *s {
+                    if ready {
+                        *s = Import::Saving(id);
+                        return Some(id);
+                    }
+                    *s = Import::Finished(id, Err(wavegraph_remote::bank::Failure::Busy));
+                }
+                None
+            }) {
+                self.seq.save = SaveStatus::Saving;
+                self.start_pattern_save(Some(id));
+            }
             let seq = self.nav.view == View::Sequencer;
             self.save_button.update(
                 self.seq.page == Some(SeqPage::Jam),
@@ -1192,10 +1193,7 @@ mod app {
                 .take_request(playing || self.seq.can_save(song))
                 && self.seq.save.request(playing)
             {
-                self.shared()
-                    .save_phase
-                    .lock(|phase| *phase = Phase::Muting);
-                SavePatterns::spawn((self.seq.jam.song, None)).expect("one explicit save");
+                self.start_pattern_save(None);
             }
             if scan.released(Button::Save) || (!seq && scan.pressed(Button::Save)) {
                 self.shared()
@@ -1203,6 +1201,18 @@ mod app {
                     .lock(|t| t.visible = scan.is_down(Button::Save));
                 let _ = self.draw_wake.try_send(());
             }
+        }
+
+        fn start_pattern_save(&mut self, import: Option<u32>) {
+            self.shared()
+                .save_phase
+                .lock(|phase| *phase = Phase::Muting);
+            // A failed spawn returns the whole song. Checking queue admission
+            // directly lets the linker discard the song's Debug formatter.
+            assert!(
+                SavePatterns::spawn((self.seq.jam.song, import)).is_ok(),
+                "one pattern save"
+            );
         }
 
         #[inline(never)]
