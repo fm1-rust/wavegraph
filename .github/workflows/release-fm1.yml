@@ -50,6 +50,7 @@ jobs:
     with:
       sdk: false
       build: ./wavegraph-fm1/release.sh ${{ needs.verify.outputs.prefix }}
+      test: bash wavegraph-fm1/tests/boot-audio.sh target/hub-release/wavegraph-fm1-${{ needs.verify.outputs.version }}.bin
       packages: target/hub-release/*
 
   verify-release:

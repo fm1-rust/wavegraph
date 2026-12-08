@@ -110,3 +110,5 @@ jobs:
           name: wavegraph-fm1
           path: dist
       - run: node wavegraph-fm1/tests/flash-layout.mjs .ci/m-flasher dist/wavegraph-fm1
+      - name: Check idle audio and PLAY in the FM-1 emulator
+        run: bash wavegraph-fm1/tests/boot-audio.sh dist/wavegraph-fm1.bin

@@ -3709,7 +3709,7 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-fm1"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "critical-section",
  "fm1",

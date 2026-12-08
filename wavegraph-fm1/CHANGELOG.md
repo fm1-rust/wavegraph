@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.8 (2026-12-08)
+
+### Fixed
+
+- Fix a panic in the first audio interrupt that left the FM-1 emulator
+  buzzing during boot and unresponsive to PLAY.
+
 ## 0.1.7 (2026-12-08)
 
 ### Added
