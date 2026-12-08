@@ -13,6 +13,9 @@ keywords = ["audio", "drum-machine", "synthesis", "no-std"]
 wavegraph-core.workspace = true
 wavegraph-sample.workspace = true
 
+[build-dependencies]
+wavegraph-compiler.workspace = true
+
 [dev-dependencies]
 wavegraph-dsp.workspace = true
 

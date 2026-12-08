@@ -31,6 +31,28 @@ fn render<const N: usize>(kit: &mut Tr808, events: &[Event<Message>]) -> [[i16; 
 }
 
 #[test]
+fn midi_wiring_round_trips_and_matches_direct_strikes() {
+    let routes = [(36, Kick), (38, Snare), (42, ClosedHat), (46, OpenHat)];
+
+    for (key, voice) in routes {
+        assert_eq!(voice.midi_note(), key);
+        assert_eq!(Message::note_on(key, 0), None);
+        let hit = Message::note_on(key, 83).expect("mapped key");
+        assert_eq!(
+            render::<128>(&mut kit(), &[event(19, hit)]),
+            render::<128>(&mut kit(), &[event(19, Message::Strike(voice, 83))])
+        );
+    }
+
+    for key in 0..=u8::MAX {
+        let expected = routes
+            .iter()
+            .find_map(|&(note, voice)| (key == note).then_some(voice));
+        assert_eq!(Voice::from_midi_note(key), expected, "MIDI key {key}");
+    }
+}
+
+#[test]
 fn midi_retriggers_chords_and_mix_taps_survive_block_boundaries() {
     let mut whole = kit();
     let mut split = whole;
