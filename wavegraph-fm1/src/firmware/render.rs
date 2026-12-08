@@ -79,6 +79,9 @@ impl RenderBlock {
         self.buses[SCOPE_BUS].map(I24::inner)
     }
 
+    // Keep this copy out of ALNK0. Inlining it makes the pinned pi32v2
+    // compiler drop register arguments to RTICX borrow guards in the ISR.
+    #[inline(never)]
     pub(super) fn snapshot(&mut self, current: &mut Performance) {
         self.changed_tracks = core::mem::take(&mut current.pending_tracks);
         if current.revision != self.settings_revision {
