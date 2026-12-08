@@ -4,6 +4,8 @@ on:
   pull_request:
     paths: &tr808-paths
       - 'instruments/wavegraph-808/**'
+      - 'instruments/wavegraph-monosynth/**'
+      - 'wavegraph-adsr/**'
       - 'wavegraph-compiler/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'

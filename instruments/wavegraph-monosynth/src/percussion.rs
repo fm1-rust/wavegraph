@@ -1,8 +1,92 @@
-//! Small phase-reset voices for tuned percussion. Coefficients are calculated
-//! at control rate. Each instance owns only its oscillator and envelope state.
+//! Oscillators, resonators and noise sources for percussion synthesis.
 
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::FromSample;
+
+/// A damped quadrature resonator. A pulse adds to the current oscillation,
+/// so successive strikes can reinforce or partially cancel the ringing tail.
+#[derive(Clone, Copy, Debug)]
+pub struct DampedResonator {
+    x: f32,
+    y: f32,
+    step: f32,
+    decay: f32,
+}
+
+impl DampedResonator {
+    /// Start at rest. The nominal angular step is `TAU * hz / sample_rate`.
+    /// The decay multiplies both components each frame (zero silences, one sustains).
+    #[must_use]
+    pub fn new(angular_step: f32, decay: f32) -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            step: angular_step,
+            decay: decay.clamp(0.0, 1.0),
+        }
+    }
+
+    /// Add a signed pulse, limiting the driven component to `±limit`.
+    /// Use `f32::INFINITY` for linear excitation.
+    #[inline]
+    pub fn excite(&mut self, pulse: f32, limit: f32) {
+        let limit = limit.max(0.0);
+        self.x = (self.x + pulse).clamp(-limit, limit);
+    }
+
+    /// Change the per-frame decay multiplier while the resonator is ringing.
+    #[inline]
+    pub fn set_decay(&mut self, coefficient: f32) {
+        self.decay = coefficient.clamp(0.0, 1.0);
+    }
+
+    /// Advance one frame at a multiple of the nominal pitch. At a fixed pitch
+    /// the quadrature update is stable for `|angular_step * pitch| < 2`.
+    #[inline]
+    pub fn next_frame(&mut self, pitch: f32) -> f32 {
+        let step = self.step * pitch;
+        self.y += step * self.x;
+        self.x = (self.x - step * self.y) * self.decay;
+        self.y *= self.decay;
+        self.y
+    }
+
+    /// Whether the sum of the absolute quadrature components is below `floor`.
+    #[inline]
+    #[must_use]
+    pub fn is_quiet(&self, floor: f32) -> bool {
+        self.x.abs() + self.y.abs() < floor
+    }
+
+    /// Silence both components immediately, preserving tuning and decay.
+    #[inline]
+    pub fn stop(&mut self) {
+        self.x = 0.0;
+        self.y = 0.0;
+    }
+}
+
+/// Bipolar noise from a 32-bit Galois linear-feedback shift register.
+#[derive(Clone, Copy, Debug)]
+pub struct LfsrNoise {
+    state: u32,
+}
+
+impl LfsrNoise {
+    /// Start a repeatable sequence. A zero seed selects the sequence for one.
+    #[must_use]
+    pub fn new(seed: u32) -> Self {
+        Self { state: seed.max(1) }
+    }
+
+    /// Advance the register and return the outgoing bit as -1 or +1.
+    #[inline]
+    pub fn next_frame(&mut self) -> f32 {
+        let bit = self.state & 1;
+        self.state = (self.state >> 1) ^ (bit.wrapping_neg() & 0x8020_0003);
+        if bit == 0 { -1.0 } else { 1.0 }
+    }
+}
 
 /// Retrigger a percussion tone on the addressed frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

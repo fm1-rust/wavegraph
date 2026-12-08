@@ -17,6 +17,12 @@ one-inlet, one-outlet process or renders a sample at a time. The 909 uses it
 for the kick body and adds a short noise transient. Its snare uses two
 instances of the same `RoundedTriangle` oscillator.
 
+`percussion::DampedResonator` adds a pulse to an oscillation already in
+progress. The 808 uses one resonator for its kick and two for its snare.
+Each voice sets its own pitch, damping and excitation limit.
+`percussion::LfsrNoise` supplies bipolar noise for the 808 snare wires
+and the noise layers of the 909 kick, snare and clap.
+
 `Message::OscillatorShape(0)` selects each waveform's original shape.
 Increasing it toward 100 narrows the square's duty cycle from 50% to 12.5%,
 shortens the rising portion of the sine and triangle, or bends the second

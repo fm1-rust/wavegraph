@@ -447,6 +447,36 @@ fn conditional_render_waits_for_the_filter_release_before_skipping_the_buffer() 
 }
 
 #[test]
+fn bipolar_noise_reproduces_the_snare_wire_sequence() {
+    use wavegraph_monosynth::percussion::LfsrNoise;
+
+    let mut noise = LfsrNoise::new(0xb27a_c189);
+    // First 32 outgoing bits of the original 808 snare generator, MSB first.
+    for shift in (0..32).rev() {
+        let bit = (0xc16f_11d6_u32 >> shift) & 1;
+        assert_eq!(noise.next_frame(), if bit == 0 { -1.0 } else { 1.0 });
+    }
+}
+
+#[test]
+fn resonator_adds_pulses_to_the_ringing_tail() {
+    use wavegraph_monosynth::percussion::DampedResonator;
+
+    let mut body = DampedResonator::new(0.5, 1.0);
+    body.excite(1.0, 1.25);
+    assert_eq!(body.next_frame(1.0), 0.5);
+
+    // The second strike saturates the driven component and keeps the other.
+    body.excite(1.0, 1.25);
+    assert_eq!(body.next_frame(1.0), 1.125);
+    body.set_decay(0.5);
+    assert_eq!(body.next_frame(2.0), 0.90625);
+    body.stop();
+    assert!(body.is_quiet(f32::EPSILON));
+    assert_eq!(body.next_frame(1.0), 0.0);
+}
+
+#[test]
 fn one_shot_process_retriggers_at_the_event_frame_and_suspends_its_tail() {
     use wavegraph_monosynth::percussion::{Strike, SweptTone};
 

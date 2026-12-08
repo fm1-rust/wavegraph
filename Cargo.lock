@@ -3634,6 +3634,7 @@ dependencies = [
  "wavegraph-compiler",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-monosynth",
  "wavegraph-sample 0.1.1",
 ]
 

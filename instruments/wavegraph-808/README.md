@@ -5,10 +5,13 @@
 [![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
-An allocation-free, synthesized four-part rhythm section for WaveGraph. The
-kick rings a damped resonator with a short pitch transient. The snare blends
-two resonances and filtered noise. Both hats gate the same six free-running
-square waves. These are original, lightweight voice models.
+An allocation-free, synthesized four-part rhythm section for WaveGraph.
+Each kick strike adds a pulse to a ringing 51 Hz body with a short pitch
+transient. Turning up Decay lets that low note ring across strikes. The snare
+blends 180 Hz and 330 Hz shells with high-pass-filtered noise. The kick body
+and both shells use the monosynth's `percussion::DampedResonator`. Both hats
+gate the same six free-running square waves. These are original, lightweight
+voice models.
 
 | Voice | MIDI note | Kit outlet |
 | --- | ---: | ---: |

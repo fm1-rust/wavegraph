@@ -216,6 +216,17 @@ fn kick_settles_near_51_hz_and_decay_changes_the_tail_at_two_rates() {
             assert!((rate / 52..=rate / 50).contains(&(pair[1] - pair[0])));
         }
         assert!(tail[1] > tail[0] * 20);
+
+        // At velocity 100 the max-decay body still peaks near 377 PCM16
+        // counts one second after the strike.
+        for _ in rate / 2..rate {
+            kick.next_frame();
+        }
+        let peak = (0..rate / 20)
+            .map(|_| kick.next_frame().unsigned_abs())
+            .max()
+            .expect("nonempty tail window");
+        assert!((360..=395).contains(&peak), "{rate} Hz, tail peak {peak}");
     }
     assert!(Tr808::new(0, 1).is_none() && Tr808::new(44_100, 0).is_none());
 }
