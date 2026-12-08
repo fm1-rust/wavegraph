@@ -1546,9 +1546,11 @@ panel window and stages the color once, then SPI1 repeats the strip while the
 display task yields.
 Sequencer labels and pattern buttons, drum faceplates and controls, and the
 channel list use the same interrupt-driven writer.
-Display DMA runs below audio and panel scanning. To change the lettering, edit `assets/wavegraph.png`
-or `assets/fm1.png` and run
-`python3 wavegraph-fm1/assets/pack_logo.py` with Pillow installed.
+Display DMA runs below audio and panel scanning. To change the WaveGraph
+lettering, edit the [project wordmark](../assets/wavegraph-wordmark.svg) and run
+`assets/render.sh` from the repository root with Inkscape and ImageMagick.
+The firmware embeds the resulting 208 × 36, two-bit sprite. The pink FM-1
+lettering has its own [source image](assets/fm1.png) and [packer](assets/pack_logo.py).
 
 ## Build and flash
 

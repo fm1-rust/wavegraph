@@ -19,25 +19,19 @@ fn main() -> io::Result<()> {
     }
     let firmware = Path::new("../wavegraph-fm1");
     let bundled = Path::new("assets");
-    let (wordmark, notice) = if firmware.join("Cargo.toml").is_file() {
+    let notice = if firmware.join("Cargo.toml").is_file() {
         // In a checkout, edits to the FM-1 MIDI clips play immediately.
         patterns::compile_banks(&firmware.join("patterns"), patterns::BANKS, &out);
-        (
-            firmware.join("assets/wordmark.2bpp"),
-            firmware.join("patterns/NOTICE.txt"),
-        )
+        firmware.join("patterns/NOTICE.txt")
     } else {
         copy(&bundled.join("patterns.bin"), &out.join("patterns.bin"))?;
-        (
-            bundled.join("wordmark.2bpp"),
-            bundled.join("Pattern-NOTICE.txt"),
-        )
+        bundled.join("Pattern-NOTICE.txt")
     };
-    copy(&wordmark, &out.join("wordmark.2bpp"))?;
     copy(&notice, &out.join("Pattern-NOTICE.txt"))?;
+    println!("cargo:rerun-if-changed=assets/splash");
     println!("cargo:rerun-if-changed=build/splash.rs");
     println!("cargo:rerun-if-changed=build/patterns.rs");
-    splash::write(&out, &fs::read(&wordmark)?);
+    splash::write(&out);
     Ok(())
 }
 

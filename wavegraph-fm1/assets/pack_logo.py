@@ -1,4 +1,4 @@
-"""Pack the LCD title and model lettering. Only this tool uses Pillow."""
+"""Pack the FM-1 model lettering for the LCD."""
 from pathlib import Path
 
 from PIL import Image
@@ -20,12 +20,6 @@ def pack(source, name, size, level):
     (directory / name).write_bytes(mask)
 
 
-def green_level(red, green, blue, alpha):
-    # Preserve both the dark letter fill and the luminous rim.
-    ink = alpha * (128 + green) // 383
-    return (ink >= 32) + (ink >= 92) + (ink >= 140)
-
-
 def pink_level(red, green, blue, alpha):
     # Magenta covers the opaque strokes. Pale pink follows the brush highlights.
     if alpha < 40:
@@ -35,5 +29,4 @@ def pink_level(red, green, blue, alpha):
     return 3 if green >= 77 else 2
 
 
-pack("wavegraph.png", "wordmark.2bpp", (208, 36), green_level)
 pack("fm1.png", "fm1.2bpp", (104, 38), pink_level)
