@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## 0.1.4
+
+- Add the host editor for live rack controls, named pattern banks and scene
+  launches. Follow playback and waveform updates from the audio renderer.
+- Edit channel inserts, sends and master effects during playback. Apply the
+  909's parallel kick drive to the drum mix and feed the dry kick to the sidechain.
+
 ## 0.1.3 (2026-12-05)
 
 ### Added

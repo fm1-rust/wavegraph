@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.0.1 (2026-12-06)
+All notable changes to this project will be documented in this file.
 
-- Publish the first WG-338 crate. Play the 3389 factory rack from the
-  terminal or export its WaveGraph patch.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+
+## 0.1.0 (2026-12-06)
+Initial release

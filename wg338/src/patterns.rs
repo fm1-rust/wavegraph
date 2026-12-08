@@ -13,7 +13,7 @@ pub(crate) const NAMES: [&str; 8] = [
     "Acid Trip – Break",
     "Devil Fish",
 ];
-pub(crate) const NOTICE: &str = include_str!("../../wavegraph-fm1/patterns/NOTICE.txt");
+pub(crate) const NOTICE: &str = include_str!(concat!(env!("OUT_DIR"), "/Pattern-NOTICE.txt"));
 
 pub(super) const DATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
 
@@ -90,6 +90,26 @@ fn unpack(data: &[u8]) -> PatternClip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packaged_factory_assets() {
+        use std::{fs, path::Path};
+
+        let built = Path::new(env!("OUT_DIR"));
+        let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let update = std::env::var("WG338_UPDATE_FACTORY_ASSETS").as_deref() == Ok("1");
+        for name in ["patterns.bin", "wordmark.2bpp", "Pattern-NOTICE.txt"] {
+            let actual = fs::read(built.join(name)).expect("built factory asset");
+            let path = bundled.join(name);
+            if update {
+                fs::write(&path, &actual).expect("update packaged factory asset");
+            }
+            assert!(
+                actual == fs::read(&path).expect("packaged factory asset"),
+                "{name} differs. Run WG338_UPDATE_FACTORY_ASSETS=1 cargo test -p wg338 packaged_factory_assets"
+            );
+        }
+    }
 
     #[test]
     fn factory_rack_keeps_all_four_phrases_and_their_bar_counts() {

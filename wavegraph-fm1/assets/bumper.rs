@@ -2,6 +2,7 @@
 
 mod boot_timing;
 mod fonts;
+#[path = "../../wg338/build/patterns.rs"]
 mod patterns;
 mod rack;
 
@@ -135,7 +136,7 @@ fn main() {
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     rack::compile_routes(&out);
-    println!("cargo:rerun-if-changed=assets/patterns.rs");
+    println!("cargo:rerun-if-changed=../wg338/build/patterns.rs");
     patterns::compile_banks(Path::new("patterns"), patterns::BANKS, &out);
     #[cfg(feature = "packed-cymbals")]
     pack_cymbals(&out);

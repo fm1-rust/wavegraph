@@ -5,7 +5,6 @@ use std::{fs, path::Path};
 
 const WIDTH: usize = 560;
 const HEIGHT: usize = 260;
-const WORDMARK: &[u8] = include_bytes!("../../wavegraph-fm1/assets/wordmark.2bpp");
 type Rgb = [u8; 3];
 const PANEL: Rgb = [28, 30, 32];
 
@@ -16,7 +15,7 @@ const PANEL: Rgb = [28, 30, 32];
     clippy::arithmetic_side_effects,
     reason = "Pixel positions are bounded by the fixed 560 × 260 artwork."
 )]
-pub(super) fn write(out: &Path) {
+pub(super) fn write(out: &Path, wordmark: &[u8]) {
     let mut pixels = vec![PANEL; WIDTH * HEIGHT];
     let mut last_y = 67;
     for x in 0..WIDTH {
@@ -37,7 +36,7 @@ pub(super) fn write(out: &Path) {
     }
 
     let green = [[0, 69, 33], [0, 142, 58], [49, 255, 123]];
-    for (i, &byte) in WORDMARK.iter().enumerate() {
+    for (i, &byte) in wordmark.iter().enumerate() {
         for sub in 0..4 {
             let ink = (byte >> (6 - 2 * sub)) & 3;
             if ink != 0 {
