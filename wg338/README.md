@@ -307,9 +307,10 @@ on Windows x64, Linux x64 and Intel macOS. The Intel Mac also cross-compiles
 the Apple Silicon app and its test binary. It checks the Mach-O architecture
 and code signature of each Mac app after unzipping it. Running the Apple
 Silicon build requires an Apple Silicon Mac.
-The workflow verifies the source package against crates.io.
-On a tag it signs and verifies the release files
-against the workflow, tag and source commit before publishing the crate.
+On a release tag, the workflow verifies the source package against crates.io
+and publishes it as soon as that check passes. In parallel, it builds the
+binaries and verifies their attestations against the workflow, tag and source
+commit before publishing the GitHub release.
 The GitHub release includes the archives, checksums and Sigstore bundle.
 The workflow downloads the public assets and checks them against the signed
 checksums. **Run workflow** on a branch builds the archives and verifies

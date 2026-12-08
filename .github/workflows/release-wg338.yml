@@ -232,7 +232,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [version, provenance, crate]
+    needs: [version, crate]
     runs-on: ubuntu-latest
     environment: publish
     permissions:
@@ -270,7 +270,7 @@ jobs:
 
   release:
     if: github.event_name == 'push'
-    needs: [version, provenance, publish]
+    needs: [version, provenance]
     runs-on: ubuntu-latest
     permissions:
       contents: write
