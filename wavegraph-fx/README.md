@@ -73,6 +73,19 @@ cells, least significant bit first. Lit cells pass the input at unity.
 gain at step and bypass transitions. The FM-1 shares one clock conversion
 across all four gates.
 
+`Scatter` captures the live input while bypassed. Hold the effect on for a
+fill: it divides the previous Beat FX cycle into quarters and plays the first
+quarter twice, the fourth backwards, then the second forwards. Releasing the
+effect blends back to the live input at its current position in at most 16
+frames. Send `Message::Enabled` for sample-timed punches, or call
+`set_enabled` directly.
+
+Each mono instance borrows two cycles of PCM16 history. At 44.1 kHz and
+120 BPM, a quarter-beat cycle needs 5,513 frames per bank, or 22,052 bytes
+per channel. For stereo, send identical clock and control events to two
+instances with separate histories. Playback stays dry until a full cycle is
+available and whenever the selected cycle exceeds the supplied storage.
+
 A sequencer can also send a per-track mask as `MixerMessage::SendGate` on a step boundary to gate new
 effect input while the return continues to ring.
 
