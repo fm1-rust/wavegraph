@@ -5,7 +5,7 @@ edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 description = "MIDI control and live graph discovery for WaveGraph"
-repository = "https://github.com/fm1-rust/wavegraph"
+repository.workspace = true
 keywords = ["audio", "midi", "wavegraph", "repl"]
 categories = ["multimedia::audio", "command-line-utilities"]
 

@@ -18,7 +18,7 @@ Gem::Specification.new do |spec|
     headless playback on either system.
   TEXT
   spec.homepage = "https://wavegraph.org"
-  repo = "https://github.com/fm1-rust/wavegraph"
+  repo = "https://github.com/wavegraph-audio/wavegraph"
   tag = "wavegraph-ruby/v#{spec.version}"
   spec.metadata = {
     "bug_tracker_uri" => "#{repo}/issues",

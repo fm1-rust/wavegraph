@@ -1,7 +1,7 @@
 # wavegraph.rb
 
 [![RubyGems](https://img.shields.io/gem/v/wavegraph?logo=ruby)][gem]
-[![Build status](https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-ruby.yml/badge.svg?branch=main&event=push)][ci]
+[![Build status](https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-ruby.yml/badge.svg?branch=main&event=push)][ci]
 [![Project Chat](https://img.shields.io/badge/discord-join_chat-blue.svg)][chat-link]
 
 Embed the [WaveGraph audio engine][wavegraph] in a Ruby application. The
@@ -196,14 +196,14 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [gem]: https://rubygems.org/gems/wavegraph
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-ruby.yml
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-ruby.yml
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [wavegraph]: https://wavegraph.org/
 [versions]: https://rubygems.org/gems/wavegraph/versions
-[build]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/README.md#install-from-the-checkout
+[build]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-ruby/README.md#install-from-the-checkout
 [patches]: https://docs.rs/wavegraph/0.1.3/wavegraph/#write-a-patch
-[acid]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/examples/acid.rb
-[remote]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-remote/README.md#protocol-and-scope
-[publish]: https://github.com/fm1-rust/wavegraph/actions/workflows/publish-rubygem.yml
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-ruby/LICENSE-MIT
+[acid]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-ruby/examples/acid.rb
+[remote]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-remote/README.md#protocol-and-scope
+[publish]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/publish-rubygem.yml
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-ruby/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-ruby/LICENSE-MIT

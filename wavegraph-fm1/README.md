@@ -1712,9 +1712,9 @@ license) under both licenses above, without additional terms or conditions.
 [tb03]: https://static.roland.com/assets/media/pdf/TB-03_e02_W.pdf
 [korg-m1]: https://www.korg.com/us/products/software/kc_m1/
 [fm1-graphics]: https://docs.rs/fm1-graphics/0.2.0/fm1_graphics/
-[firmware workflow]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml
+[firmware workflow]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-fm1.yml
 [pi32v2-rust 1.100.0-1]: https://github.com/jvitkauskas/pi32v2-rust/releases/tag/pi32v2-1.100.0-1
-[release workflow]: https://github.com/fm1-rust/wavegraph/actions/workflows/release-fm1.yml
+[release workflow]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/release-fm1.yml
 [WaveGraph browser emulator]: https://wavegraph.org/fm1/
 [hub]: https://thefirmwarehub.com/firmware/wavegraphfm1/
 [flasher-install]: https://github.com/jvitkauskas/m-flasher/blob/8fbece7348d758ac284325eed455781675ac95ff/src/ops.rs#L360-L405
@@ -1731,13 +1731,13 @@ license) under both licenses above, without additional terms or conditions.
 
 [stock-seq]: https://fuleo.github.io/fm1-guide/sequencer.html
 
-[firmware-badge]: https://img.shields.io/github/v/release/fm1-rust/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
-[firmware]: https://github.com/fm1-rust/wavegraph/releases/latest
+[firmware-badge]: https://img.shields.io/github/v/release/wavegraph-audio/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
+[firmware]: https://github.com/wavegraph-audio/wavegraph/releases/latest
 [docs-badge]: https://img.shields.io/badge/docs-controls-blue
 [docs]: #controls
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-fm1.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-fm1.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-fm1.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-fm1/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/LICENSE-MIT

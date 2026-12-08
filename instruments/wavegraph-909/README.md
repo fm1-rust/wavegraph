@@ -103,7 +103,7 @@ snare and clap on two and four, offbeat open hats, closed hats and ride accents.
 The host plays it at 126 BPM and lets the voices ring out. The three PCM hits
 come from Fugue State Audio's synthesized `x0xproc1` kit. They occupy
 148,124 bytes uncompressed.
-The [sample credits](https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/samples/README.md)
+The [sample credits](https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/samples/README.md)
 give the source WAVs, license and conversion command.
 
 ```sh
@@ -145,7 +145,7 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [service]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TR-909_SERVICE_NOTES.pdf#page=5
-[wiring]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
+[wiring]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
 [tr8]: https://cdn.roland.com/assets/media/pdf/TR-8_MIDI_Imple_Chart_e02_W.pdf
 [tr8s]: https://static.roland.com/assets/media/pdf/TR-8S_MIDIImpleChart_eng01_W.pdf
 [tr1000]: https://static.roland.com/assets/media/pdf/TR-1000_MIDI_ImpleChart_eng01_W.pdf
@@ -159,10 +159,10 @@ license) under both licenses above, without additional terms or conditions.
 [crate]: https://crates.io/crates/wavegraph-909
 [docs-badge]: https://docs.rs/wavegraph-909/badge.svg
 [docs]: https://docs.rs/wavegraph-909/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-909.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-909.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-909.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-909.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/LICENSE-MIT
-[cc0]: https://github.com/fm1-rust/wavegraph/blob/main/instruments/wavegraph-909/samples/LICENSE-CC0
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/LICENSE-MIT
+[cc0]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/samples/LICENSE-CC0

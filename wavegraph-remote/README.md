@@ -228,14 +228,14 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [host]: https://crates.io/crates/wavegraph
-[firmware]: https://github.com/fm1-rust/wavegraph/releases/latest
+[firmware]: https://github.com/wavegraph-audio/wavegraph/releases/latest
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-remote?logo=rust
 [crate]: https://crates.io/crates/wavegraph-remote
 [docs-badge]: https://docs.rs/wavegraph-remote/badge.svg
 [docs]: https://docs.rs/wavegraph-remote/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-remote.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-remote.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-remote.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-remote.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-remote/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-remote/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-remote/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-remote/LICENSE-MIT

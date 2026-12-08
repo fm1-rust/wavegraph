@@ -2,7 +2,7 @@
 //! Run an application-owned renderer on CPU1 and feed its blocks to the FM-1 DAC on CPU0.
 //! Follow the [tone firmware tutorial] for the RTICX startup and refill sequence.
 //!
-//! [tone firmware tutorial]: https://github.com/fm1-rust/wavegraph/tree/main/wavegraph-fm1-core#build-the-tone
+//! [tone firmware tutorial]: https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-fm1-core#build-the-tone
 
 pub use fm1_audio::{OUTPUT_FRAMES, OutputBlock};
 pub use wavegraph_dsp::control;

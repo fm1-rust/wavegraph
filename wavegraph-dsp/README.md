@@ -60,7 +60,7 @@ immutable bytecode, program storage, frame-offset messages and planar `float`
 buffers. The FFI module is the only exception to the unsafe-code lint; without
 the feature, the crate forbids unsafe code. The independent `std` feature
 links the host runtime for standalone C libraries. See the
-[C embedding guide](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/FFI.md)
+[C embedding guide](https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-dsp/FFI.md)
 for static/shared library builds, ownership requirements and a complete C
 example.
 
@@ -80,7 +80,7 @@ synchronous. Only the slot and waiter are accessed inside a critical section.
 Choose a backend and task waker that fit the audio deadline. On the FM-1 both
 endpoints run on CPU0, where the critical section masks interrupts. For desktop
 tests, `critical-section/std` uses a process-wide mutex.
-The [held-note test](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/tests/control.rs) exercises a route change during playback.
+The [held-note test](https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-dsp/tests/control.rs) exercises a route change during playback.
 
 A host can delegate rendering to another core through two
 `wavegraph_dsp::mailbox::Mailbox` instances in coherent memory. Send a tagged,
@@ -88,7 +88,7 @@ exclusively borrowed buffer through one mailbox and receive it back through
 the other. The worker keeps its patch and scratch buffers between blocks.
 If a deadline passes, ownership stays with the worker until it returns the
 buffer. Only a current block accepted by the output earns an edit receipt.
-The [mailbox test](https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/tests/mailbox.rs) exercises this exchange on two threads.
+The [mailbox test](https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-dsp/tests/mailbox.rs) exercises this exchange on two threads.
 
 ## Platform DSP
 
@@ -124,12 +124,12 @@ license) under both licenses above, without additional terms or conditions.
 [crate]: https://crates.io/crates/wavegraph-dsp
 [docs-badge]: https://docs.rs/wavegraph-dsp/badge.svg
 [docs]: https://docs.rs/wavegraph-dsp/
-[ci-badge]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/fm1-rust/wavegraph/actions/workflows/wavegraph-dsp.yml
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-dsp.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-dsp.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [core]: https://docs.rs/wavegraph-core/
 [bytecode]: https://docs.rs/wavegraph-core/latest/wavegraph_core/bytecode/
 [fm1]: https://github.com/fm1-rust/fm1-rust/blob/main/fm1/src/audio.rs
-[apache]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/LICENSE-APACHE
-[mit]: https://github.com/fm1-rust/wavegraph/blob/main/wavegraph-dsp/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-dsp/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-dsp/LICENSE-MIT
