@@ -1,8 +1,8 @@
 //! Stereo PCM uses source frames for transport and separate signal outlets for left and right.
 #![cfg(feature = "stereo")]
 
-use wavegraph_adsr::Shape;
 use wavegraph_core::{Event, Port, Process, ProcessContext, midi::Note};
+use wavegraph_envelope::adsr::Shape;
 use wavegraph_sampler::{
     Clip, Message, PitchedMessage as Msg, PitchedSampler, Playback, PlaybackMode, Slice,
     StereoClip, StereoPitchedSampler, StereoSampler, Timbre,

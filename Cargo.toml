@@ -3,7 +3,6 @@ resolver = "3"
 members = [
     "instruments/wavegraph-*",
     "wavegraph",
-    "wavegraph-adsr",
     "wavegraph-arp",
     "wavegraph-lfo",
     "wavegraph-audio",
@@ -11,6 +10,7 @@ members = [
     "wavegraph-core",
     "wavegraph-dj",
     "wavegraph-dsp",
+    "wavegraph-envelope",
     "wavegraph-fx",
     "wavegraph-fm1",
     "wavegraph-fm1-core",
@@ -35,13 +35,13 @@ fm1-rticx = "0.2.1"
 fm1-audio = { version = "0.2.1", default-features = false }
 heapless = { version = "0.9.4", default-features = false }
 wavegraph = { version = "0.1.5", path = "wavegraph", default-features = false }
-wavegraph-adsr = { version = "0.1", path = "wavegraph-adsr" }
 wavegraph-arp = { version = "0.1", path = "wavegraph-arp" }
 wavegraph-audio = { version = "0.1.1", path = "wavegraph-audio" }
 wavegraph-compiler = { version = "0.1.1", path = "wavegraph-compiler" }
 wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
 wavegraph-core = { version = "0.1.1", path = "wavegraph-core" }
 wavegraph-dsp = { version = "0.1.1", path = "wavegraph-dsp" }
+wavegraph-envelope = { version = "0.1", path = "wavegraph-envelope" }
 wavegraph-fm1-core = { version = "0.1.2", path = "wavegraph-fm1-core" }
 wavegraph-fx = { version = "0.1.2", path = "wavegraph-fx" }
 wavegraph-patterns = { version = "0.1", path = "wavegraph-patterns", default-features = false }

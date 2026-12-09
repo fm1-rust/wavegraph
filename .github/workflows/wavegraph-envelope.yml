@@ -1,15 +1,15 @@
-name: wavegraph-adsr
+name: wavegraph-envelope
 
 on:
   pull_request:
-    paths: &wavegraph-adsr-paths
-      - 'wavegraph-adsr/**'
+    paths: &wavegraph-envelope-paths
+      - 'wavegraph-envelope/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - '.github/workflows/wavegraph-adsr.yml'
+      - '.github/workflows/wavegraph-envelope.yml'
   push:
     branches: [main]
-    paths: *wavegraph-adsr-paths
+    paths: *wavegraph-envelope-paths
   workflow_call:
   workflow_dispatch:
 
@@ -29,6 +29,6 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
       - name: Host tests
-        run: cargo +stable test -p wavegraph-adsr --locked
+        run: cargo +stable test -p wavegraph-envelope --locked
       - name: no_std build
-        run: cargo +stable build -p wavegraph-adsr --lib --release --no-default-features --target thumbv7em-none-eabihf --locked
+        run: cargo +stable build -p wavegraph-envelope --lib --release --no-default-features --target thumbv7em-none-eabihf --locked

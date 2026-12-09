@@ -7351,10 +7351,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wavegraph-adsr"
-version = "0.1.0"
-
-[[package]]
 name = "wavegraph-arp"
 version = "0.1.0"
 dependencies = [
@@ -7415,11 +7411,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wavegraph-envelope"
+version = "0.1.0"
+
+[[package]]
 name = "wavegraph-fm"
 version = "0.1.1"
 dependencies = [
- "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-envelope",
  "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
@@ -7443,10 +7443,10 @@ dependencies = [
  "wavegraph-303",
  "wavegraph-808",
  "wavegraph-909",
- "wavegraph-adsr",
  "wavegraph-arp",
  "wavegraph-compiler",
  "wavegraph-dsp",
+ "wavegraph-envelope",
  "wavegraph-fm",
  "wavegraph-fm1-core",
  "wavegraph-fx",
@@ -7496,6 +7496,7 @@ name = "wavegraph-hoover"
 version = "0.1.1"
 dependencies = [
  "wavegraph-core",
+ "wavegraph-envelope",
  "wavegraph-fx",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
@@ -7513,8 +7514,8 @@ name = "wavegraph-monosynth"
 version = "0.1.2"
 dependencies = [
  "micromath",
- "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-envelope",
  "wavegraph-sample 0.1.2",
 ]
 
@@ -7522,8 +7523,8 @@ dependencies = [
 name = "wavegraph-organ"
 version = "0.1.0"
 dependencies = [
- "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-envelope",
  "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
@@ -7542,8 +7543,8 @@ dependencies = [
 name = "wavegraph-polysynth"
 version = "0.1.0"
 dependencies = [
- "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-envelope",
  "wavegraph-monosynth",
  "wavegraph-sample 0.1.2",
 ]
@@ -7574,9 +7575,9 @@ version = "0.1.1"
 dependencies = [
  "fm1-assets",
  "micromath",
- "wavegraph-adsr",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-envelope",
  "wavegraph-sample 0.1.2",
 ]
 
@@ -7585,8 +7586,8 @@ name = "wavegraph-supersaw"
 version = "0.1.2"
 dependencies = [
  "micromath",
- "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-envelope",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
 ]
@@ -7613,8 +7614,8 @@ dependencies = [
 name = "wavegraph-wavetable"
 version = "0.1.1"
 dependencies = [
- "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-envelope",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
 ]

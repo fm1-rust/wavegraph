@@ -1,10 +1,8 @@
 //! Full-rate DCO, shared modulation and four-pole voice filter.
 
-use super::{
-    Patch,
-    envelope::{Envelope, Timing},
-};
+use super::Patch;
 use wavegraph_core::midi::Note;
+use wavegraph_envelope::linear::{Envelope, Timing};
 use wavegraph_polysynth::{FourPoleLowPass, VoiceMode, VoiceState};
 
 #[derive(Debug)]
@@ -173,7 +171,7 @@ impl Modulation {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Voice {
     pub(super) note: Note,
-    pub(super) env: Envelope,
+    pub(super) env: Envelope<3>,
     phase: u32,
     base_step: f32,
     filter: FourPoleLowPass,
@@ -182,12 +180,12 @@ pub(super) struct Voice {
 }
 impl Voice {
     pub(super) fn state(&self) -> VoiceState {
-        if self.env.idle() {
+        if self.env.is_idle() {
             VoiceState::Idle
-        } else if self.env.releasing() {
-            VoiceState::Released(self.note.number)
-        } else {
+        } else if self.env.is_gated() {
             VoiceState::Held(self.note.number)
+        } else {
+            VoiceState::Released(self.note.number)
         }
     }
 
@@ -205,7 +203,7 @@ impl Voice {
     };
 
     #[allow(clippy::cast_precision_loss)]
-    pub(super) fn strike(note: Note, step: u32, t: &Timing, mode: VoiceMode) -> Self {
+    pub(super) fn strike(note: Note, step: u32, t: &Timing<3>, mode: VoiceMode) -> Self {
         let gain = f32::from(note.velocity) / (127.0 * 4.0);
         let mut voice = Self {
             note,
@@ -258,8 +256,8 @@ impl Voice {
         self.filter.process(x, g)
     }
 
-    pub(super) fn mix(&mut self, frames: &[Frame], dry: &mut [f32], tone: &Tone, t: &Timing) {
-        if self.env.idle() {
+    pub(super) fn mix(&mut self, frames: &[Frame], dry: &mut [f32], tone: &Tone, t: &Timing<3>) {
+        if self.env.is_idle() {
             return;
         }
         if let Some(level) = self.env.held_level() {
@@ -270,7 +268,7 @@ impl Voice {
             }
         } else {
             for (frame, out) in frames.iter().zip(dry) {
-                let level = self.env.sample(t);
+                let level = self.env.advance(t);
                 let step = self.increment(level, tone);
                 *out += self.sample(frame, tone, step, tone.filter_coefficient(level))
                     * level

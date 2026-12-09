@@ -6,7 +6,7 @@ on:
       - 'instruments/wavegraph-909/**'
       - 'instruments/wavegraph-monosynth/**'
       - 'wavegraph-compiler/**'
-      - 'wavegraph-adsr/**'
+      - 'wavegraph-envelope/**'
       - 'instruments/wavegraph-sampler/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'

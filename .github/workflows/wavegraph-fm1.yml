@@ -11,7 +11,7 @@ on:
       - 'wavegraph-compiler/src/**'
       - 'wavegraph-dsp/**'
       - 'instruments/wavegraph-*/**'
-      - 'wavegraph-adsr/**'
+      - 'wavegraph-envelope/**'
       - 'wavegraph-arp/**'
       - 'wavegraph-lfo/**'
       - 'wavegraph-core/**'

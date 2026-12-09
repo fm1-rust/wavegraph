@@ -5,10 +5,10 @@
 mod patch;
 
 pub use patch::{Patch, Ratio};
-pub use wavegraph_adsr::{Adsr, Shape, Time};
-use wavegraph_adsr::{Envelope, Timing};
 pub use wavegraph_core::Tuning;
 use wavegraph_core::{Port, Process, ProcessContext, midi::Note};
+pub use wavegraph_envelope::adsr::{Adsr, Shape, Time};
+use wavegraph_envelope::adsr::{Envelope, Timing};
 use wavegraph_monosynth::sine_q15;
 pub use wavegraph_polysynth::VoiceMode;
 use wavegraph_polysynth::{Keyboard, VoiceBank, VoiceState};

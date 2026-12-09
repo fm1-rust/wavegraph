@@ -35,8 +35,8 @@ wavegraph-dsp = { workspace = true, features = ["async"] }
 wavegraph-303.workspace = true
 wavegraph-808.workspace = true
 wavegraph-909.workspace = true
-wavegraph-adsr.workspace = true
 wavegraph-arp.workspace = true
+wavegraph-envelope.workspace = true
 wavegraph-lfo.workspace = true
 wavegraph-hoover.workspace = true
 wavegraph-fm.workspace = true

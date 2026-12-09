@@ -5,7 +5,7 @@ on:
     paths: &wavegraph-polysynth-paths
       - 'instruments/wavegraph-polysynth/**'
       - 'instruments/wavegraph-monosynth/**'
-      - 'wavegraph-adsr/**'
+      - 'wavegraph-envelope/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'
       - 'Cargo.toml'

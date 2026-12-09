@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: &host-paths
       - 'wavegraph/**'
-      - 'wavegraph-adsr/**'
+      - 'wavegraph-envelope/**'
       - 'wavegraph-audio/**'
       - 'wavegraph-compiler/**'
       - 'wavegraph-core/**'

@@ -14,8 +14,8 @@ pi32v2-simd = []
 
 [dependencies]
 micromath = { version = "2.2", default-features = false }
-wavegraph-adsr.workspace = true
 wavegraph-core.workspace = true
+wavegraph-envelope.workspace = true
 wavegraph-polysynth.workspace = true
 wavegraph-sample.workspace = true
 

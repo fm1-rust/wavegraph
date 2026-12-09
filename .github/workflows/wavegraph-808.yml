@@ -5,7 +5,7 @@ on:
     paths: &tr808-paths
       - 'instruments/wavegraph-808/**'
       - 'instruments/wavegraph-monosynth/**'
-      - 'wavegraph-adsr/**'
+      - 'wavegraph-envelope/**'
       - 'wavegraph-compiler/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'

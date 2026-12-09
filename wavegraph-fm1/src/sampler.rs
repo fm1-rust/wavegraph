@@ -4,7 +4,7 @@ use crate::{
     envelope::EnvelopeTarget,
     instrument::{CUTOFF_HZ, MAX_CUTOFF_STEP},
 };
-use wavegraph_adsr::Shape;
+use wavegraph_envelope::adsr::Shape;
 use wavegraph_sampler::{FULL_SLICES, Playback, PlaybackMode, SliceTrims, Timbre};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

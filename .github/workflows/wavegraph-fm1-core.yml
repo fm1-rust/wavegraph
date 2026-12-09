@@ -5,7 +5,7 @@ on:
     paths: &wavegraph-fm1-core-paths
       - 'wavegraph-fm1-core/**'
       - 'instruments/wavegraph-monosynth/**'
-      - 'wavegraph-adsr/**'
+      - 'wavegraph-envelope/**'
       - 'wavegraph-audio/**'
       - 'wavegraph-core/**'
       - 'wavegraph-dsp/**'

@@ -2,8 +2,8 @@
 
 use core::f32::consts::PI;
 use micromath::F32;
-use wavegraph_adsr::{Envelope, Shape, Timing};
 use wavegraph_core::midi::Note;
+use wavegraph_envelope::adsr::{Envelope, Shape, Timing};
 
 /// A chromatic sampler program's two ADSRs and filter routings.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

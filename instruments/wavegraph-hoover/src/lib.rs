@@ -2,12 +2,11 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
-mod envelope;
 mod voice;
-use envelope::Timing;
 use voice::{Frame, Modulation, Tone, Voice};
 pub use wavegraph_core::Tuning;
 use wavegraph_core::{Event, Port, Process, ProcessContext, midi::Note};
+use wavegraph_envelope::linear::Timing;
 use wavegraph_fx::{Chorus, ChorusControls};
 pub use wavegraph_polysynth::VoiceMode;
 use wavegraph_polysynth::{Keyboard, VoiceBank};
@@ -148,7 +147,7 @@ pub struct Hoover<'a> {
     tuning: &'a Tuning,
     keyboard: Keyboard,
     voices: VoiceBank<Voice, POLYPHONY>,
-    timing: Timing,
+    timing: Timing<3>,
     modulation: Modulation,
     tone: Tone,
     chorus: Chorus,
@@ -165,7 +164,7 @@ impl<'a> Hoover<'a> {
             tuning,
             keyboard: Keyboard::EMPTY,
             voices: VoiceBank::new([Voice::EMPTY; POLYPHONY]),
-            timing: Timing::new(patch.times, patch.levels, period),
+            timing: Timing::mks50(patch.times, patch.levels, period),
             modulation: Modulation::RESET,
             tone: Tone::new(patch, period),
             chorus,
@@ -173,7 +172,7 @@ impl<'a> Hoover<'a> {
     }
     fn set_patch(&mut self, p: Patch) {
         let period = self.tuning.sample_period();
-        self.timing = Timing::new(p.times, p.levels, period);
+        self.timing = Timing::mks50(p.times, p.levels, period);
         self.tone = Tone::new(p, period);
         self.chorus.set_controls(p.chorus_controls());
     }
@@ -287,7 +286,7 @@ impl<'a> Hoover<'a> {
         if out.is_empty() {
             return;
         }
-        if self.voices.slots().iter().all(|v| v.env.idle()) {
+        if self.voices.slots().iter().all(|v| v.env.is_idle()) {
             self.modulation.advance(out.len(), &self.tone);
             if let Some(side) = side {
                 self.chorus.mid_side_silence(out, side);

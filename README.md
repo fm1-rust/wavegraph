@@ -30,12 +30,12 @@ on screen with a step editor for each and a live master oscilloscope.
 | Crate | Description | Release | Documentation |
 | --- | --- | --- | --- |
 | [`wavegraph`](wavegraph/) | Embeddable Tokio patch host and command-line player | [![crates.io][host-version]][host-crate] | [![docs.rs][host-docs-badge]][host-docs] |
-| [`wavegraph-adsr`](wavegraph-adsr/) | Sample-clocked ADSR shared by the monosynth and organ | [![crates.io][adsr-version]][adsr-crate] | [![docs.rs][adsr-docs-badge]][adsr-docs] |
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] |
 | [`wavegraph-compiler`](wavegraph-compiler/) | Compile named signal connections to patch bytecode | [![crates.io][compiler-version]][compiler-crate] | [![docs.rs][compiler-docs-badge]][compiler-docs] |
 | [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [![crates.io][core-version]][core-crate] | [![docs.rs][core-docs-badge]][core-docs] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | [![crates.io][dsp-version]][dsp-crate] | [![docs.rs][dsp-docs-badge]][dsp-docs] |
+| [`wavegraph-envelope`](wavegraph-envelope/) | Sample-clocked ADSR and multistage envelopes, including Hoover’s MKS-50 contour | [![crates.io][envelope-version]][envelope-crate] | [![docs.rs][envelope-docs-badge]][envelope-docs] |
 | [`wavegraph-fm1`](wavegraph-fm1/) | Four-channel instrument and sequencer firmware for the FM-1 | [![Firmware release][fm1-version]][fm1-firmware] | [![controls][fm1-docs-badge]][fm1-docs] |
 | [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | [![crates.io][fm1-core-version]][fm1-core-crate] | [![docs.rs][fm1-core-docs-badge]][fm1-core-docs] |
 | [`wavegraph-fx`](wavegraph-fx/) | Channel mixing and audio effects | [![crates.io][fx-version]][fx-crate] | [![docs.rs][fx-docs-badge]][fx-docs] |
@@ -98,10 +98,6 @@ bundled samples, wavetables and firmware assets.
 [host-docs]: https://docs.rs/wavegraph/
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[adsr-version]: https://img.shields.io/crates/v/wavegraph-adsr?logo=rust
-[adsr-crate]: https://crates.io/crates/wavegraph-adsr
-[adsr-docs-badge]: https://docs.rs/wavegraph-adsr/badge.svg
-[adsr-docs]: https://docs.rs/wavegraph-adsr/
 [arp-version]: https://img.shields.io/crates/v/wavegraph-arp?logo=rust
 [arp-crate]: https://crates.io/crates/wavegraph-arp
 [arp-docs-badge]: https://docs.rs/wavegraph-arp/badge.svg
@@ -122,6 +118,10 @@ bundled samples, wavetables and firmware assets.
 [dsp-crate]: https://crates.io/crates/wavegraph-dsp
 [dsp-docs-badge]: https://docs.rs/wavegraph-dsp/badge.svg
 [dsp-docs]: https://docs.rs/wavegraph-dsp/
+[envelope-version]: https://img.shields.io/crates/v/wavegraph-envelope?logo=rust
+[envelope-crate]: https://crates.io/crates/wavegraph-envelope
+[envelope-docs-badge]: https://docs.rs/wavegraph-envelope/badge.svg
+[envelope-docs]: https://docs.rs/wavegraph-envelope/
 [fm1-version]: https://img.shields.io/github/v/release/wavegraph-audio/wavegraph?filter=wavegraph-fm1%2Fv*&label=firmware&sort=date
 [fm1-firmware]: https://github.com/wavegraph-audio/wavegraph/releases/latest
 [fm1-hub]: https://thefirmwarehub.com/firmware/wavegraphfm1/
