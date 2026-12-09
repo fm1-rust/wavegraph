@@ -7406,6 +7406,7 @@ version = "0.1.1"
 name = "wavegraph-dj"
 version = "0.0.0"
 dependencies = [
+ "futures-channel",
  "gpui",
  "gpui_platform",
  "image",

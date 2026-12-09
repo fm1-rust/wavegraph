@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod analysis;
+mod artwork;
 mod audio;
 mod loader;
 mod media;

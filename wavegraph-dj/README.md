@@ -23,6 +23,8 @@ the required ALSA, font and window-system development packages.
 1. Drag an MP3 from your file manager or a track from the library onto the
    left deck (A) or right deck (B). You can also select a row and click
    **Load A** or **Load B**. The track loads at the beginning, ready to play.
+   An embedded cover fills the deck behind its controls. Without
+   a readable cover the deck uses its charcoal background.
    The other deck keeps its position and transport state.
 2. Click **Play** to start and **Pause** to hold the current position.
    Click the small full-track overview on either deck to seek, including while paused.
