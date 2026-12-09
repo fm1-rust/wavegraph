@@ -47,6 +47,7 @@ impl Slot {
         self.0.saturating_add(1)
     }
 
+    #[cfg(test)]
     pub(crate) fn clip(self, part: Part, channel: Channel) -> Clip {
         self.factory_clip(part, channel, false)
     }
@@ -58,6 +59,7 @@ impl Slot {
     pub(crate) fn factory_clip(self, part: Part, channel: Channel, house_m7: bool) -> Clip {
         let bank = match part {
             Part::Mono => Bank::Mono,
+            Part::Organ | Part::Sampler if house_m7 => Bank::HouseM7,
             Part::Organ | Part::Fm | Part::Polysynth => Bank::Organ,
             Part::Bass if channel == Channel::Two => Bank::Tb303High,
             Part::Bass => Bank::Tb303Low,
@@ -65,7 +67,6 @@ impl Slot {
             Part::Tr808 => Bank::Tr808,
             Part::Supersaw | Part::Hoover => Bank::Supersaw,
             Part::Wavetable => Bank::Wavetable,
-            Part::Sampler if house_m7 => Bank::HouseM7,
             Part::Sampler => Bank::Sampler,
         };
         super::bank::clip(bank as usize * SLOTS + usize::from(self.0))

@@ -30,6 +30,9 @@ impl Chord {
     /// Major triad.
     pub const MAJOR: Self = Self(0);
 
+    /// Minor seventh (root, minor third, perfect fifth, and minor seventh).
+    pub const MINOR_SEVENTH: Self = Self(3);
+
     /// Short chord symbol for panel displays.
     #[must_use]
     pub fn name(self) -> &'static str {

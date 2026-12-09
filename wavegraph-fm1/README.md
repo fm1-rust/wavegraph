@@ -336,7 +336,8 @@ overlapping notes slide, and a fresh strike after release restarts the
 envelopes. On the FM, Hoover, organ, Super Saw and wavetable synths, the latest four physical keys take priority.
 Releasing a newer key restores an older held key.
 
-Their scopes show the mode or the selected chord symbol. These instruments start in **Poly**, with one voice per key. **Chord** plays the
+Their scopes show the mode or the selected chord symbol. The M1 Organ starts in
+**Chord** with **m7** selected. The others start in **Poly**, with one voice per key. **Chord** plays the
 selected voicing from a single root. **Unison** spreads all four voices
 around one pitch (approximately ±2 and ±7 cents). In either stacked mode the
 newest held root wins. Releasing it recalls the previous held root and its
@@ -397,6 +398,19 @@ depth with K3 and select **SHAPE** with K4. Enable the LFO with **SEL** and
 hold a note to hear the pulse width sweep around its starting point.
 
 ## M1-inspired organ
+
+For a house groove, keep the factory 909 on channel 4 and assign **M1 ORGAN**
+to channel 2. The House program opens in **m7** chord mode, one octave down.
+Tap D4 and you get D3, F3, A3, and C4 from one key. Start **PLAY** and tap
+short D stabs halfway between the kicks. Answer the last one with G or A.
+Turn **K4** left for a tighter release. Hold **HOME** for the playing guide.
+
+**SEQ** opens eight house patterns in Chord mode. Slot 1 plays syncopated
+Dm7 and Am7 stabs over the factory bassline. Tap **EDIT** on the organ scope
+and turn **ALGORITHM** to try another chord, or turn **SELECT** left from
+Chord to **Poly** for single-note bass riffs and hand-played chords. Poly
+recalls the original voiced clips. Your own step edits follow the organ
+across both modes. On the scope, **SELECT** adjusts the register in semitones.
 
 The organ is **modeled, not sampled**. ALGORITHM selects either a 1:3:6
 harmonic recipe (House) or a brighter 1:4:8 blend (Analog). Both include
@@ -817,8 +831,8 @@ pp. 19–21][rebirth] · [TB-03 owner's manual][tb03-manual]
 Slots 5–8 adapt two demo songs by **verytired** from the MIT-licensed
 AfterBirth AB-3389. Both 303 lines are transposed from C to D to sit alongside
 the factory bassline. The monosynth, M1 organ, Super Saw and wavetable each
-have eight clips, with their own voicings and rhythms. The polysynth starts
-with the organ's eight chord patterns and saves edits in its own bank.
+have eight clips per bank. The M1 uses house stab patterns in Chord mode.
+The polysynth uses the organ's Poly clips and saves edits in its own bank.
 [Pattern sources and kit mappings](../wavegraph-patterns/midi/README.md)
 
 The melodic grid shows note lengths. On a 303, **A** marks an accent and **S**

@@ -333,7 +333,15 @@ fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
         // Stable numeric order for the serialized bar identities.
         for (part, house_m7) in (0..EDIT_BANKS).filter_map(bank_part) {
             for (_, slot) in super::pattern::Slot::KEYS {
-                for bar in 0..slot.factory_clip(part, channel, house_m7).bars {
+                let bars = slot.factory_clip(part, channel, house_m7).bars;
+                // Both organ voicings play the same user edits. An imported
+                // bank can give the root phrase and the voiced clip different lengths.
+                let bars = if part == Part::Organ {
+                    bars.max(slot.factory_clip(part, channel, true).bars)
+                } else {
+                    bars
+                };
+                for bar in 0..bars {
                     let at = Address {
                         house_m7,
                         channel,
@@ -608,12 +616,23 @@ mod tests {
         // Slot 1 on channel 1. Existing records use bank 10 for the sampler's
         // House m7 clips, even though Polysynth is now instrument 10.
         for (id, part, house_m7) in [
+            (0x0110, Part::Organ, false),
             (0x0a10, Part::Sampler, true),
             (0x0b10, Part::Polysynth, false),
         ] {
             let at = address(id).expect("valid bank ID");
             assert_eq!((at.part, at.house_m7), (part, house_m7));
             assert_eq!(at.bar_id(), id);
+            if part == Part::Organ {
+                assert_eq!(
+                    Address {
+                        house_m7: true,
+                        ..at
+                    }
+                    .bar_id(),
+                    id
+                );
+            }
         }
     }
 

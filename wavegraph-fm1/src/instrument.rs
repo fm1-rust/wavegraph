@@ -131,8 +131,16 @@ impl Part {
         )
     }
 
-    pub(super) const fn uses_house_patterns(self, waveform: u8) -> bool {
-        matches!(self, Self::Sampler) && waveform == crate::assets::HOUSE_M7
+    pub(super) const fn uses_house_patterns(
+        self,
+        waveform: u8,
+        mode: wavegraph_organ::VoiceMode,
+    ) -> bool {
+        match self {
+            Self::Organ => matches!(mode, wavegraph_organ::VoiceMode::Chord(_)),
+            Self::Sampler => waveform == crate::assets::HOUSE_M7,
+            _ => false,
+        }
     }
 
     pub(super) fn note_on(
@@ -567,6 +575,7 @@ impl Track {
 
     pub(super) const fn factory(channel: Channel, assignment: Assignment) -> Self {
         let harmony = matches!((channel, assignment.part), (Channel::Two, Part::Bass));
+        let organ = matches!(assignment.part, Part::Organ);
         let track = Self::new(assignment);
         Self {
             bass_preset: if harmony {
@@ -581,11 +590,23 @@ impl Track {
             },
             voice: Voice {
                 waveform: if harmony { 1 } else { track.voice.waveform },
+                transpose: if organ { -12 } else { track.voice.transpose },
                 ..track.voice
+            },
+            polyphony: if organ {
+                crate::panel::Polyphony::chord(wavegraph_organ::Chord::MINOR_SEVENTH)
+            } else {
+                track.polyphony
             },
             organ: OrganControls::DEEP_HOUSE,
             ..track
         }
+    }
+
+    pub(super) const fn uses_house_patterns(&self) -> bool {
+        self.assignment
+            .part
+            .uses_house_patterns(self.voice.waveform, self.polyphony.mode)
     }
 
     #[cfg(target_os = "none")]
@@ -2877,6 +2898,43 @@ mod tests {
                 .saturating_sub(nav.part().picker_index()),
         );
         nav.press(PageButton::Edit);
+    }
+
+    #[test]
+    fn assigning_the_organ_plays_a_minor_seventh_an_octave_below_one_key() {
+        let channel = Channel::Two;
+        let mut keys = Keyboard::<1>::new();
+        keys.nav.focus = channel;
+        keys.tracks[channel.index()].reassign(channel, Assignment::new(Part::Organ));
+        keys.press(note(62, 100));
+        let track = &mut keys.tracks[channel.index()];
+        let mut organ = crate::organ::instrument(44_100, 1);
+        let events = track.organ_events(None);
+        let mut out = [I24::default(); 128];
+        dispatch(
+            &mut organ,
+            &mut ProcessContext {
+                frames: out.len(),
+                inputs: &[],
+                outputs: &mut [&mut out],
+                events: &events,
+                emit: &mut Err,
+            },
+            |m| match m {
+                Message::Organ(m) => Some(m),
+                _ => None,
+            },
+        );
+        assert_eq!(organ.held_notes(), [50, 53, 57, 60].map(Some));
+        assert!(out.iter().any(|s| s.inner() != 0));
+        assert!(track.uses_house_patterns());
+        track.polyphony.edit(-1, 0, false, 0);
+        assert!(!track.uses_house_patterns());
+        track.polyphony.edit(1, 0, false, 0);
+        assert_eq!(crate::panel::Polyphony::label(track.polyphony.mode), "m7");
+        track.reassign(channel, Assignment::new(Part::Fm));
+        assert_eq!(track.polyphony.mode, wavegraph_organ::VoiceMode::Poly);
+        assert_eq!(track.voice.transpose, 0);
     }
 
     #[test]
