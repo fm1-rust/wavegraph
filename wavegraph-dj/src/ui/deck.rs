@@ -6,10 +6,11 @@ use gpui::{
     Bounds, Context, ExternalPaths, IntoElement, MouseButton, Path, Pixels, Render, WeakEntity,
     Window, canvas, div, fill, point, prelude::*, px, relative, rgb, size,
 };
+use wavegraph_media::waveform::Waveform;
 
 use super::{BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button, envelope::Envelope, stack};
 use crate::{
-    analysis::{Analysis, AnalysisPool},
+    analysis::AnalysisPool,
     audio::Audio,
     loader::Load,
     media::{self, Track},
@@ -19,7 +20,7 @@ pub(super) const COLORS: [u32; 2] = [0x6edecb, 0xffaa66];
 
 #[derive(Default)]
 struct Trace {
-    analysis: Option<Arc<Analysis>>,
+    waveform: Option<Arc<Waveform>>,
     bounds: Option<Bounds<Pixels>>,
     geometry: Option<(Bounds<Pixels>, f32, usize, usize)>,
     path: Option<Path>,
@@ -43,10 +44,9 @@ impl Trace {
     ) {
         self.bounds = Some(bounds);
         let scale = window.scale_factor();
-        if let Some(analysis) = &self.analysis
+        if let Some(waveform) = &self.waveform
             && frames > 0
         {
-            let waveform = &analysis.waveform;
             let key = (bounds, scale, frames, waveform.frames());
             if self.geometry != Some(key) {
                 let columns = (f32::from(bounds.size.width) * scale).ceil() as usize;
@@ -139,7 +139,7 @@ impl Deck {
     fn adopt(&mut self, load: Arc<Load>) {
         self.frames = load.media.frames();
         self.trace = Rc::new(RefCell::new(Trace {
-            analysis: load.analysis.clone(),
+            waveform: load.waveform().cloned(),
             ..Trace::default()
         }));
         self.detail = Rc::default();
@@ -211,9 +211,8 @@ impl Deck {
             || self.active.as_ref().is_some_and(|load| {
                 !load.media.clip().is_complete()
                     || load
-                        .analysis
-                        .as_ref()
-                        .is_some_and(|a| a.waveform.frames() < load.media.clip().available_frames())
+                        .waveform()
+                        .is_some_and(|w| w.frames() < load.media.clip().available_frames())
             });
         self.frames = self.active.as_ref().map_or(0, |load| load.media.frames());
         let (frame, playing) = self
@@ -222,7 +221,10 @@ impl Deck {
             .map_or((0, false), |audio| audio.position(self.index));
         self.position = (frame.min(self.frames), playing);
         let lane = stack::Lane {
-            analysis: self.active.as_ref().and_then(|load| load.analysis.clone()),
+            waveform: self
+                .active
+                .as_ref()
+                .and_then(|load| load.waveform().cloned()),
             detail: self.detail.clone(),
             frame: self.position.0,
             frames: self.frames,
@@ -290,11 +292,11 @@ impl Render for Deck {
             } else if !complete {
                 duration = format!("~{duration}");
             }
-            match &load.analysis {
+            match load.waveform() {
                 None => overview = "Waveform unavailable".into(),
                 Some(_) if unknown_duration => overview = "Buffered audio".into(),
-                Some(analysis) => {
-                    let analyzed = analysis.waveform.frames();
+                Some(waveform) => {
+                    let analyzed = waveform.frames();
                     if analyzed < frames {
                         let percent = analyzed
                             .saturating_mul(100)

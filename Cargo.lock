@@ -7297,8 +7297,6 @@ dependencies = [
  "heapless",
  "libc",
  "socket2",
- "symphonia",
- "symphonia-metadata",
  "tokio",
  "tracing",
  "tracing-appender",
@@ -7312,6 +7310,7 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-fx",
  "wavegraph-lfo",
+ "wavegraph-media",
  "wavegraph-remote",
  "wavegraph-sample 0.1.2",
  "wavegraph-ui",
@@ -7395,6 +7394,7 @@ dependencies = [
  "wavegraph-compiler",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-media",
  "wavegraph-sample 0.1.2",
  "wavegraph-sampler",
 ]
@@ -7507,6 +7507,14 @@ name = "wavegraph-lfo"
 version = "0.1.0"
 dependencies = [
  "wavegraph-core",
+]
+
+[[package]]
+name = "wavegraph-media"
+version = "0.1.0"
+dependencies = [
+ "symphonia",
+ "symphonia-metadata",
 ]
 
 [[package]]

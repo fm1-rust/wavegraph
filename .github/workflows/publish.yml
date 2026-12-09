@@ -18,6 +18,7 @@ on:
       - 'wavegraph-fx/v*'
       - 'wavegraph-hoover/v*'
       - 'wavegraph-lfo/v*'
+      - 'wavegraph-media/v*'
       - 'wavegraph-monosynth/v*'
       - 'wavegraph-organ/v*'
       - 'wavegraph-patterns/v*'

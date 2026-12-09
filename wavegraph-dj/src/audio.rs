@@ -18,12 +18,12 @@ use std::{
     thread,
     time::Instant,
 };
-use wavegraph::media::{CHUNK_FRAMES, Clip, Extent, FRAME_BYTES};
 use wavegraph::{SAMPLE_RATE, SystemOutput};
 use wavegraph_audio::{Block, FRAMES, Playback, Submission, cpal::Status};
 use wavegraph_compiler::{CompiledPatch, NodeSpec};
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_dsp::{bytecode::Program, dsp::Software};
+use wavegraph_media::{CHUNK_FRAMES, Clip, Extent, FRAME_BYTES};
 use wavegraph_sample::I24;
 use wavegraph_sampler::{Message, StereoSampler};
 

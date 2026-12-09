@@ -36,7 +36,7 @@ the required ALSA, font and window-system development packages.
 
 ## Playback and analysis
 
-Dropping a track starts the shared `wavegraph::media` MP3 loader. The deck becomes playable when
+Dropping a track starts the shared `wavegraph-media` MP3 loader. The deck becomes playable when
 the first page of stereo PCM is ready. The decoder publishes 2,048 frames
 at a time on WaveGraph's 44.1 kHz clock and keeps the decoded pages in
 memory. Seeking into a decoded page is immediate. If you seek ahead of
@@ -55,7 +55,7 @@ and combines neighboring bins into coarser levels for the overview. GPUI
 reads the visible range at screen resolution and draws the analyzed prefix
 as an antialiased path. Unanalyzed time stays blank.
 
-To add a detector, implement `analysis::Analyzer` and register its factory
+To add a detector, implement `wavegraph_media::Analyzer` and register its factory
 with `AnalysisPool::with_background`. Each pass receives consecutive pages
 of interleaved stereo PCM16LE and an end-of-input notification. Keep its
 state and publish its component on the clip revision so both decks can use

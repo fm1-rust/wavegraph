@@ -1,25 +1,17 @@
 //! Progressive analysis of the same immutable PCM pages the sampler plays.
 use alloc::sync::{Arc, Weak};
-use core::{
-    ops::Range,
-    sync::atomic::{AtomicUsize, Ordering},
-};
 use std::{
     io,
-    sync::{
-        RwLock,
-        mpsc::{self, Sender, SyncSender},
-    },
+    sync::mpsc::{self, Sender, SyncSender},
     thread,
 };
-
-pub(crate) use crate::media::DETAIL_FRAMES;
-use wavegraph::media::Clip;
+use wavegraph_core::component::ComponentStore;
+use wavegraph_media::{Analyzer, Clip, waveform::Waveform};
 
 /// A clip revision owns its results. Instant doubles share this handle.
 pub(crate) struct Analysis {
     clip: Arc<Clip>,
-    pub(crate) waveform: Arc<Waveform>,
+    waveform: Arc<Waveform>,
     pool: AnalysisPool,
 }
 
@@ -29,11 +21,12 @@ impl Drop for Analysis {
     }
 }
 
-/// A worker owns one pass per clip. Stateful detectors can publish their
-/// component incrementally or produce a final estimate at end of input.
-pub(crate) trait Analyzer: Send {
-    fn process(&mut self, pcm: &[u8]);
-    fn finish(&mut self) {}
+// The clip allocation is the entity identity. The analysis owner pins it,
+// so its address cannot be reused while this component store is alive.
+impl ComponentStore<&Clip, Arc<Waveform>> for Analysis {
+    fn get(&self, clip: &Clip) -> Option<&Arc<Waveform>> {
+        core::ptr::eq(self.clip.as_ref(), clip).then_some(&self.waveform)
+    }
 }
 
 type Factory = Arc<dyn Fn(&Analysis) -> Box<dyn Analyzer> + Send + Sync>;
@@ -167,108 +160,29 @@ impl Job {
     }
 }
 
-type Peak = (i16, i16);
-
-/// Published prefix of a peak pyramid. Only the analysis worker writes it.
-#[derive(Default)]
-pub(crate) struct Waveform {
-    levels: RwLock<Vec<Vec<Peak>>>,
-    frames: AtomicUsize,
-}
-
-pub(crate) struct PeakWindow {
-    pub(crate) first_frame: usize,
-    pub(crate) frames_per_peak: usize,
-    pub(crate) analyzed_frames: usize,
-    pub(crate) peaks: Vec<Peak>,
-}
-
-impl Waveform {
-    pub(crate) fn frames(&self) -> usize {
-        self.frames.load(Ordering::Acquire)
-    }
-
-    /// Copy only screen-resolution bins. A frame can reuse its previous
-    /// geometry if the publisher is currently extending the pyramid.
-    pub(crate) fn read(&self, range: Range<usize>, columns: usize) -> Option<PeakWindow> {
-        if columns == 0 {
-            return None;
-        }
-        let levels = self.levels.try_read().ok()?;
-        let mut level = 0;
-        let mut stride = DETAIL_FRAMES;
-        let desired = range.len().div_ceil(columns);
-        while stride < desired && level < levels.len().saturating_sub(1) {
-            stride = stride.saturating_mul(2);
-            level = level.saturating_add(1);
-        }
-        let bins = levels.get(level)?;
-        let first = range.start.checked_div(stride)?.min(bins.len());
-        let last = range.end.div_ceil(stride).min(bins.len()).max(first);
-        Some(PeakWindow {
-            first_frame: first.saturating_mul(stride),
-            frames_per_peak: stride,
-            analyzed_frames: self.frames(),
-            peaks: bins[first..last].to_vec(),
-        })
-    }
-
-    fn append(&self, pcm: &[u8]) {
-        // The decoder's pages start on a 128-frame boundary; the final page
-        // may end in a partial bin. Preserve transients in both channels.
-        let base = pcm
-            .chunks(DETAIL_FRAMES * 4)
-            .map(|bin| {
-                bin.as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|&b| i16::from_le_bytes(b))
-                    .fold((i16::MAX, i16::MIN), |(lo, hi), s| (lo.min(s), hi.max(s)))
-            })
-            .collect::<Vec<_>>();
-        let mut levels = self.levels.write().expect("single waveform publisher");
-        if levels.is_empty() {
-            levels.push(Vec::new());
-        }
-        let mut first = levels[0].len();
-        levels[0].extend(base);
-        let mut level = 0;
-        while levels[level].len() > 1 {
-            let next = level.saturating_add(1);
-            if levels.len() == next {
-                levels.push(Vec::new());
-            }
-            let (children, parents) = levels.split_at_mut(next);
-            let parent = &mut parents[0];
-            first /= 2;
-            parent.truncate(first);
-            parent.extend(
-                children[level][first.saturating_mul(2)..]
-                    .chunks(2)
-                    .map(|pair| {
-                        let (lo, hi) = pair[0];
-                        pair.get(1)
-                            .map_or((lo, hi), |&(l, h)| (lo.min(l), hi.max(h)))
-                    }),
-            );
-            level = next;
-        }
-        self.frames.fetch_add(pcm.len() / 4, Ordering::Release);
-    }
-}
-
-impl Analyzer for Arc<Waveform> {
-    fn process(&mut self, pcm: &[u8]) {
-        self.append(pcm);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use core::time::Duration;
     use std::time::Instant;
-    use wavegraph::media::CHUNK_FRAMES;
+    use wavegraph_media::{CHUNK_FRAMES, waveform::DETAIL_FRAMES};
+
+    #[test]
+    fn waveform_components_are_scoped_to_a_clip_revision() {
+        let pool = AnalysisPool::new().expect("start analysis workers");
+        let (_writer, clip) = Clip::channel();
+        let (_other_writer, other) = Clip::channel();
+        let analysis = pool.track(clip.clone());
+        let component = analysis.get(clip.as_ref()).expect("waveform").clone();
+        assert!(analysis.get(other.as_ref()).is_none());
+        assert!(Arc::ptr_eq(
+            &component,
+            analysis.clone().get(clip.as_ref()).expect("same revision")
+        ));
+        // A consumer need not own the analysis job to retain its results.
+        drop(analysis);
+        assert_eq!(component.frames(), 0);
+    }
 
     #[test]
     fn partial_pyramid_bins_preserve_transients_and_short_tail() {
@@ -278,7 +192,7 @@ mod tests {
         first[left..left + 2].copy_from_slice(&i16::MAX.to_le_bytes());
         let right = 4 * DETAIL_FRAMES + 2;
         first[right..right + 2].copy_from_slice(&i16::MIN.to_le_bytes());
-        waveform.append(&first);
+        waveform.append(first.as_chunks::<4>().0);
         let detail = waveform.read(0..CHUNK_FRAMES, 200).expect("published");
         assert_eq!(detail.peaks[..2], [(0, i16::MAX), (i16::MIN, 0)]);
         assert_eq!(detail.frames_per_peak, DETAIL_FRAMES);
@@ -287,7 +201,7 @@ mod tests {
         let mut tail = vec![0; (DETAIL_FRAMES + 1) * 4];
         let last = tail.last_mut().expect("last frame");
         *last = 1;
-        waveform.append(&tail);
+        waveform.append(tail.as_chunks::<4>().0);
         let end = CHUNK_FRAMES + DETAIL_FRAMES + 1;
         let last = waveform.read(CHUNK_FRAMES..end, 128).expect("published");
         assert_eq!(last.peaks, [(0, 0), (0, 256)]);

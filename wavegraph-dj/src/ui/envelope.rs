@@ -1,6 +1,6 @@
 use gpui::{Bounds, Path, PathBuilder, Pixels, Point, point, px};
 
-use crate::analysis::PeakWindow;
+use wavegraph_media::waveform::PeakWindow;
 
 /// Connect the upper and lower peaks from left to right into one filled path.
 pub(super) struct Envelope {

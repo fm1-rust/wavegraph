@@ -144,7 +144,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::CHUNK_FRAMES;
+    use crate::CHUNK_FRAMES;
     use core::time::Duration;
     use std::sync::mpsc;
 

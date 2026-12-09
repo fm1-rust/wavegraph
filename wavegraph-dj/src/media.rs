@@ -3,11 +3,8 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-pub(crate) use wavegraph::media::Track;
-use wavegraph::media::read_track;
-
-/// Number of stereo frames represented by each scrolling waveform peak pair.
-pub(crate) const DETAIL_FRAMES: usize = 128;
+pub(crate) use wavegraph_media::Track;
+use wavegraph_media::read_track;
 
 fn is_mp3(path: &Path) -> bool {
     path.extension()

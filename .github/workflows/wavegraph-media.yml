@@ -1,0 +1,36 @@
+name: wavegraph-media
+
+on:
+  pull_request:
+    paths: &media-paths
+      - 'wavegraph-media/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/wavegraph-media.yml'
+  push:
+    branches: [main]
+    paths: *media-paths
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
+      - run: cargo +stable test -p wavegraph-media --locked --no-default-features
+      - run: cargo +stable test -p wavegraph-media --locked --no-default-features --features alloc
+      - run: cargo +stable test -p wavegraph-media --locked --no-default-features --features std
+      - run: cargo +stable test -p wavegraph-media --locked --all-features
+      - run: cargo +stable build -p wavegraph-media --locked --release --no-default-features --target thumbv7em-none-eabihf
+      - run: cargo +stable build -p wavegraph-media --locked --release --no-default-features --features alloc --target thumbv7em-none-eabihf
