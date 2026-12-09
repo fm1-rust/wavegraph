@@ -4,7 +4,8 @@
 
 pub use wavegraph_adsr::Adsr;
 use wavegraph_adsr::{Envelope, Timing};
-use wavegraph_core::{Port, Process, ProcessContext, midi::Note, sine_q15};
+use wavegraph_core::{Port, Process, ProcessContext, midi::Note};
+use wavegraph_monosynth::sine_q15;
 use wavegraph_polysynth::Keyboard;
 pub use wavegraph_polysynth::{Chord, VoiceMode};
 use wavegraph_sample::FromSample;

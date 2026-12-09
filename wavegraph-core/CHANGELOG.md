@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `wavegraph_core::polyphony` moved to `wavegraph-polysynth`.
   Import `Chord`, `Keyboard` and `VoiceMode` from `wavegraph_polysynth`.
+- Move `wavegraph_core::sine_q15` to `wavegraph_monosynth::sine_q15`.
 
 ## 0.1.1 (2026-12-08)
 

@@ -4,10 +4,12 @@
 
 mod filter;
 mod shape;
+mod sine;
 
 pub mod percussion;
 
 pub use filter::FourPoleLowPass;
+pub use sine::sine_q15;
 pub use wavegraph_adsr::Adsr;
 pub use wavegraph_core::Tuning;
 
@@ -48,7 +50,7 @@ impl Waveform {
                 }
             }
             Self::Triangle => 32767 - (2 * ramp - 65535).abs(),
-            Self::Sine => wavegraph_core::sine_q15(phase),
+            Self::Sine => sine_q15(phase),
         }
     }
 }

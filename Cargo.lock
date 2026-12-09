@@ -7420,6 +7420,7 @@ version = "0.1.1"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
 ]
@@ -7523,6 +7524,7 @@ version = "0.1.0"
 dependencies = [
  "wavegraph-adsr",
  "wavegraph-core",
+ "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
 ]
