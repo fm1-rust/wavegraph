@@ -9,7 +9,7 @@ on:
       - 'wavegraph/**'
       - 'wavegraph-remote/**'
       - 'wavegraph-ui/**'
-      - 'wavegraph-fm1/patterns/**'
+      - 'wavegraph-patterns/**'
       - 'wavegraph-audio/**'
       - Cargo.toml
       - Cargo.lock

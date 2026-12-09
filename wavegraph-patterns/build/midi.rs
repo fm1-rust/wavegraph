@@ -1,60 +1,15 @@
 //! Compile Standard MIDI Files on the host. The audio interrupt only reads ROM events.
 
 use midly::{Format, MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
-use std::{fs, path::Path};
 
-const TICKS_PER_BEAT: u64 = 32;
-const BAR: u64 = TICKS_PER_BEAT * 4;
-
-/// Directory order in the WGS1 flash image.
-pub(super) const BANKS: &[&str] = &[
-    "mono",
-    "organ",
-    "tb303-low",
-    "tr909",
-    "tr808",
-    "supersaw",
-    "wavetable",
-    "tb303-high",
-    "sampler",
-    "house-m7",
-];
-
-#[allow(
-    clippy::arithmetic_side_effects,
-    reason = "The directory has exactly one two-byte entry per factory clip."
-)]
-pub(super) fn compile_banks(root: &Path, banks: &[&str], out: &Path) {
-    // Offsets are absolute within the payload. The last factory byte is followed
-    // by the saved step records; each flash copy contains the entire bank.
-    let mut payload = vec![0; 6 + 2 * 8 * banks.len()];
-    payload[..4].copy_from_slice(b"WGS1");
-    let mut directory = 6;
-    for &bank in banks {
-        for slot in 1..=8 {
-            let filename = format!("{}/{bank}/{slot:02}.mid", root.display());
-            println!("cargo:rerun-if-changed={filename}");
-            let bytes = fs::read(&filename).expect(&filename);
-            let clip = compile(&bytes, bank).unwrap_or_else(|why| {
-                eprintln!("{filename}: {why}");
-                std::process::exit(1)
-            });
-            let offset = u16::try_from(payload.len()).expect("bank offset");
-            payload[directory..directory + 2].copy_from_slice(&offset.to_le_bytes());
-            directory += 2;
-            payload.extend(clip);
-        }
-    }
-    let end = u16::try_from(payload.len()).expect("factory bank size");
-    payload[4..6].copy_from_slice(&end.to_le_bytes());
-    fs::write(out.join("patterns.bin"), payload).expect("write pattern banks");
-}
+const TICKS_PER_BEAT: u64 = crate::format::TICKS_PER_BEAT as u64;
+const BAR: u64 = crate::format::TICKS_PER_BAR as u64;
 
 #[allow(
     clippy::arithmetic_side_effects,
     reason = "Four bars constrain event times; the checked scale operates on u64."
 )]
-fn compile(bytes: &[u8], bank: &str) -> Result<Vec<u8>, String> {
+pub(super) fn compile(bytes: &[u8], bank: &str) -> Result<Vec<u8>, String> {
     let smf = Smf::parse(bytes).map_err(|e| e.to_string())?;
     let Timing::Metrical(ppqn) = smf.header.timing else {
         return Err("use musical PPQN timing".into());

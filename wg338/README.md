@@ -99,12 +99,12 @@ together from their first step.
 | 7 | Acid Trip – Break | 2 |
 | 8 | Devil Fish | 1 |
 
-The rack uses the FM-1's low and high 303, 808 and 909 MIDI clips. The
+The rack and the FM-1 use the same low and high 303, 808 and 909 MIDI clips. The
 editor shows one bar at a time. Edits stay with their instrument, slot and
 bar for the session, including when you switch away and come back.
 Slots 5–8 adapt **Acid Trip** and **Devil Fish** by verytired. The source
 notes and MIT notice accompany the factory clips. Run `wg338 --pattern-credits`
-to read the notice in the built application. [FM-1 pattern sources](../wavegraph-fm1/patterns/)
+to read the notice in the built application. [Factory MIDI sources](../wavegraph-patterns/midi/)
 
 ## Run
 
@@ -323,13 +323,9 @@ The workflow downloads the public assets and checks them against the signed
 checksums. **Run workflow** on a branch builds the archives and verifies
 the source package ahead of tagging.
 
-The workspace builds directly from the FM-1's editable MIDI files. After
-changing the factory patterns or credits, refresh the copies
-shipped in the source package with
-
-```sh
-WG338_UPDATE_FACTORY_ASSETS=1 cargo test -p wg338 packaged_factory_assets
-```
+Workspace and packaged builds compile the rack's four banks from the editable
+MIDI files in `wavegraph-patterns`. USB sync uses the fingerprint of the full
+FM-1 factory image, including its six additional banks.
 
 The desktop splash uses exports of the [project wordmark](../assets/wavegraph-wordmark.svg).
 After editing the SVG, run `assets/render.sh` from the repository root with

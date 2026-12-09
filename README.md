@@ -40,6 +40,7 @@ on screen with a step editor for each and a live master oscilloscope.
 | [`wavegraph-fm1-core`](wavegraph-fm1-core/) | Run your own DSP graph on CPU1 with RTICX and the FM-1 DAC on CPU0 | [![crates.io][fm1-core-version]][fm1-core-crate] | [![docs.rs][fm1-core-docs-badge]][fm1-core-docs] |
 | [`wavegraph-fx`](wavegraph-fx/) | Channel mixing and audio effects | [![crates.io][fx-version]][fx-crate] | [![docs.rs][fx-docs-badge]][fx-docs] |
 | [`wavegraph-lfo`](wavegraph-lfo/) | Frame-clocked modulation source with a float message outlet | [![crates.io][lfo-version]][lfo-crate] | [![docs.rs][lfo-docs-badge]][lfo-docs] |
+| [`wavegraph-patterns`](wavegraph-patterns/) | Factory MIDI clips for embedded and desktop sequencers | [![crates.io][patterns-version]][patterns-crate] | [![docs.rs][patterns-docs-badge]][patterns-docs] |
 | [`wavegraph-remote`](wavegraph-remote/) | MIDI client and `wr` CLI for live graph discovery and control | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] |
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [![crates.io][sample-version]][sample-crate] | [![docs.rs][sample-docs-badge]][sample-docs] |
 | [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | [![crates.io][ui-version]][ui-crate] | [![docs.rs][ui-docs-badge]][ui-docs] |
@@ -138,6 +139,10 @@ bundled samples, wavetables and firmware assets.
 [lfo-crate]: https://crates.io/crates/wavegraph-lfo
 [lfo-docs-badge]: https://docs.rs/wavegraph-lfo/badge.svg
 [lfo-docs]: https://docs.rs/wavegraph-lfo/
+[patterns-version]: https://img.shields.io/crates/v/wavegraph-patterns?logo=rust
+[patterns-crate]: https://crates.io/crates/wavegraph-patterns
+[patterns-docs-badge]: https://docs.rs/wavegraph-patterns/badge.svg
+[patterns-docs]: https://docs.rs/wavegraph-patterns/
 [remote-version]: https://img.shields.io/crates/v/wavegraph-remote?logo=rust
 [remote-crate]: https://crates.io/crates/wavegraph-remote
 [remote-docs-badge]: https://docs.rs/wavegraph-remote/badge.svg

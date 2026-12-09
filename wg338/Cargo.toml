@@ -21,6 +21,7 @@ vello_gpu = { version = "0.4", default-features = false, features = ["wgpu"] }
 wavegraph.workspace = true
 wavegraph-808.workspace = true
 wavegraph-909.workspace = true
+wavegraph-patterns = { workspace = true, features = ["wg338", "fm1-sync"] }
 wavegraph-remote = { workspace = true, features = ["usb"] }
 wavegraph-ui.workspace = true
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan"] }
@@ -33,7 +34,6 @@ objc2-foundation = { version = "0.2.2", features = ["NSBundle", "NSData", "NSDic
 [build-dependencies]
 ab_glyph = "0.2"
 epaint_default_fonts = "0.33"
-midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
 
 [lints]
 workspace = true

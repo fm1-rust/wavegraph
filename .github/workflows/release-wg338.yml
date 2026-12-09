@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir stage dist smoke
           cp wg338/LICENSE-APACHE wg338/LICENSE-MIT wg338/Ubuntu-FONT-LICENSE.txt stage/
-          cp wavegraph-fm1/patterns/NOTICE.txt stage/Pattern-NOTICE.txt
+          cp wavegraph-patterns/midi/NOTICE.txt stage/Pattern-NOTICE.txt
       - name: Package the Windows executable
         if: runner.os == 'Windows'
         run: |
@@ -102,7 +102,7 @@ jobs:
             local target=$1 arch=$2
             local app="stage/$target/WG-338.app" archive="dist/wg338-$VERSION-$target.zip"
             local extracted="smoke/$target/WG-338.app"
-            wg338/release/bundle-macos.sh "target/$target/release/wg338" "$app"
+            wg338/release/bundle-macos.sh "target/$target/release/wg338" "$app" "target/$TARGET/release/wg338"
             ditto -c -k --keepParent "$app" "$archive"
             mkdir -p "smoke/$target"
             ditto -x -k "$archive" "smoke/$target"
@@ -127,7 +127,7 @@ jobs:
           esac
           test "$("$binary" --version)" = "WG-338 $VERSION"
           "$binary" --pattern-credits > credits.txt
-          cmp wavegraph-fm1/patterns/NOTICE.txt credits.txt
+          cmp wavegraph-patterns/midi/NOTICE.txt credits.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wg338-dist-${{ matrix.target }}
@@ -162,9 +162,10 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
             # Cargo stages the pending prerequisites in a local registry for PRs.
             packages+=(
-              -p wavegraph-core -p wavegraph-ui
-              -p wavegraph-808 -p wavegraph-compiler -p wavegraph-fx -p wavegraph-monosynth -p wavegraph-sampler
-              -p wavegraph-909 -p wavegraph
+              -p wavegraph-core -p wavegraph-dsp -p wavegraph-sample -p wavegraph-ui
+              -p wavegraph-303 -p wavegraph-808 -p wavegraph-909
+              -p wavegraph-compiler -p wavegraph-fx -p wavegraph-monosynth -p wavegraph-sampler
+              -p wavegraph-patterns -p wavegraph
             )
           fi
           cargo package --locked --registry crates-io "${packages[@]}"

@@ -1,6 +1,6 @@
 [package]
 name = "wavegraph-sample" # Forked from RustAudio's `dasp_sample`
-version = "0.1.1"
+version = "0.1.2"
 authors = [
     "WaveGraph Developers",
     "mitchmindtree <mitchell.nordine@gmail.com>"

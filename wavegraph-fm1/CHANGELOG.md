@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Compile the factory SEQ bank from the shared MIDI sources in `wavegraph-patterns`.
 - Mix individual 808 and 909 voices on the ENV page and raise the factory 808 channel by 6 dB.
 
 ## 0.1.8 (2026-12-08)

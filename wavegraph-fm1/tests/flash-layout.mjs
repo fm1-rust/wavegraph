@@ -66,7 +66,7 @@ for (const file of files) {
 // Catch accidental copies left in code, including references to a library's stock banks.
 const code = raw.subarray(0, app.len);
 const upper = raw.subarray(assets.addr - app.addr, assets.addr + assets.len - app.addr);
-const patternNotice = readFileSync(new URL("../patterns/NOTICE.txt", import.meta.url));
+const patternNotice = readFileSync(new URL("../../wavegraph-patterns/midi/NOTICE.txt", import.meta.url));
 assert.ok(upper.includes(patternNotice));
 assert.deepEqual(raw.subarray(bankStart - BOOT_AREA - app.addr), Buffer.from(target.subarray(bankStart, 0xdc000)));
 assert.ok(!upper.includes(seed.subarray(256, 256 + length)) && !code.includes(seed.subarray(256, 256 + length)));
@@ -134,7 +134,7 @@ for (const [path, extension] of [
     ["../assets/panel-type/", ".raw"],
     ["../../wavegraph-ui/assets/panel-type/", ".raw"],
     ["../../wavegraph-ui/assets/panel-type/", ".txt"],
-    ["../patterns/", ".txt"],
+    ["../../wavegraph-patterns/midi/", ".txt"],
 ]) {
     const dir = new URL(path, import.meta.url);
     const names = readdirSync(dir).filter(name => name.endsWith(extension));

@@ -1,11 +1,11 @@
-//! Factory clips compiled from the editable Standard MIDI Files in `patterns/`.
+//! FM-1 strip assignments and automation for the shared factory clips.
 
 use crate::{bass, instrument::Part, panel::Channel};
-use wavegraph_dsp::midi::MidiMessage;
+use wavegraph_patterns::Bank;
+pub(crate) use wavegraph_patterns::{SLOTS, TICKS_PER_BAR as BAR};
+pub(crate) type Clip = wavegraph_patterns::Clip<'static>;
 
-pub(crate) const BAR: u16 = 128; // eight ticks per sixteenth
 pub(crate) const STEPS: usize = 64;
-pub(crate) const SLOTS: usize = 8;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Slot(u8);
@@ -56,43 +56,19 @@ impl Slot {
         reason = "Ten banks of eight slots fit the directory."
     )]
     pub(crate) fn factory_clip(self, part: Part, channel: Channel, house_m7: bool) -> Clip {
-        let bank = match (part, channel) {
-            (Part::Sampler, _) if house_m7 => 9,
-            (Part::Bass, Channel::Two) => 7,
-            // Share factory clips while keeping recorded edits keyed by instrument.
-            (Part::Hoover, _) => Part::Supersaw as usize,
-            (Part::Fm | Part::Polysynth, _) => Part::Organ as usize,
-            _ => part as usize,
+        let bank = match part {
+            Part::Mono => Bank::Mono,
+            Part::Organ | Part::Fm | Part::Polysynth => Bank::Organ,
+            Part::Bass if channel == Channel::Two => Bank::Tb303High,
+            Part::Bass => Bank::Tb303Low,
+            Part::Tr909 => Bank::Tr909,
+            Part::Tr808 => Bank::Tr808,
+            Part::Supersaw | Part::Hoover => Bank::Supersaw,
+            Part::Wavetable => Bank::Wavetable,
+            Part::Sampler if house_m7 => Bank::HouseM7,
+            Part::Sampler => Bank::Sampler,
         };
-        super::bank::clip(bank * SLOTS + usize::from(self.0))
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(transparent)]
-pub(crate) struct Timed(pub(super) [u8; 4]);
-
-impl Timed {
-    pub(crate) fn tick(self) -> u16 {
-        u16::from_le_bytes([self.0[0], self.0[1]]) >> 4
-    }
-
-    pub(crate) fn message(self) -> MidiMessage {
-        let status = (self.0[0] & 15) << 4;
-        MidiMessage::decode([status, self.0[2], self.0[3]]).expect("build-validated MIDI")
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Clip {
-    pub(crate) bars: u8,
-    pub(crate) pitches: &'static [u8],
-    pub(crate) events: &'static [Timed],
-}
-
-impl Clip {
-    pub(crate) fn length(&self) -> u16 {
-        u16::from(self.bars) * BAR
+        super::bank::clip(bank as usize * SLOTS + usize::from(self.0))
     }
 }
 

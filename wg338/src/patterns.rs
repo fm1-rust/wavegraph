@@ -3,41 +3,20 @@
 
 use wavegraph::{ClipEvent, MidiMessage, PatternBank, PatternClip, Step};
 
-pub(crate) const NAMES: [&str; 8] = [
-    "Original",
-    "Undertow",
-    "Jack Track",
-    "Negative Space",
-    "Acid Trip – Pulse",
-    "Acid Trip – Full Kit",
-    "Acid Trip – Break",
-    "Devil Fish",
-];
-pub(crate) const NOTICE: &str = include_str!(concat!(env!("OUT_DIR"), "/Pattern-NOTICE.txt"));
-
-pub(super) const DATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
+pub(crate) use wavegraph_patterns::SLOT_NAMES as NAMES;
+use wavegraph_patterns::{Bank, Clip, SLOTS};
 
 pub(crate) fn banks() -> Vec<PatternBank> {
-    // WGS1: magic, end of payload, then little-endian offsets for each clip.
-    let offsets = DATA[6..].as_chunks::<2>().0;
     [
-        ("acid", 2),
-        ("harmony", 7),
-        ("drums808", 4),
-        ("drums909", 3),
+        ("acid", Bank::Tb303Low),
+        ("harmony", Bank::Tb303High),
+        ("drums808", Bank::Tr808),
+        ("drums909", Bank::Tr909),
     ]
     .into_iter()
     .map(|(alias, bank)| {
-        let clips = offsets
-            .as_chunks::<{ NAMES.len() }>()
-            .0
-            .get(bank)
-            .expect("factory bank")
-            .iter()
-            .map(|entry| {
-                let start = u16::from_le_bytes(*entry);
-                unpack(&DATA[usize::from(start)..])
-            })
+        let clips = (0..SLOTS)
+            .map(|slot| unpack(bank.clip(slot).expect("compiled factory slot")))
             .collect();
         PatternBank {
             alias: alias.to_owned(),
@@ -51,22 +30,17 @@ pub(crate) fn banks() -> Vec<PatternBank> {
     clippy::arithmetic_side_effects,
     reason = "A build-validated clip has up to 128 distinct pitches and four bars of 128 ticks."
 )]
-fn unpack(data: &[u8]) -> PatternClip {
-    let count = usize::from(u16::from_le_bytes([data[2], data[3]]));
-    let step_count = usize::from(data[0]) * 16;
+fn unpack(source: Clip<'_>) -> PatternClip {
+    let step_count = usize::from(source.bars) * 16;
     let mut clip = PatternClip {
         steps: vec![Step::new(); step_count],
         slide: vec![false; step_count],
-        events: Vec::with_capacity(count),
+        events: Vec::with_capacity(source.events.len()),
     };
-    // Header, descending unique pitches, then four-byte timed MIDI messages.
-    let records = &data[4 + usize::from(data[1])..];
     let mut slide_in = false;
-    for event in &records.as_chunks::<4>().0[..count] {
-        let tick = u16::from_le_bytes([event[0], event[1]]) >> 4;
-        let status = (event[0] & 0x0f) << 4;
-        let message = MidiMessage::decode([status, event[2], event[3]])
-            .expect("FM-1 compiler validates note and controller messages");
+    for event in source.events {
+        let tick = event.tick();
+        let message = event.message();
         match message {
             MidiMessage::On(note) => {
                 let step = usize::from(tick / 8);
@@ -90,26 +64,6 @@ fn unpack(data: &[u8]) -> PatternClip {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn packaged_factory_assets() {
-        use std::{fs, path::Path};
-
-        let built = Path::new(env!("OUT_DIR"));
-        let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        let update = std::env::var("WG338_UPDATE_FACTORY_ASSETS").as_deref() == Ok("1");
-        for name in ["patterns.bin", "Pattern-NOTICE.txt"] {
-            let actual = fs::read(built.join(name)).expect("built factory asset");
-            let path = bundled.join(name);
-            if update {
-                fs::write(&path, &actual).expect("update packaged factory asset");
-            }
-            assert!(
-                actual == fs::read(&path).expect("packaged factory asset"),
-                "{name} differs. Run WG338_UPDATE_FACTORY_ASSETS=1 cargo test -p wg338 packaged_factory_assets"
-            );
-        }
-    }
 
     #[test]
     fn factory_rack_keeps_all_four_phrases_and_their_bar_counts() {
