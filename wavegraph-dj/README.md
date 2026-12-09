@@ -62,7 +62,3 @@ state and publish its component on the clip revision so both decks can use
 the result. Background passes share up to two additional workers. A slow
 pass can occupy its worker while playback, waveform drawing and decoding
 continue. The spike ships with waveform analysis enabled.
-
-The workspace pins GPUI to its upstream Git revision. That revision includes
-the [Core Foundation dependency fix](https://github.com/zed-industries/zed/pull/61089)
-needed to resolve the DJ app and the FM-1 USB tools together.

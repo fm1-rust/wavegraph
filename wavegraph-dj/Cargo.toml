@@ -9,9 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-# Upstream PR 61089 relaxed the macOS core-foundation pin to work with nusb.
-gpui = { git = "https://github.com/zed-industries/zed", rev = "9c4be0217f90527a842a388200f8ef0bd88dacdd", default-features = false }
-gpui_platform = { default-features = false, git = "https://github.com/zed-industries/zed", rev = "9c4be0217f90527a842a388200f8ef0bd88dacdd", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+gpui = { version = "0.3.0", default-features = false }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 wavegraph.workspace = true
 wavegraph-audio = { workspace = true, features = ["cpal"] }
 wavegraph-compiler.workspace = true
