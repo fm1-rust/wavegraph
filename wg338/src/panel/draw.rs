@@ -1,5 +1,11 @@
 use super::*;
-use wavegraph_ui::{Led, Paint, Point};
+use wavegraph_ui::{
+    Led, Paint, Point,
+    palette::{
+        Faceplate, TB303 as BASS, TR808, TR808_KEYS, TR909, drums,
+        rack::{self, INK, LIVE},
+    },
+};
 
 mod banks;
 mod bass;
@@ -7,57 +13,13 @@ mod monitor;
 
 const BG: u32 = 0x1A1C1C;
 const ROW: u32 = 0x292D2C;
-const GRID: u32 = 0x383D3A;
+const GRID: u32 = rack::SELECTED_PLATE;
 const ALT: u32 = 0x303533;
 const RULE: u32 = 0x49504C;
 const MUTED: u32 = 0xABB4AE;
-const INK: u32 = 0x171B19;
 const TEXT: u32 = 0xEFF2ED;
-const LIVE: u32 = 0xBADE77;
 
-// The control strip stays dark. Each instrument has its own printed faceplate.
-#[derive(Clone, Copy)]
-struct Face {
-    body: u32,
-    ink: u32,
-    legend: u32,
-    edge: u32,
-    seam: u32,
-    keys: [u32; 2],
-    accent: u32,
-}
-
-const BASS: Face = Face {
-    body: 0xCBCCCE,
-    ink: 0x18191B,
-    legend: 0x333438,
-    edge: 0xEFF0F1,
-    seam: 0x85868A,
-    keys: [0xDADBDD, 0xB8BABD],
-    accent: 0xE2362E,
-};
-
-const EIGHT: Face = Face {
-    body: 0x202122,
-    ink: 0xF4F0E5,
-    legend: 0xD3D0C6,
-    edge: 0x48494A,
-    seam: 0x555653,
-    keys: [0x363638, 0x2D2D2F],
-    accent: 0xF2AA48,
-};
-
-const NINE: Face = Face {
-    body: 0xE5E2D7,
-    ink: 0x303132,
-    legend: 0x494A48,
-    edge: 0xFAF7EC,
-    seam: 0x918F86,
-    keys: [0xC7C5BD, 0xD3D0C7],
-    accent: 0xE36D28,
-};
-const FACES: [Face; 4] = [BASS, BASS, EIGHT, NINE];
-const SWITCH_808: [u32; 4] = [0xC8513D, 0xD78642, 0xD3AC53, 0xD8D0B4];
+const FACES: [Faceplate; 4] = [BASS, BASS, TR808, TR909];
 
 #[derive(Clone, Copy)]
 enum Lamp {
@@ -71,26 +33,26 @@ fn drum_lamp(c: &mut impl Canvas, t: usize, b: Bounds, state: Lamp) {
     // Keep the same 20 × 7 lens as the FM-1. The 808 has a flat cap
     // which travels on a strike. The 909 has a reflected strip.
     let (lens, core) = match (t, state) {
-        (2, Lamp::Off) => (0x39221C, None),
-        (2, Lamp::On) => (0xD77930, None),
-        (2, Lamp::Accent) => (0xFFBB62, None),
-        (2, Lamp::Strike) => (0xFFF1AB, None),
-        (_, Lamp::Off) => (0x5D483B, Some(0x786353)),
-        (_, Lamp::On | Lamp::Accent) => (0xDA6A28, Some(0xFFAD59)),
-        (_, Lamp::Strike) => (0xFF8E37, Some(0xFFF1C9)),
+        (2, Lamp::Off) => (drums::OFF_808, None),
+        (2, Lamp::On) => (drums::ON_808, None),
+        (2, Lamp::Accent) => (drums::ACCENT_808, None),
+        (2, Lamp::Strike) => (drums::STRIKE_808, None),
+        (_, Lamp::Off) => (drums::OFF_909.0, Some(drums::OFF_909.1)),
+        (_, Lamp::On | Lamp::Accent) => (drums::ON_909.0, Some(drums::ON_909.1)),
+        (_, Lamp::Strike) => (drums::STRIKE_909.0, Some(drums::STRIKE_909.1)),
     };
     let x = (b.x + (b.width - 3. - 20.) * 0.5).round() as i32;
     let center = b.y + (b.height - 10.) * 0.5;
     let mut y = center.round() as i32;
     if t == 2 && matches!(state, Lamp::Strike) {
         // The pressed cap exposes two pixels of its dark recess.
-        c.rect(x as f32, y as f32, 20., 2., 0x302D2A);
+        c.rect(x as f32, y as f32, 20., 2., drums::RIM);
         y += 2;
     }
     let led = Led {
         origin: Point::new(x, y),
         width: 20,
-        rim: 0x302D2A,
+        rim: drums::RIM,
         lens,
         core,
     };
@@ -158,8 +120,8 @@ fn vertical_meter(c: &mut impl Canvas, b: Bounds, peak: Option<f32>, color: u32)
             (None, 19) => 0x513D38,
             (None, 15..19) => 0x4A4637,
             (None, _) => 0x38423D,
-            (Some(_), 19) => 0xEA745E,
-            (Some(_), 15..19) => 0xF2C56D,
+            (Some(_), 19) => rack::PEAK,
+            (Some(_), 15..19) => rack::HOT,
             (Some(_), _) => color,
         };
         c.rect(
@@ -271,7 +233,7 @@ impl Panel {
             layout.master_fx(),
             "MASTER FX",
             self.devices.master_open(),
-            0x8CE0BB,
+            rack::LEVEL,
         );
         let side = layout.master_side();
         if side.width > 0. {
@@ -353,7 +315,7 @@ impl Panel {
             art.channel_fx(t),
             "FX",
             self.devices.track_open(t),
-            0x8CE0BB,
+            rack::LEVEL,
         );
         self.draw_bank(c, t, editor);
         if t < 2 {
@@ -599,7 +561,7 @@ impl Panel {
                     b.width - 3.,
                     b.height - 3.,
                     if t == 2 {
-                        SWITCH_808[s / 4]
+                        TR808_KEYS[s / 4]
                     } else {
                         face.keys[s / 4 % 2]
                     },
@@ -754,9 +716,9 @@ impl Panel {
                 let color = if s < 15 {
                     LIVE
                 } else if s < 19 {
-                    0xF2C56D
+                    rack::HOT
                 } else {
-                    0xEA745E
+                    rack::PEAK
                 };
                 c.rect(
                     meter.x + s as f32 * pitch,

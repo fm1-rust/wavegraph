@@ -27,6 +27,7 @@ use fm1_rticx::{
     time::Clock,
 };
 use static_cell::{ConstStaticCell, StaticCell};
+use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 mod arp;
 mod badge;
@@ -61,7 +62,7 @@ use viewport::{PanelDisplay, Viewport};
 use envelope_plot::Plot;
 use selector::{ChannelHud, Menu, Selector};
 
-// The timing monitor uses the original green CRT.
+// The startup waveform uses the original green CRT.
 const STYLE: WaveformStyle = style::MONO.scope;
 const LANE_X: u16 = 42;
 const LANE_TOPS: [u16; 3] = [64, 112, 160];
@@ -190,12 +191,12 @@ impl Screen {
         }
     }
 
-    fn change_view(&mut self, style: WaveformStyle) {
+    fn change_view(&mut self, background: Rgb565) {
         self.dot = None;
-        self.dot_background = style.background;
+        self.dot_background = background;
         // A new page can reuse the same colors over different artwork.
         self.plot.invalidate();
-        *self.text = TextGrid::with_background(style.background);
+        *self.text = TextGrid::with_background(background);
         self.sweep = None;
         self.scope_palette = None;
         self.sequence.invalidate();
@@ -255,10 +256,7 @@ impl Screen {
                     _ => None,
                 };
                 if previous_focus.is_none() {
-                    self.change_view(WaveformStyle {
-                        background: mixer::BACKGROUND,
-                        ..STYLE
-                    });
+                    self.change_view(mixer::BACKGROUND);
                 }
                 let mut draw = pin!(sampler::clipboard(
                     lcd,
@@ -274,10 +272,7 @@ impl Screen {
         }
         if let View::MasterFx(selected) = labels.view {
             if self.page.replace(Page::MasterFx) != Some(Page::MasterFx) {
-                self.change_view(WaveformStyle {
-                    background: mixer::BACKGROUND,
-                    ..STYLE
-                });
+                self.change_view(mixer::BACKGROUND);
                 self.rack = master_fx::Rack::default();
             }
             return self
@@ -291,10 +286,7 @@ impl Screen {
                 .await;
         }
         if self.page.replace(Page::Mixer) != Some(Page::Mixer) {
-            self.change_view(WaveformStyle {
-                background: self.selector.shade(mixer::BACKGROUND),
-                ..STYLE
-            });
+            self.change_view(self.selector.shade(mixer::BACKGROUND));
             self.mixer.reset();
         }
         self.mixer
@@ -339,7 +331,7 @@ impl Screen {
             let (face, label, ink, unit) = (theme.face, theme.ink, theme.accent, theme.muted);
             let header = if focus == Part::Organ { 16 } else { 32 };
             if entering {
-                self.change_view(theme.panel());
+                self.change_view(theme.face);
             }
             let mut trace = controls.trace();
             if target == EnvelopeTarget::Pitch {
@@ -514,7 +506,7 @@ impl Screen {
             // Each lane and text cell tracks its own previous pixels, including across channels.
             let entering = !matches!(previous, Some(Page::BassEnvelope(..)));
             if entering {
-                self.change_view(theme.panel());
+                self.change_view(theme.face);
                 for lane in &mut *self.lanes {
                     lane.invalidate();
                 }
@@ -541,8 +533,8 @@ impl Screen {
                     let style = WaveformStyle {
                         trace: lanes[i],
                         grid_y: 0,
-                        center: theme.scope.grid,
-                        ..theme.scope
+                        center: theme.surface,
+                        ..theme.panel()
                     };
                     lane.paint(lcd, self.strip, (LANE_X, LANE_TOPS[i]), style, trace)
                         .await?;
@@ -583,15 +575,14 @@ impl Screen {
     ) -> Result<(), Error> {
         let viewport = self.viewport();
         let (seq, part) = (&labels.seq, labels.focus);
-        let style = theme.panel();
-        let (ink, muted, active) = (theme.ink, theme.muted, theme.selected.fill);
+        let (ink, muted, active) = (theme.ink, theme.muted, theme.accent);
         let page = Page::Sequencer(view, seq.channel, part, seq.edit_revision);
         let previous = self.page.replace(page);
         if !matches!(previous, Some(Page::Sequencer(old_view, _, old_part, _)) if old_view == view && old_part == part)
         {
-            self.change_view(style);
+            self.change_view(theme.face);
             let mut display = PanelDisplay::new(lcd, clock, viewport)?;
-            let background = style.background.into_storage();
+            let background = theme.face.into_storage();
             if !matches!(
                 view,
                 SeqPage::Tempo | SeqPage::Generate | SeqPage::Jam | SeqPage::Take
@@ -644,26 +635,23 @@ impl Screen {
             Part::Sampler => b"SEQ SAMPLER",
         };
         self.text.text(0, 0, title, ink);
-        self.text.text(
-            0,
-            1,
-            if view == SeqPage::Record {
-                b"REC "
-            } else if view == SeqPage::Step {
-                b"EDIT"
-            } else if seq.transport.playing() {
-                b"PLAY"
-            } else {
-                b"STOP"
-            },
-            if view == SeqPage::Record {
-                palette::RED
-            } else if seq.transport.playing() {
-                active
-            } else {
-                palette::RED
-            },
-        );
+        let (status, colors) = if view == SeqPage::Record {
+            (
+                b"REC ",
+                style::RowColors::new(rgb565(rack::PEAK), rgb565(rack::INK)),
+            )
+        } else if view == SeqPage::Step {
+            (b"EDIT", theme.selected)
+        } else if seq.transport.playing() {
+            (
+                b"PLAY",
+                style::RowColors::new(rgb565(rack::LIVE), rgb565(rack::INK)),
+            )
+        } else {
+            (b"STOP", style::RowColors::new(theme.face, muted))
+        };
+        self.text.text(0, 1, status, colors.ink);
+        self.text.highlight(1, 0..4, colors);
         self.text.number(5, 1, 3, u32::from(seq.transport.bpm), ink);
         let enabled = seq.enabled[seq.channel.index()];
         self.text.text(
@@ -717,10 +705,10 @@ impl Screen {
     ) -> Result<(), Error> {
         if self.page.replace(Page::Timing) != Some(Page::Timing) {
             self.badge = None;
-            self.selector.select(None, None);
-            self.change_view(STYLE);
+            self.selector.select(None);
+            self.change_view(style::RACK.face);
             lcd.as_async(clock)?
-                .fill_rect(0, 0, SIZE, SIZE, STYLE.background.into_storage())
+                .fill_rect(0, 0, SIZE, SIZE, style::RACK.face.into_storage())
                 .await?;
         }
         let title = match t.boot {
@@ -738,22 +726,27 @@ impl Screen {
             0,
             title,
             if t.boot == 1 && !t.starving {
-                palette::GREEN
+                style::RACK.accent
             } else {
-                palette::RED
+                rgb565(rack::PEAK)
             },
         );
         // Peak request-to-ready time, then minimum slack on ordinary and scanned blocks.
-        self.text.text(0, 1, "R", palette::MUTED);
-        self.text
-            .number(1, 1, 5, t.ready.div_ceil(24).min(99_999), palette::GREEN);
+        self.text.text(0, 1, "R", style::RACK.muted);
+        self.text.number(
+            1,
+            1,
+            5,
+            t.ready.div_ceil(24).min(99_999),
+            style::RACK.accent,
+        );
         for (x, label, value) in [(7, "N", t.margin), (14, "W", t.scan_margin)] {
-            self.text.text(x, 1, label, palette::MUTED);
+            self.text.text(x, 1, label, style::RACK.muted);
             if let Some(ticks) = value {
                 let color = if ticks < 0 {
-                    palette::RED
+                    rgb565(rack::PEAK)
                 } else {
-                    palette::GREEN
+                    style::RACK.accent
                 };
                 // Floor toward a miss, including a result one TIMER4 tick late.
                 self.text.signed_number(
@@ -764,7 +757,7 @@ impl Screen {
                     color,
                 );
             } else {
-                self.text.text(x + 1, 1, "    -", palette::MUTED);
+                self.text.text(x + 1, 1, "    -", style::RACK.muted);
             }
         }
         let (user_free, supervisor_free) = wavegraph_fm1_core::peer::cpu0_stack_free();
@@ -785,14 +778,14 @@ impl Screen {
         .into_iter()
         .enumerate()
         {
-            self.text.text(0, 2 + i, label, palette::MUTED);
-            self.text.number(10, 2 + i, 10, value, palette::GREEN);
+            self.text.text(0, 2 + i, label, style::RACK.muted);
+            self.text.number(10, 2 + i, 10, value, style::RACK.accent);
         }
-        self.text.text(0, 14, "C1 FREE B", palette::MUTED);
+        self.text.text(0, 14, "C1 FREE B", style::RACK.muted);
         if let Some(bytes) = t.worker_stack {
-            self.text.number(10, 14, 10, bytes, palette::GREEN);
+            self.text.number(10, 14, 10, bytes, style::RACK.accent);
         } else {
-            self.text.text(10, 14, "         -", palette::GREEN);
+            self.text.text(10, 14, "         -", style::RACK.accent);
         }
         self.text.paint_async(lcd, clock, Viewport::Full).await
     }
@@ -808,15 +801,21 @@ impl Screen {
         let labels = &frame.labels;
         let theme = match labels.view {
             View::Mixer | View::Channel | View::Clipboard | View::MasterFx(_) => None,
-            View::Scope if labels.focus == Part::Tr909 => Some(&style::TR909_FACE),
+            View::Fx | View::BeatFx(_) => Some(&style::RACK),
+            View::Sequencer
+                if matches!(
+                    labels.seq.page,
+                    Some(SeqPage::Tempo | SeqPage::Jam | SeqPage::Take)
+                ) =>
+            {
+                Some(&style::RACK)
+            }
             View::Scope
             | View::SampleEdit
             | View::VoiceMode
             | View::Envelope
             | View::Arp
             | View::Lfo
-            | View::Fx
-            | View::BeatFx(_)
             | View::Sequencer => Some(InstrumentStyle::for_part(labels.focus)),
         };
         let feedback_visible = labels
@@ -843,7 +842,7 @@ impl Screen {
             .channel_hud
             .filter(|_| matches!(self.page, Some(Page::Scope(..))));
         let channel_feedback = feedback_visible && labels.preset_role == PresetRole::Channel;
-        // The FX tabs already include the digit. The GLO overview uses its cyan strip.
+        // The FX tabs include the digit. GLO marks the focused channel strip.
         let channel_badge = (channel_feedback
             && !matches!(labels.view, View::Fx | View::BeatFx(_) | View::Mixer))
         .then_some(labels.channel);
@@ -875,7 +874,7 @@ impl Screen {
         self.paint_page(lcd, clock, frame, motion, theme, feedback_visible)
             .await?;
         if let Some(state) = badge {
-            self.dot_background = InstrumentStyle::for_part(state.live).face;
+            self.dot_background = style::RACK.face;
             if changed || picker_was_visible != self.selector.visible() {
                 badge::swap(lcd, clock, self.strip, state, self.selector, !was_swap).await?;
                 self.dot = None;
@@ -944,10 +943,7 @@ impl Screen {
         };
         let audition = matches!(labels.preset_role, PresetRole::Audition(_));
         let previous = self.selector.instrument();
-        if self
-            .selector
-            .select(menu, if audition { None } else { theme })
-        {
+        if self.selector.select(menu) {
             if let Some(Menu::Instruments(selected)) = menu
                 && audition
             {
@@ -974,7 +970,7 @@ impl Screen {
             };
             if previous != Some(state) {
                 if previous.is_none() {
-                    self.change_view(theme.panel());
+                    self.change_view(theme.face);
                 }
                 let mut draw = pin!(state.paint(lcd, clock, self.strip, theme, previous));
                 poll_fn(|cx| poll_page(draw.as_mut(), cx)).await?;
@@ -1020,7 +1016,7 @@ impl Screen {
                 _ => None,
             };
             if previous.is_none() {
-                self.change_view(theme.panel());
+                self.change_view(theme.face);
             }
             let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
             let mut draw = pin!(polyphony::paint(
@@ -1042,7 +1038,7 @@ impl Screen {
             let previous = match self.page {
                 Some(Page::Lfo(channel, part, c)) if part == labels.focus => Some((channel, c)),
                 _ => {
-                    self.change_view(theme.panel());
+                    self.change_view(theme.face);
                     None
                 }
             };
@@ -1062,7 +1058,7 @@ impl Screen {
             let page = Page::Arp(labels.channel, labels.focus);
             let entering = !matches!(self.page.replace(page), Some(Page::Arp(_, part)) if part == labels.focus);
             if entering {
-                self.change_view(theme.panel());
+                self.change_view(theme.face);
             }
             let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
             return self
@@ -1085,10 +1081,8 @@ impl Screen {
             let page = Page::Fx(labels.channel, labels.focus);
             let entering =
                 !matches!(self.page.replace(page), Some(Page::Fx(_, part)) if part == labels.focus);
-            let style = self.selector.style(theme.scope);
             if entering {
-                self.change_view(style);
-                self.dot_background = self.selector.shade(theme.face);
+                self.change_view(self.selector.shade(theme.face));
             }
             {
                 let mut draw = pin!(self.channel_fx.paint(
@@ -1160,7 +1154,7 @@ impl Screen {
                     let previous = match self.page.replace(page) {
                         Some(Page::DrumEnvelope(part, old)) if part == labels.focus => Some(old),
                         _ => {
-                            self.change_view(theme.panel());
+                            self.change_view(theme.face);
                             None
                         }
                     };
@@ -1194,7 +1188,6 @@ impl Screen {
         let wave = labels.focus == Part::Wavetable;
         let hoover = labels.focus == Part::Hoover;
         let fm = labels.focus == Part::Fm;
-        let style = self.selector.style(theme.scope);
         let muted = self.selector.shade(theme.muted);
         let page = Page::Scope(
             labels.channel,
@@ -1213,7 +1206,7 @@ impl Screen {
             previous => previous != Some(page),
         };
         if changed_page {
-            self.change_view(style);
+            self.change_view(self.selector.shade(theme.face));
         }
         // Leave room for the halo above and below the connected trace.
         let trace = if sampler {
@@ -1249,9 +1242,6 @@ impl Screen {
         } else {
             (32, 32)
         };
-        if changed_page {
-            self.dot_background = self.selector.shade(theme.face);
-        }
         let sweep = Sweep { trace, head };
         let center = if sampler {
             108
@@ -1300,7 +1290,6 @@ impl Screen {
         theme: &InstrumentStyle,
         changed_page: bool,
     ) -> Result<(), Error> {
-        let style = self.selector.style(theme.scope);
         let [ink, muted, bright] =
             [theme.accent, theme.muted, theme.ink].map(self.selector.shader());
         if labels.focus == Part::Bass {
@@ -1418,7 +1407,14 @@ impl Screen {
             self.text.text(0, 0, b"M1 ORGAN", ink);
             if changed_page {
                 // The grid folds lowercase to uppercase. Preserve the exact chord symbol.
-                let mut band = mixer::Band::new(self.strip, 144, 224, 48, 16, style.background);
+                let mut band = mixer::Band::new(
+                    self.strip,
+                    144,
+                    224,
+                    48,
+                    16,
+                    self.selector.shade(theme.face),
+                );
                 band.label(
                     crate::panel::Polyphony::label(labels.mode),
                     fm1_graphics::embedded_graphics::prelude::Point::new(168, 227),

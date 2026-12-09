@@ -2,7 +2,7 @@
 
 use super::{
     BAND, WIDTH,
-    mixer::{BACKGROUND, Band, LABEL, OUTLINE, POINTER, RackColors, SELECTED, STRIP},
+    mixer::{BACKGROUND, Band, LABEL, RackColors},
 };
 use crate::fx::{Device, Fx, MAX_DELAY_MS};
 use core::fmt::Write;
@@ -10,10 +10,10 @@ use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
     text::Alignment,
 };
-use fm1_graphics::palette;
 use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
 use micromath::F32Ext;
+use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Unit {
@@ -138,23 +138,28 @@ impl Row {
         }
     }
 
-    fn status(self, band: &mut Band<'_>, y: i32, reduction: u8) {
-        let ink = if self.selected {
-            palette::CYAN
-        } else {
-            POINTER
+    fn colors(self) -> RackColors {
+        let accent = match self.device {
+            Device::Reverb => rack::REVERB,
+            Device::Delay => rack::DELAY,
+            Device::Eq => rack::EQ,
+            Device::Dynamics => rack::DYNAMICS,
         };
+        RackColors::row(self.selected, rgb565(accent))
+    }
+
+    fn status(self, band: &mut Band<'_>, y: i32, reduction: u8, colors: &RackColors) {
         let point = Point::new(11, y.saturating_add(23));
         if self.on && self.device == Device::Dynamics {
             let mut text = String::<12>::new();
             write!(text, "GR {reduction}dB").expect("short reduction readout");
-            band.label(&text, point, Alignment::Left, ink);
+            band.label(&text, point, Alignment::Left, colors.accent);
         } else {
             band.label(
                 if self.on { "ON" } else { "BYPASS" },
                 point,
                 Alignment::Left,
-                if self.on { ink } else { LABEL },
+                if self.on { colors.accent } else { colors.label },
             );
         }
     }
@@ -164,14 +169,14 @@ impl Row {
         reason = "All coordinates fit within one rack row"
     )]
     fn draw(self, band: &mut Band<'_>, y: i32, reduction: u8) {
-        let colors = RackColors::global_row(self.selected);
+        let colors = self.colors();
         band.rack_row(y, self.selected, &colors);
         band.title(
             ["REVERB", "DELAY", "3-BAND EQ", "COMP/LIM"][self.device as usize],
             Point::new(10, y + 5),
-            palette::WHITE,
+            colors.ink,
         );
-        self.status(band, y, reduction);
+        self.status(band, y, reduction, &colors);
         for (x, dial) in [91, 131, 171, 211].into_iter().zip(self.dials) {
             if let Some(d) = dial {
                 band.rack_dial(
@@ -236,12 +241,12 @@ impl Rack {
             if let Some((i, top)) = row {
                 rows[i].draw(&mut band, top, db);
             } else if y < 32 {
-                band.title("GLO / MASTER FX", Point::new(8, 2), palette::WHITE);
-                band.label("SEND RETURNS", Point::new(8, 19), Alignment::Left, POINTER);
-                band.rect(Point::new(84, 24), Size::new(150, 1), OUTLINE);
+                band.title("GLO / MASTER FX", Point::new(8, 2), rgb565(rack::TEXT));
+                band.label("SEND RETURNS", Point::new(8, 19), Alignment::Left, LABEL);
+                band.rect(Point::new(84, 24), Size::new(150, 1), rgb565(rack::EDGE));
             } else if y < 128 {
-                band.label("MASTER BUS", Point::new(8, 115), Alignment::Left, POINTER);
-                band.rect(Point::new(74, 120), Size::new(160, 1), OUTLINE);
+                band.label("MASTER BUS", Point::new(8, 115), Alignment::Left, LABEL);
+                band.rect(Point::new(74, 120), Size::new(160, 1), rgb565(rack::EDGE));
             } else {
                 let (top, bottom) = if editing {
                     ("KNOBS EDIT   SEL BYPASS", "EDIT BEAT FX     HOME BACK")
@@ -255,15 +260,20 @@ impl Rack {
                         },
                     )
                 };
-                band.label(top, Point::new(120, 211), Alignment::Center, POINTER);
+                band.label(
+                    top,
+                    Point::new(120, 211),
+                    Alignment::Center,
+                    rgb565(rack::TEXT),
+                );
                 band.label(bottom, Point::new(120, 225), Alignment::Center, LABEL);
             }
             lcd.write_rect(0, y, SIZE, BAND as u16, band.pixels).await?;
         }
         if dirty.is_some_and(|d| !d[3]) && fx.dynamics_enabled && self.gr_db != db {
-            let face = if rows[3].selected { SELECTED } else { STRIP };
-            let mut band = Band::new(pixels, 10, 191, 61, 10, face);
-            rows[3].status(&mut band, 168, db);
+            let colors = rows[3].colors();
+            let mut band = Band::new(pixels, 10, 191, 61, 10, colors.surface);
+            rows[3].status(&mut band, 168, db, &colors);
             lcd.write_rect(10, 191, 61, 10, band.pixels).await?;
         }
         lcd.flush().await?;

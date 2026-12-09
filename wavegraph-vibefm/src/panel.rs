@@ -12,9 +12,10 @@ use embedded_graphics::{
     primitives::{Line, PrimitiveStyle, Rectangle},
 };
 use wavegraph_ui::{
-    Dial, DialColors, Paint, dial_pointer,
-    embedded::{Embedded, tb303::*},
+    Dial, Paint, dial_pointer,
+    embedded::{Embedded, rgb565, tb303::*},
     lettering::{AsciiFont, BASS_LINE, GRID, HEADING, LEGEND, Mask, TB303},
+    palette::rack,
 };
 
 pub(crate) const PIXELS: usize = 480 * 320;
@@ -145,14 +146,6 @@ fn knobs(frame: &mut Frame<'_>, values: [u8; 4]) {
     let Ok(()) = bank
         .into_styled(PrimitiveStyle::with_stroke(OXIDE, 1))
         .draw(frame);
-    let colors = DialColors {
-        shadow: SHADOW,
-        skirt: GRAPHITE,
-        bevel: SHADOW,
-        cap: SHADOW,
-        tick: SHADOW,
-        pointer: IVORY,
-    };
     for (((label, index), x), value) in [
         ("CUTOFF", "1"),
         ("RESO", "2"),
@@ -181,7 +174,7 @@ fn knobs(frame: &mut Frame<'_>, values: [u8; 4]) {
             center: wavegraph_ui::Point::new(x, 54),
             scale: 3,
             pointer: dial_pointer(value, 127),
-            colors,
+            colors: DIAL,
         };
         let Ok(()) = dial.paint(&mut Embedded::new(&mut *frame));
         let width = i32::try_from(GRID.width() * label.len()).expect("encoder label width");
@@ -214,7 +207,7 @@ fn nameplate(frame: &mut Frame<'_>, note: Option<u8>) {
     let text = note_name(note, &mut buffer);
     let x = 454 - i32::try_from(text.len() * GRID.width()).expect("four-note characters");
     frame.text(Point::new(x, 137), text, GRID, 1, ink(GRAPHITE, LAMP));
-    frame.rect(456, 126, 6, 4, if note.is_some() { LAMP } else { SHADOW });
+    frame.rect(456, 126, 6, 4, if note.is_some() { LAMP } else { LAMP_OFF });
 }
 
 const SCOPE_TOP: i32 = 173;
@@ -247,10 +240,11 @@ fn scope(frame: &mut Frame<'_>, trace: &Trace) {
 }
 
 fn controls(frame: &mut Frame<'_>) {
-    frame.rect(0, SCOPE_TOP, 480, 108, SURFACE);
-    frame.rect(0, SCOPE_TOP, 480, 1, SHADOW);
-    let title = ink(SURFACE, OXIDE);
-    let text = ink(SURFACE, GRAPHITE);
+    let plate = rgb565(rack::PLATE);
+    frame.rect(0, SCOPE_TOP, 480, 108, plate);
+    frame.rect(0, SCOPE_TOP, 480, 1, rgb565(rack::EDGE));
+    let title = ink(plate, rgb565(rack::TEXT));
+    let text = ink(plate, rgb565(rack::MUTED));
     for (x, y, key, action) in [
         (13, 184, "PADS / KEYS / MIDI", "Play the bass voice"),
         (246, 184, "ENCODERS 1-4", "Adjust the four dials"),
@@ -280,29 +274,41 @@ pub(crate) fn draw(
         scope(&mut frame, trace);
     }
 
-    frame.rect(0, 281, 480, 1, SHADOW);
-    let key = if cv_enabled { OXIDE } else { GRAPHITE };
+    let back = rgb565(rack::BACK);
+    frame.rect(0, 281, 480, 39, back);
+    frame.rect(0, 281, 480, 1, rgb565(rack::EDGE));
+    let (key, key_text) = if cv_enabled {
+        (rgb565(rack::LEVEL), rgb565(rack::INK))
+    } else {
+        (rgb565(rack::EDGE), rgb565(rack::TEXT))
+    };
     frame.rect(4, 287, 72, 27, key);
     frame.text(
         Point::new(9, 293),
         if cv_enabled { "F1 CV ON" } else { "F1 CV OFF" },
         HEADING,
         1,
-        ink(key, IVORY),
+        ink(key, key_text),
     );
     frame.text(
         Point::new(87, 293),
         "PITCH / GATE",
         HEADING,
         1,
-        ink(METAL, GRAPHITE),
+        ink(back, rgb565(rack::TEXT)),
     );
     let (x, hint) = if help {
         (361, "RETURN / BACK")
     } else {
         (360, "HOME / CONTROLS")
     };
-    frame.text(Point::new(x, 294), hint, HEADING, 1, ink(METAL, GRAPHITE));
+    frame.text(
+        Point::new(x, 294),
+        hint,
+        HEADING,
+        1,
+        ink(back, rgb565(rack::MUTED)),
+    );
 }
 
 #[cfg(test)]
@@ -317,10 +323,10 @@ mod tests {
         let trace = [0; 128];
         draw(&mut pixels, [64; 4], Some(36), true, true, &trace);
         assert_eq!(pixels[lamp], LAMP.into_storage());
-        assert_eq!(pixels[cv_key], OXIDE.into_storage());
+        assert_eq!(pixels[cv_key], rgb565(rack::LEVEL).into_storage());
         draw(&mut pixels, [64; 4], None, false, false, &trace);
-        assert_eq!(pixels[lamp], SHADOW.into_storage());
-        assert_eq!(pixels[cv_key], GRAPHITE.into_storage());
+        assert_eq!(pixels[lamp], LAMP_OFF.into_storage());
+        assert_eq!(pixels[cv_key], rgb565(rack::EDGE).into_storage());
         assert_eq!(pixels[226 * 480 + 22], SCOPE_TRACE.into_storage());
     }
 }

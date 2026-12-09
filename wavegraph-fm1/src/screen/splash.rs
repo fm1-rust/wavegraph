@@ -9,7 +9,7 @@ use crate::{
     scope::segment,
 };
 use fm1_graphics::embedded_graphics::pixelcolor::{IntoStorage, raw::ToBytes};
-use fm1_graphics::{Rgb565, WaveformStyle, palette};
+use fm1_graphics::{Rgb565, WaveformStyle};
 use fm1_rticx::{
     bsp::{
         display::{Display, Error, SIZE},
@@ -18,6 +18,7 @@ use fm1_rticx::{
     time::{Clock, ExtU32, Timebase},
 };
 use micromath::F32Ext;
+use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 const BOOT_STYLE: WaveformStyle = WaveformStyle {
     trace: Rgb565::new(3, 34, 8),
@@ -54,6 +55,7 @@ const TITLE: Sprite<'_> = Sprite {
 const MODEL: Sprite<'_> = Sprite {
     width: TITLE.width / 2,
     data: crate::assets::flash_asset!(u8, include_bytes!("../../assets/fm1.2bpp")),
+    // The original brush lettering has a dark pink edge and pale highlights.
     inks: [
         Rgb565::new(16, 1, 10),
         Rgb565::new(31, 2, 18),
@@ -221,7 +223,11 @@ async fn draw_version(
         let label = Sprite {
             width,
             data: line,
-            inks: [BOOT_STYLE.background, BOOT_STYLE.background, palette::WHITE],
+            inks: [
+                BOOT_STYLE.background,
+                BOOT_STYLE.background,
+                rgb565(rack::TEXT),
+            ],
         };
         label
             .draw(lcd, clock, strip, trace, y as i16, y as i16)

@@ -29,6 +29,7 @@ use fm1_rticx::{
 };
 use wavegraph_909::Voice;
 use wavegraph_dsp::midi::MidiMessage;
+use wavegraph_ui::{embedded::rgb565, palette};
 
 const LEFT: usize = 48;
 const TOP: usize = 48;
@@ -208,13 +209,17 @@ impl Roll {
         head: bool,
         enabled: bool,
     ) -> Rgb565 {
-        // ReDrum-style voice lanes and a separate row of transport lamps.
+        // Six voice lanes share a separate row of transport lamps.
         let row_h = DRUM_ROW_HEIGHT;
         let row = y / row_h;
         let dy = y % row_h;
         if row >= part.pads().len() {
             if (140..146).contains(&y) && (2..10).contains(&x) {
-                return if head { theme.accent } else { theme.surface };
+                return rgb565(if head && (141..145).contains(&y) && (3..9).contains(&x) {
+                    palette::rack::LIVE
+                } else {
+                    palette::rack::PLATE
+                });
             }
             if (151..154).contains(&y) && step.is_multiple_of(4) {
                 return theme.accent;
@@ -227,18 +232,40 @@ impl Roll {
         if !(2..11).contains(&x) || !(3..row_h - 3).contains(&dy) {
             return theme.face;
         }
-        let cell = self.cells[row][step];
-        if cell.gate == 0 || !enabled {
-            return if head { theme.muted } else { theme.surface };
+        // The colored caps identify groups of four. The inset lens carries the hit.
+        let eight = part == Part::Tr808;
+        if !(3..10).contains(&x) || !(7..15).contains(&dy) {
+            return if eight {
+                drums::STEP_COLORS_808[step / 4]
+            } else {
+                rgb565(palette::TR909.keys[(step / 4) % 2])
+            };
         }
-        let color = if part == Part::Tr808 {
-            drums::STEP_COLORS_808[step / 4]
-        } else if cell.accent {
-            theme.accent
+        let cell = self.cells[row][step];
+        let on = enabled && cell.gate != 0;
+        let lens = if eight {
+            match (on, head, cell.accent) {
+                (false, _, _) => palette::drums::OFF_808,
+                (true, true, _) => palette::drums::STRIKE_808,
+                (true, false, true) => palette::drums::ACCENT_808,
+                (true, false, false) => palette::drums::ON_808,
+            }
         } else {
-            theme.muted
+            let (lens, core) = if !on {
+                palette::drums::OFF_909
+            } else if head {
+                palette::drums::STRIKE_909
+            } else {
+                palette::drums::ON_909
+            };
+            // A second row of light marks a programmed accent at this scale.
+            if dy == 9 || (dy == 10 && cell.accent && on) {
+                core
+            } else {
+                lens
+            }
         };
-        if head && dy < 7 { theme.ink } else { color }
+        rgb565(lens)
     }
 
     fn pixel(
@@ -466,7 +493,7 @@ impl Grid {
                 button.rect(
                     Point::new(2, 14),
                     Size::new(u32::from(WIDTH - 6), 2),
-                    theme.selected.fill,
+                    theme.accent,
                 );
             }
             lcd.write_rect_buffered(

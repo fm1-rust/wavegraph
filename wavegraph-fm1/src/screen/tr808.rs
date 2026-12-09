@@ -1,10 +1,6 @@
 //! Charcoal 808 faceplate with panel-linked dials and six illuminated rhythm switches.
 
-use super::{
-    drums::{CREAM, HOT},
-    mixer::Band,
-    selector::Selector,
-};
+use super::{drums::STEP_COLORS_808, mixer::Band, selector::Selector, style::TR808};
 use crate::{panel::Channel, sequencer::DrumLamp};
 use fm1_graphics::Rgb565;
 use fm1_graphics::embedded_graphics::{
@@ -15,11 +11,15 @@ use fm1_graphics::embedded_graphics::{
 use fm1_rticx::bsp::display::Error;
 use wavegraph_808::Controls;
 use wavegraph_909::Voice;
-use wavegraph_ui::{Led, Paint as _, embedded::Embedded};
+use wavegraph_ui::{
+    Led, Paint as _,
+    embedded::{Embedded, rgb565},
+    palette::{self, drums as lamps, rack},
+};
 
-const RIM: Rgb565 = Rgb565::new(15, 29, 13);
-const RUBBER: Rgb565 = Rgb565::new(5, 10, 5);
-const PANEL: Rgb565 = super::style::TR808.face;
+const RIM: Rgb565 = rgb565(palette::TR808.seam);
+const RUBBER: Rgb565 = TR808.surface;
+const PANEL: Rgb565 = TR808.face;
 const CONTROLS_X: u16 = 111;
 
 pub(super) async fn status(
@@ -29,7 +29,7 @@ pub(super) async fn status(
     (channel, kit_scope, transport): (Channel, bool, &str),
 ) -> Result<(), Error> {
     let mut window = Band::new(pixels, 0, 0, 103, 15, selector.shade(RUBBER)).with_panel_type(true);
-    let ink = selector.shade(CREAM);
+    let ink = selector.shade(TR808.ink);
     let left = Alignment::Left;
     window.label(
         ["CH1", "CH2", "CH3", "CH4"][channel.index()],
@@ -44,9 +44,9 @@ pub(super) async fn status(
         ink,
     );
     let lamp = match transport {
-        "PLAY" => Rgb565::new(13, 56, 10),
-        "MUTE" => HOT,
-        _ => Rgb565::new(22, 10, 4),
+        "PLAY" => rgb565(rack::LIVE),
+        "MUTE" => TR808.accent,
+        _ => rgb565(lamps::OFF_808),
     };
     window.rect(Point::new(58, 6), Size::new(5, 4), selector.shade(lamp));
     window.label(transport, Point::new(69, 3), left, ink);
@@ -61,7 +61,7 @@ pub(super) async fn controls(
     previous: Option<Controls>,
 ) -> Result<(), Error> {
     let paper = selector.shade(PANEL);
-    let ink = selector.shade(CREAM);
+    let ink = selector.shade(TR808.ink);
     if previous.is_none() {
         for (x, title) in [(CONTROLS_X, "BASS DRUM"), (CONTROLS_X + 60, "SNARE")] {
             let mut group = Band::new(pixels, 0, 0, 60, 10, paper).with_panel_type(true);
@@ -84,7 +84,11 @@ pub(super) async fn controls(
             Point::new(15, 10),
             value,
             127,
-            [selector.shade(RUBBER), selector.shade(RIM), ink],
+            [
+                selector.shade(RUBBER),
+                selector.shade(RIM),
+                selector.shade(TR808.accent),
+            ],
         );
         dial.label(name, Point::new(15, 21), Alignment::Center, ink);
         let digits = [
@@ -96,7 +100,7 @@ pub(super) async fn controls(
             core::str::from_utf8(&digits).expect("ASCII digits"),
             Point::new(15, 31),
             Alignment::Center,
-            selector.shade(HOT),
+            selector.shade(TR808.accent),
         );
         lcd.write_rect(CONTROLS_X + 30 * i as u16, 10, 30, 41, dial.pixels)
             .await?;
@@ -107,12 +111,12 @@ pub(super) async fn controls(
 // An unlit switch retains the pigment of its molded cap. A strike lights the
 // lens and depresses the cap; the tail holds the lamp at an intermediate level.
 const SWITCHES: [(Voice, &str, Rgb565); 6] = [
-    (Voice::Kick, "KICK", Rgb565::new(26, 9, 5)),
-    (Voice::Snare, "SNARE", Rgb565::new(29, 23, 3)),
-    (Voice::ClosedHat, "CL HH", Rgb565::new(30, 37, 3)),
-    (Voice::OpenHat, "OP HH", Rgb565::new(30, 51, 8)),
-    (Voice::Clap, "CLAP", Rgb565::new(30, 52, 14)),
-    (Voice::Ride, "BELL", Rgb565::new(29, 55, 21)),
+    (Voice::Kick, "KICK", STEP_COLORS_808[0]),
+    (Voice::Snare, "SNARE", STEP_COLORS_808[1]),
+    (Voice::ClosedHat, "CL HH", STEP_COLORS_808[1]),
+    (Voice::OpenHat, "OP HH", STEP_COLORS_808[2]),
+    (Voice::Clap, "CLAP", STEP_COLORS_808[2]),
+    (Voice::Ride, "BELL", STEP_COLORS_808[3]),
 ];
 
 pub(super) async fn switches(
@@ -131,7 +135,7 @@ pub(super) async fn switches(
                 name,
                 Point::new(18, 0),
                 Alignment::Center,
-                selector.shade(CREAM),
+                selector.shade(TR808.ink),
             );
             lcd.write_rect(x, 189, 36, 12, legend.pixels).await?;
         }
@@ -140,9 +144,9 @@ pub(super) async fn switches(
             continue;
         }
         let (travel, face, lens) = match lamp {
-            DrumLamp::Off => (0, color, Rgb565::new(7, 4, 2)),
-            DrumLamp::Tail => (0, highlight(color, 2), Rgb565::new(26, 19, 4)),
-            DrumLamp::Strike => (2, highlight(color, 5), Rgb565::new(31, 59, 22)),
+            DrumLamp::Off => (0, color, lamps::OFF_808),
+            DrumLamp::Tail => (0, highlight(color, 2), lamps::ON_808),
+            DrumLamp::Strike => (2, highlight(color, 5), lamps::STRIKE_808),
         };
         let mut cap = Band::new(pixels, 0, 0, 36, 33, selector.shade(PANEL)).with_panel_type(true);
         for (left, top, w, h, ink) in [
@@ -159,8 +163,8 @@ pub(super) async fn switches(
         Led {
             origin: wavegraph_ui::Point::new(11, 6 + travel),
             width: 14,
-            rim: selector.shade(shadow(color)),
-            lens: selector.shade(lens),
+            rim: selector.shade(rgb565(lamps::RIM)),
+            lens: selector.shade(rgb565(lens)),
             core: None,
         }
         .paint(&mut Embedded::new(&mut cap))

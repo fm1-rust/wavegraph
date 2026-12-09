@@ -1,6 +1,6 @@
 //! Momentary, read-only guide to the controls on the current page.
 
-use super::{BAND, Page, Screen, mixer};
+use super::{BAND, Page, Screen, mixer::Band, style::RACK};
 use crate::{
     firmware::Labels,
     fx::BeatEffect,
@@ -8,10 +8,7 @@ use crate::{
     panel::{PresetRole, View},
     sequencer::SeqPage,
 };
-use fm1_graphics::{
-    embedded_graphics::{prelude::Point, text::Alignment},
-    palette,
-};
+use fm1_graphics::embedded_graphics::{prelude::Point, text::Alignment};
 use fm1_rticx::{
     bsp::display::{Display, Error, SIZE},
     time::Clock,
@@ -355,32 +352,32 @@ impl Screen {
             return Ok(());
         }
         self.badge = None;
-        self.selector.select(None, None);
+        self.selector.select(None);
         let (title, lines) = card(labels);
         let mut lcd = lcd.as_async(clock)?;
         for y in (0..SIZE).step_by(BAND) {
-            let mut band = mixer::Band::new(self.strip, 0, y, SIZE, BAND as u16, mixer::BACKGROUND);
-            band.title("PANEL GUIDE", Point::new(8, 5), palette::WHITE);
+            let mut band = Band::new(self.strip, 0, y, SIZE, BAND as u16, RACK.face);
+            band.title("PANEL GUIDE", Point::new(8, 5), RACK.ink);
             band.label(
                 labels.channel.label(),
                 Point::new(208, 7),
                 Alignment::Right,
-                mixer::LABEL,
+                RACK.muted,
             );
-            band.label(title, Point::new(8, 33), Alignment::Left, palette::CYAN);
+            band.label(title, Point::new(8, 33), Alignment::Left, RACK.accent);
             for (i, line) in lines.iter().enumerate() {
                 band.label(
                     line,
                     Point::new(8, 60 + 23 * i as i32),
                     Alignment::Left,
-                    palette::WHITE,
+                    RACK.ink,
                 );
             }
             band.label(
                 "RELEASE HOME TO RETURN",
                 Point::new(8, 222),
                 Alignment::Left,
-                mixer::LABEL,
+                RACK.muted,
             );
             lcd.write_rect_buffered(0, y, SIZE, BAND as u16, band.pixels.as_flattened())
                 .await?;

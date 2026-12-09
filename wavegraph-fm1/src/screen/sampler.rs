@@ -293,6 +293,7 @@ pub(super) async fn clipboard(
     previous_focus: Option<crate::instrument::Part>,
 ) -> Result<(), Error> {
     use crate::clipboard::State;
+    use wavegraph_ui::{embedded::rgb565, palette::rack};
     let colors = super::mixer::RackColors::GLOBAL;
     let options = labels.clip_options;
     let tape = options.tape;
@@ -320,6 +321,12 @@ pub(super) async fn clipboard(
         State::Dubbing => "OVERDUBBING",
         State::Interrupted => "TAKE INTERRUPTED",
         State::SelfInput => "CHOOSE ANOTHER SOURCE",
+    };
+    let state_ink = match status.state {
+        State::Armed | State::Recording | State::Dubbing => rgb565(rack::PEAK),
+        State::Interrupted | State::SelfInput => rgb565(rack::HOT),
+        State::Idle if tape && status.monitoring => rgb565(rack::LIVE),
+        State::Idle => colors.ink,
     };
     let source = heapless::format!(32; "{} / {}", labels.channel.label(), labels.focus.name())
         .expect("short source");
@@ -401,7 +408,7 @@ pub(super) async fn clipboard(
             );
         }
         band.rect(Point::new(7, 55), Size::new(226, 57), colors.surface);
-        band.label(state, Point::new(14, 65), Alignment::Left, colors.accent);
+        band.label(state, Point::new(14, 65), Alignment::Left, state_ink);
         band.label(
             source_hint,
             Point::new(228, 65),

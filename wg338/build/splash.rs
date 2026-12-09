@@ -86,7 +86,8 @@ fn bake(path: &Path, scale: u16, wordmark: &[u8]) {
             }
         }
     };
-    label("WG-338", 23., 202., 62., [255, 109, 185]);
+    // Carry the green outline of the wordmark into the model name.
+    label("WG-338", 23., 202., 62., [0, 255, 60]);
     label(
         concat!("Version ", env!("CARGO_PKG_VERSION")),
         26.,

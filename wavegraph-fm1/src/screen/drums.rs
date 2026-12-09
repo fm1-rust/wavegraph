@@ -16,18 +16,16 @@ use fm1_graphics::embedded_graphics::{
 };
 use fm1_rticx::bsp::display::{Error, SIZE};
 use wavegraph_909::Voice;
-use wavegraph_ui::{Led, Paint as _, embedded::Embedded};
+use wavegraph_ui::{
+    Led, Paint as _,
+    embedded::{Embedded, rgb565},
+    palette::{TR808_KEYS, TR909, drums as lamps},
+};
 
-pub(super) const GRAPHITE: Rgb565 = super::style::TR909.ink;
-pub(super) const HOT: Rgb565 = super::style::TR808.accent;
-pub(super) const EMBER: Rgb565 = Rgb565::new(17, 13, 4);
-
-pub(super) const CREAM: Rgb565 = super::style::TR808.ink;
-pub(super) const STEP_COLORS_808: [Rgb565; 4] =
-    [Rgb565::new(30, 9, 3), HOT, Rgb565::new(31, 40, 3), CREAM];
-pub(super) const KEY_FACE_909: Rgb565 = Rgb565::new(30, 60, 28);
-pub(super) const DARK_LENS: Rgb565 = Rgb565::new(7, 14, 6);
-pub(super) const LIT_LENS: Rgb565 = Rgb565::new(31, 53, 13);
+pub(super) const STEP_COLORS_808: [Rgb565; 4] = {
+    let [red, orange, yellow, cream] = TR808_KEYS;
+    [rgb565(red), rgb565(orange), rgb565(yellow), rgb565(cream)]
+};
 
 const KEY_W: usize = 39;
 const KEY_H: usize = 47;
@@ -54,13 +52,13 @@ impl Panel {
         theme: &InstrumentStyle,
     ) -> Result<(), Error> {
         // The 808 controls repaint independently. Keep the title tile to their left.
-        let (mask, ink) = if part == Part::Tr808 {
-            (super::lettering::TR808, theme.ink)
+        let mask = if part == Part::Tr808 {
+            super::lettering::TR808
         } else {
-            (super::lettering::TR909, Rgb565::new(10, 20, 10))
+            super::lettering::TR909
         };
         let width = mask.width() as u16;
-        let ink = selector.shade(ink);
+        let ink = selector.shade(theme.ink);
         let background = selector.shade(theme.face);
         for y in (0..32).step_by(8) {
             let mut band = Band::new(strip, 0, y, width, 8, background);
@@ -73,9 +71,9 @@ impl Panel {
     fn key_face(key: &mut Band<'_>, voice: Voice, slot: usize, selector: &Selector) {
         // Recess, lower bevel and face of the keycap.
         for (x, y, w, h, ink) in [
-            (0, 0, 39, 47, GRAPHITE),
-            (1, 1, 37, 44, Rgb565::new(23, 46, 21)),
-            (2, 1, 35, 35, KEY_FACE_909),
+            (0, 0, 39, 47, rgb565(TR909.ink)),
+            (1, 1, 37, 44, rgb565(TR909.seam)),
+            (2, 1, 35, 35, rgb565(TR909.keys[1])),
         ] {
             RoundedRectangle::with_equal_corners(
                 Rectangle::new(Point::new(x, y), Size::new(w, h)),
@@ -93,7 +91,7 @@ impl Panel {
             Voice::OpenHat => ("OPEN", "HAT"),
             Voice::Ride => ("RIDE", ""),
         };
-        let ink = selector.shade(GRAPHITE);
+        let ink = selector.shade(rgb565(TR909.ink));
         for (label, y) in [
             (first, if second.is_empty() { 20 } else { 16 }),
             (second, 26),
@@ -149,7 +147,11 @@ impl Panel {
         }
         if entering {
             Self::title(lcd, strip, selector, part, theme).await?;
-            let rule = selector.shade(theme.accent);
+            let rule = selector.shade(if part == Part::Tr909 {
+                rgb565(TR909.accent)
+            } else {
+                theme.accent
+            });
             for y in [52, 185] {
                 lcd.fill_rect(0, y, SIZE, 2, rule.into_storage()).await?;
             }
@@ -186,18 +188,18 @@ impl Panel {
                 continue;
             }
             let (lens, core) = match lamp {
-                DrumLamp::Off => (DARK_LENS, Rgb565::new(10, 19, 8)),
-                DrumLamp::Tail => (EMBER, theme.peak),
-                DrumLamp::Strike => (super::style::mix(theme.peak, LIT_LENS), LIT_LENS),
+                DrumLamp::Off => lamps::OFF_909,
+                DrumLamp::Tail => lamps::ON_909,
+                DrumLamp::Strike => lamps::STRIKE_909,
             };
-            let rim = selector.shade(GRAPHITE);
+            let rim = selector.shade(rgb565(lamps::RIM));
             let mut band = Band::new(strip, 0, 0, LENS_W, LENS_H, rim);
             Led {
                 origin: wavegraph_ui::Point::new(0, 0),
                 width: LENS_W,
                 rim,
-                lens: selector.shade(lens),
-                core: Some(selector.shade(core)),
+                lens: selector.shade(rgb565(lens)),
+                core: Some(selector.shade(rgb565(core))),
             }
             .paint(&mut Embedded::new(&mut band))
             .expect("infallible framebuffer");

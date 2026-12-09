@@ -7,10 +7,10 @@ use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
     text::Alignment,
 };
-use fm1_graphics::{Rgb565, palette};
 use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
 use wavegraph_arp::{Division, Mode};
+use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct State {
@@ -175,10 +175,10 @@ fn keyboard(band: &mut Band<'_>, note: Option<u8>, colors: &InstrumentStyle) {
         }
     };
     for (i, key) in (0..7).zip([0, 2, 4, 5, 7, 9, 11]) {
-        keycap(key, 11 + 31 * i, 30, 41, palette::WHITE);
+        keycap(key, 11 + 31 * i, 30, 41, rgb565(rack::TEXT));
     }
     for (i, key) in [(1, 1), (2, 3), (4, 6), (5, 8), (6, 10)] {
-        keycap(key, 2 + 31 * i, 18, 25, Rgb565::new(1, 2, 1));
+        keycap(key, 2 + 31 * i, 18, 25, rgb565(rack::INK));
     }
     if let Some(n) = note {
         let mut label = String::<6>::new();

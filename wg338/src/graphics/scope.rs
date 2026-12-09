@@ -6,14 +6,15 @@ use core::time::Duration;
 use std::time::Instant;
 use vello_gpu::kurbo::{Affine, Rect};
 use wavegraph::Waveform;
-use wavegraph_ui::waveform_columns;
+use wavegraph_ui::{
+    palette::{ScopeColors, scope},
+    waveform_columns,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct Screen {
     area: Bounds,
-    glass: u32,
-    grid: u32,
-    ink: u32,
+    colors: ScopeColors,
     gain: f64,
 }
 
@@ -21,27 +22,26 @@ impl Screen {
     pub(super) fn master(area: Bounds) -> Self {
         Self {
             area,
-            glass: 0x171B19,
-            grid: 0x35443A,
-            ink: 0xA5E4BC,
+            colors: scope::MASTER,
             gain: 1.,
         }
     }
 
     pub(super) fn channel(track: usize, area: Bounds) -> Self {
-        let (glass, grid, ink, gain) = match track {
-            0 => (0x27191C, 0x4E3033, 0xFF7967, 4.),
-            1 => (0x281A20, 0x50313A, 0xFF8796, 4.),
-            2 => (0x251F18, 0x4D402C, 0xF8C16B, 2.),
-            _ => (0x2B211C, 0x514035, 0xFF9F60, 2.),
+        let (colors, gain) = match track {
+            0 => (scope::TB303, 4.),
+            1 => (
+                ScopeColors {
+                    glass: 0x281A20,
+                    grid: 0x50313A,
+                    trace: 0xFF8796,
+                },
+                4.,
+            ),
+            2 => (scope::TR808, 2.),
+            _ => (scope::TR909, 2.),
         };
-        Self {
-            area,
-            glass,
-            grid,
-            ink,
-            gain,
-        }
+        Self { area, colors, gain }
     }
 }
 
@@ -69,8 +69,7 @@ impl Trace {
     pub(super) fn background(&self, c: &mut impl Canvas) {
         let Screen {
             area: b,
-            glass,
-            grid,
+            colors: ScopeColors { glass, grid, .. },
             ..
         } = self.screen;
         c.rect(b.x - 1., b.y - 1., b.width + 2., b.height + 2., 0x131514);
@@ -175,7 +174,7 @@ impl Trace {
         };
         let inset = 2. * scale;
         let amplitude = (bounds.height() * 0.5 - inset - radius).max(0.);
-        let [_, red, green, blue] = self.screen.ink.to_be_bytes();
+        let [_, red, green, blue] = self.screen.colors.trace.to_be_bytes();
         let columns = u16::try_from(self.bins.len().max(1)).expect("one fixed sweep");
         ScopeParams {
             rect: [

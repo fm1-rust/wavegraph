@@ -38,7 +38,7 @@ impl<W: Write> Svg<W> {
 
 impl<W: Write> PathPainter for Svg<W> {
     fn fill_path(&mut self, path: &[PathElement], color: Self::Color) -> io::Result<()> {
-        write!(self.writer, r#"<path fill="{color}" d=""#)?;
+        write!(self.writer, r##"<path fill="#{color:06x}" d=""##)?;
         self.path_data(path)
     }
 
@@ -51,7 +51,7 @@ impl<W: Write> PathPainter for Svg<W> {
         if width.is_finite() && width > 0. {
             write!(
                 self.writer,
-                r#"<path fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round" d=""#
+                r##"<path fill="none" stroke="#{color:06x}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round" d=""##
             )?;
             self.path_data(path)?;
         }
@@ -60,7 +60,7 @@ impl<W: Write> PathPainter for Svg<W> {
 }
 
 impl<W: Write> Surface for Svg<W> {
-    type Color = &'static str;
+    type Color = u32;
     type Error = io::Error;
 
     fn bounds(&self) -> Rect {
@@ -81,7 +81,7 @@ impl<W: Write> NativePainter for Svg<W> {
 }
 
 impl<W: Write> Painter for Svg<W> {
-    type Color = &'static str;
+    type Color = u32;
     type Error = io::Error;
 
     fn fill_rect(&mut self, bounds: Rect, color: Self::Color) -> io::Result<()> {
@@ -92,7 +92,7 @@ impl<W: Write> Painter for Svg<W> {
         } = bounds;
         writeln!(
             self.writer,
-            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="{color}"/>"#
+            r##"<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#{color:06x}"/>"##
         )
     }
 
@@ -102,7 +102,7 @@ impl<W: Write> Painter for Svg<W> {
         let cy = f64::from(origin.y) + r;
         writeln!(
             self.writer,
-            r#"<circle cx="{cx}" cy="{cy}" r="{r}" fill="{color}"/>"#
+            r##"<circle cx="{cx}" cy="{cy}" r="{r}" fill="#{color:06x}"/>"##
         )
     }
 
@@ -119,7 +119,7 @@ impl<W: Write> Painter for Svg<W> {
         let y2 = f64::from(to.y) + 0.5;
         writeln!(
             self.writer,
-            r#"<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke-width="{width}" stroke="{color}"/>"#
+            r##"<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke-width="{width}" stroke="#{color:06x}"/>"##
         )
     }
 }
@@ -150,19 +150,19 @@ mod tests {
                 LineTo((6., 2.)),
                 Close,
             ],
-            "red",
+            0xFF0000,
         )?;
         let curve = [
             MoveTo((0.5, 1.)),
             QuadTo((2., 3.), (4., 5.)),
             CubicTo((6., 7.), (8., 9.), (10., 11.)),
         ];
-        svg.stroke_path(&curve, 1.5, "blue")?;
-        svg.stroke_path(&curve, 0., "green")?;
+        svg.stroke_path(&curve, 1.5, 0x0000FF)?;
+        svg.stroke_path(&curve, 0., 0x00FF00)?;
         assert_eq!(svg.writer, concat!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 16\">\n",
-            "<path fill=\"red\" d=\"M0 0L10 0L5 10ZM4 2L5 6L6 2Z\"/>\n",
-            "<path fill=\"none\" stroke=\"blue\" stroke-width=\"1.5\" ",
+            "<path fill=\"#ff0000\" d=\"M0 0L10 0L5 10ZM4 2L5 6L6 2Z\"/>\n",
+            "<path fill=\"none\" stroke=\"#0000ff\" stroke-width=\"1.5\" ",
             "stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M0.5 1Q2 3 4 5C6 7 8 9 10 11\"/>\n",
         ).as_bytes());
         Ok(())

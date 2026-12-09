@@ -1,9 +1,8 @@
 //! Picker rows composited over the live scope from flash-backed GRID glyphs.
 
 use super::{
-    InstrumentStyle,
     lettering::{GRID, picker_row},
-    style::RowColors,
+    style::{RACK, RowColors},
 };
 use crate::{
     fx::InsertKind,
@@ -56,34 +55,25 @@ pub(super) struct Selector {
     channel_feedback: bool,
     menu: Option<Menu>,
     labels: [&'static [u8]; Part::ALL.len()],
-    rows: [RowColors; 2],
     selected_top: usize,
 }
 
 impl Selector {
-    const GLOBAL: [RowColors; 2] = [
-        RowColors::new(Rgb565::BLACK, Rgb565::WHITE),
-        RowColors::new(Rgb565::WHITE, Rgb565::BLACK),
-    ];
-
     pub(super) fn new() -> Self {
         Self {
             channel_feedback: false,
             menu: None,
             labels: [&[]; Part::ALL.len()],
-            rows: Self::GLOBAL,
             selected_top: 0,
         }
     }
 
-    pub(super) fn select(&mut self, menu: Option<Menu>, theme: Option<&InstrumentStyle>) -> bool {
-        let rows = theme.map_or(Self::GLOBAL, |t| [t.row(false), t.selected]);
-        if self.menu == menu && (menu.is_none() || self.rows == rows) {
+    pub(super) fn select(&mut self, menu: Option<Menu>) -> bool {
+        if self.menu == menu {
             return false;
         }
         self.menu = menu;
         if let Some(menu) = menu {
-            self.rows = rows;
             for (row, y) in menu.mask_rows().step_by(ROW_HEIGHT).enumerate() {
                 let (name, active) = match menu {
                     Menu::Instruments(active) => {
@@ -219,7 +209,7 @@ impl Selector {
             return None;
         }
         let active = (self.selected_top..self.selected_top + ROW_HEIGHT).contains(&y);
-        let row = self.rows[usize::from(active)];
+        let row = RACK.row(active);
         let local = y - rows.start;
         let index = local / ROW_HEIGHT;
         let text_y = (local % ROW_HEIGHT).wrapping_sub((ROW_HEIGHT - GRID.height()) / 2);
@@ -230,7 +220,7 @@ impl Selector {
     }
 }
 
-/// The channel picker uses the same GRID lettering and instrument colors as the other pickers.
+/// The channel picker uses the same lettering, selection bar and arrow as the other pickers.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) struct ChannelHud {
     pub(super) focus: Channel,
@@ -247,8 +237,7 @@ impl ChannelHud {
 
     fn row(self, index: usize) -> (Part, bool, RowColors) {
         let active = index == self.focus.index();
-        let theme = InstrumentStyle::for_part(self.parts[self.focus.index()]);
-        (self.parts[index], active, theme.row(active))
+        (self.parts[index], active, RACK.row(active))
     }
 
     pub(super) async fn paint(

@@ -23,7 +23,7 @@ use wavegraph_ui::{
     Dial, DialColors, Paint, dial_pointer,
     embedded::{
         Embedded,
-        tb303::{GRAPHITE, IVORY, LAMP, METAL, OXIDE, SHADOW},
+        tb303::{DIAL, GRAPHITE, IVORY, LAMP, METAL, OXIDE, SHADOW},
     },
 };
 
@@ -242,25 +242,19 @@ impl DialState {
         let [legend, tick, mark] = if self.selected {
             [TB303.selected.ink; 3]
         } else {
-            [GRAPHITE, SHADOW, OXIDE]
-        };
-        let (bevel, cap, pointer) = if self.selected {
-            (LAMP, IVORY, GRAPHITE)
-        } else {
-            let cap = if encoder.is_some() { SHADOW } else { GRAPHITE };
-            (SHADOW, cap, IVORY)
+            [GRAPHITE, DIAL.tick, OXIDE]
         };
         let dial = Dial {
             center: center.into(),
             scale: 1,
             pointer: self.pointer,
             colors: DialColors {
-                shadow: shade(SHADOW),
-                skirt: shade(GRAPHITE),
-                bevel: shade(bevel),
-                cap: shade(cap),
+                shadow: shade(DIAL.shadow),
+                skirt: shade(DIAL.skirt),
+                bevel: shade(DIAL.bevel),
+                cap: shade(DIAL.cap),
                 tick: shade(tick),
-                pointer: shade(pointer),
+                pointer: shade(DIAL.pointer),
             },
         };
         let mut painter = Embedded::new(band);
