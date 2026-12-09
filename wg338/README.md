@@ -253,6 +253,9 @@ or the [MIT License](LICENSE-MIT).
 The embedded Ubuntu Light typeface from `epaint_default_fonts` is distributed
 under the [Ubuntu Font Licence 1.0](Ubuntu-FONT-LICENSE.txt).
 
+The transport title uses outlines of Matt McInerney’s Orbitron Medium and Bold.
+[Font source and license](https://github.com/theleagueof/orbitron/tree/13e6a5222aa6818d81c9acd27edd701a2d744152)
+
 ### Synchronize with an FM-1
 
 Connect an FM-1 running WaveGraph firmware with bank sync support by USB.
