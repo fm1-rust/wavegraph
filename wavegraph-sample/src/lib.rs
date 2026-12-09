@@ -8,7 +8,7 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 pub use conv::{Duplex, FromSample, ToSample};
-pub use types::{I24, I48, U24, U48};
+pub use types::{I24, I48, U24, U48, pcm16_from_f32};
 
 pub mod conv;
 mod ops;

@@ -79,34 +79,34 @@ impl SweepBuffer {
         clippy::arithmetic_side_effects,
         reason = "The sum of five shifted Q23 samples fits i32 and the column count resets at WIDTH."
     )]
-    fn bass_sample(&mut self, sample: i32) -> Option<Trace> {
+    fn bass_sample(&mut self, sample: i32) -> bool {
         if !self.active {
-            return None;
+            return false;
         }
         self.sum += sample >> 7;
         self.count += 1;
         if self.count != BASS_SAMPLES_PER_COLUMN {
-            return None;
+            return false;
         }
         let mean = self.sum / i32::from(BASS_SAMPLES_PER_COLUMN);
         self.sum = 0;
         self.count = 0;
-        self.column(mean >> 1, Scale::Auto)
+        self.column(mean >> 1)
     }
 
     #[allow(
         clippy::arithmetic_side_effects,
         reason = "The column count resets at WIDTH."
     )]
-    fn column(&mut self, value: i32, scale: Scale) -> Option<Trace> {
+    fn column(&mut self, value: i32) -> bool {
         self.samples[self.filled] = i16::try_from(value).expect("Q23 tap reduced to Q15");
         self.filled += 1;
         if self.filled != WIDTH {
-            return None;
+            return false;
         }
         self.filled = 0;
         self.active = false;
-        Some(self.trace(scale))
+        true
     }
 
     #[allow(
@@ -127,8 +127,8 @@ impl SweepBuffer {
                 ((88 << 16) / peak, 16)
             }
         };
-        self.samples.map(|s| {
-            let offset = (i32::from(s) * gain) >> shift;
+        core::array::from_fn(|i| {
+            let offset = (i32::from(self.samples[i]) * gain) >> shift;
             (i32::from(CENTER) - offset).clamp(0, i32::from(LAST_ROW)) as u8
         })
     }
@@ -184,7 +184,8 @@ impl Capture {
                 self.primary.active = true;
                 onset = false;
             }
-            if let Some(trace) = self.primary.column(sample >> 8, scale) {
+            if self.primary.column(sample >> 8) {
+                let trace = self.primary.trace(scale);
                 self.silence_reported = silent && trace == FLAT;
                 latest = Some(trace);
                 if self.silence_reported {
@@ -232,9 +233,9 @@ impl Capture {
             phase = phase.wrapping_add(increment);
         }
         publish.then(|| {
-            sweep.samples.map(|peak| {
+            core::array::from_fn(|i| {
                 // Same fixed channel gain as the bipolar sweep, across its full height.
-                let height = ((i32::from(peak) * 42) >> 9).min(i32::from(LAST_ROW));
+                let height = ((i32::from(sweep.samples[i]) * 42) >> 9).min(i32::from(LAST_ROW));
                 (i32::from(LAST_ROW) - height) as u8
             })
         })
@@ -262,10 +263,12 @@ impl Capture {
                     self.overlap.active = true;
                 }
             }
-            let a = self.primary.bass_sample(sample);
-            let b = self.overlap.bass_sample(sample);
-            if let Some(trace) = a.or(b) {
-                latest = Some(trace);
+            let primary_done = self.primary.bass_sample(sample);
+            let overlap_done = self.overlap.bass_sample(sample);
+            if primary_done {
+                latest = Some(self.primary.trace(Scale::Auto));
+            } else if overlap_done {
+                latest = Some(self.overlap.trace(Scale::Auto));
             }
         }
         latest

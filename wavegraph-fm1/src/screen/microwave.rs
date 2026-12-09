@@ -1,14 +1,11 @@
 //! Blue rack face, red position dial and a green readout around the live scope.
 
 use super::{mixer::Band, selector::Selector};
-use crate::assets::fonts::FONT_9X15_BOLD;
 use crate::{envelope::EnvelopeTarget, firmware::Labels, panel::Channel, wavetable::Program};
 use fm1_graphics::Rgb565;
 use fm1_graphics::embedded_graphics::{
-    Drawable,
-    mono_font::MonoTextStyle,
     prelude::{Point, Size},
-    text::{Alignment, Baseline, Text},
+    text::Alignment,
 };
 use fm1_rticx::bsp::display::Error;
 use wavegraph_wavetable::Mode;
@@ -189,14 +186,18 @@ impl Panel {
 }
 
 fn wordmark(band: &mut Band<'_>, ink: Rgb565) {
-    Text::with_baseline(
-        "waveTable",
-        Point::new(8, 1),
-        MonoTextStyle::new(&FONT_9X15_BOLD, ink),
-        Baseline::Top,
+    const DATA: &[u8] = crate::assets::flash_asset!(
+        u8,
+        include_bytes!(concat!(env!("OUT_DIR"), "/wavetable.2bpp"))
+    );
+    const HEIGHT: u16 = 15;
+    const MASK: super::lettering::Mask = super::lettering::Mask::from_packed(
+        (DATA.len() * 4 / HEIGHT as usize) as u16,
+        HEIGHT,
+        DATA,
     )
-    .draw(band)
-    .expect("infallible strip");
+    .expect("wordmark dimensions");
+    band.mask(Point::new(8, 1), MASK, 0, [ink; 2]);
 }
 
 pub(super) async fn envelope_header(

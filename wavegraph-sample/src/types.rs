@@ -9,6 +9,38 @@ pub use self::u20::U20;
 pub use self::u24::U24;
 pub use self::u48::U48;
 
+// Both PCM rails are powers of two and exactly representable in f32.
+#[inline]
+fn signed_pcm<const RAIL: i32>(sample: f32) -> i32 {
+    let rail = RAIL as f32;
+    if sample.abs() < rail {
+        // SAFETY: the ordered comparison excludes NaN and infinities. Every
+        // remaining value truncates to an i32 within the selected PCM rails.
+        unsafe { sample.to_int_unchecked::<i32>() }
+    } else {
+        clipped_pcm(sample, RAIL)
+    }
+}
+
+#[cold]
+fn clipped_pcm(sample: f32, rail: i32) -> i32 {
+    if sample.is_nan() {
+        0
+    } else if sample.is_sign_negative() {
+        -rail
+    } else {
+        rail - 1
+    }
+}
+
+/// Quantize a float in signed 16-bit PCM units, truncating toward zero.
+/// Clip overloads to the corresponding rail and map NaN to silence.
+#[inline]
+#[must_use]
+pub fn pcm16_from_f32(sample: f32) -> i16 {
+    signed_pcm::<32_768>(sample) as i16
+}
+
 macro_rules! impl_from {
     ($T:ident: $Rep:ident from {$U:ident : $URep:ty}) => {
         impl From<$U> for $T {
@@ -263,18 +295,7 @@ pub mod i24 {
         #[inline]
         #[must_use]
         pub fn from_pcm_f32(sample: f32) -> Self {
-            const RAIL: f32 = 8_388_608.0;
-            if sample.abs() < RAIL {
-                // SAFETY: the ordered comparison excludes NaN and infinities.
-                // Every remaining value truncates to an i32 within the Q23 rails.
-                Self(unsafe { sample.to_int_unchecked::<i32>() })
-            } else if sample >= RAIL {
-                MAX
-            } else if sample <= -RAIL {
-                MIN
-            } else {
-                EQUILIBRIUM
-            }
+            Self(super::signed_pcm::<8_388_608>(sample))
         }
 
         /// Borrow the underlying PCM words without copying or changing their scale.

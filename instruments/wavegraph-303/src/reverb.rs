@@ -26,12 +26,66 @@ impl core::error::Error for LengthMismatch {}
 
 // Delay lengths in samples at the Dattorro reference rate.
 const RATE: f32 = 29_761.0;
+const PRE: f32 = 0.04 * RATE / 1.25 + 1.0;
 const INPUT: [f32; 4] = [142.0, 107.0, 379.0, 277.0];
 // Modulated allpass, first delay, tank allpass and second delay in each half.
 const TANK: [[f32; 4]; 2] = [
     [672.0, 4453.0, 1800.0, 3720.0],
     [908.0, 4217.0, 2656.0, 3163.0],
 ];
+
+struct Layout {
+    scale: f32,
+    max_scale: f32,
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::arithmetic_side_effects,
+    reason = "Nonnegative delay lengths truncate to whole samples; each original ring has at least 64 slots."
+)]
+impl Layout {
+    const fn new(rate: f32, max_size: f32) -> Option<Self> {
+        if !(rate.is_finite() && rate > 0.0 && max_size >= 0.0 && max_size <= 1.0) {
+            return None;
+        }
+        Some(Self {
+            scale: rate / RATE,
+            max_scale: 0.75 + 0.5 * max_size,
+        })
+    }
+
+    const fn line(&self, base: f32) -> usize {
+        ((base * self.scale * self.max_scale) as usize).saturating_add(64)
+    }
+
+    const fn diffuser(&self, base: f32) -> usize {
+        // The four input delays never change with room size. Preserve the
+        // effective delay of the original ring, including a full lap when
+        // the read and write positions coincide.
+        let ring = self.line(base);
+        let delay = (base * self.scale) as usize % ring;
+        if delay == 0 { ring } else { delay }
+    }
+
+    const fn frames(&self) -> Option<usize> {
+        let mut total = self.line(PRE);
+        let mut i = 0;
+        while i < INPUT.len() {
+            total = total
+                .saturating_add(self.diffuser(INPUT[i]))
+                .saturating_add(self.line(TANK[0][i]))
+                .saturating_add(self.line(TANK[1][i]));
+            i += 1;
+        }
+        if total > Reverb::FRAMES {
+            None
+        } else {
+            Some(total)
+        }
+    }
+}
 
 /// Dattorro plate reverb. Its delay lines borrow disjoint regions of caller-owned storage.
 #[derive(Debug)]
@@ -63,6 +117,16 @@ impl<'a> Reverb<'a> {
     /// Size of the original reverb's mono scratch buffer, in samples.
     pub const FRAMES: usize = 65_536;
 
+    /// Number of scratch samples needed by [`Self::with_max_size`], or
+    /// `None` for an invalid rate, size or total exceeding [`Self::FRAMES`].
+    #[must_use]
+    pub const fn storage_frames(rate: f32, max_size: f32) -> Option<usize> {
+        match Layout::new(rate, max_size) {
+            Some(layout) => layout.frames(),
+            None => None,
+        }
+    }
+
     /// Initialize the tank for this sample rate. Lower rates can supply a shorter
     /// buffer. Returns `None` if the lines exceed the storage or the original
     /// maximum of 65,536 samples.
@@ -74,35 +138,22 @@ impl<'a> Reverb<'a> {
     /// The layout and taps at a supported size sound identical to the full tank.
     /// Subsequent size edits are clamped to this limit.
     pub fn with_max_size(rate: f32, storage: &'a mut [f32], max_size: f32) -> Option<Self> {
-        if !rate.is_finite() || rate <= 0.0 || !(0.0..=1.0).contains(&max_size) {
-            return None;
-        }
-        let scale = rate / RATE;
-        let pre_base = 0.04 * RATE / 1.25 + 1.0;
-        let max_scale = 0.75 + 0.5 * max_size;
-        let line_size = |base: f32| ((base * scale * max_scale) as usize).saturating_add(64);
-        let used = core::iter::once(pre_base)
-            .chain(INPUT)
-            .chain(TANK.into_iter().flatten())
-            .try_fold(0usize, |used, base| used.checked_add(line_size(base)))?;
-        if used > Self::FRAMES {
-            return None;
-        }
-        let mut rest = storage.get_mut(..used)?;
+        let layout = Layout::new(rate, max_size)?;
+        let mut rest = storage.get_mut(..layout.frames()?)?;
         rest.fill(0.0);
-        let mut take = |base| {
-            let (buf, tail) = mem::take(&mut rest).split_at_mut(line_size(base));
+        let mut take = |capacity| {
+            let (buf, tail) = mem::take(&mut rest).split_at_mut(capacity);
             rest = tail;
             Line {
                 buf,
-                len: 1,
+                len: 0,
                 pos: 0,
             }
         };
-        let pre = take(pre_base);
-        let input = INPUT.map(&mut take);
+        let pre = take(layout.line(PRE));
+        let input = INPUT.map(|base| take(layout.diffuser(base)));
         let [first, second] = TANK.map(|bases| {
-            let [mod_ap, d1, ap, d2] = bases.map(&mut take);
+            let [mod_ap, d1, ap, d2] = bases.map(|base| take(layout.line(base)));
             Half {
                 mod_ap,
                 d1,
@@ -114,7 +165,7 @@ impl<'a> Reverb<'a> {
         });
         let mut rv = Self {
             rate,
-            scale,
+            scale: layout.scale,
             output_taps: [[0; 7]; 2],
             increments: [0.6 / rate, 0.83 / rate],
             size: -1.0,
@@ -142,10 +193,6 @@ impl<'a> Reverb<'a> {
         self.size = size;
         let sc = 0.75 + 0.5 * size;
         let rt60 = 0.4 * fast_exp2(3.9 * size);
-        for (line, base) in self.input.iter_mut().zip(INPUT) {
-            // A short maximum room can reserve less than the unscaled diffuser.
-            line.len = (base * self.scale) as usize % line.buf.len();
-        }
         let mut loop_length = 0.0;
         for (half, bases) in self.tank.iter_mut().zip(TANK) {
             let [mod_ap, d1, ap, d2] = bases.map(|base| (base * self.scale * sc) as usize);
@@ -196,7 +243,7 @@ impl<'a> Reverb<'a> {
             self.bw2 += (self.bw1 - self.bw2) * self.bandwidth;
             let mut x = self.bw2;
             for (line, gain) in self.input.iter_mut().zip([0.75, 0.75, 0.625, 0.625]) {
-                x = line.allpass(x, gain);
+                x = line.allpass(x, gain, 0);
             }
 
             // Read both tank ends before advancing either feedback path.
@@ -213,7 +260,7 @@ impl<'a> Reverb<'a> {
                 t.mod_ap.write(v);
                 t.d1.write(d - 0.7 * v);
                 t.lp += (t.d1.read(t.d1.len) - t.lp) * self.damp;
-                t.d2.write(t.ap.allpass(t.lp * self.decay, -0.5));
+                t.d2.write(t.ap.allpass(t.lp * self.decay, -0.5, t.ap.len));
             }
 
             let [a, b] = &self.tank;
@@ -254,7 +301,7 @@ struct Line<'a> {
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     clippy::arithmetic_side_effects,
-    reason = "Each line has at least 64 frames and uses nonnegative tank delays bounded by the validated layout."
+    reason = "Each line is nonempty and uses nonnegative delays bounded by the validated layout."
 )]
 impl Line<'_> {
     fn index(&self, delay: usize) -> usize {
@@ -284,8 +331,8 @@ impl Line<'_> {
             self.pos = 0;
         }
     }
-    fn allpass(&mut self, x: f32, gain: f32) -> f32 {
-        let d = self.read(self.len);
+    fn allpass(&mut self, x: f32, gain: f32, delay: usize) -> f32 {
+        let d = self.read(delay);
         let v = x + gain * d;
         self.write(v);
         d - gain * v

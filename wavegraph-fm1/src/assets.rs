@@ -223,7 +223,6 @@ pub(crate) mod fonts {
 
     font!(FONT_6X10);
     font!(FONT_7X13_BOLD);
-    font!(FONT_9X15_BOLD);
 }
 
 #[cfg(not(feature = "packed-cymbals"))]

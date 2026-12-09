@@ -50,12 +50,17 @@ impl Bands {
         }
     }
 
-    pub(super) fn tick(&mut self, x: f32, [lo, mid, hi]: [f32; 3]) -> f32 {
+    pub(super) fn tick<const N: usize>(&mut self, x: f32, gains: &GainRamp<N>) -> f32 {
         let [low, upper] = &mut self.lowpass;
         *low += self.poles[0] * (x - *low);
         *upper += self.poles[1] * (x - *upper);
-        // low + (upper - low) + (x - upper) reconstructs the dry input at unity.
-        x * hi + *upper * (mid - hi) + *low * (lo - mid)
+        // Keep both filters warm so a later band edit hears this input history.
+        if gains.remaining == 0 && gains.flat_eq {
+            x
+        } else {
+            let [lo, mid, hi] = gains.current.first_chunk().expect("three EQ bands");
+            x * hi + *upper * (mid - hi) + *low * (lo - mid)
+        }
     }
 }
 
@@ -65,6 +70,8 @@ pub(super) struct GainRamp<const N: usize> {
     pub(super) target: [f32; N],
     step: [f32; N],
     remaining: u8,
+    // True if all three EQ bands will hold unity once the ramp settles.
+    flat_eq: bool,
 }
 
 #[allow(
@@ -77,10 +84,12 @@ impl<const N: usize> GainRamp<N> {
         target: [1.0; N],
         step: [0.0; N],
         remaining: 0,
+        flat_eq: true,
     };
 
     pub(super) fn set(&mut self, target: [f32; N]) {
         if target != self.target {
+            self.flat_eq = target[..3] == [1.0; 3];
             self.target = target;
             self.step = core::array::from_fn(|i| (target[i] - self.current[i]) / 64.0);
             self.remaining = 64;
@@ -139,6 +148,37 @@ impl ThreeBandEq {
     )]
     pub fn tick(&mut self, sample: I24) -> I24 {
         self.gains.advance();
-        pcm(self.bands.tick(sample.inner() as f32, self.gains.current) as i32)
+        pcm(self.bands.tick(sample.inner() as f32, &self.gains) as i32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bands, GainRamp};
+
+    #[test]
+    fn flat_eq_preserves_filter_history_and_gain_ramps() {
+        let mut bands = Bands::new(44_118.0);
+        let mut reference = bands;
+        let mut gains = GainRamp::<4>::UNITY;
+        for frame in 0..1024 {
+            match frame {
+                40 | 278 => gains.set([0.25, 4.0, 1.5, 1.25]),
+                60 | 400 => gains.set([1.0; 4]),
+                75 | 510 => gains.set([1.0, 1.0, 1.0, 2.0]),
+                _ => (),
+            }
+            gains.advance();
+            let x = [8_388_607.0, 8_388_607.0, -8_388_608.0, 1.0, -1.0, 0.0][frame % 6];
+            let full = GainRamp {
+                flat_eq: false,
+                ..gains
+            };
+            assert_eq!(
+                bands.tick(x, &gains),
+                reference.tick(x, &full),
+                "frame {frame}"
+            );
+        }
     }
 }

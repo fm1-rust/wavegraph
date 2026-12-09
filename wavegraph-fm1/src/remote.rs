@@ -674,7 +674,7 @@ mod tests {
                 .with_dry_headroom(DRY_HEADROOM),
         );
         let mut echo = vec![0; crate::bass::space::echo_samples(rate.0)];
-        let mut plate = vec![0.0; crate::bass::space::PLATE_SAMPLES];
+        let mut plate = vec![0.0; crate::bass::space::plate_samples(rate.0)];
         let mut master = Master::new(rate.0, &mut echo, &mut plate, kernels);
         let mut tank = [0; wavegraph_fx::REVERB_SAMPLES];
         let mut reverb = FxNode(Reverb::new(&mut tank));

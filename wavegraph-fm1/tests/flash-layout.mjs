@@ -162,8 +162,8 @@ for (const [path, extension] of [
     }
 }
 
-// The build generates these three atlases. Use the locked crate's originals
-// as independent references when checking the packaged firmware.
+// Check the packaged atlases against the locked font sources. The 9×15 face
+// supplies pixels for two labels at build time.
 const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--locked", "--format-version=1"], {
     cwd: new URL("../", import.meta.url),
     encoding: "utf8",
@@ -172,6 +172,7 @@ const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--locked", "--fo
 const graphics = metadata.packages.filter(pkg => pkg.name === "embedded-graphics");
 assert.equal(graphics.length, 1, "expected one locked embedded-graphics version");
 const ascii = resolve(dirname(graphics[0].manifest_path), "fonts/raw/ascii");
-for (const name of ["font_6x10.raw", "font_7x13_bold.raw", "font_9x15_bold.raw"]) {
+for (const name of ["font_6x10.raw", "font_7x13_bold.raw"]) {
     checkAsset(name, readFileSync(resolve(ascii, name)));
 }
+checkAbsent("font_9x15_bold.raw", readFileSync(resolve(ascii, "font_9x15_bold.raw")));

@@ -4,23 +4,11 @@
 mod boot_timing;
 
 use super::{STYLE, Screen, paper};
-use crate::assets::fonts::FONT_9X15_BOLD;
 use crate::{
     capture::{Trace, WIDTH},
     scope::segment,
 };
-use fm1_graphics::embedded_graphics::{
-    Drawable,
-    draw_target::DrawTarget,
-    framebuffer::{Framebuffer, buffer_size},
-    geometry::Point,
-    mono_font::MonoTextStyle,
-    pixelcolor::{
-        Gray2, IntoStorage,
-        raw::{BigEndian, RawU2, ToBytes},
-    },
-    text::{Baseline, Text},
-};
+use fm1_graphics::embedded_graphics::pixelcolor::{IntoStorage, raw::ToBytes};
 use fm1_graphics::{Rgb565, WaveformStyle, palette};
 use fm1_rticx::{
     bsp::{
@@ -217,38 +205,22 @@ async fn draw_version(
     strip: &mut [[u8; 2]],
     trace: &Trace,
 ) -> Result<(), Error> {
-    const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
-    const GLYPH_W: usize = FONT_9X15_BOLD.character_size.width as usize;
-    const GLYPH_H: usize = FONT_9X15_BOLD.character_size.height as usize;
-    // The packed sprite needs complete bytes. Longer versions wrap at the LCD edge.
-    const LINE_W: usize = {
-        let width = (VERSION.len() * GLYPH_W).next_multiple_of(4);
-        if width < WIDTH { width } else { WIDTH }
-    };
-    type Line = Framebuffer<
-        Gray2,
-        RawU2,
-        BigEndian,
-        LINE_W,
-        GLYPH_H,
-        { buffer_size::<Gray2>(LINE_W, GLYPH_H) },
-    >;
-    let style = MonoTextStyle::new(&FONT_9X15_BOLD, Gray2::new(3));
-    for (i, chunk) in VERSION.as_bytes().chunks(LINE_W / GLYPH_W).enumerate() {
-        let y = VERSION_Y as usize + i * (GLYPH_H + 1);
-        if y + GLYPH_H > SIZE as usize {
+    const VERSION: &[u8] = crate::assets::flash_asset!(
+        u8,
+        include_bytes!(concat!(env!("OUT_DIR"), "/version.2bpp"))
+    );
+    let (&[width, height], pixels) = VERSION
+        .split_first_chunk::<2>()
+        .expect("version dimensions");
+    let (width, height) = (usize::from(width), usize::from(height));
+    for (i, line) in pixels.chunks_exact(width * height / 4).enumerate() {
+        let y = VERSION_Y as usize + i * (height + 1);
+        if y + height > SIZE as usize {
             break;
         }
-        let mut line = Line::new();
-        line.clear(Gray2::new(1)).expect("infallible framebuffer");
-        let x = (LINE_W - chunk.len() * GLYPH_W) / 2;
-        let text = core::str::from_utf8(chunk).expect("Cargo versions are ASCII");
-        Text::with_baseline(text, Point::new(x as i32, 0), style, Baseline::Top)
-            .draw(&mut line)
-            .expect("infallible framebuffer");
         let label = Sprite {
-            width: LINE_W,
-            data: line.data(),
+            width,
+            data: line,
             inks: [BOOT_STYLE.background, BOOT_STYLE.background, palette::WHITE],
         };
         label

@@ -104,11 +104,17 @@ fn floating_pcm_matches_truncation_and_clipping() {
         -8_388_609.0,
         -8_388_608.0,
         -8_388_607.5,
+        -32_769.0,
+        -32_768.0,
+        -32_767.5,
         -1.75,
         -0.0,
         f32::from_bits(1),
         0.75,
         1.75,
+        32_767.0,
+        32_767.5,
+        32_768.0,
         8_388_607.0,
         8_388_607.5,
         8_388_608.0,
@@ -117,6 +123,7 @@ fn floating_pcm_matches_truncation_and_clipping() {
         f32::NAN,
         -f32::NAN,
     ] {
+        assert_eq!(wavegraph_sample::pcm16_from_f32(sample), sample as i16);
         assert_eq!(
             I24::from_pcm_f32(sample).inner(),
             (sample as i32).clamp(MIN.inner(), MAX.inner())

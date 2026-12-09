@@ -3,7 +3,7 @@
 use core::f32::consts::TAU;
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_monosynth::percussion::{BandPass, DampedResonator, LfsrNoise};
-use wavegraph_sample::FromSample;
+use wavegraph_sample::{FromSample, pcm16_from_f32};
 
 // Maximum drive on a retrigger, including the kit's shared accent.
 const PULSE_LIMIT: f32 = 1.25;
@@ -52,15 +52,6 @@ impl super::Tr808 {
         };
         *level = amplitude;
     }
-}
-
-#[inline]
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "Saturating conversion to output PCM."
-)]
-fn pcm(value: f32) -> i16 {
-    value as i16
 }
 
 /// Pulse-excited bass drum, with separate body decay and transient tone.
@@ -154,7 +145,7 @@ impl BassDrum {
         if self.body.is_quiet(0.00006) {
             self.stop();
         }
-        pcm(sample * (16_000.0 * self.level))
+        pcm16_from_f32(sample * (16_000.0 * self.level))
     }
 }
 
@@ -248,7 +239,7 @@ impl SnareDrum {
         if self.wires < 0.00004 {
             self.stop();
         }
-        pcm((6_700.0 * shell + 7_100.0 * wire) * self.level)
+        pcm16_from_f32((6_700.0 * shell + 7_100.0 * wire) * self.level)
     }
 }
 
@@ -349,7 +340,7 @@ impl HandClap {
             self.until_burst -= 1;
         }
         let band = self.filter.next_frame(self.noise.next_frame());
-        let sample = pcm(band * (self.burst + self.tail) * (13_000.0 * self.level));
+        let sample = pcm16_from_f32(band * (self.burst + self.tail) * (13_000.0 * self.level));
         self.burst *= self.burst_decay;
         self.tail *= self.tail_decay;
         if self.tail < 0.00004 {
@@ -532,7 +523,7 @@ impl Cowbell {
         if self.tail < 0.00004 {
             self.stop();
         }
-        pcm(band * (27_000.0 * self.level))
+        pcm16_from_f32(band * (27_000.0 * self.level))
     }
 }
 
@@ -613,7 +604,7 @@ impl HiHat {
             *low += self.low_step * (metal - *low);
             metal -= *low;
         }
-        let sample = pcm(metal * self.envelope * (33_000.0 * self.level));
+        let sample = pcm16_from_f32(metal * self.envelope * (33_000.0 * self.level));
         self.envelope *= self.release;
         if self.envelope < 0.00005 {
             self.stop();

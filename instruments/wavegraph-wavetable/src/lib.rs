@@ -271,13 +271,14 @@ impl<'a> Wavetable<'a> {
         reason = "Interpolated PCM16 fits exactly in f32."
     )]
     fn render<S: FromSample<f32>>(&mut self, output: &mut [S]) {
-        if self.voices.slots().iter().all(|v| v.envelope.is_idle()) {
+        let voices = self.voices.sounding_prefix_mut(|v| !v.envelope.is_idle());
+        if voices.is_empty() {
             output.fill_with(|| S::from_sample_(0.0));
             return;
         }
         for sample in output {
             let mut sum = 0.0;
-            for v in self.voices.slots_mut() {
+            for v in &mut *voices {
                 if !v.envelope.is_idle() {
                     let level = if self.scan.mode == Mode::Envelope {
                         v.position_envelope.advance(&self.position_timing)
