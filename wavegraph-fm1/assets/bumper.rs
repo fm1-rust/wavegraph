@@ -103,9 +103,9 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/bumper.rs");
     println!("cargo:rerun-if-changed=assets/fonts.rs");
     println!("cargo:rerun-if-changed=assets/boot_timing.rs");
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo build directory"));
+    fonts::write_atlases(&out);
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
-        let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo build directory"));
-        fonts::write_atlases(&out);
         println!("cargo:rerun-if-changed=clipboard.ld");
         println!("cargo:rustc-link-search={}", env!("CARGO_MANIFEST_DIR"));
         println!(
@@ -132,7 +132,6 @@ fn main() {
     while pcm.last() == Some(&[0, 0]) {
         pcm.pop();
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     rack::compile_routes(&out);
     #[cfg(feature = "packed-cymbals")]
     pack_cymbals(&out);
@@ -183,8 +182,8 @@ fn main() {
     reason = "Widths are 0..=16; the bit reservoir has at most 23 occupied bits and emits its low byte."
 )]
 fn encode_block(block: &[[u8; 2]], encoded: &mut Vec<u8>) {
-    // Pack signed second differences at a fixed bit width per 16 frames.
-    // Wrap at i16 precision so even a full-scale transition takes at most 16 bits.
+    // Each header describes two groups of eight signed second differences.
+    // Eight values at any whole bit width end on a byte boundary.
     let mut previous = 0_i16;
     let mut slope = 0_i16;
     for group in block.chunks(16) {
@@ -199,21 +198,28 @@ fn encode_block(block: &[[u8; 2]], encoded: &mut Vec<u8>) {
                 ((residual << 1) ^ (residual >> 15)).cast_unsigned()
             })
             .collect();
-        let width = (16 - residuals.iter().copied().max().unwrap_or(0).leading_zeros()) as u8;
-        encoded.push(width);
-        let mut bits = 0_u32;
-        let mut count = 0;
-        for residual in residuals {
-            bits |= u32::from(residual) << count;
-            count += width;
-            while count >= 8 {
-                encoded.push(bits as u8);
-                bits >>= 8;
-                count -= 8;
+        let header = encoded.len();
+        encoded.push(0);
+        for (index, half) in residuals.chunks(8).enumerate() {
+            let width = (16 - half.iter().copied().max().unwrap_or(0).leading_zeros()) as u8;
+            // The last nibble value represents 16 bits, including 15-bit residuals.
+            let code = width.min(15);
+            encoded[header] |= code << (4 * index);
+            let width = if code == 15 { 16 } else { code };
+            let mut bits = 0_u32;
+            let mut count = 0;
+            for &residual in half {
+                bits |= u32::from(residual) << count;
+                count += width;
+                while count >= 8 {
+                    encoded.push(bits as u8);
+                    bits >>= 8;
+                    count -= 8;
+                }
             }
-        }
-        if count != 0 {
-            encoded.push(bits as u8);
+            if count != 0 {
+                encoded.push(bits as u8);
+            }
         }
     }
 }

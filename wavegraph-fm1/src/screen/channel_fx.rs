@@ -42,14 +42,16 @@ impl Rack {
         lcd: &mut Display,
         clock: &mut Clock,
         pixels: &mut [[u8; 2]; BAND * WIDTH],
-        labels: &Labels,
+        (labels, shape_offset): (&Labels, u8),
         (theme, entering): (&InstrumentStyle, bool),
         selector: &mut Selector,
     ) -> Result<(), Error> {
         let strip = labels.mixer.0[labels.channel.index()];
+        let mut inserts = labels.inserts;
+        inserts[0].add_shape(shape_offset);
         let controls = Controls {
             channel: labels.channel,
-            inserts: labels.inserts,
+            inserts,
             selected: labels.insert_slot,
             sends: [strip.reverb, strip.delay],
             half_gain: labels.half_gain,
@@ -206,8 +208,8 @@ fn insert(band: &mut Band<'_>, slot: u8, controls: &Controls) {
     match fx {
         Insert::None => (),
         Insert::Compressor(fx) => {
-            let depth = heapless::format!(4; "{}%", fx.depth).expect("percentage");
-            let split = heapless::format!(6; "{}Hz", fx.split_hz).expect("crossover frequency");
+            let depth = panel_format!(4; "{}%", fx.depth).expect("percentage");
+            let split = panel_format!(6; "{}Hz", fx.split_hz).expect("crossover frequency");
             let key_max = u32::try_from(KeySource::ALL.len() - 1).expect("detector sources");
             for (x, name, position, value) in [
                 (
@@ -234,7 +236,7 @@ fn insert(band: &mut Band<'_>, slot: u8, controls: &Controls) {
         }
         Insert::Saturator(fx) => {
             let drive = 10 + u16::from(fx.drive) * 70 / 128;
-            let drive = heapless::format!(5; "{}.{}x", drive / 10, drive % 10).expect("drive");
+            let drive = panel_format!(5; "{}.{}x", drive / 10, drive % 10).expect("drive");
             dial(87, "1 DRIVE", fx.drive, &drive);
             for (x, name, position) in [
                 (130, "2 MIX", fx.mix),
@@ -254,15 +256,14 @@ fn insert(band: &mut Band<'_>, slot: u8, controls: &Controls) {
                 .into_iter()
                 .zip(fx.db)
             {
-                let text = heapless::format!(5; "{db:+}dB").expect("signed EQ gain");
+                let text = panel_format!(5; "{db:+}dB").expect("signed EQ gain");
                 let position = (i16::from(db) + 12) * 128 / 24;
                 dial(x, name, u8::try_from(position).expect("Q7 dial"), &text);
             }
         }
         Insert::Chorus(fx) => {
             let mhz = 150 + 12 * u16::from(fx.rate);
-            let text =
-                heapless::format!(6; "{}.{:02}", mhz / 1000, (mhz % 1000) / 10).expect("rate");
+            let text = panel_format!(6; "{}.{:02}", mhz / 1000, (mhz % 1000) / 10).expect("rate");
             dial(104, "1 HZ", fx.rate, &text);
             for (x, name, value) in [(143, "2 DEP", fx.depth), (182, "3 TONE", fx.tone)] {
                 dial(
@@ -272,7 +273,7 @@ fn insert(band: &mut Band<'_>, slot: u8, controls: &Controls) {
                     str::from_utf8(&percent(value)).expect("ASCII percent"),
                 );
             }
-            let mix = heapless::format!(5; "{}%", fx.mix).expect("percent");
+            let mix = panel_format!(5; "{}%", fx.mix).expect("percent");
             dial(
                 221,
                 "4 MIX",
@@ -282,7 +283,7 @@ fn insert(band: &mut Band<'_>, slot: u8, controls: &Controls) {
         }
         Insert::Phaser(fx) | Insert::Flanger(fx) => {
             let rate = fx.centihz();
-            let rate = heapless::format!(6; "{}.{:02}", rate / 100, rate % 100).expect("rate");
+            let rate = panel_format!(6; "{}.{:02}", rate / 100, rate % 100).expect("rate");
             dial(104, "1 HZ", fx.rate, &rate);
             for (x, name, position) in [
                 (143, "2 DEP", fx.depth),

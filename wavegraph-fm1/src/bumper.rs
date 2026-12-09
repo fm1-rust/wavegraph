@@ -36,14 +36,20 @@ impl Cue {
         let mut frame = 0_u8;
         let mut bits = 0_u32;
         let mut count = 0_u8;
+        let mut widths = 0_u8;
         let mut width = 0_u8;
         core::iter::from_fn(move || {
             if frame.is_multiple_of(128) {
                 previous = 0;
                 slope = 0;
             }
-            if frame.is_multiple_of(16) {
-                width = bytes.next()?;
+            if frame.is_multiple_of(8) {
+                if frame.is_multiple_of(16) {
+                    widths = bytes.next()?;
+                }
+                let code = widths & 15;
+                width = if code == 15 { 16 } else { code };
+                widths >>= 4;
             }
             while count < width {
                 bits |= u32::from(bytes.next()?) << count;
@@ -65,7 +71,7 @@ impl Cue {
     #[cfg(test)]
     pub(super) const fn test_peak() -> Self {
         Self {
-            bytes: &[16, 0xfc, 0xff, 0xf7, 0xff],
+            bytes: &[0x0f, 0xfc, 0xff, 0xf7, 0xff],
             skip: 0,
             len: 2,
         }

@@ -1,6 +1,6 @@
 /// Equal-tempered phase increments and sample period for a device's clock.
 /// One table can be shared by all voices running at the same rate.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Tuning {
     steps: [u32; 128],
     sample_period: f32,

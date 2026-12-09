@@ -173,7 +173,7 @@ impl Panel {
                     beat_value(&mut band, y, self.beats, theme.accent);
                 }
                 80..104 => {
-                    let bpm = heapless::format!(18; "MASTER  {} BPM", self.bpm).expect("tempo");
+                    let bpm = panel_format!(18; "MASTER  {} BPM", self.bpm).expect("tempo");
                     let line = if self.effect == BeatEffect::Filter {
                         band.label(
                             "WHITE: 16 STEPS    BLACK 1-8: RHYTHMS",
@@ -238,7 +238,7 @@ impl Panel {
                             max,
                             [theme.surface, theme.muted, self.effect_ink()],
                         );
-                        let readout = heapless::format!(4; "{}%", value).expect("percentage");
+                        let readout = panel_format!(4; "{}%", value).expect("percentage");
                         band.label(
                             &readout,
                             Point::new(x + 13, 130),
@@ -274,9 +274,8 @@ impl Panel {
                         }
                         BeatEffect::Flanger => match self.target {
                             Some(target) => {
-                                routed =
-                                    heapless::format!(32; "ON {} / SEL MOVE HERE", target.label())
-                                        .expect("fixed channel label");
+                                routed = panel_format!(32; "ON {} / SEL MOVE HERE", target.label())
+                                    .expect("fixed channel label");
                                 routed.as_str()
                             }
                             None => "SEL APPLY TO THIS CHANNEL",
@@ -320,10 +319,10 @@ impl Panel {
         match y {
             104..128 => {
                 let controls = f.controls();
-                let cutoff = heapless::format!(7; "{}Hz", controls.cutoff_hz).expect("cutoff");
+                let cutoff = panel_format!(7; "{}Hz", controls.cutoff_hz).expect("cutoff");
                 let percent = |v| (u16::from(v) * 100 + 64) / 128;
-                let q = heapless::format!(4; "{}%", percent(f.resonance)).expect("resonance");
-                let env = heapless::format!(4; "{}%", percent(f.amount)).expect("amount");
+                let q = panel_format!(4; "{}%", percent(f.resonance)).expect("resonance");
+                let env = panel_format!(4; "{}%", percent(f.amount)).expect("amount");
                 for (x, name, value, position, max) in [
                     (
                         40,
@@ -375,9 +374,8 @@ impl Panel {
                     FilterMode::LowPass => "LP",
                     FilterMode::BandPass => "BP",
                 };
-                let detail =
-                    heapless::format!(40; "BLACK 9/10: {}   ALG DECAY {}ms", mode, f.decay_ms)
-                        .expect("filter legend");
+                let detail = panel_format!(40; "BLACK 9/10: {}   ALG DECAY {}ms", mode, f.decay_ms)
+                    .expect("filter legend");
                 band.label(&detail, Point::new(120, 162), Alignment::Center, theme.ink);
             }
         }

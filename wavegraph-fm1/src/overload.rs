@@ -19,7 +19,7 @@ pub(super) fn timing_line(
     let boot = char::from_digit(boot, 16).unwrap_or('?');
     let mut line = String::new();
     write!(
-        line,
+        line.as_mut_view(),
         "B{boot} D{:05} F{:05} W{:05} O{overruns:08X} S{silences:08X}",
         us(worker),
         us(refill),
@@ -60,7 +60,7 @@ impl Overrun {
         // event in one BSP USB-MIDI log line even after billions of misses.
         let micros = |ticks: u32| (ticks / 24).min(99_999);
         write!(
-            line,
+            line.as_mut_view(),
             "XR{} T{ms} W{} G{}",
             self.number,
             micros(self.work),

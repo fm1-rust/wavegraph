@@ -30,6 +30,15 @@ use static_cell::{ConstStaticCell, StaticCell};
 use wavegraph_polysynth::VoiceMode;
 use wavegraph_ui::{embedded::rgb565, palette::rack};
 
+// Format through one capacity-erased writer. Each widget still owns its exact-sized buffer.
+macro_rules! panel_format {
+    ($capacity:literal; $($args:tt)*) => {{
+        let mut text = heapless::String::<$capacity>::new();
+        core::fmt::Write::write_fmt(text.as_mut_view(), format_args!($($args)*))
+            .map(|()| text)
+    }};
+}
+
 mod arp;
 mod badge;
 mod beat_fx;
@@ -244,7 +253,7 @@ impl Screen {
     async fn paint_global(
         &mut self,
         lcd: &mut PanelDisplay<'_>,
-        labels: Labels,
+        labels: &Labels,
         motion: &Motion,
     ) -> Result<(), Error> {
         if labels.view == View::Clipboard {
@@ -272,7 +281,7 @@ impl Screen {
                 let mut draw = pin!(sampler::clipboard(
                     lcd,
                     self.strip,
-                    &labels,
+                    labels,
                     motion.clipboard,
                     previous_focus
                 ));
@@ -804,7 +813,7 @@ impl Screen {
         clock: &mut Clock,
         frame: &Frame,
         severity: Option<Severity>,
-        motion: Motion,
+        motion: &Motion,
     ) -> Result<(), Error> {
         let labels = &frame.labels;
         let theme = match labels.view {
@@ -933,11 +942,11 @@ impl Screen {
         lcd: &mut Display,
         clock: &mut Clock,
         frame: &Frame,
-        motion: Motion,
+        motion: &Motion,
         theme: Option<&InstrumentStyle>,
         feedback_visible: bool,
     ) -> Result<(), Error> {
-        let labels = frame.labels;
+        let labels = &frame.labels;
         let menu = if feedback_visible {
             match labels.preset_role {
                 PresetRole::Audition(selected) => Some(Menu::Instruments(selected)),
@@ -967,11 +976,11 @@ impl Screen {
         }
         let Some(theme) = theme else {
             let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
-            let mut page = pin!(self.paint_global(&mut display, labels, &motion));
+            let mut page = pin!(self.paint_global(&mut display, labels, motion));
             return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
         };
         if let View::BeatFx(effect) = labels.view {
-            let state = beat_fx::Panel::new(effect, &labels, &motion);
+            let state = beat_fx::Panel::new(effect, labels, motion);
             let previous = match self.page {
                 Some(Page::BeatFx(old)) if old.part == labels.focus => Some(old),
                 _ => None,
@@ -1009,7 +1018,7 @@ impl Screen {
         }
         if let Some(page) = labels.seq.page {
             return self
-                .paint_sequencer(lcd, clock, page, &labels, theme, &motion)
+                .paint_sequencer(lcd, clock, page, labels, theme, motion)
                 .await;
         }
         if labels.view == View::VoiceMode {
@@ -1030,7 +1039,7 @@ impl Screen {
             let mut draw = pin!(polyphony::paint(
                 &mut display,
                 self.strip,
-                &labels,
+                labels,
                 theme,
                 previous
             ));
@@ -1054,7 +1063,7 @@ impl Screen {
             let mut draw = pin!(lfo::paint(
                 &mut display,
                 self.strip,
-                &labels,
+                labels,
                 theme,
                 previous
             ));
@@ -1074,7 +1083,7 @@ impl Screen {
                 .paint(
                     &mut display,
                     self.strip,
-                    &labels,
+                    labels,
                     motion.arp_notes[labels.channel.index()],
                     (theme, entering),
                 )
@@ -1084,8 +1093,6 @@ impl Screen {
             .position
             .map(|p| usize::from(p.beat_phase) * WIDTH / 256);
         if labels.view == View::Fx {
-            let mut labels = labels;
-            labels.inserts[0].add_shape(motion.shape_offset(labels.channel));
             let page = Page::Fx(labels.channel, labels.focus);
             let entering =
                 !matches!(self.page.replace(page), Some(Page::Fx(_, part)) if part == labels.focus);
@@ -1097,7 +1104,7 @@ impl Screen {
                     lcd,
                     clock,
                     self.strip,
-                    &labels,
+                    (labels, motion.shape_offset(labels.channel)),
                     (theme, entering),
                     self.selector
                 ));
@@ -1115,11 +1122,11 @@ impl Screen {
             let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
             match labels.focus {
                 Part::Hoover => {
-                    let mut page = pin!(self.paint_hoover_env(&mut display, &labels));
+                    let mut page = pin!(self.paint_hoover_env(&mut display, labels));
                     return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
                 }
                 Part::Bass => {
-                    return self.paint_bass_envelope(&mut display, &labels, theme).await;
+                    return self.paint_bass_envelope(&mut display, labels, theme).await;
                 }
                 Part::Mono
                 | Part::Polysynth
@@ -1153,11 +1160,11 @@ impl Screen {
                         _ => (EnvelopeTarget::Amp, labels.envelope),
                     };
                     let mut page =
-                        pin!(self.paint_envelope(&mut display, &labels, theme, target, controls));
+                        pin!(self.paint_envelope(&mut display, labels, theme, target, controls));
                     return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
                 }
                 Part::Tr808 | Part::Tr909 => {
-                    let state = drums::Envelope::new(&labels, motion.drums[labels.channel.index()]);
+                    let state = drums::Envelope::new(labels, motion.drums[labels.channel.index()]);
                     let page = Page::DrumEnvelope(labels.focus, state);
                     let previous = match self.page.replace(page) {
                         Some(Page::DrumEnvelope(part, old)) if part == labels.focus => Some(old),
@@ -1167,7 +1174,7 @@ impl Screen {
                         }
                     };
                     let mut draw =
-                        pin!(state.paint(&mut display, self.strip, &labels, theme, previous));
+                        pin!(state.paint(&mut display, self.strip, labels, theme, previous));
                     return poll_fn(|cx| poll_page(draw.as_mut(), cx)).await;
                 }
             }
@@ -1182,11 +1189,11 @@ impl Screen {
         lcd: &mut Display,
         clock: &mut Clock,
         frame: &Frame,
-        motion: Motion,
+        motion: &Motion,
         head: Option<usize>,
         theme: &InstrumentStyle,
     ) -> Result<(), Error> {
-        let labels = frame.labels;
+        let labels = &frame.labels;
         let viewport = self.viewport();
         let bass = labels.focus == Part::Bass;
         let drums = labels.focus.is_kit();
@@ -1262,7 +1269,7 @@ impl Screen {
         {
             let mut draw = pin!(self.paint_instrument_controls(
                 &mut display,
-                &labels,
+                labels,
                 motion,
                 theme,
                 changed_page
@@ -1276,7 +1283,7 @@ impl Screen {
         &mut self,
         display: &mut PanelDisplay<'_>,
         labels: &Labels,
-        motion: Motion,
+        motion: &Motion,
         theme: &InstrumentStyle,
         changed_page: bool,
     ) -> Result<(), Error> {

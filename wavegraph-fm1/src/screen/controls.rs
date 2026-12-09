@@ -26,6 +26,7 @@ pub(super) enum Reading {
 
 impl Reading {
     pub(super) fn text(self, buf: &mut String<12>) -> &str {
+        let buf = buf.as_mut_view();
         match self {
             Self::Text(s) => return s,
             Self::Number(v) => write!(buf, "{v}"),
@@ -34,7 +35,9 @@ impl Reading {
             Self::Time(us) if us != 0 && us.is_multiple_of(1_000_000) => {
                 write!(buf, "{} s", us / 1_000_000)
             }
-            Self::Time(us) if us.is_multiple_of(1_000) => write!(buf, "{} ms", us / 1_000),
+            Self::Time(us) if us.is_multiple_of(1_000) => {
+                write!(buf, "{} ms", us / 1_000)
+            }
             Self::Time(us) => write!(buf, "{us} us"),
         }
         .expect("short panel reading");

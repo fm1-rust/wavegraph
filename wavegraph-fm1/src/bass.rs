@@ -1,7 +1,7 @@
 //! TB-303 panel values and their corresponding WaveGraph messages.
 
 use crate::instrument::{EventBatch, Voice, push_control};
-use wavegraph_303::{Message, Muffler, VoiceParams, Waveform};
+use wavegraph_303::{Destination, Message, Muffler, VoiceParams, Waveform};
 
 pub(super) mod envelope;
 pub(super) mod presets;
@@ -108,6 +108,33 @@ impl Knob {
     /// The four middle dials are wired to the numbered encoders in both 303 views.
     pub(super) fn direct() -> &'static [Self] {
         &Self::PANEL[1..5]
+    }
+
+    pub(super) const fn destination(self) -> Destination {
+        match self {
+            Self::Cutoff => Destination::Cutoff,
+            Self::Resonance => Destination::Resonance,
+            Self::EnvMod => Destination::EnvMod,
+            Self::Decay => Destination::Decay,
+            Self::Tuning => Destination::Pitch,
+            Self::Attack => Destination::Attack,
+            Self::Accent => Destination::Accent,
+            Self::Overdrive => Destination::Overdrive,
+        }
+    }
+
+    pub(super) fn from_destination(destination: Destination) -> Option<Self> {
+        Some(match destination {
+            Destination::Cutoff => Self::Cutoff,
+            Destination::Resonance => Self::Resonance,
+            Destination::EnvMod => Self::EnvMod,
+            Destination::Decay => Self::Decay,
+            Destination::Pitch => Self::Tuning,
+            Destination::Attack => Self::Attack,
+            Destination::Accent => Self::Accent,
+            Destination::Overdrive => Self::Overdrive,
+            _ => return None,
+        })
     }
 
     pub(super) const fn limits(self) -> (u8, u8) {
@@ -353,6 +380,7 @@ impl Controls {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn turn_knobs(&mut self, detents: [i8; 4]) {
         for (&knob, delta) in Knob::direct().iter().zip(detents) {
             self.turn(knob, delta);

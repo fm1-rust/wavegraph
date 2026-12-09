@@ -29,7 +29,7 @@ license = "Apache-2.0 OR MIT"
 repository = "https://github.com/wavegraph-audio/wavegraph"
 
 [workspace.dependencies]
-fm1 = "0.2.4"
+fm1 = "0.2.5"
 fm1-assets = { version = "0.2.0", default-features = false }
 fm1-graphics = { version = "0.2.0", features = ["embedded-graphics"] }
 fm1-rticx = "0.2.1"

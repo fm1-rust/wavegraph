@@ -1,33 +1,44 @@
 //! Per-channel modulation routing. The oscillator emits one bipolar float per audio block.
-use crate::instrument::{Part, Track};
+use crate::{
+    fm::Parameter as FmParameter,
+    instrument::{Part, Track},
+    organ::Knob as OrganKnob,
+    panel::{CHANNELS, Channel},
+    parameter::{InstrumentId, Parameter},
+    sampler::Parameter as SampleParameter,
+    wavetable::Parameter as WaveParameter,
+};
 use wavegraph_303::Destination;
+use wavegraph_core::{component::ComponentStore, parameter::ParameterRef};
 use wavegraph_lfo::{Lfo, Shape};
+use wavegraph_supersaw::Parameter as SawParameter;
 
 const SHAPES: [Shape; 4] = [Shape::Sine, Shape::Triangle, Shape::Saw, Shape::Square];
 
+/// A configured route belongs to the LFO of the current instrument assignment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Route {
+pub(super) enum ModulationRoute {
     Bass(Destination),
-    Knob { index: u8, span: u8 },
+    Offset { parameter: Parameter, span: u8 },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Target {
     pub(super) name: &'static str,
-    pub(super) route: Route,
+    pub(super) route: ModulationRoute,
 }
 
-const fn knob(name: &'static str, index: u8, span: u8) -> Target {
+const fn offset(name: &'static str, parameter: Parameter, span: u8) -> Target {
     Target {
         name,
-        route: Route::Knob { index, span },
+        route: ModulationRoute::Offset { parameter, span },
     }
 }
 
 const fn bass(name: &'static str, target: Destination) -> Target {
     Target {
         name,
-        route: Route::Bass(target),
+        route: ModulationRoute::Bass(target),
     }
 }
 
@@ -42,59 +53,68 @@ const BASS: &[Target] = &[
     bass("OVERDRIVE", Destination::Overdrive),
 ];
 const SYNTH: &[Target] = &[
-    knob("CUTOFF", 0, 18),
-    knob("ENV DEPTH", 1, 50),
-    knob("SHAPE", 2, 50),
+    offset("CUTOFF", Parameter::SynthCutoff, 18),
+    offset("ENV DEPTH", Parameter::SynthEnvDepth, 50),
+    offset("SHAPE", Parameter::SynthShape, 50),
 ];
 const ORGAN: &[Target] = &[
-    knob("TONE", 0, 64),
-    knob("PERCUSSION", 1, 64),
-    knob("CLICK DECAY", 2, 40),
-    knob("RELEASE", 3, 64),
+    offset("TONE", Parameter::Organ(OrganKnob::Tone), 64),
+    offset("PERCUSSION", Parameter::Organ(OrganKnob::Percussion), 64),
+    offset("CLICK DECAY", Parameter::Organ(OrganKnob::Decay), 40),
+    offset("RELEASE", Parameter::Organ(OrganKnob::Release), 64),
 ];
 const TR808: &[Target] = &[
-    knob("KICK TONE", 0, 64),
-    knob("KICK DECAY", 1, 64),
-    knob("SNARE TONE", 2, 64),
-    knob("SNAPPY", 3, 64),
+    offset("KICK TONE", Parameter::Kick808Tone, 64),
+    offset("KICK DECAY", Parameter::Kick808Decay, 64),
+    offset("SNARE TONE", Parameter::Snare808Tone, 64),
+    offset("SNAPPY", Parameter::Snappy808, 64),
 ];
 const TR909: &[Target] = &[
-    knob("KICK DECAY", 0, 50),
-    knob("SNARE DECAY", 1, 50),
-    knob("CLAP DECAY", 2, 50),
+    offset("KICK DECAY", Parameter::Kick909Decay, 50),
+    offset("SNARE DECAY", Parameter::Snare909Decay, 50),
+    offset("CLAP DECAY", Parameter::Clap909Decay, 50),
 ];
 const SUPERSAW: &[Target] = &[
-    knob("CUTOFF", 0, 18),
-    knob("RESONANCE", 1, 64),
-    knob("DETUNE", 2, 64),
-    knob("SAW MIX", 3, 64),
+    offset("CUTOFF", Parameter::Saw(SawParameter::Cutoff), 18),
+    offset("RESONANCE", Parameter::Saw(SawParameter::Resonance), 64),
+    offset("DETUNE", Parameter::Saw(SawParameter::Detune), 64),
+    offset("SAW MIX", Parameter::Saw(SawParameter::Mix), 64),
 ];
 const WAVETABLE: &[Target] = &[
-    knob("SCAN START", 0, 64),
-    knob("SCAN END", 1, 64),
-    knob("TIME / ATTACK", 2, 16),
-    knob("SCAN MODE", 3, 2),
+    offset("SCAN START", Parameter::Wave(WaveParameter::Start), 64),
+    offset("SCAN END", Parameter::Wave(WaveParameter::End), 64),
+    offset("TIME / ATTACK", Parameter::Wave(WaveParameter::Time), 16),
+    offset("SCAN MODE", Parameter::Wave(WaveParameter::Mode), 2),
 ];
 const HOOVER: &[Target] = &[
-    knob("CUTOFF", 0, 64),
-    knob("PITCH SWEEP", 1, 64),
-    knob("PWM DEPTH", 2, 64),
-    knob("CHORUS RATE", 3, 64),
+    offset("CUTOFF", Parameter::HooverCutoff, 64),
+    offset("PITCH SWEEP", Parameter::HooverSweep, 64),
+    offset("PWM DEPTH", Parameter::HooverPwm, 64),
+    offset("CHORUS RATE", Parameter::HooverChorus, 64),
 ];
 const FM: &[Target] = &[
-    knob("MOD INDEX", 1, 64),
-    knob("FEEDBACK", 3, 64),
-    knob("RATIO", 0, 3),
-    knob("MOD DECAY", 2, 8),
+    offset("MOD INDEX", Parameter::Fm(FmParameter::Index), 64),
+    offset("FEEDBACK", Parameter::Fm(FmParameter::Feedback), 64),
+    offset("RATIO", Parameter::Fm(FmParameter::Ratio), 3),
+    offset("MOD DECAY", Parameter::Fm(FmParameter::Decay), 8),
 ];
 const SAMPLER: &[Target] = &[
-    knob("VCF CUTOFF", 0, 18),
-    knob("RESONANCE", 1, 64),
-    knob("ENV AMOUNT", 2, 24),
-    knob("VELOCITY", 3, 24),
+    offset("VCF CUTOFF", Parameter::Sample(SampleParameter::Cutoff), 18),
+    offset(
+        "RESONANCE",
+        Parameter::Sample(SampleParameter::Resonance),
+        64,
+    ),
+    offset(
+        "ENV AMOUNT",
+        Parameter::Sample(SampleParameter::EnvAmount),
+        24,
+    ),
+    offset("VELOCITY", Parameter::Sample(SampleParameter::Velocity), 24),
 ];
 
 impl Part {
+    #[inline(never)]
     pub(super) const fn lfo_targets(self) -> &'static [Target] {
         match self {
             Self::Bass => BASS,
@@ -124,6 +144,7 @@ pub(super) struct Controls {
     pub depth: u8,
     pub sync: bool,
     shape: u8,
+    // Index into this instrument's modulation catalog, not its encoder bindings.
     target: u8,
     rate: u8,
     division: u8,
@@ -140,6 +161,7 @@ impl Controls {
         division: 3,
     };
 
+    #[inline(never)]
     pub fn edit(
         &mut self,
         part: Part,
@@ -180,6 +202,7 @@ impl Controls {
             (self.target, (part.lfo_targets().len() - 1) as u8),
         ]
     }
+    #[cfg(target_os = "none")]
     pub fn target(self, part: Part) -> Target {
         part.lfo_targets()[usize::from(self.target)]
     }
@@ -214,31 +237,55 @@ impl Controls {
     }
 }
 
-/// Render-time offset in the same units as the physical encoder. The track's
-/// stored program is always the center, even if edited while the LFO runs.
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
-pub(super) struct KnobOffset {
-    index: u8,
+/// View the configured routes in the host's existing track snapshots.
+/// Disabled LFOs retain their configuration. A replaced assignment cannot
+/// be looked up with its old identity.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Routes<'a>(pub(super) &'a [Track; CHANNELS]);
+
+impl ComponentStore<InstrumentId, ModulationRoute> for Routes<'_> {
+    fn get(&self, (channel, assignment): InstrumentId) -> Option<&ModulationRoute> {
+        let track = &self.0[channel.index()];
+        if track.assignment != assignment {
+            return None;
+        }
+        assignment
+            .part
+            .lfo_targets()
+            .get(usize::from(track.lfo.target))
+            .map(|target| &target.route)
+    }
+}
+
+/// A resolved parameter adjustment cached for event differencing. Zero has
+/// no offset, and the base program remains unchanged.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ParameterOffset {
+    destination: ParameterRef<InstrumentId, Parameter>,
     detents: i8,
 }
 
-impl KnobOffset {
+impl ParameterOffset {
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "Bipolar signal times a bounded encoder span fits i8."
+        reason = "Bipolar signal times a bounded parameter span fits i8."
     )]
-    pub(super) fn new(index: u8, span: u8, amount: f32) -> Self {
-        Self {
-            index,
-            detents: (amount * f32::from(span) + 0.5_f32.copysign(amount)) as i8,
-        }
+    pub(super) fn new(
+        entity: InstrumentId,
+        parameter: Parameter,
+        span: u8,
+        amount: f32,
+    ) -> Option<Self> {
+        let detents = (amount * f32::from(span) + 0.5_f32.copysign(amount)) as i8;
+        (detents != 0).then_some(Self {
+            destination: ParameterRef { entity, parameter },
+            detents,
+        })
     }
 
-    pub(super) fn apply(self, track: &mut Track) {
-        if self.detents != 0 {
-            let mut knobs = [0; 4];
-            knobs[usize::from(self.index)] = self.detents;
-            track.turn_knobs(knobs);
+    pub(super) fn apply(self, channel: Channel, track: &mut Track) {
+        if self.destination.entity == (channel, track.assignment) {
+            track.adjust_parameter(self.destination.parameter, self.detents);
         }
     }
 }

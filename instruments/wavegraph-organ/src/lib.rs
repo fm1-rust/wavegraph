@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
-use wavegraph_core::{Port, Process, ProcessContext, midi::Note};
+use wavegraph_core::{Port, Process, ProcessContext, Tuning, midi::Note};
 pub use wavegraph_envelope::adsr::Adsr;
 use wavegraph_envelope::adsr::{Envelope, Timing};
 use wavegraph_monosynth::sine_q15;
@@ -224,7 +224,7 @@ fn triangle(phase: u32) -> i32 {
     reason = "Avoid accidental copies of mutable instrument state"
 )]
 pub struct Organ {
-    steps: [u32; 128],
+    tuning: Tuning,
     keyboard: Keyboard,
     voices: [Voice; POLYPHONY],
     params: Params,
@@ -233,7 +233,6 @@ pub struct Organ {
     rate_num: u32,
     rate_den: u32,
     decay_step: u32,
-    sample_period: f32,
     vca_envelope: Adsr,
     timing: Timing,
 }
@@ -242,33 +241,14 @@ impl Organ {
     /// Construct for `numerator / denominator` frames/s (e.g. 24 MHz / 544).
     /// Returns `None` for a zero clock. Notes at or above Nyquist are ignored.
     #[must_use]
-    #[allow(
-        clippy::arithmetic_side_effects,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_lossless,
-        clippy::cast_precision_loss,
-        reason = "The positive phase increments are bounded by Nyquist."
-    )]
     pub const fn new(numerator: u32, denominator: u32) -> Option<Self> {
-        if numerator == 0 || denominator == 0 {
+        let Some(tuning) = Tuning::new(numerator, denominator) else {
             return None;
-        }
-        let mut steps = [0; 128];
-        let mut step =
-            8.175_798_915_643_707 * 4_294_967_296.0 * denominator as f64 / numerator as f64;
-        let mut i = 0;
-        while i < steps.len() {
-            if step < 2_147_483_648.0 {
-                steps[i] = (step + 0.5) as u32;
-            }
-            step *= 1.059_463_094_359_295_3;
-            i += 1;
-        }
+        };
+        let timing = DEFAULT_ENVELOPE.at_sample_period(tuning.sample_period());
         let params = Params::INITIAL;
-        let sample_period = (denominator as f64 / numerator as f64) as f32;
         let mut organ = Self {
-            steps,
+            tuning,
             keyboard: Keyboard::EMPTY,
             voices: [Voice::SILENT; POLYPHONY],
             params,
@@ -277,12 +257,17 @@ impl Organ {
             rate_num: numerator,
             rate_den: denominator,
             decay_step: FULL,
-            sample_period,
             vca_envelope: DEFAULT_ENVELOPE,
-            timing: DEFAULT_ENVELOPE.at_sample_period(sample_period),
+            timing,
         };
         organ.decay_step = organ.ramp_step(params.decay_ms);
         Some(organ)
+    }
+
+    /// The tuning table for this organ's sample clock. Other voices at the same rate can borrow it.
+    #[must_use]
+    pub const fn tuning(&self) -> &Tuning {
+        &self.tuning
     }
 
     /// Set the per-voice gain in units of 1/128. The default is 8 (about
@@ -377,17 +362,13 @@ impl Organ {
             sustain_percent: adsr.sustain_percent.min(100),
             ..adsr
         };
-        let timing = adsr.at_sample_period(self.sample_period);
+        let timing = adsr.at_sample_period(self.tuning.sample_period());
         for voice in &mut self.voices {
             voice.envelope.retime(&self.timing, &timing);
         }
         self.timing = timing;
         self.vca_envelope = adsr;
         self.params.release_ms = u16::try_from(adsr.release_us / 1_000).unwrap_or(u16::MAX);
-    }
-
-    fn step(&self, note: u8) -> u32 {
-        self.steps.get(usize::from(note)).copied().unwrap_or(0)
     }
 
     fn release_slot(&mut self, i: usize) {
@@ -411,7 +392,7 @@ impl Organ {
         // Oldest first preserves the organ's age order and slot zero is the newest key.
         for i in (0..POLYPHONY).rev() {
             if let Some(note) = self.keyboard.voice(i) {
-                let step = self.keyboard.step(i, self.step(note.number));
+                let step = self.keyboard.step(i, self.tuning.phase_step(note.number));
                 if step != 0 {
                     self.strike(i, note, step);
                     continue;
@@ -444,7 +425,7 @@ impl Organ {
                 }
             }
             Message::NoteOn { note, velocity } => {
-                let step = self.step(note);
+                let step = self.tuning.phase_step(note);
                 if step == 0 {
                     return;
                 }

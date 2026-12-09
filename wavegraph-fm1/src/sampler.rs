@@ -30,6 +30,14 @@ impl Pads {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Parameter {
+    Cutoff,
+    Resonance,
+    EnvAmount,
+    Velocity,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Program {
     pub(super) playback: Playback,
     pub(super) timbre: Timbre,
@@ -128,25 +136,38 @@ impl Program {
     }
 
     #[inline(never)]
-    pub(super) fn turn(&mut self, [cutoff, q, env, velocity]: [i8; 4]) {
-        if cutoff != 0 {
-            let step = self
-                .cutoff_step()
-                .saturating_add_signed(cutoff)
-                .min(MAX_CUTOFF_STEP);
-            self.timbre.cutoff_hz = if step == MAX_CUTOFF_STEP {
-                Timbre::OPEN
-            } else {
-                CUTOFF_HZ[usize::from(step)]
-            };
+    pub(super) fn adjust(&mut self, parameter: Parameter, delta: i8) {
+        match parameter {
+            Parameter::Cutoff if delta != 0 => {
+                let step = self
+                    .cutoff_step()
+                    .saturating_add_signed(delta)
+                    .min(MAX_CUTOFF_STEP);
+                self.timbre.cutoff_hz = if step == MAX_CUTOFF_STEP {
+                    Timbre::OPEN
+                } else {
+                    CUTOFF_HZ[usize::from(step)]
+                };
+            }
+            Parameter::Cutoff => (),
+            Parameter::Resonance => {
+                self.timbre.resonance = self.timbre.resonance.saturating_add_signed(delta).min(127);
+            }
+            Parameter::EnvAmount => {
+                self.timbre.env_semitones = self
+                    .timbre
+                    .env_semitones
+                    .saturating_add(delta)
+                    .clamp(-48, 48);
+            }
+            Parameter::Velocity => {
+                self.timbre.velocity_semitones = self
+                    .timbre
+                    .velocity_semitones
+                    .saturating_add_signed(delta)
+                    .min(48);
+            }
         }
-        self.timbre.resonance = self.timbre.resonance.saturating_add_signed(q).min(127);
-        self.timbre.env_semitones = self.timbre.env_semitones.saturating_add(env).clamp(-48, 48);
-        self.timbre.velocity_semitones = self
-            .timbre
-            .velocity_semitones
-            .saturating_add_signed(velocity)
-            .min(48);
     }
 
     pub(super) fn shape(&mut self, target: EnvelopeTarget) -> &mut Shape {

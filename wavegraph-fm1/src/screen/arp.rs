@@ -61,9 +61,9 @@ impl Panel {
             Division::ThirtySecond => ("1/32", 5),
         };
         let mut gate = String::<5>::new();
-        write!(gate, "{}%", c.gate).expect("gate percent");
+        write!(gate.as_mut_view(), "{}%", c.gate).expect("gate percent");
         let mut tempo = String::<8>::new();
-        write!(tempo, "{} BPM", state.bpm).expect("three-digit tempo");
+        write!(tempo.as_mut_view(), "{} BPM", state.bpm).expect("three-digit tempo");
         for y in (0..SIZE).step_by(BAND) {
             let dirty = previous.is_none_or(|old| match y {
                 0..32 => state.channel != old.channel && (8..24).contains(&y),
@@ -200,7 +200,7 @@ fn keyboard(band: &mut Band<'_>, note: Option<u8>, colors: &InstrumentStyle) {
         let name = [
             "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
         ][usize::from(n % 12)];
-        write!(label, "{}{}", name, i16::from(n / 12) - 1).expect("MIDI note label");
+        write!(label.as_mut_view(), "{}{}", name, i16::from(n / 12) - 1).expect("MIDI note label");
         band.label(
             &label,
             Point::new(229, 136),

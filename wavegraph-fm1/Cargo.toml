@@ -31,6 +31,7 @@ fm1-assets.workspace = true
 fm1-audio.workspace = true
 heapless.workspace = true
 micromath = "2.2"
+wavegraph-core.workspace = true
 wavegraph-dsp = { workspace = true, features = ["async"] }
 wavegraph-303.workspace = true
 wavegraph-808.workspace = true

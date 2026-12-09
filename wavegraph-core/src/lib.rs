@@ -7,6 +7,7 @@ mod tuning;
 pub mod bytecode;
 pub mod component;
 pub mod midi;
+pub mod parameter;
 pub use bytecode::Op;
 pub use tuning::Tuning;
 

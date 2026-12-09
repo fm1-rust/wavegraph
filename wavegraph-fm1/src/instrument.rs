@@ -10,10 +10,11 @@ use crate::{
     fx::{BeatEffect, Device, FilterSettings, Fx, INSERT_SLOTS, Insert, InsertKind},
     keys::HitLog,
     keys::PolyKey,
-    lfo::{KnobOffset, Route},
+    lfo::{ModulationRoute, ParameterOffset, Routes},
     mixer::Mixer,
     organ::Controls as OrganControls,
     panel::{Assignment, CHANNELS, Channel, View},
+    parameter::Parameter,
     sequencer::{
         BankPosition, DrumKits, DrumLamp, DrumMachine, DrumMessage, PatternPlayer, Position,
         Sequencer, Transport,
@@ -25,6 +26,7 @@ use crate::{fx::BassFx, panel::Navigation};
 use heapless::Vec;
 use wavegraph_303::{Message as BassMessage, Tb303};
 use wavegraph_909::Voice as Drum;
+use wavegraph_core::component::ComponentStore;
 use wavegraph_dsp::{
     Event, Port, Process, ProcessContext,
     bytecode::{Error, Patch, Program},
@@ -43,7 +45,7 @@ use wavegraph_organ::{Message as OrganMessage, Organ, POLYPHONY, Voicing};
 use wavegraph_polysynth::{Chord, VoiceMode};
 use wavegraph_sample::I24;
 use wavegraph_sampler::{PitchedMessage as SampleMessage, PitchedSampler};
-use wavegraph_supersaw::{Message as SawMessage, Supersaw};
+use wavegraph_supersaw::{Message as SawMessage, Parameter as SawParameter, Supersaw};
 use wavegraph_wavetable::{Message as WaveMessage, Scan, Wavetable};
 
 type Polysynth<'a> = wavegraph_polysynth::Polysynth<'a, POLYPHONY>;
@@ -743,55 +745,100 @@ impl Track {
     }
 
     pub(super) fn turn_knobs(&mut self, detents: [i8; 4]) {
-        match self.assignment.part {
-            Part::Mono | Part::Polysynth => {
-                self.voice.turn_cutoff(detents[0]);
+        let part = self.assignment.part;
+        self.turn_bound_knobs(&part, detents);
+    }
+
+    #[inline(never)]
+    fn turn_bound_knobs(
+        &mut self,
+        bindings: &impl ComponentStore<usize, Parameter>,
+        detents: [i8; 4],
+    ) {
+        let mode = Parameter::Wave(crate::wavetable::Parameter::Mode);
+        let wavetable = self.assignment.part == Part::Wavetable;
+        if wavetable {
+            // Scan mode determines the meaning of the time parameter. Resolve
+            // it first, regardless of which encoder is bound to it.
+            for (i, delta) in detents.into_iter().enumerate() {
+                if bindings.get(i) == Some(&mode) {
+                    self.adjust_parameter(mode, delta);
+                }
+            }
+        }
+        for (i, delta) in detents.into_iter().enumerate() {
+            if let Some(&parameter) = bindings.get(i)
+                && parameter != mode
+            {
+                self.adjust_parameter(parameter, delta);
+            }
+        }
+        if wavetable && let Some(index) = detents.iter().rposition(|&delta| delta != 0) {
+            self.wave_program_mut().cursor = u8::try_from(index).expect("four encoders");
+        }
+    }
+
+    /// Adjust an instrument parameter in the host's existing edit units.
+    /// Both the encoder system and the LFO system use these operations.
+    #[inline(never)]
+    pub(super) fn adjust_parameter(&mut self, parameter: Parameter, delta: i8) {
+        use Parameter::*;
+        let part = self.assignment.part;
+        let add = |value: &mut u8, max| *value = value.saturating_add_signed(delta).min(max);
+        match parameter {
+            SynthCutoff if matches!(part, Part::Mono | Part::Polysynth) => {
+                self.voice.turn_cutoff(delta);
+            }
+            SynthEnvDepth | SynthShape if matches!(part, Part::Mono | Part::Polysynth) => {
                 if let Bank::Synth(filter) = &mut self.bank {
-                    filter.depth = filter.depth.saturating_add_signed(detents[1]).min(100);
-                    filter.shape = filter.shape.saturating_add_signed(detents[2]).min(100);
+                    let value = if parameter == SynthEnvDepth {
+                        &mut filter.depth
+                    } else {
+                        &mut filter.shape
+                    };
+                    add(value, 100);
                 }
             }
-            Part::Supersaw => {
-                let [cutoff, resonance, detune, mix] = detents;
-                self.voice.turn_cutoff(cutoff);
-                self.saw.resonance = self.saw.resonance.saturating_add_signed(resonance).min(127);
-                self.saw.detune = self.saw.detune.saturating_add_signed(detune).min(127);
-                self.saw.mix = self.saw.mix.saturating_add_signed(mix).min(127);
-            }
-            Part::Organ => self.organ.turn_knobs(detents),
-            Part::Hoover => {
+            Saw(parameter) if part == Part::Supersaw => match parameter {
+                SawParameter::Cutoff => self.voice.turn_cutoff(delta),
+                SawParameter::Resonance => add(&mut self.saw.resonance, 127),
+                SawParameter::Detune => add(&mut self.saw.detune, 127),
+                SawParameter::Mix => add(&mut self.saw.mix, 127),
+            },
+            Organ(knob) if part == Part::Organ => self.organ.adjust(knob, delta),
+            HooverCutoff | HooverSweep | HooverPwm | HooverChorus if part == Part::Hoover => {
                 if let Bank::Hoover(p, _) = &mut self.bank {
-                    for (v, delta) in [&mut p.cutoff, &mut p.sweep, &mut p.pwm, &mut p.chorus]
-                        .into_iter()
-                        .zip(detents)
-                    {
-                        *v = v.saturating_add_signed(delta).min(127);
-                    }
+                    let value = match parameter {
+                        HooverCutoff => &mut p.cutoff,
+                        HooverSweep => &mut p.sweep,
+                        HooverPwm => &mut p.pwm,
+                        HooverChorus => &mut p.chorus,
+                        _ => unreachable!("Hoover parameter"),
+                    };
+                    add(value, 127);
                 }
             }
-            Part::Fm => self.fm.turn(detents),
-            Part::Wavetable => self.wave_program_mut().turn(detents),
-            Part::Bass => self.bass.turn_knobs(detents),
-            Part::Tr808 => {
-                let c = &mut self.drums808;
-                for (value, delta) in [
-                    &mut c.kick_tone,
-                    &mut c.kick_decay,
-                    &mut c.snare_tone,
-                    &mut c.snappy,
-                ]
-                .into_iter()
-                .zip(detents)
-                {
-                    *value = value.saturating_add_signed(delta).min(127);
+            Fm(parameter) if part == Part::Fm => self.fm.adjust(parameter, delta),
+            Wave(parameter) if part == Part::Wavetable => {
+                self.wave_program_mut().adjust(parameter, delta);
+            }
+            Bass(destination) if part == Part::Bass => {
+                if let Some(knob) = Knob::from_destination(destination) {
+                    self.bass.turn(knob, delta);
                 }
             }
-            Part::Sampler => self.sample_program_mut().turn(detents),
-            Part::Tr909 => {
-                for (value, delta) in self.decay909.iter_mut().zip(detents) {
-                    *value = value.saturating_add_signed(delta).min(100);
-                }
+            Kick808Tone if part == Part::Tr808 => add(&mut self.drums808.kick_tone, 127),
+            Kick808Decay if part == Part::Tr808 => add(&mut self.drums808.kick_decay, 127),
+            Snare808Tone if part == Part::Tr808 => add(&mut self.drums808.snare_tone, 127),
+            Snappy808 if part == Part::Tr808 => add(&mut self.drums808.snappy, 127),
+            Sample(parameter) if part == Part::Sampler => {
+                self.sample_program_mut().adjust(parameter, delta);
             }
+            Kick909Decay if part == Part::Tr909 => add(&mut self.decay909[0], 100),
+            Snare909Decay if part == Part::Tr909 => add(&mut self.decay909[1], 100),
+            Clap909Decay if part == Part::Tr909 => add(&mut self.decay909[2], 100),
+            // A parameter for a different instrument cannot edit this one.
+            _ => (),
         }
     }
 
@@ -987,8 +1034,10 @@ impl Track {
     }
 
     // The direct path releases its gates when the arpeggiator takes ownership.
-    fn apply_direct(&mut self, offset: KnobOffset) {
-        offset.apply(self);
+    fn apply_direct(&mut self, channel: Channel, offset: Option<ParameterOffset>) {
+        if let Some(offset) = offset {
+            offset.apply(channel, self);
+        }
         if self.arp.enabled {
             self.voice.gate = Gate::default();
             self.poly_keys = [PolyKey::EMPTY; POLYPHONY];
@@ -1000,15 +1049,16 @@ impl Track {
     #[inline(never)]
     fn adjusted_events(
         &self,
+        channel: Channel,
         previous: Option<&Self>,
-        offset: KnobOffset,
-        previous_offset: KnobOffset,
+        offset: Option<ParameterOffset>,
+        previous_offset: Option<ParameterOffset>,
     ) -> Result<EventBatch, Error> {
         let mut track = *self;
-        track.apply_direct(offset);
+        track.apply_direct(channel, offset);
         let mut previous = previous.copied();
         if let Some(old) = &mut previous {
-            old.apply_direct(previous_offset);
+            old.apply_direct(channel, previous_offset);
         }
         track.events(previous.as_ref())
     }
@@ -1436,12 +1486,18 @@ pub(super) fn at(message: impl Into<Message>) -> Event<Message> {
 }
 
 #[track_caller]
-pub(super) fn push_control<const N: usize>(
-    batch: &mut Vec<Event<Message>, N>,
+pub(super) fn push_control(
+    batch: &mut heapless::vec::VecView<Event<Message>>,
     message: impl Into<Message>,
 ) {
-    // Formatting a rejected event would link every instrument's Debug implementation.
-    assert!(batch.push(at(message)).is_ok(), "control batch capacity");
+    push_event(batch, at(message));
+}
+
+// Share the capacity check and event copy across instrument message types and queue sizes.
+#[track_caller]
+#[inline(never)]
+fn push_event(batch: &mut heapless::vec::VecView<Event<Message>>, event: Event<Message>) {
+    assert!(batch.push(event).is_ok(), "control batch capacity");
 }
 
 // Up to eight polyphonic gate edges, seven synth controls and one assignment.
@@ -2105,7 +2161,7 @@ impl Programs {
         Ok(Instrument {
             kernels,
             lfos: [lfo; CHANNELS],
-            offsets: [KnobOffset::default(); CHANNELS],
+            offsets: [None; CHANNELS],
             recorder: crate::clipboard::Recorder::new(rate),
             recording_request: crate::clipboard::Request::INITIAL,
             inspect_beat: None,
@@ -2174,7 +2230,7 @@ pub(super) struct Instrument<'a> {
     pub(super) sequences: [bool; CHANNELS],
     player: PatternPlayer,
     lfos: [wavegraph_lfo::Lfo; CHANNELS],
-    offsets: [KnobOffset; CHANNELS],
+    offsets: [Option<ParameterOffset>; CHANNELS],
     arps: [ChannelArp; CHANNELS],
     events: &'a mut [RoutedEvents; CHANNELS],
     pub(super) position: Option<Position>,
@@ -2441,11 +2497,13 @@ impl Instrument<'_> {
         self.player.panel_enabled = self.sequences;
         let mut available = [true; CHANNELS];
         let mut live_counts = [0; CHANNELS];
-        let mut offsets = [KnobOffset::default(); CHANNELS];
+        let mut offsets = [None; CHANNELS];
         let mut changed_tracks = [false; CHANNELS];
         let recovering = core::mem::take(&mut self.gap_events);
+        let routes = Routes(tracks);
         for (i, events) in self.events.iter_mut().enumerate() {
             let track = &tracks[i];
+            let channel = Channel::ALL[i];
             let part = track.assignment.part;
             let previous = self.previous.as_ref().map(|tracks| &tracks[i]);
             let changed = previous.is_none() || changed_mask & (1 << i) != 0;
@@ -2470,26 +2528,32 @@ impl Instrument<'_> {
                 !was_enabled || (c.sync && downbeat),
                 N,
             );
-            let mut offset = KnobOffset::default();
+            let mut offset = None;
             let mut bass_mod = None;
             if let Some(amount) =
                 amount.or_else(|| (was_enabled && !c.enabled && part == Part::Bass).then_some(0.0))
             {
-                match c.target(part).route {
-                    Route::Bass(target) => bass_mod = Some(BassMessage::Modulate(target, amount)),
-                    Route::Knob { index, span } => offset = KnobOffset::new(index, span, amount),
+                let entity = (channel, track.assignment);
+                match routes.get(entity).copied() {
+                    Some(ModulationRoute::Bass(target)) if part == Part::Bass => {
+                        bass_mod = Some(BassMessage::Modulate(target, amount));
+                    }
+                    Some(ModulationRoute::Offset { parameter, span }) => {
+                        offset = ParameterOffset::new(entity, parameter, span, amount);
+                    }
+                    _ => (),
                 }
             }
             let mut panel = if CACHE_CONTROLS && !changed && offset == self.offsets[i] {
                 EventBatch::new()
             } else if CACHE_CONTROLS
                 && !track.arp.enabled
-                && offset == KnobOffset::default()
-                && old.is_none_or(|t| !t.arp.enabled && self.offsets[i] == KnobOffset::default())
+                && offset.is_none()
+                && old.is_none_or(|t| !t.arp.enabled && self.offsets[i].is_none())
             {
                 track.events(old)?
             } else {
-                track.adjusted_events(old, offset, self.offsets[i])?
+                track.adjusted_events(channel, old, offset, self.offsets[i])?
             };
             offsets[i] = offset;
             if part == Part::Sampler && (old.is_none() || self.previous_bpm != self.transport.bpm) {

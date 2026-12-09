@@ -63,14 +63,14 @@ impl Status {
     fn draw(self, band: &mut Band<'_>, ink: Rgb565) {
         let mut status = String::<16>::new();
         write!(
-            status,
+            status.as_mut_view(),
             "{} ",
             ["CH1", "CH2", "CH3", "CH4"][self.channel.index()]
         )
         .expect("four channel labels");
         if let Some(note) = self.voice.gate.note {
             write!(
-                status,
+                status.as_mut_view(),
                 "{} V{}",
                 ascii(&self.voice.note_name()),
                 note.velocity
@@ -78,7 +78,7 @@ impl Status {
             .expect("channel, MIDI note and velocity fit 16 bytes");
         } else {
             write!(
-                status,
+                status.as_mut_view(),
                 "{} {}",
                 if self.voice_tap {
                     "SRC"
@@ -545,6 +545,7 @@ fn ascii(bytes: &[u8]) -> &str {
 }
 
 fn readout(state: Snapshot, text: &mut String<16>) -> (&str, &str) {
+    let text = text.as_mut_view();
     match state.selected {
         None => {
             write!(

@@ -350,7 +350,8 @@ fn node<'a>(
             .filter(|old| old.part == assignment.part)
             .count();
         if duplicate != 0 {
-            write!(alias, "{}", duplicate.saturating_add(1)).expect("four possible instances");
+            write!(alias.as_mut_view(), "{}", duplicate.saturating_add(1))
+                .expect("four possible instances");
         }
     }
     let ports = &ports[i];
