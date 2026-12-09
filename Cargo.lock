@@ -7297,6 +7297,8 @@ dependencies = [
  "heapless",
  "libc",
  "socket2",
+ "symphonia",
+ "symphonia-metadata",
  "tokio",
  "tracing",
  "tracing-appender",
@@ -7392,8 +7394,6 @@ version = "0.0.0"
 dependencies = [
  "gpui",
  "gpui_platform",
- "symphonia",
- "symphonia-metadata",
  "wavegraph",
  "wavegraph-audio",
  "wavegraph-compiler",

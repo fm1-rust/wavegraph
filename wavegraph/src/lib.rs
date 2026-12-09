@@ -66,6 +66,8 @@ mod ffi;
 pub mod guide;
 #[cfg(any(unix, windows))]
 mod host;
+#[cfg(feature = "media")]
+pub mod media;
 mod nodes;
 pub mod rack;
 #[cfg(any(unix, windows))]

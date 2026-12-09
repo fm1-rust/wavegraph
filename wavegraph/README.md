@@ -39,6 +39,11 @@ fn start_rack() -> std::io::Result<Host> {
 
 Keep the returned [`Host`][host] alive while the rack plays.
 
+Enable the `media` feature to load an MP3 with `wavegraph::media::Load::open`.
+The loader uses Symphonia to decode once into shared stereo PCM at the graph rate.
+The first page is playable while decoding continues. Each playback voice or
+analyzer can read the published pages at its own pace.
+
 For an interactive instrument, `Host::start_with_editor` opens the output
 with the sequencer stopped. Call `Editor::toggle_transport` on Play.
 `Editor::subscribe_playback` lets a UI wait for the next change or sample

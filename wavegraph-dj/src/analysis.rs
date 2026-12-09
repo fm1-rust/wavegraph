@@ -13,8 +13,8 @@ use std::{
     thread,
 };
 
-use crate::audio::Clip;
 pub(crate) use crate::media::DETAIL_FRAMES;
+use wavegraph::media::Clip;
 
 /// A clip revision owns its results. Instant doubles share this handle.
 pub(crate) struct Analysis {
@@ -266,9 +266,9 @@ impl Analyzer for Arc<Waveform> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::CHUNK_FRAMES;
     use core::time::Duration;
     use std::time::Instant;
+    use wavegraph::media::CHUNK_FRAMES;
 
     #[test]
     fn partial_pyramid_bins_preserve_transients_and_short_tail() {
@@ -342,15 +342,19 @@ mod tests {
             })
         });
         let pool = AnalysisPool::with_background(vec![factory]).expect("start analysis workers");
-        let clip = Arc::new(Clip::default());
+        let (mut writer, clip) = Clip::channel();
         let analysis = pool.track(clip.clone());
-        clip.append(vec![0; CHUNK_FRAMES * 4]);
+        writer
+            .append(vec![0; CHUNK_FRAMES * 4])
+            .expect("publish PCM");
         pool.wake();
         let release = waiting
             .recv_timeout(Duration::from_secs(5))
             .expect("analyzer started");
-        clip.append(vec![1; CHUNK_FRAMES * 4]);
-        clip.finish();
+        writer
+            .append(vec![1; CHUNK_FRAMES * 4])
+            .expect("publish PCM");
+        drop(writer);
         pool.wake();
         // These operations read new audio and new peaks while the background
         // lane is still blocked inside its first page.

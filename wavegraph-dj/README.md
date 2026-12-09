@@ -36,7 +36,7 @@ the required ALSA, font and window-system development packages.
 
 ## Playback and analysis
 
-Dropping a track starts a decoder thread. The deck becomes playable when
+Dropping a track starts the shared `wavegraph::media` MP3 loader. The deck becomes playable when
 the first page of stereo PCM is ready. The decoder publishes 2,048 frames
 at a time on WaveGraph's 44.1 kHz clock and keeps the decoded pages in
 memory. Seeking into a decoded page is immediate. If you seek ahead of

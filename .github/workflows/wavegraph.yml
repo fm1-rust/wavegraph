@@ -49,6 +49,7 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
       - run: cargo test --locked -p wavegraph
+      - run: cargo test --locked -p wavegraph --no-default-features --features media --lib media::
       - run: cargo test --locked -p wavegraph --no-default-features --features ffi
       - run: cargo install cbindgen --locked --version 0.29.4
       - name: Verify generated C header

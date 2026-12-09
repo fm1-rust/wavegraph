@@ -1,5 +1,6 @@
 //! Decode one page at a time. Only the decoder worker owns this state.
 
+use crate::SAMPLE_RATE;
 use core::mem;
 use std::io;
 use symphonia::core::{
@@ -10,13 +11,12 @@ use symphonia::core::{
     io::MediaSourceStream,
     probe::Hint,
 };
-use wavegraph::SAMPLE_RATE;
 
-use crate::audio::CHUNK_FRAMES;
+use super::CHUNK_FRAMES;
 
 const CHUNK_BYTES: usize = CHUNK_FRAMES * 4;
 
-pub(crate) struct PcmReader {
+pub(super) struct PcmReader {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     track_id: u32,
@@ -66,14 +66,14 @@ impl PcmReader {
     }
 
     /// MP3 headers may supply an exact duration, a bitrate estimate, or neither.
-    pub(crate) fn estimated_frames(&self) -> Option<usize> {
+    pub(super) fn estimated_frames(&self) -> Option<usize> {
         let count = self.source_frames?.checked_mul(u64::from(SAMPLE_RATE))?;
         usize::try_from(count.div_ceil(u64::from(self.resampler.source_rate))).ok()
     }
 
     /// Return a full page, a short final page, or EOF. The caller can publish
     /// each page immediately and check cancellation before reading the next.
-    pub(crate) fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, Error> {
+    pub(super) fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, Error> {
         while self.pcm.len() < CHUNK_BYTES && !self.eof {
             self.read_packet()?;
         }
