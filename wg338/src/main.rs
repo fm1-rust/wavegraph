@@ -26,7 +26,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{ElementState, MouseButton, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{KeyCode, ModifiersState, PhysicalKey},
     window::{CursorIcon, Fullscreen, Window, WindowId},
 };
@@ -382,6 +382,9 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                if let Some(timing) = &mut self.timings {
+                    timing.input();
+                }
                 self.pressed = false;
                 self.panel.release();
                 self.update_cursor();
@@ -540,17 +543,8 @@ impl ApplicationHandler<AppEvent> for App {
             frame.texture,
             CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Suboptimal(_)
         );
-        if self.occluded {
-            return;
-        }
-        if frame.size != display.window.inner_size() {
-            // A newer resize may have already consumed its RedrawRequested
-            // while this drawable was in flight. Release it before configuring
-            // the surface and start the replacement at the latest size now.
-            drop(frame);
-            if let Err(error) = display.request() {
-                self.fail(events, error);
-            }
+        let window_size = display.window.inner_size();
+        if self.occluded || window_size.width == 0 || window_size.height == 0 {
             return;
         }
         if self.host.is_finished() {
@@ -561,10 +555,22 @@ impl ApplicationHandler<AppEvent> for App {
             CurrentSurfaceTexture::Success(texture)
             | CurrentSurfaceTexture::Suboptimal(texture) => {
                 let start = self.timings.as_ref().map(|_| Instant::now());
+                // Present a usable drawable even if the drag has advanced.
+                // Discarding every in-flight size can starve presentation
+                // until the user lets go. Pick up the latest size next frame.
+                let (Ok(width), Ok(height)) = (
+                    u16::try_from(texture.texture.width()),
+                    u16::try_from(texture.texture.height()),
+                ) else {
+                    self.fail(
+                        events,
+                        "drawable exceeds the rack renderer's size limit".into(),
+                    );
+                    return;
+                };
                 let resized = display.renderer.resize(
-                    &display.device,
-                    u16::try_from(frame.size.width).expect("checked drawable width"),
-                    u16::try_from(frame.size.height).expect("checked drawable height"),
+                    width,
+                    height,
                     display.window.scale_factor(),
                     self.panel.manual_folds(),
                 );
@@ -597,7 +603,10 @@ impl ApplicationHandler<AppEvent> for App {
                 {
                     timing.frame(start, submitted, frame.wait);
                 }
-                if display.needs_configure || display.renderer.needs_redraw() {
+                if frame.size != window_size
+                    || display.needs_configure
+                    || display.renderer.needs_redraw()
+                {
                     display.window.request_redraw();
                 } else {
                     self.wait_for_audio(playback.paused_step);
@@ -620,5 +629,19 @@ impl ApplicationHandler<AppEvent> for App {
                 self.fail(events, "GPU surface validation failed".into())
             }
         }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if let Some(display) = &mut self.display
+            && let Some(deadline) = display.renderer.refine_at
+        {
+            if Instant::now() < deadline {
+                events.set_control_flow(ControlFlow::WaitUntil(deadline));
+                return;
+            }
+            display.renderer.refine_at = None;
+            display.window.request_redraw();
+        }
+        events.set_control_flow(ControlFlow::Wait);
     }
 }

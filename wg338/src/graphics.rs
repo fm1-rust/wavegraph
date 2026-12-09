@@ -4,8 +4,8 @@ mod face;
 mod scope;
 mod scope_pass;
 
-use core::{convert::Infallible, error::Error};
-use face::{Command, FaceVectors};
+use core::{convert::Infallible, error::Error, time::Duration};
+use face::{Blit, CachedRack, Command, FaceVectors};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Instant;
@@ -401,7 +401,8 @@ pub(crate) struct RackRenderer {
     scope_pass: scope_pass::ScopePass,
     monitor: scope::Monitor,
     format: wgpu::TextureFormat,
-    valid: bool,
+    cached: Option<CachedRack>,
+    pub(crate) refine_at: Option<Instant>,
 }
 
 const FACEPLATE: TextureId = TextureId(1);
@@ -445,7 +446,8 @@ impl RackRenderer {
             scope_pass: scope_pass::ScopePass::new(device, format),
             monitor: scope::Monitor::Idle,
             format,
-            valid: false,
+            cached: None,
+            refine_at: None,
         }
     }
 
@@ -461,7 +463,6 @@ impl RackRenderer {
 
     pub(crate) fn resize(
         &mut self,
-        device: &wgpu::Device,
         width: u16,
         height: u16,
         density: f64,
@@ -476,8 +477,6 @@ impl RackRenderer {
         }
         if self.scene.width() != width || self.scene.height() != height {
             self.scene.reset_and_resize(width, height);
-            self.cache = cache_view(device, self.format, width, height);
-            self.bindings.insert(FACEPLATE, self.cache.clone());
         }
         let viewport = Viewport::new(width, height, density, manually_folded);
         let changed = drawable_changed || self.viewport.view != viewport.view;
@@ -494,11 +493,107 @@ impl RackRenderer {
 
     pub(crate) fn invalidate(&mut self) {
         self.faces.iter_mut().for_each(FaceVectors::invalidate);
-        self.invalidate_geometry();
+        self.cached = None;
     }
 
     pub(crate) fn invalidate_geometry(&mut self) {
-        self.valid = false;
+        // One native-resolution redraw after the last geometry change, even
+        // when the transport is stopped and the window would otherwise sleep.
+        self.refine_at = Instant::now().checked_add(Duration::from_millis(120));
+    }
+
+    fn draw_static(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        panel: &Panel,
+        editor: &Editor,
+    ) -> Result<(), Box<dyn Error>> {
+        let layout = panel.layout();
+        let zoom = self.viewport.zoom;
+        let master = layout.master_scope();
+        self.scope.position(scope::Screen::master(master));
+        self.scene.reset();
+        let source = match self
+            .cached
+            .as_ref()
+            .and_then(|cache| cache.reuse(&layout, zoom, self.refine_at.is_some()))
+        {
+            Some(Blit::Rack(scale)) => {
+                if scale == 1. {
+                    self.refine_at = None;
+                }
+                self.blit_rack(scale);
+                return Ok(());
+            }
+            Some(Blit::Faces(source)) => Some(source),
+            None => None,
+        };
+        let transform = self.viewport.transform();
+        self.scene.set_transform(transform);
+        let mut painter = ScenePainter {
+            scene: &mut self.scene,
+            font: &mut self.font,
+            rack_transform: transform,
+            transform,
+            layout,
+            recording: None,
+        };
+        panel.draw_chrome(&mut painter, editor);
+        painter.text(master.x, master.y - 17., 10., "MASTER SCOPE", 0xABB4AE);
+        self.scope.background(&mut painter);
+        let art = panel.artwork();
+        for (t, trace) in self.channels.iter_mut().enumerate() {
+            painter.set_face(Some(layout.face_fit(t)));
+            if layout.collapsed(t) {
+                trace.clear();
+            } else {
+                trace.position(scope::Screen::channel(t, art.channel_scope(t)));
+            }
+            if let Some(source) = source {
+                source.blit_face(painter.scene, t, painter.transform);
+            } else {
+                self.faces[t].draw(
+                    &mut painter,
+                    layout.collapsed(t),
+                    self.viewport.view.is_compact(),
+                    |painter| panel.draw_face(painter, editor, t),
+                );
+                if !layout.collapsed(t) {
+                    trace.background(&mut painter);
+                }
+            }
+        }
+        if source.is_none() {
+            let (w, h) = (self.scene.width(), self.scene.height());
+            if (u32::from(w), u32::from(h))
+                != (self.cache.texture().width(), self.cache.texture().height())
+            {
+                self.cache = cache_view(device, self.format, w, h);
+                self.bindings.insert(FACEPLATE, self.cache.clone());
+            }
+            let mut encoder = device.create_command_encoder(&Default::default());
+            render(
+                &mut self.renderer,
+                &mut self.resources,
+                &self.scene,
+                &mut encoder,
+                &self.cache,
+                &TextureBindings::new(),
+            )?;
+            queue.submit([encoder.finish()]);
+            self.cached = Some(CachedRack { layout, zoom });
+            self.refine_at = None;
+            self.scene.reset();
+            self.blit_rack(1.);
+        }
+        Ok(())
+    }
+
+    fn blit_rack(&mut self, scale: f64) {
+        let texture = self.cache.texture();
+        let pixels = Rect::new(0., 0., texture.width().into(), texture.height().into());
+        blit(&mut self.scene, Affine::scale(scale), pixels);
     }
 
     #[allow(
@@ -517,63 +612,7 @@ impl RackRenderer {
         let transform = self.viewport.transform();
         let layout = panel.layout();
         let fits: [_; 4] = core::array::from_fn(|track| layout.face_fit(track));
-        if !self.valid {
-            self.scene.reset();
-            self.scene.set_transform(transform);
-            let mut painter = ScenePainter {
-                scene: &mut self.scene,
-                font: &mut self.font,
-                rack_transform: transform,
-                transform,
-                layout,
-                recording: None,
-            };
-            panel.draw_chrome(&mut painter, editor);
-            let master = layout.master_scope();
-            self.scope.position(scope::Screen::master(master));
-            painter.text(master.x, master.y - 17., 10., "MASTER SCOPE", 0xABB4AE);
-            self.scope.background(&mut painter);
-            let art = layout.authored();
-            for (t, trace) in self.channels.iter_mut().enumerate() {
-                painter.set_face(Some(fits[t]));
-                self.faces[t].draw(
-                    &mut painter,
-                    layout.collapsed(t),
-                    self.viewport.view.is_compact(),
-                    |painter| panel.draw_face(painter, editor, t),
-                );
-                if layout.collapsed(t) {
-                    trace.clear();
-                } else {
-                    trace.position(scope::Screen::channel(t, art.channel_scope(t)));
-                    trace.background(&mut painter);
-                }
-            }
-            painter.set_face(None);
-            let mut encoder = device.create_command_encoder(&Default::default());
-            render(
-                &mut self.renderer,
-                &mut self.resources,
-                &self.scene,
-                &mut encoder,
-                &self.cache,
-                &TextureBindings::new(),
-            )?;
-            queue.submit([encoder.finish()]);
-            self.valid = true;
-        }
-
-        self.scene.reset();
-        self.scene.set_paint(Image {
-            image: ImageSource::external_texture(FACEPLATE, TextureRegion::Full, false),
-            sampler: Default::default(),
-        });
-        self.scene.fill_rect(&Rect::new(
-            0.,
-            0.,
-            self.scene.width().into(),
-            self.scene.height().into(),
-        ));
+        self.draw_static(device, queue, panel, editor)?;
         self.scene.set_transform(transform);
         let channel_scales = fits.map(|fit| self.viewport.zoom * fit.scale());
         let playback = self.update_scopes(editor, playback, panel, channel_scales);
@@ -671,6 +710,15 @@ impl RackRenderer {
     }
 }
 
+fn blit(scene: &mut Scene, transform: Affine, pixels: Rect) {
+    scene.set_transform(transform);
+    scene.set_paint(Image {
+        image: ImageSource::external_texture(FACEPLATE, TextureRegion::Full, false),
+        sampler: Default::default(),
+    });
+    scene.fill_rect(&pixels);
+}
+
 /// The rack meters cover the top 48 dB.
 pub(crate) fn above_meter_floor(playback: &Playback) -> bool {
     playback
@@ -746,6 +794,44 @@ mod tests {
         )?;
         let panel = Panel::new(&editor)?;
         Ok((host, editor, panel))
+    }
+
+    #[test]
+    fn resizing_reuses_pixels_until_the_presentation_changes_or_the_drag_settles()
+    -> Result<(), Box<dyn Error>> {
+        let (host, _editor, mut panel) = headless_rack()?;
+        let cache = CachedRack {
+            layout: panel.layout(),
+            zoom: 1.,
+        };
+        let mut resize = |width, height, density| {
+            let vp = Viewport::new(width, height, density, panel.manual_folds());
+            panel.set_window(vp.view, vp.width, vp.height);
+            (panel.layout(), vp.zoom)
+        };
+        let (retina, zoom) = resize(2528, 1612, 2.);
+        assert!(matches!(
+            cache.reuse(&retina, zoom, true),
+            Some(Blit::Rack(2.))
+        ));
+        assert!(cache.reuse(&retina, zoom, false).is_none());
+
+        let (wide, zoom) = resize(2000, 806, 1.);
+        assert!(matches!(
+            cache.reuse(&wide, zoom, true),
+            Some(Blit::Faces(_))
+        ));
+        assert!(cache.reuse(&wide, zoom, false).is_none());
+
+        let (strips, zoom) = resize(800, 600, 1.);
+        assert!(cache.reuse(&strips, zoom, true).is_none());
+        let (original, zoom) = resize(1264, 806, 1.);
+        assert!(matches!(
+            cache.reuse(&original, zoom, false),
+            Some(Blit::Rack(1.))
+        ));
+        host.shutdown()?;
+        Ok(())
     }
 
     #[test]

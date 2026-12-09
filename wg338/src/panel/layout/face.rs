@@ -87,12 +87,13 @@ pub(super) fn fit(track: usize, row: Slot, width: f32, split_height: f32) -> Pan
         .allocate((width.into(), split_height.into()))
         .expect("the faceplate and its frame have positive extents")
         .transform;
-    PanelTransform::new(
-        fit.scale(),
-        0.,
-        f64::from(row.start) - fit.scale() * f64::from(art.start),
-    )
-    .expect("rack coordinates are finite")
+    at_top(track, row.start, fit.scale())
+}
+
+pub(super) fn at_top(track: usize, top: f32, scale: f64) -> PanelTransform {
+    let origin = FACTORY.slots[ROW_SLOTS[track]].start;
+    PanelTransform::new(scale, 0., f64::from(top) - scale * f64::from(origin))
+        .expect("rack coordinates are finite")
 }
 
 impl RackLayout {
@@ -130,6 +131,15 @@ impl RackLayout {
     /// The artwork and its row monitor share the same top and bottom edges.
     pub(crate) fn face_fit(&self, track: usize) -> PanelTransform {
         self.face_fits[track]
+    }
+
+    pub(crate) fn authored_face_bounds(&self, track: usize) -> Bounds {
+        let row = authored_row(track, !self.collapsed(track));
+        Bounds::new(0., row.start, WIDTH, row.extent())
+    }
+
+    pub(crate) fn same_faceplates(&self, other: &Self) -> bool {
+        self.compact == other.compact && (0..4).all(|i| self.collapsed(i) == other.collapsed(i))
     }
 
     /// Room for the channel level beside a face narrowed by a divider edit.

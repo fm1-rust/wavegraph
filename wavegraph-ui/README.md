@@ -53,7 +53,8 @@ parameter, and the knob still looks like it belongs to the same instrument.
   pointer coordinates back. Recompute geometry when the allocation changes.
 - **Let the audio output drive visual time.** In WG-338 the faceplate is
   cached. A presented frame reads the latest output snapshot for transport,
-  playheads and meters. Resizing invalidates artwork on the UI thread.
+  playheads and meters. During a resize the GPU scales the cached instruments
+  while the master bus adapts to the available space.
   Playback and parameter edits continue through the audio host.
 
 The `responsive_303` example renders one parameter snapshot with stable MIDI

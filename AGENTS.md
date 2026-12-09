@@ -1,10 +1,12 @@
-# Instrument UI design
+# WaveGraph Agent Instructions
+
+## Instrument UI design
 
 Consult [wavegraph-ui/DESIGN.md](wavegraph-ui/DESIGN.md) when making UI
 design decisions in this workspace. It describes how to measure an
 instrument, allocate rack space, and keep drawing and input aligned.
 
-# Composing WaveGraph instruments
+## Composing WaveGraph instruments
 
 Build composite instruments from small voices that can also be used independently.
 Before writing an oscillator, envelope, filter, noise source or sample player,
@@ -23,7 +25,7 @@ rate and event offsets. Check linked size and per-voice state on the target.
 Identify hardware measurements, emulator results and static estimates when
 reporting stack depth or render time.
 
-# Choosing a crate for shared code
+## Choosing a crate for shared code
 
 Start with the crates that need the code. Identify the behavior they
 share, then put it in the most specific existing crate that owns that
@@ -39,3 +41,26 @@ Use `wavegraph-core` sparingly. Reserve it for contracts that apply to
 WaveGraph as a whole, primarily traits such as `Process` and the small
 types that support them. If the only reason to put something in core is
 that several crates use it, keep looking for a more specific home.
+
+## Graphics rendering performance
+
+Keep graphics CPU time proportional to what changed. On GPU-backed targets,
+keep reusable artwork and buffers on the GPU. Use GPU transforms, sampling,
+and compositing for repeated draws. Reuse allocations and upload only changed
+data. A moving meter, scope, or playhead should update independently of the
+faceplate beneath it. On embedded displays, redraw only the affected regions.
+Let an idle UI sleep.
+
+During a window resize or divider drag, preserve each Scaled panel’s authored
+layout. Transform its cached artwork on the GPU and use the inverse transform
+for hit testing. Reflow only the Responsive groups whose constraints changed.
+A cached list of vector commands still costs CPU if every resize replays every
+path and glyph. Keep presenting frames and updating live controls throughout
+the drag. Refresh affected artwork when its content or presentation changes,
+and redraw at native resolution once the size settles.
+
+When changing a rendering hot path, compare release builds before and after
+using the same interaction, backend, and pixel density. For WG-338, exercise
+continuous resizing at 1× and 2× with playback running and stopped. Check p99
+CPU draw-and-submit time with --timings, frame delivery during the drag, and
+final sharpness and hit-target alignment.
