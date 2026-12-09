@@ -59,11 +59,12 @@ button to return to the step and scene controls.
 | Instrument → Inserts | Two serial slots, followed by the channel fader and both sends. Each slot can hold a saturator, sidechain compressor, phaser, flanger, chorus or three-band EQ. Click the slot's arrows to change the device, or its ON button to bypass it. |
 | Instrument → Beat FX | Choose Echo, Flanger, Filter or Slicer. Click the sixteen cells to gate the echo send, retrigger the filter or open the slicer. The filter offers eight factory rhythms with accented triggers. |
 
-To duck the first 303 against the four-on-the-floor kick, open **FX** on
-TB-303 A. Its second slot starts on **Sidechain** with **909 kick** as its
-key. Adjust **Depth** and **Crossover** while the pattern plays. Each slot
-can key from its own signal, either drum machine's isolated kick, or either
-full kit. The detector taps each kit before its channel fader.
+Both 303s start with **Sidechain** keyed by **909 kick**, at 75% depth and
+a 180 Hz crossover. Open **FX → Inserts** on TB-303 A (slot 2) or TB-303 B
+(slot 1). On pattern 01, turn A’s **Depth** down to 0% and back to 75% to
+hear the low bass dip on each kick with the same makeup gain. The upper line
+mostly plays between kicks. Each slot can also key from its own signal, the
+808 kick or either full kit. The detector taps each kit before its channel fader.
 
 Drag knobs vertically. Hold Shift for fine adjustment. On a stepped
 control, click the arrows to change the value. Delay divisions count

@@ -441,7 +441,12 @@ impl Fx {
         feedback: 43,
         eq: [0; 3],
         eq_enabled: true,
-        dynamics: Dynamics::GLUE,
+        dynamics: Dynamics {
+            threshold_db: -10,
+            ratio_x2: 4,
+            makeup_db: 1,
+            ceiling_db: -3,
+        },
         dynamics_enabled: true,
     };
 
@@ -816,8 +821,8 @@ mod tests {
             Dynamics {
                 threshold_db: -36,
                 ratio_x2: 6,
-                makeup_db: 8,
-                ceiling_db: -4
+                makeup_db: 7,
+                ceiling_db: -6
             }
         );
         let before = fx;

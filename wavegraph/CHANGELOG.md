@@ -9,7 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Add the optional `media` feature for progressive MP3 decoding and shared in-memory PCM pages.
 
 - Control individual 808 and 909 voice gains with MIDI CCs 20–25.
-- Raise the 808 channel by 6 dB in the 3389 factory rack.
+- Bring both drum kits forward in the 3389 factory rack and ease the master
+  compression to preserve the kick attack.
 
 ## 0.1.5 (2026-12-08)
 

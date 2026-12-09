@@ -40,7 +40,7 @@ stopped transport for live playing.
 
 The `mixer4` inputs are `a`, `b`, `c` and `d`. The `dry`, `reverb` and
 `delay` outputs carry the master dry sum and two independent post-fader sends.
-Set `levels=108,120,176,80`, for example, to specify faders in Q7 units
+The 3389 rack sets `levels=104,104,192,96` to specify faders in Q7 units
 (unity is 128, maximum is 255). The `reverb` and `delay` options each take
 four send levels between 0 and 128. Neutral defaults are unity faders and
 zero sends.
@@ -73,8 +73,10 @@ peak limiter. Both returns default to center. Use `reverb-pan` and
 `delay-pan` between −64 (left) and 64 (right) to position the wet returns.
 EQ controls `low`, `mid`, `high` use whole dB from −12 to +12. Compressor
 controls are `dynamics=on|off`, `threshold` (−36 to 0 dBFS), `ratio-x2`
-(2–16), `makeup` (0–12 dB) and `ceiling` (−12 to 0 dBFS). Defaults are
-flat EQ and the FM-1 glue compressor with +2 dB makeup.
+(2–16), `makeup` (0–12 dB) and `ceiling` (−12 to 0 dBFS). A bare `master`
+starts with flat EQ, a −12 dBFS threshold, 2:1 ratio, +2 dB makeup and a
+−1 dBFS sample-peak ceiling. The 3389 rack sets the threshold to −10 dBFS,
+makeup to +1 dB and ceiling to −3 dBFS.
 Set `eq=off` to bypass the EQ. The final stereo fader `volume` ranges
 from 0 to 128 and defaults to unity (128). Its gain slews over at most
 128 samples to avoid a discontinuity on a live edit.

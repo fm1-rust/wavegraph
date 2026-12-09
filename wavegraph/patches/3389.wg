@@ -35,7 +35,7 @@ connect drums808.kick strip4.key3
 connect drums808.out  strip4.key4
 
 # Dry mix and two post-fader sends. Echo patterns gate the delay input.
-node mixer mixer4 ch=9 headroom=3 levels=108,120,176,80 reverb=80,96,12,0 delay=104,112,0,0 echo1=x...x...x...x... echo2=..x...x...x...x.
+node mixer mixer4 ch=9 headroom=3 levels=104,104,192,96 reverb=80,96,12,0 delay=104,112,0,0 echo1=x...x...x...x... echo2=..x...x...x...x.
 connect strip1.out mixer.a
 connect strip2.out mixer.b
 connect strip3.out mixer.c
@@ -47,7 +47,7 @@ connect mixer.reverb verb.in
 connect mixer.delay  echo.in
 
 # Stereo master EQ and dynamics. Place the returns on opposite sides of center.
-node master master ch=12 headroom=3 makeup=2 reverb-pan=-24 delay-pan=24
+node master master ch=12 headroom=3 threshold=-10 makeup=1 ceiling=-3 reverb-pan=-24 delay-pan=24
 connect mixer.dry master.dry
 connect verb.out  master.reverb
 connect echo.out  master.delay
