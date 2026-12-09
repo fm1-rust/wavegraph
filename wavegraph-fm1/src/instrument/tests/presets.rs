@@ -283,7 +283,7 @@ fn every_preset_uses_post_vca_od_and_sel_keeps_the_scope_action() -> Result<(), 
                 .iter()
                 .any(|event| matches!(event.message, Message::Bass(BassMessage::FilterDriveDb(_))))
         );
-        assert_eq!(track.bass.readout(Knob::Overdrive).0, b"OD       ");
+        assert_eq!(track.bass.readout(Knob::Overdrive).0, b"OVERDRIVE");
         assert_eq!(track.bass.readout(Knob::Overdrive).2, b"PCT  ");
         let saved = track.bass;
         let scope = track.voice_tap;

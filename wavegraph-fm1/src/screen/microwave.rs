@@ -1,4 +1,4 @@
-//! Blue rack face, red position dial and a green readout around the live scope.
+//! Microwave-style edit matrix and data wheel, with an independent live frame display.
 
 use super::{mixer::Band, selector::Selector};
 use crate::{envelope::EnvelopeTarget, firmware::Labels, panel::Channel, wavetable::Program};
@@ -38,7 +38,8 @@ impl Panel {
         use Alignment::{Center, Left};
         let ink = selector.shader();
         let bank = labels.voice.waveform;
-        if entering || self.bank != Some(bank) {
+        let new_bank = entering || self.bank != Some(bank);
+        if new_bank {
             let mut top = Band::new(pixels, 4, 0, 112, 16, ink(FACE));
             wordmark(&mut top, ink(PRINT));
             lcd.write_rect(4, 0, 112, 16, top.pixels).await?;
@@ -54,11 +55,12 @@ impl Panel {
         }
         if entering || self.frame != Some(frame) {
             let mut readout = Band::new(pixels, 119, 2, 68, 27, ink(FACE));
-            readout.knob(
-                Point::new(132, 15),
-                frame,
-                63,
-                [ink(RED), ink(SHADOW), ink(PRINT)],
+            readout.label("SCAN", Point::new(131, 4), Center, ink(PRINT));
+            readout.rect(Point::new(119, 18), Size::new(26, 4), ink(SHADOW));
+            readout.rect(
+                Point::new(119 + i32::from(frame) * 23 / 63, 17),
+                Size::new(3, 6),
+                ink(RED),
             );
             readout.rect(Point::new(148, 3), Size::new(38, 24), ink(SHADOW));
             readout.rect(Point::new(149, 4), Size::new(36, 22), ink(LIME));
@@ -98,87 +100,54 @@ impl Panel {
             self.status = Some(status);
         }
 
-        let scan = labels.wave.scan;
-        if entering || self.controls != Some(labels.wave) {
-            let mut time = heapless::String::<8>::new();
-            let mut start = heapless::String::<3>::new();
-            let mut end = heapless::String::<3>::new();
-            use core::fmt::Write;
-            write!(start, "{}", scan.start).expect("three digits");
-            write!(end, "{}", scan.end).expect("three digits");
-            let env = scan.mode == Mode::Envelope;
-            let us = if env {
-                labels.wave.position_envelope.adsr().attack_us
-            } else {
-                u32::from(scan.travel_ms) * 1_000
-            };
-            if us.is_multiple_of(1_000) {
-                write!(time, "{}ms", us / 1_000)
-            } else {
-                write!(time, "{}.{}ms", us / 1_000, us / 100 % 10)
-            }
-            .expect("panel time fits eight characters");
-            let mode = match scan.mode {
-                Mode::Stepped => "STEP",
-                Mode::Smooth => "SMOOTH",
-                Mode::OneShot => "ONCE",
-                Mode::PingPong => "PINGPONG",
-                Mode::Envelope => "ENV",
-            };
-            let moving = matches!(scan.mode, Mode::OneShot | Mode::PingPong);
-            for (x, name, value, enabled) in [
-                (0, "1 START", start.as_str(), true),
-                (60, "2 END", end.as_str(), moving || env),
-                (
-                    120,
-                    if env { "3 ATTACK" } else { "3 TIME" },
-                    time.as_str(),
-                    moving || env,
-                ),
-                (180, "4 MODE", mode, true),
-            ] {
-                if !entering
-                    && self.controls.is_some_and(|old| {
-                        let old_env = old.scan.mode == Mode::Envelope;
-                        let old_moving = matches!(old.scan.mode, Mode::OneShot | Mode::PingPong);
-                        match x {
-                            0 => old.scan.start == scan.start,
-                            60 => old.scan.end == scan.end && enabled == (old_moving || old_env),
-                            120 => {
-                                old_env == env
-                                    && enabled == (old_moving || old_env)
-                                    && if env {
-                                        old.position_envelope.adsr().attack_us == us
-                                    } else {
-                                        old.scan.travel_ms == scan.travel_ms
-                                    }
-                            }
-                            _ => old.scan.mode == scan.mode,
-                        }
-                    })
-                {
-                    continue;
-                }
-                let left = i32::from(x);
-                for y in [200, 220] {
-                    let mut band = Band::new(pixels, x, y, 60, 20, ink(FACE));
-                    band.rect(Point::new(left, 200), Size::new(60, 2), ink(SHADOW));
-                    band.label(name, Point::new(left + 30, 204), Center, ink(PRINT));
-                    band.rect(Point::new(left + 3, 217), Size::new(54, 17), ink(SHADOW));
+        if new_bank || self.controls != Some(labels.wave) {
+            let data = edit_controls(labels.wave);
+            let cursor = usize::from(labels.wave.cursor);
+            let moving = matches!(
+                labels.wave.scan.mode,
+                Mode::OneShot | Mode::PingPong | Mode::Envelope
+            );
+            let top = super::controls::TOP;
+            lcd.paint_bands(pixels, selector, (0, top, 240, 240 - top), FACE, &|band| {
+                let wheel = data[cursor];
+                band.label("VALUE", Point::new(23, 196), Center, PRINT);
+                band.knob(
+                    Point::new(23, 221),
+                    wheel.setting,
+                    wheel.max,
+                    [RED, SHADOW, PRINT],
+                );
+                for (i, control) in data.iter().enumerate() {
+                    let x = 47 + (i % 2) as i32 * 95;
+                    let top = 194 + (i / 2) as i32 * 22;
+                    let active = i == cursor;
+                    let enabled = moving || i == 0 || i == 3;
                     band.rect(
-                        Point::new(left + 4, 218),
-                        Size::new(52, 15),
-                        ink(if enabled { LIME } else { FACE }),
+                        Point::new(x, top),
+                        Size::new(91, 20),
+                        if active { LIME } else { SHADOW },
                     );
+                    let fg = if active {
+                        INK
+                    } else if enabled {
+                        PRINT
+                    } else {
+                        super::style::MICROWAVE.muted
+                    };
+                    band.label(control.label, Point::new(x + 3, top), Left, fg);
+                    let mut buf = heapless::String::new();
                     band.label(
-                        value,
-                        Point::new(left + 30, 220),
-                        Center,
-                        ink(if enabled { INK } else { PRINT }),
+                        control.reading.text(&mut buf),
+                        Point::new(x + 86, top + 9),
+                        Alignment::Right,
+                        fg,
                     );
-                    lcd.write_rect(x, y, 60, 20, band.pixels).await?;
+                    if active {
+                        band.rect(Point::new(x, top), Size::new(2, 20), RED);
+                    }
                 }
-            }
+            })
+            .await?;
             self.controls = Some(labels.wave);
         }
         lcd.flush().await
@@ -239,4 +208,36 @@ pub(super) async fn envelope_header(
         lcd.write_rect(0, y, 224, 8, band.pixels).await?;
     }
     lcd.flush().await
+}
+
+fn edit_controls(program: Program) -> [super::controls::Control; 4] {
+    use super::controls::{Control, Reading};
+    let s = program.scan;
+    let time = if s.mode == Mode::Envelope {
+        Control::time(
+            "3 ATTACK",
+            program.position_envelope.adsr().attack_us,
+            &wavegraph_adsr::TIMES_US[1..=34],
+        )
+    } else {
+        Control::new(
+            "3 TIME",
+            ((s.travel_ms - 50) / 50) as u8,
+            159,
+            Reading::Time(u32::from(s.travel_ms) * 1000),
+        )
+    };
+    let mode = match s.mode {
+        Mode::Stepped => "STEP",
+        Mode::Smooth => "SMOOTH",
+        Mode::OneShot => "ONCE",
+        Mode::PingPong => "PINGPONG",
+        Mode::Envelope => "ENV",
+    };
+    [
+        Control::raw("1 START", s.start, 127),
+        Control::raw("2 END", s.end, 127),
+        time,
+        Control::new("4 MODE", s.mode as u8, 4, Reading::Text(mode)),
+    ]
 }

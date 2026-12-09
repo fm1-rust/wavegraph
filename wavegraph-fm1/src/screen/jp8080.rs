@@ -4,7 +4,6 @@ use super::{BAND, mixer::Band, selector::Selector, style::JP8080};
 use crate::{
     envelope::EnvelopeTarget, firmware::Labels, instrument::MAX_CUTOFF_STEP, panel::Channel,
 };
-use core::fmt::Write;
 use fm1_graphics::Rgb565;
 use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
@@ -23,7 +22,6 @@ const LCD: Rgb565 = Rgb565::new(12, 43, 24);
 #[derive(Default)]
 pub(super) struct Panel {
     status: Option<(Channel, bool, [u8; 4])>,
-    controls: Option<[u8; 4]>,
 }
 
 impl Panel {
@@ -32,7 +30,7 @@ impl Panel {
         lcd: &mut super::PanelDisplay<'_>,
         pixels: &mut [[u8; 2]],
         selector: &mut Selector,
-        labels: Labels,
+        labels: &Labels,
         entering: bool,
     ) -> Result<(), Error> {
         let ink = selector.shader();
@@ -92,68 +90,7 @@ impl Panel {
             self.status = Some(status);
         }
 
-        let values = [
-            labels.voice.cutoff_step,
-            labels.saw.resonance,
-            labels.saw.detune,
-            labels.saw.mix,
-        ];
-        for (i, (x, name)) in [
-            (0, "1 CUTOFF"),
-            (60, "2 RESO"),
-            (120, "3 DETUNE"),
-            (180, "4 MIX"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let value = values[i];
-            if !entering && self.controls.is_some_and(|old| old[i] == value) {
-                continue;
-            }
-            let left = i32::from(x);
-            let mut readout = heapless::String::<6>::new();
-            let max = if i == 0 {
-                let hz = labels.voice.cutoff_hz();
-                if hz < 1000 {
-                    write!(readout, "{hz}Hz")
-                } else {
-                    write!(readout, "{}.{}k", hz / 1000, hz / 100 % 10)
-                }
-                .expect("five characters");
-                MAX_CUTOFF_STEP
-            } else {
-                write!(readout, "{value}").expect("three digits");
-                127
-            };
-            for y in [200, 220] {
-                let mut band = Band::new(pixels, x, y, 60, 20, ink(FACE)).with_panel_type(true);
-                band.rect(Point::new(left, 200), Size::new(60, 1), ink(BLACK));
-                band.rect(Point::new(left, 201), Size::new(60, 1), ink(EDGE));
-                band.rect(Point::new(left + 59, 206), Size::new(1, 29), ink(RIM));
-                band.label(
-                    name,
-                    Point::new(left + 30, 204),
-                    Alignment::Center,
-                    ink(PRINT),
-                );
-                band.knob(
-                    Point::new(left + 14, 226),
-                    value,
-                    max,
-                    [ink(BLACK), ink(RIM), ink(AMBER)],
-                );
-                band.label(
-                    readout.as_str(),
-                    Point::new(left + 41, 222),
-                    Alignment::Center,
-                    ink(AMBER),
-                );
-                lcd.write_rect(x, y, 60, 20, band.pixels).await?;
-            }
-        }
-        self.controls = Some(values);
-        lcd.flush().await
+        Ok(())
     }
 }
 
@@ -200,4 +137,19 @@ pub(super) async fn envelope_header(
 
 fn wordmark(pixels: &mut [[u8; 2]], face: Rgb565, amber: Rgb565) {
     Band::new(pixels, 0, 0, 100, 16, face).mask(Point::zero(), super::lettering::JP, 0, [amber; 2]);
+}
+
+pub(super) fn controls(labels: &Labels) -> [super::controls::Control; 4] {
+    use super::controls::{Actuator, Control, Reading};
+    [
+        Control::new(
+            "1 CUTOFF",
+            labels.voice.cutoff_step,
+            MAX_CUTOFF_STEP,
+            Reading::Hertz(labels.voice.cutoff_hz()),
+        ),
+        Control::raw("2 RESO", labels.saw.resonance, 127),
+        Control::raw("3 DETUNE", labels.saw.detune, 127).with(Actuator::Dial),
+        Control::raw("4 MIX", labels.saw.mix, 127).with(Actuator::Dial),
+    ]
 }

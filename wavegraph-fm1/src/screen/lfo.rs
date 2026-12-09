@@ -18,6 +18,7 @@ pub(super) async fn paint(
     previous: Option<(Channel, Controls)>,
 ) -> Result<(), Error> {
     let c = labels.lfo;
+    let positions = c.panel_positions(labels.focus);
     let shape = match c.shape() {
         Shape::Sine => "SINE",
         Shape::Triangle => "TRIANGLE",
@@ -64,11 +65,10 @@ pub(super) async fn paint(
                     5 => p.enabled == c.enabled,
                     _ => true,
                 };
-                let row_band = y.saturating_sub(40) % 32;
-                if unchanged || row_band >= 16 {
+                if unchanged {
                     continue;
                 }
-                (110, 120) // Only the right-aligned value changes on a control row.
+                (92, 140) // Includes the actuator's full travel and the exact reading.
             }
         } else {
             (0, SIZE)
@@ -86,8 +86,28 @@ pub(super) async fn paint(
             );
             band.rect(Point::new(10, 35), Size::new(220, 2), theme.accent);
         } else if let Some(&(label, value)) = rows.get(row) {
-            let top = 46 + i32::from(y.saturating_sub(40) / 32) * 32;
+            let top = 48 + i32::from(y.saturating_sub(40) / 32) * 32;
             band.label(label, Point::new(10, top), Alignment::Left, theme.ink);
+            let center = Point::new(119, top + 5);
+            if let Some(&(setting, max)) = positions.get(row) {
+                if row == 0 || row == 3 || (row == 1 && c.sync) {
+                    band.slide_switch(center, setting, max, theme);
+                } else {
+                    band.knob(
+                        center,
+                        setting,
+                        max,
+                        [theme.surface, theme.muted, theme.accent],
+                    );
+                }
+            } else {
+                band.slide_switch(
+                    center,
+                    u8::from(if row == 4 { c.sync } else { c.enabled }),
+                    1,
+                    theme,
+                );
+            }
             band.label(
                 value,
                 Point::new(229, top),

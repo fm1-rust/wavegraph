@@ -802,3 +802,46 @@ fn note_name(note: u8) -> [u8; 4] {
         [letter, accidental, octave[0], octave[1]]
     }
 }
+
+pub(super) async fn tempo(
+    lcd: &mut super::PanelDisplay<'_>,
+    pixels: &mut [[u8; 2]],
+    bpm: u16,
+    theme: &InstrumentStyle,
+) -> Result<(), Error> {
+    use wavegraph_ui::{Dial, DialColors, Paint, dial_pointer, embedded::Embedded};
+    let dial = Dial {
+        center: wavegraph_ui::Point::new(83, 115),
+        scale: 2,
+        pointer: dial_pointer(((bpm.saturating_sub(30) * 127) / 270) as u8, 127),
+        colors: DialColors {
+            shadow: theme.face,
+            skirt: theme.muted,
+            bevel: theme.muted,
+            cap: theme.surface,
+            tick: theme.ink,
+            pointer: theme.accent,
+        },
+    };
+    let reading = heapless::format!(8; "{bpm} BPM").expect("tempo");
+    for y in (80..152).step_by(super::BAND) {
+        let mut band = Band::new(pixels, 32, y, 176, 8, theme.surface);
+        dial.paint(&mut Embedded::new(&mut band))
+            .expect("infallible strip");
+        band.label(
+            "MASTER TEMPO",
+            Point::new(121, 91),
+            Alignment::Left,
+            theme.muted,
+        );
+        band.title(&reading, Point::new(121, 109), theme.ink);
+        band.label(
+            "KNOB 3",
+            Point::new(121, 129),
+            Alignment::Left,
+            theme.accent,
+        );
+        lcd.write_rect(32, y, 176, 8, band.pixels).await?;
+    }
+    lcd.flush().await
+}

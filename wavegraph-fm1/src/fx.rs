@@ -95,7 +95,7 @@ impl FilterPick {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct FilterSettings {
     pub(super) pick: FilterPick,
-    cutoff: u8,
+    pub(super) cutoff: u8,
     pub(super) resonance: u8,
     pub(super) amount: u8,
     pub(super) decay_ms: u16,

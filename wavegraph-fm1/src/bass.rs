@@ -93,7 +93,7 @@ pub(super) enum Knob {
 }
 
 impl Knob {
-    /// The six original dials, then Attack and OD on the row below.
+    /// The six original dials, then Attack and Overdrive on the row below.
     pub(super) const PANEL: [Self; 8] = [
         Self::Tuning,
         Self::Cutoff,
@@ -178,7 +178,7 @@ impl Knob {
             Self::Tuning => b"TUNING   ",
             Self::Attack => b"ATTACK   ",
             Self::Accent => b"ACCENT   ",
-            Self::Overdrive => b"OD       ",
+            Self::Overdrive => b"OVERDRIVE",
         }
     }
 }

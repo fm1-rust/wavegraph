@@ -56,7 +56,7 @@ capture FIFO drops excess frames and local playback continues.
 
 | Monosynth | 303 preset | 303 editing Muffler |
 | --- | --- | --- |
-| ![Green monosynth scope](assets/monosynth.gif) | ![Pump Panel with the six original dials above Attack, OD and Muffler](assets/tb-303.png) | ![Muffler highlighted in oxide red with its slider in position 2](assets/tb-303-voice.png) |
+| ![Green monosynth scope](assets/monosynth.gif) | ![Pump Panel with the six original dials above Attack, Overdrive and Muffler](assets/tb-303.png) | ![Muffler highlighted in oxide red with its slider in position 2](assets/tb-303-voice.png) |
 
 ## Swap the instrument on one channel
 
@@ -209,7 +209,7 @@ Each key starts its own three envelopes. Both operators follow its pitch bend.
 With no 303 control selected, turn **ALGORITHM** to recall a sound. The readout
 shows its number and name. Each channel remembers its own position in the bank;
 channel 1 boots on **1 ACID HOUSE** and channel 2 on **2 HARMONY**. These retain
-the previous factory voice settings and saw/square waveforms. **OD** controls
+the previous factory voice settings and saw/square waveforms. **OVERDRIVE** controls
 the post-VCA overdrive. Both run their existing saturator in slot 1
 followed by sidechain compression in slot 2,
 keyed from **909 KICK**, at 75% depth below 180 Hz.
@@ -252,7 +252,7 @@ through an unidentified guitar pedal][pump-panel]. This patch puts the overdrive
 after the VCA and drives a second clipping stage in the first channel insert.
 The knob values are an approximation.
 
-Select **OD**, then turn **ALGORITHM** to set the amount from 0–100%. All 303
+Select **OVERDRIVE**, then turn **ALGORITHM** to set the amount from 0–100%. All 303
 presets use this post-VCA overdrive. Fully left bypasses it after a short smoothing
 ramp. The standalone 303 also exposes oscillator-to-filter gain. On the analog
 Devil Fish, **Overdrive** feeds the filter up to 66.6 times the stock oscillator
@@ -295,18 +295,18 @@ Muting the strip in GLO stops it feeding the echo and plate. Existing tails ring
 Try Pump Panel with accented, sliding notes and sweep cutoff with knob 1.
 The existing sequencer automation still owns its recorded parameters during
 playback, so a pattern can temporarily override preset cutoff, resonance or
-OD. MIDI CC17, clip automation and the OD LFO target all address the same
+overdrive. MIDI CC17, clip automation and the OVERDRIVE LFO target all address the same
 post-VCA amount.
 Play the piano roll or mute that channel's sequence to hear the stored
 settings directly; the preset does not replace the sequence with the record's riff.
 
 The first row of dials follows the [Roland TB-03][tb03] order from Tuning
 through Cutoff, Resonance, Env Mod, Decay and Accent. The four numbered
-encoders map to the lighter knobs inside the red outline. Attack, OD and the
-three-position Muffler switch sit on the row below, alongside the **Bass Line**
-wordmark. The live scope uses the lower 240 × 144 pixels.
+encoders map left to right to the dials above the graphite label rail.
+Attack, Overdrive and the three-position Muffler sit on the brighter silver
+panel below, alongside **Bass Line**. The live scope uses the lower 240 × 144 pixels.
 
-From idle, turn SELECT clockwise to reach Attack, OD, Muffler, the **SAW/SQR**
+From idle, turn SELECT clockwise to reach Attack, Overdrive, Muffler, the **SAW/SQR**
 slide switch and then the six original dials. One click counterclockwise
 selects waveform. Turn ALGORITHM left for saw or right for square.
 
@@ -316,7 +316,7 @@ ALGORITHM adjusts that control, and the display beside the logo shows its value
 even while you turn a numbered encoder. Press HOME to finish and see the preset
 number and name again. Tuning covers
 ±12 semitones in 10-cent steps, Attack spans 0–60 ms, Accent spans 0–100% and
-OD covers 0–100%.
+Overdrive covers 0–100%.
 
 Each cap and the waveform actuator point to their saved settings. During pattern
 playback a separate red mark on each automated control follows the sequencer.
@@ -357,7 +357,7 @@ Each channel runs its own control-rate LFO. Depth scales a bipolar sweep around 
 | --- | --- |
 | Monosynth and polysynth | Filter cutoff, filter envelope depth, oscillator shape |
 | M1 organ | Tone, percussion, click decay, release |
-| TB-303 | Pitch (±2 semitones), cutoff, resonance, env mod, decay, accent, attack, OD |
+| TB-303 | Pitch (±2 semitones), cutoff, resonance, env mod, decay, accent, attack, overdrive |
 | TR-808 | Kick tone, kick decay, snare tone, snappy |
 | TR-909 | Kick decay, snare decay, clap decay |
 | Super Saw | Filter cutoff, resonance, detune, side-saw mix |
@@ -374,6 +374,11 @@ order. At 0 the voice is silent, 64 is unity, and 127 gives nearly 6 dB of
 boost. Changes take effect while a drum is ringing.
 
 ## Monosynth and polysynth
+
+The three scope faders follow the FM-1 encoders from left to right. K1 sets
+cutoff, K2 sets filter envelope depth and K3 shapes the oscillator. ALGORITHM
+moves the waveform switch. A red lamp shows the mono gate, and four lamps
+show the polysynth's occupied voices.
 
 The polysynth assigns a monosynth voice to each of up to four notes. Hold a
 chord and release one key to hear that voice enter release while the others
@@ -402,8 +407,9 @@ compare a dry Organ 2 patch in the Korg M1 plug-in against both modes; a
 spectrum and envelope comparison would be more informative than a single
 house-music recording.
 
-The organ's dark charcoal panel with lime accents and a cyan readout takes
-visual inspiration from the [KORG Collection M1 V2 UI][korg-m1]. Turn PRESETS
+Turn any of the four knobs and its cursor key lights below the organ's LCD.
+The VALUE slider follows that parameter and the display gives its precise
+setting, as on the original [M1 workstation][m1-panel]. Turn PRESETS
 to play another channel. The four-channel list appears over the dimmed
 waveform. An arrow and the destination instrument’s highlight color mark the
 selected row.
@@ -420,7 +426,8 @@ A seventh chord or Unison uses all 28 oscillators on that strip.
 On the blue JP-8080-style panel, knob 1 (**CUTOFF**) sweeps the low-pass in
 six detents per octave. Knob 2 (**RESO**) emphasizes frequencies around the
 cutoff. Knob 3 (**DETUNE**) spreads the six side saws, and knob 4 (**MIX**)
-sets their level around the center saw. The 240 × 168 scope opens
+sets their level around the center saw. K1 and K2 move the filter sliders,
+and K3 and K4 turn the oscillator dials. The 240 × 144 scope opens
 on the filtered voice (**OSC**). Press **SEL** to see the
 post-MASTER mix (**DAC**). The small display shows the channel and the held
 key, or the pattern status during playback. The four-bar pattern leaves space
@@ -451,9 +458,10 @@ scan settings and position envelope for as long as the instrument occupies the s
 
 START and END run from 0 to 127. TIME covers 50 ms to 8 s per traversal.
 ONCE holds the end frame and PINGPONG returns through the same frames.
-The red dial and FRAME readout show the newest sounding voice's position
-(0–63). The 240 × 168 scope shows its channel's complete polyphonic output,
-with automatic gain. **SEL** switches to the master mix at fixed gain.
+The red VALUE wheel follows the numbered encoder you turn. Its parameter
+lights in the matrix. The separate SCAN strip and FRAME readout show the
+newest sounding voice's position (0–63). The 240 × 160 scope shows the channel's
+polyphonic output with automatic gain. **SEL** switches to the master mix at fixed gain.
 **PLAY** brings in a four-bar chord part with space for each voicing to evolve.
 
 For a vowel that opens on each keystroke, select **Vocal Formants** and turn
@@ -1723,7 +1731,7 @@ license) under both licenses above, without additional terms or conditions.
 [sh101]: https://support.roland.com/hc/en-us/articles/201921519-SH-101-Technical-Specifications
 [drift]: https://www.ableton.com/en/live-manual/11/live-instrument-reference/#oscillator-1
 [tb03]: https://static.roland.com/assets/media/pdf/TB-03_e02_W.pdf
-[korg-m1]: https://www.korg.com/us/products/software/kc_m1/
+[m1-panel]: https://cdn.korg.com/us/support/download/files/e9e67c8c8e643bbfdd7300867f2f1a58.pdf#page=6
 [fm1-graphics]: https://docs.rs/fm1-graphics/0.2.0/fm1_graphics/
 [firmware workflow]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-fm1.yml
 [pi32v2-rust 1.100.0-1]: https://github.com/jvitkauskas/pi32v2-rust/releases/tag/pi32v2-1.100.0-1

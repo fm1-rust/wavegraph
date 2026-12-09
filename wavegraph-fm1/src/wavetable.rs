@@ -7,6 +7,8 @@ use wavegraph_wavetable::{Mode, Scan};
 pub(super) struct Program {
     pub(super) scan: Scan,
     pub(super) position_envelope: EnvelopeControls,
+    /// The performance encoder driving the Microwave's edit wheel.
+    pub(super) cursor: u8,
 }
 
 impl Program {
@@ -14,6 +16,7 @@ impl Program {
         Self {
             scan,
             position_envelope: EnvelopeControls::WAVETABLE_POSITION,
+            cursor: 0,
         }
     }
 
@@ -21,7 +24,7 @@ impl Program {
         clippy::arithmetic_side_effects,
         reason = "A signed detent times 50 or plus a mode index fits i16."
     )]
-    pub(super) fn turn(&mut self, [start, end, time, mode]: [i8; 4]) {
+    pub(super) fn turn(&mut self, detents: [i8; 4]) {
         const MODES: [Mode; 5] = [
             Mode::Stepped,
             Mode::Smooth,
@@ -29,6 +32,10 @@ impl Program {
             Mode::PingPong,
             Mode::Envelope,
         ];
+        let [start, end, time, mode] = detents;
+        if let Some(index) = detents.iter().rposition(|&delta| delta != 0) {
+            self.cursor = u8::try_from(index).expect("four encoders");
+        }
         let scan = &mut self.scan;
         let i = (i16::from(scan.mode as u8) + i16::from(mode))
             .rem_euclid(i16::try_from(MODES.len()).expect("five scan modes"));

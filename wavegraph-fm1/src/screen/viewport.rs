@@ -312,6 +312,27 @@ impl<'a> PanelDisplay<'a> {
         Ok(())
     }
 
+    /// Repaint an opaque panel region in the largest strips that fit the DMA buffer.
+    pub(super) async fn paint_bands(
+        &mut self,
+        pixels: &mut [[u8; 2]],
+        selector: &selector::Selector,
+        (x, y, width, height): (u16, u16, u16, u16),
+        face: fm1_graphics::Rgb565,
+        draw: &dyn Fn(&mut super::mixer::Band<'_>),
+    ) -> Result<(), Error> {
+        let rows = (pixels.len() / usize::from(width)) as u16;
+        let end = y + height;
+        for top in (y..end).step_by(usize::from(rows)) {
+            let h = rows.min(end - top);
+            let mut band = super::mixer::Band::new(pixels, x, top, width, h, face);
+            draw(&mut band);
+            band.compose(selector);
+            self.write_rect(x, top, width, h, band.pixels).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn flush(&mut self) -> Result<(), Error> {
         self.lcd.flush().await
     }

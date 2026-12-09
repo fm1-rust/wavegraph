@@ -227,10 +227,21 @@ impl Panel {
                         })
                     {
                         band.label(label, Point::new(x, 109), Alignment::Center, theme.ink);
+                        let max = match (x, self.effect) {
+                            (120, BeatEffect::Flanger) => 75,
+                            (120, BeatEffect::Echo) => wavegraph_fx::Delay::MAX_FEEDBACK,
+                            _ => 100,
+                        };
+                        band.knob(
+                            Point::new(x - 14, 134),
+                            value,
+                            max,
+                            [theme.surface, theme.muted, self.effect_ink()],
+                        );
                         let readout = heapless::format!(4; "{}%", value).expect("percentage");
                         band.label(
                             &readout,
-                            Point::new(x, 128),
+                            Point::new(x + 13, 130),
                             Alignment::Center,
                             self.effect_ink(),
                         );
@@ -313,15 +324,27 @@ impl Panel {
                 let percent = |v| (u16::from(v) * 100 + 64) / 128;
                 let q = heapless::format!(4; "{}%", percent(f.resonance)).expect("resonance");
                 let env = heapless::format!(4; "{}%", percent(f.amount)).expect("amount");
-                for (x, name, value) in [
-                    (40, "2 CUTOFF", cutoff.as_str()),
-                    (120, "3 RES", q.as_str()),
-                    (200, "4 ENV", env.as_str()),
+                for (x, name, value, position, max) in [
+                    (
+                        40,
+                        "2 CUTOFF",
+                        cutoff.as_str(),
+                        f.cutoff,
+                        crate::instrument::MAX_CUTOFF_STEP,
+                    ),
+                    (120, "3 RES", q.as_str(), f.resonance, 128),
+                    (200, "4 ENV", env.as_str(), f.amount, 128),
                 ] {
-                    band.label(name, Point::new(x, 104), Alignment::Center, theme.ink);
+                    band.small_knob(
+                        Point::new(x - 26, 115),
+                        position,
+                        max,
+                        [theme.surface, theme.muted, self.effect_ink()],
+                    );
+                    band.label(name, Point::new(x + 6, 104), Alignment::Center, theme.ink);
                     band.label(
                         value,
-                        Point::new(x, 116),
+                        Point::new(x + 6, 116),
                         Alignment::Center,
                         self.effect_ink(),
                     );

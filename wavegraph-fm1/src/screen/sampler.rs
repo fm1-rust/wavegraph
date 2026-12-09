@@ -165,10 +165,19 @@ impl Panel {
                 for (i, (label, position)) in sliders.iter().enumerate() {
                     let x = 30 + i as i32 * 60;
                     band.label(label, Point::new(x, 178), Alignment::Center, PRINT);
-                    band.rect(Point::new(x - 2, 191), Size::new(4, 24), RECESS);
-                    let cap = 211 - i32::from(*position) * 19 / 100;
-                    band.rect(Point::new(x - 9, cap), Size::new(18, 6), RECESS);
-                    band.rect(Point::new(x - 7, cap + 2), Size::new(14, 1), PRINT);
+                    band.fader(
+                        Point::new(x, 194),
+                        *position,
+                        100,
+                        19,
+                        &super::style::SAMPLER,
+                    );
+                    band.label(
+                        ["A", "B", "C", "D"][i],
+                        Point::new(x + 13, 197),
+                        Alignment::Left,
+                        PRINT,
+                    );
                     band.label(
                         &values[i],
                         Point::new(x, 220),
@@ -419,6 +428,14 @@ pub(super) async fn clipboard(
         for &(row, label, value) in &rows[..if tape { 4 } else { 3 }] {
             band.label(label, Point::new(8, row), Alignment::Left, colors.ink);
             band.label(value, Point::new(228, row), Alignment::Right, colors.ink);
+            if row == 165 {
+                band.small_knob(
+                    Point::new(166, row + 4),
+                    options.level,
+                    128,
+                    [colors.surface, rgb565(rack::EDGE), colors.accent],
+                );
+            }
         }
         band.label(action, Point::new(8, 187), Alignment::Left, colors.ink);
         if !tape && labels.focus == crate::instrument::Part::Sampler {
