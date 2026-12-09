@@ -2,7 +2,7 @@
 
 [![Build status](https://github.com/wavegraph-audio/wavegraph/actions/workflows/wg338.yml/badge.svg?branch=main)](https://github.com/wavegraph-audio/wavegraph/actions/workflows/wg338.yml)
 
-Play two 303 bass lines, a four-voice 808 and a six-voice 909 in a single
+Play two 303 bass lines and six-voice 808 and 909 drum kits in a single
 window. The rack starts with the [3389 patch](../wavegraph/patches/3389.wg) at
 122 BPM with the transport stopped at 1.1.1. Choose starting patterns, then
 press Space or click the green transport button to play. The master oscilloscope

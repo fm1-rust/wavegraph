@@ -144,7 +144,7 @@ to the same control. Put mix-wide edits on a visibly global page.
 | SEL in the pattern bank | Mute/unmute the displayed pattern. The other patterns and master clock continue. |
 | SELECT in the pattern bank | Turn right through Tempo (KNOB 3, 30–300 BPM), JAM and TAKE. Turn left to go back. |
 | PRESETS encoder | Each detent focuses a channel immediately. Look for the large number in the upper left or the cyan strip in the GLO mixer overview. New notes go to that channel. Held keys keep theirs. |
-| Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first four white keys trigger drums on the 808 and the first six on the 909. Each pressed key lights up. |
+| Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first six white keys trigger drums on either kit. Each pressed key lights up. |
 | OCT− / OCT+ | Lower or raise the piano roll by one octave, up to three either way. The setting follows you across presets and pages. Held keys keep their pitch. The button for the active direction blinks slowly at one octave, blinks faster at two and stays lit at three. |
 | ALGORITHM encoder | Change the monosynth or polysynth waveform, switch organ House/Analog harmonic recipes, load a 303 sound preset with channel inserts and Beat FX settings, select a wavetable bank, load the next FM or Hoover program, or choose a sampler clip. While a 303 dial or waveform switch is selected, ALGORITHM adjusts that control. |
 | SELECT encoder on the scope | Transpose the monosynth, polysynth, FM, Hoover, organ, Super Saw, wavetable or sampler by ±12 semitones, or cycle through the eight 303 knobs and its SAW/SQR switch. |
@@ -538,7 +538,7 @@ on any channel, choose its strip with PRESETS in GLO. Hold EDIT, turn PRESETS
 to **TR-808**, then tap EDIT. The strip keeps its MIDI channel, fader, sends
 and sequence mute. Tap GLO to open the instrument.
 
-The four red, orange, amber and yellow switches show the actual voices in that strip. A strike depresses the cap and lights
+The six colored switches follow the panel keys. A strike depresses the cap and lights
 the lens. The lamp dims through the tail and goes dark when the voice stops.
 The scope shows the pre-fader kit, and SEL switches it to the master output.
 Knobs 1–4 adjust kick Tone, kick Decay, snare Tone and Snappy. Each dial shows
@@ -550,13 +550,15 @@ its current value.
 | Snare | G3 | 38 |
 | Closed hi-hat | A3 | 42 |
 | Open hi-hat | B3 | 46 |
+| Handclap | C4 | 39 |
+| Cowbell | D4 | 56 |
 
 The factory 808 plays between the 909's hits. Short sub kicks answer the main
 kick, ghost snares punctuate the bar turns, and open hats lead into the next
 phrase. A closed hat chokes its ringing open partner. MIDI strike velocity
 sets each voice's excitation.
 
-![TR-808 scope with the snare ringing and its pad lit](assets/tr-808.png)
+![TR-808 playing with kick decay at 127 and all six drum pads visible](assets/tr-808.png)
 
 ## TR-909 instrument view
 
@@ -805,8 +807,8 @@ with the organ's eight chord patterns and saves edits in its own bank.
 The melodic grid shows note lengths. On a 303, **A** marks an accent and **S**
 a note entered with slide. Three traces show the cutoff, resonance and drive
 messages in the clip. The drum grid puts each voice on its own row with sixteen
-steps grouped in fours. The charcoal 808 has four voice lanes and the ivory 909
-has six. The lower strip follows the current step. [ReDrum drum computer][redrum]
+steps grouped in fours. Both kits have six voice lanes. The lower strip follows
+the current step. [ReDrum drum computer][redrum]
 
 | TR-808, queued change | TR-909, pattern 8 |
 | --- | --- |

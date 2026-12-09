@@ -87,6 +87,8 @@ const DRUM808: &[(u8, &str)] = &[
     (Drum808::Snare.midi_note(), "SNARE"),
     (Drum808::ClosedHat.midi_note(), "CH"),
     (Drum808::OpenHat.midi_note(), "OH"),
+    (Drum808::Clap.midi_note(), "CLAP"),
+    (Drum808::Cowbell.midi_note(), "COWBELL"),
 ];
 const DRUM909: &[(u8, &str)] = &[
     (Drum909::Kick.midi_note(), "KICK"),

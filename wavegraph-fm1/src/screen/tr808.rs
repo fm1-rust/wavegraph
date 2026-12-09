@@ -1,4 +1,4 @@
-//! Charcoal 808 faceplate with panel-linked dials and four illuminated rhythm switches.
+//! Charcoal 808 faceplate with panel-linked dials and six illuminated rhythm switches.
 
 use super::{
     drums::{CREAM, HOT},
@@ -106,11 +106,13 @@ pub(super) async fn controls(
 
 // An unlit switch retains the pigment of its molded cap. A strike lights the
 // lens and depresses the cap; the tail holds the lamp at an intermediate level.
-const SWITCHES: [(Voice, &str, Rgb565); 4] = [
-    (Voice::Kick, "BASS DRUM", Rgb565::new(26, 9, 5)),
+const SWITCHES: [(Voice, &str, Rgb565); 6] = [
+    (Voice::Kick, "KICK", Rgb565::new(26, 9, 5)),
     (Voice::Snare, "SNARE", Rgb565::new(29, 23, 3)),
-    (Voice::ClosedHat, "CLOSED HH", Rgb565::new(30, 37, 3)),
-    (Voice::OpenHat, "OPEN HH", Rgb565::new(30, 51, 8)),
+    (Voice::ClosedHat, "CL HH", Rgb565::new(30, 37, 3)),
+    (Voice::OpenHat, "OP HH", Rgb565::new(30, 51, 8)),
+    (Voice::Clap, "CLAP", Rgb565::new(30, 52, 14)),
+    (Voice::Ride, "BELL", Rgb565::new(29, 55, 21)),
 ];
 
 pub(super) async fn switches(
@@ -121,17 +123,17 @@ pub(super) async fn switches(
     previous: Option<[DrumLamp; 6]>,
 ) -> Result<(), Error> {
     for (i, (voice, name, color)) in SWITCHES.into_iter().enumerate() {
-        let x = 3 + 60 * i as u16;
+        let x = 2 + 40 * i as u16;
         if previous.is_none() {
             let mut legend =
-                Band::new(pixels, 0, 0, 54, 12, selector.shade(PANEL)).with_panel_type(true);
+                Band::new(pixels, 0, 0, 36, 12, selector.shade(PANEL)).with_panel_type(true);
             legend.label(
                 name,
-                Point::new(27, 0),
+                Point::new(18, 0),
                 Alignment::Center,
                 selector.shade(CREAM),
             );
-            lcd.write_rect(x, 189, 54, 12, legend.pixels).await?;
+            lcd.write_rect(x, 189, 36, 12, legend.pixels).await?;
         }
         let lamp = lamps[voice as usize];
         if previous.is_some_and(|old| old[voice as usize] == lamp) {
@@ -142,28 +144,28 @@ pub(super) async fn switches(
             DrumLamp::Tail => (0, highlight(color, 2), Rgb565::new(26, 19, 4)),
             DrumLamp::Strike => (2, highlight(color, 5), Rgb565::new(31, 59, 22)),
         };
-        let mut cap = Band::new(pixels, 0, 0, 54, 33, selector.shade(PANEL)).with_panel_type(true);
+        let mut cap = Band::new(pixels, 0, 0, 36, 33, selector.shade(PANEL)).with_panel_type(true);
         for (left, top, w, h, ink) in [
-            (0, 0, 54, 33, RUBBER),
-            (1, 1, 52, 31, Rgb565::BLACK),
-            (3, 2 + travel, 48, 28 - travel as u32, shadow(color)),
-            (4, 2 + travel, 46, 23, face),
-            (4, 2 + travel, 46, 2, highlight(face, 3)),
-            (7, 20 + travel, 40, 1, shadow(face)),
-            (7, 21 + travel, 40, 1, highlight(face, 2)),
+            (0, 0, 36, 33, RUBBER),
+            (1, 1, 34, 31, Rgb565::BLACK),
+            (3, 2 + travel, 30, 28 - travel as u32, shadow(color)),
+            (4, 2 + travel, 28, 23, face),
+            (4, 2 + travel, 28, 2, highlight(face, 3)),
+            (7, 20 + travel, 22, 1, shadow(face)),
+            (7, 21 + travel, 22, 1, highlight(face, 2)),
         ] {
             cap.rect(Point::new(left, top), Size::new(w, h), selector.shade(ink));
         }
         Led {
-            origin: wavegraph_ui::Point::new(17, 6 + travel),
-            width: 20,
+            origin: wavegraph_ui::Point::new(11, 6 + travel),
+            width: 14,
             rim: selector.shade(shadow(color)),
             lens: selector.shade(lens),
             core: None,
         }
         .paint(&mut Embedded::new(&mut cap))
         .expect("infallible framebuffer");
-        lcd.write_rect(x, 202, 54, 33, cap.pixels).await?;
+        lcd.write_rect(x, 202, 36, 33, cap.pixels).await?;
     }
     Ok(())
 }

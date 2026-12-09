@@ -35,14 +35,16 @@ const TOP: usize = 48;
 const WIDTH: usize = 12;
 const HEIGHT: usize = 160;
 const HALF: usize = HEIGHT / 2;
+const DRUM_ROW_HEIGHT: usize = 22;
 pub(super) const ROLL_ROWS: core::ops::Range<u16> = TOP as u16..(TOP + HEIGHT) as u16;
-fn drum_label(v: Voice) -> &'static str {
+fn drum_label(part: Part, v: Voice) -> &'static str {
     match v {
         Voice::Kick => "KICK",
         Voice::Snare => "SNARE",
         Voice::Clap => "CLAP",
         Voice::ClosedHat => "CL HH",
         Voice::OpenHat => "OP HH",
+        Voice::Ride if part == Part::Tr808 => "COWBELL",
         Voice::Ride => "RIDE",
     }
 }
@@ -207,7 +209,7 @@ impl Roll {
         enabled: bool,
     ) -> Rgb565 {
         // ReDrum-style voice lanes and a separate row of transport lamps.
-        let row_h = if part == Part::Tr808 { 32 } else { 22 };
+        let row_h = DRUM_ROW_HEIGHT;
         let row = y / row_h;
         let dy = y % row_h;
         if row >= part.pads().len() {
@@ -399,11 +401,16 @@ impl Grid {
             .await?;
         }
         if part.is_kit() {
-            let h = if part == Part::Tr808 { 32 } else { 22 };
+            let h = DRUM_ROW_HEIGHT;
             for (i, v) in part.pads().iter().enumerate() {
                 let mut band = Band::new(strip, 0, 0, LEFT as u16, 12, paper)
                     .with_panel_type(super::lettering::panel_type(part));
-                band.label(drum_label(*v), Point::new(4, 1), Alignment::Left, theme.ink);
+                band.label(
+                    drum_label(part, *v),
+                    Point::new(4, 1),
+                    Alignment::Left,
+                    theme.ink,
+                );
                 lcd.write_rect_buffered(
                     0,
                     (TOP + i * h + (h - 12) / 2) as u16,

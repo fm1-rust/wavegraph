@@ -1,4 +1,4 @@
-# MIDI note routing for WaveGraph's four-voice TR-808 kit.
+# MIDI note routing for WaveGraph's six-voice TR-808 kit.
 # The rack selects the channel. Each outlet sends a Note On, with its
 # original velocity, to the named voice. The first key is also the one
 # the sequencer transmits for that voice. The kit handles hi-hat choking.
@@ -17,3 +17,5 @@ outlet Kick      midi.out keys=36
 outlet Snare     midi.out keys=38
 outlet ClosedHat hats.closed
 outlet OpenHat   hats.open
+outlet Clap      midi.out keys=39
+outlet Cowbell   midi.out keys=56

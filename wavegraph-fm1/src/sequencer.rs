@@ -1027,21 +1027,22 @@ enum Kit {
     Tr909(Tr909<'static>),
 }
 
-pub(super) fn voice808(voice: Voice) -> Option<wavegraph_808::Voice> {
+pub(super) fn voice808(voice: Voice) -> wavegraph_808::Voice {
     use wavegraph_808::Voice as V;
-    Some(match voice {
+    match voice {
         Voice::Kick => V::Kick,
         Voice::Snare => V::Snare,
         Voice::ClosedHat => V::ClosedHat,
         Voice::OpenHat => V::OpenHat,
-        Voice::Clap | Voice::Ride => return None,
-    })
+        Voice::Clap => V::Clap,
+        Voice::Ride => V::Cowbell,
+    }
 }
 
 impl Kit {
     fn voice_active(&self, voice: Voice) -> bool {
         match self {
-            Self::Tr808(kit) => voice808(voice).is_some_and(|v| kit.voice_active(v)),
+            Self::Tr808(kit) => kit.voice_active(voice808(voice)),
             Self::Tr909(kit) => kit.voice_active(voice),
         }
     }
@@ -1049,9 +1050,7 @@ impl Kit {
     fn send(&mut self, message: DrumMessage) {
         match (self, message) {
             (Self::Tr808(kit), DrumMessage::Trigger(voice, velocity)) => {
-                if let Some(v) = voice808(voice) {
-                    kit.trigger(v, velocity);
-                }
+                kit.trigger(voice808(voice), velocity);
             }
             (Self::Tr808(kit), DrumMessage::Controls808(c)) => {
                 kit.send(wavegraph_808::Message::Controls(c))
@@ -1764,7 +1763,7 @@ mod tests {
                     .filter(|mask| **mask & (1 << *v as usize) != 0)
                     .count())
                 .collect::<Vec<_>>(),
-            [4, 4, 6, 3]
+            [4, 4, 6, 3, 0, 1]
         );
 
         let mut player = PatternPlayer::new((48_000, 1));

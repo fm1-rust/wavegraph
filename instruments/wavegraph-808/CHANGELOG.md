@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - Compile the kit's receive and transmit note assignments from `tr808.wg`.
+- Add a handclap on MIDI 39 and a cowbell on MIDI 56. The kit now exposes
+  seven signal outlets and `next_voices` returns six samples in dry-stem order.
+  The new stems follow the open hat.
 - Build the kick body and snare shells from the monosynth's damped resonator
   and use its bipolar noise source for the snare wires.
 

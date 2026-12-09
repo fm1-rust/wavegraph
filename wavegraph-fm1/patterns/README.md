@@ -1,5 +1,8 @@
 # Factory MIDI clips
 
+TR-808 pattern **01** plays one cowbell with the open hat on the last
+sixteenth of bar four, just before the loop returns to the downbeat.
+
 The upper 303's **01** clip adds Saturator Shape on beat two of bar four.
 Local CC 20 rises on the B–E slide and returns to zero before the final G.
 A value of 0 follows knob 4, and 127 adds the full Shape range. This

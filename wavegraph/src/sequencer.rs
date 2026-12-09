@@ -357,7 +357,8 @@ mod tests {
         sequence.step(0, |m| hits.push(m));
         sequence.release(0, |m| hits.push(m));
         assert_eq!(hits.len(), 2);
-        assert!(Sequence::parse("tr808", "39").is_err());
+        assert!(Sequence::parse("tr808", "36+38+42+46+39+56").is_ok());
+        assert!(Sequence::parse("tr808", "51").is_err());
         assert!(Sequence::parse("tb303", "45+48").is_err());
         assert!(Sequence::parse("tr909", "36+36").is_err());
         assert!(Sequence::parse("tr909", "-,,36").is_err());

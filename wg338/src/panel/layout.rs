@@ -740,14 +740,13 @@ mod tests {
     }
 
     #[test]
-    fn drum_machines_share_the_larger_measured_preference() {
+    fn both_six_lane_drum_grids_have_the_same_minimum_and_preferred_height() {
         let rack = RackLayout::new(WIDTH, HEIGHT);
         let [bass, harmony, rhythm, drums] = rack.rows.map(Slot::extent);
         assert!((bass - harmony).abs() < 0.001);
         assert!((rhythm - drums).abs() < 0.001);
         let measured = rack.editors;
-        assert!(measured[2].minimum < measured[3].minimum);
-        assert!(measured[2].preferred < measured[3].preferred);
+        assert_eq!(measured[2], measured[3]);
         assert!(
             (rhythm / bass - f32::from(measured[3].preferred) / f32::from(measured[0].preferred))
                 .abs()
