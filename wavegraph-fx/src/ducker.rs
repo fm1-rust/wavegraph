@@ -84,6 +84,25 @@ impl<const INPUTS: usize> SidechainDucker<INPUTS> {
         }
     }
 
+    /// Fraction of the unkeyed low-band gain currently removed by the detector.
+    /// Includes the bypass crossfade, but not the insert's unkeyed boost.
+    /// The high band receives half of the wet path's linear gain change.
+    #[must_use]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        clippy::cast_precision_loss,
+        reason = "Bounded Q15 gain and Q7 blend products fit in i32."
+    )]
+    pub fn low_band_gain_reduction(&self) -> f32 {
+        let cut = (self.reduction * self.envelope) >> (KEY_BITS - 8);
+        let baseline = (128 - self.blend) * UNITY + self.blend * (i32::from(self.idle_gain) << 8);
+        if baseline == 0 {
+            0.0
+        } else {
+            (cut * self.blend) as f32 / baseline as f32
+        }
+    }
+
     fn render(&mut self, program: &[I24], key: &[I24], out: &mut [I24]) {
         let target_blend = if self.enabled { 128 } else { 0 };
         if self.low == 0

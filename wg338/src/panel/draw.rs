@@ -1,4 +1,5 @@
 use super::*;
+use wavegraph::telemetry::{PeakLevel, SignalTap};
 use wavegraph_ui::{
     Led, Paint, Point,
     palette::{
@@ -725,7 +726,11 @@ impl Panel {
         }
         let side_meters = self.layout.side_meters();
         let meters_in_side = self.layout.meters_in_side();
-        for (channel, peak) in playback.peaks.into_iter().enumerate() {
+        let peaks = match playback.measurements.peak(SignalTap::Main) {
+            Some(PeakLevel::Stereo(peaks)) => peaks,
+            _ => [0.; 2],
+        };
+        for (channel, peak) in peaks.into_iter().enumerate() {
             if let Some(meters) = side_meters {
                 vertical_meter(c, meters[channel], Some(peak), LIVE);
             }
@@ -755,7 +760,13 @@ impl Panel {
                 );
             }
         }
-        for (t, peak) in playback.mixer_peaks.into_iter().enumerate() {
+        let mixer = editor.control().graph().node("mixer").map(|n| n.id);
+        let peaks = [0, 1, 2, 3].map(|port| {
+            mixer
+                .and_then(|node| playback.measurements.peak(SignalTap::Inlet { node, port }))
+                .map_or(0., PeakLevel::maximum)
+        });
+        for (t, peak) in peaks.into_iter().enumerate() {
             if self.artwork.collapsed(t) {
                 continue;
             }
@@ -776,9 +787,10 @@ impl Panel {
             }
         }
         c.set_face(None);
-        self.draw_channel_monitors(c, Some(playback));
-        self.draw_lower_meters(c, Some(playback));
-        self.devices.draw_reduction(c, playback.master_reduction);
+        self.draw_channel_monitors(c, Some(peaks));
+        self.draw_lower_meters(c, Some(peaks));
+        self.devices
+            .draw_reduction(c, editor, &playback.measurements);
         if let Some(error) = &self.error {
             c.rect(
                 self.layout.footer_right_x(700.),

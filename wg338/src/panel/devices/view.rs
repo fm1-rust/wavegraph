@@ -2,6 +2,7 @@
 //! readouts and pointer positions can change without rebuilding the faceplate.
 use super::*;
 use crate::panel::{Canvas, TITLES, draw};
+use wavegraph::telemetry::{DynamicsTap, Measurements};
 use wavegraph_ui::{
     layout::{Growth, Slot, Track, arrange},
     palette::rack::{BACK, DELAY, DYNAMICS, EDGE, EQ, LEVEL, MUTED, PLATE, REVERB, TEXT},
@@ -11,7 +12,7 @@ pub(super) enum Widget {
     Section(Bounds, &'static str, u32),
     Button(Bounds, Action, String, bool, u32),
     Dial(Bounds, Group, usize, Field, String, u32),
-    Reduction(Bounds),
+    Reduction(Bounds, Group),
 }
 
 #[derive(Default)]
@@ -121,23 +122,26 @@ impl Widgets {
                 DELAY,
             );
         }
+        let has_reduction = matches!(
+            device,
+            Device::Dynamics(..) | Device::Slot(Insert::Compressor { .. })
+        );
         if let (Group::Insert(t, s), Device::Slot(insert)) = (group, device) {
             let x = b.x + 65.;
+            let reserved = if has_reduction { 195. } else { 117. };
             self.button(
-                Bounds::new(x, b.y + 6., (b.width - 117.).min(145.), 20.),
+                Bounds::new(x, b.y + 6., (b.width - reserved).min(145.), 20.),
                 Action::Type(t, s),
                 format!("‹  {}  ›", TYPES[type_index(insert)].1),
                 false,
                 accent,
             );
         }
-        if matches!(device, Device::Dynamics(..)) {
-            self.0.push(Widget::Reduction(Bounds::new(
-                b.x + b.width - 119.,
-                b.y + 7.,
-                73.,
-                18.,
-            )));
+        if has_reduction {
+            self.0.push(Widget::Reduction(
+                Bounds::new(b.x + b.width - 119., b.y + 7., 73., 18.),
+                group,
+            ));
         }
         self.fields(b, group, device, accent);
     }
@@ -424,7 +428,7 @@ impl Devices {
                     }
                     c.centered_text(x, b.y + 39., 11., f.name, MUTED);
                 }
-                Widget::Reduction(b) => {
+                Widget::Reduction(b, _) => {
                     c.text(b.x, b.y + 1., 10., "GR", MUTED);
                     c.rect(b.x + 18., b.y + 5., b.width - 21., 5., BACK);
                 }
@@ -454,10 +458,29 @@ impl Devices {
         }
     }
 
-    pub(in crate::panel) fn draw_reduction(&self, c: &mut impl Canvas, reduction: f32) {
+    pub(in crate::panel) fn draw_reduction(
+        &self,
+        c: &mut impl Canvas,
+        editor: &Editor,
+        measurements: &Measurements,
+    ) {
         for widget in &self.widgets.0 {
-            if let Widget::Reduction(b) = widget {
-                let db = -20. * (1. - reduction).max(0.001).log10();
+            if let Widget::Reduction(b, group) = widget {
+                let Some(node) = editor.control().graph().node(group.alias()) else {
+                    continue;
+                };
+                let tap = match *group {
+                    Group::Master(_) => DynamicsTap::Master(node.id),
+                    Group::Insert(_, slot) => DynamicsTap::Insert {
+                        node: node.id,
+                        slot: u8::try_from(slot).expect("two insert slots"),
+                    },
+                    _ => continue,
+                };
+                let Some(reduction) = measurements.reduction(tap) else {
+                    continue;
+                };
+                let db = -20. * (1. - reduction.0).max(0.001).log10();
                 let w = (b.width - 21.) * (db / 24.).clamp(0., 1.);
                 c.rect(b.x + b.width - 3. - w, b.y + 5., w, 5., DYNAMICS);
             }

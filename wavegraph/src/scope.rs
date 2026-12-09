@@ -1,8 +1,10 @@
 //! Acquire independent sweeps from PCM blocks accepted by the output.
 
+use crate::telemetry::SignalTap;
 use alloc::sync::Arc;
 use std::sync::Mutex;
-use wavegraph_audio::{Block, FRAMES};
+use wavegraph_audio::Block;
+use wavegraph_core::component::ComponentStore;
 use wavegraph_ui::TriggeredSweep;
 
 /// One complete triggered sweep, oldest sample first.
@@ -15,7 +17,41 @@ pub struct Waveform {
 }
 
 pub(crate) type Latest = Arc<Mutex<Option<Waveform>>>;
-pub(crate) type MixerBlock = [[i16; FRAMES]; 4];
+
+/// Host-owned waveform components. The publisher and reader share each
+/// component's existing nonblocking sweep handoff.
+#[derive(Debug)]
+pub(crate) struct Waveforms(Vec<(SignalTap, Latest)>);
+
+impl Waveforms {
+    pub(crate) fn new(taps: Vec<SignalTap>) -> Self {
+        Self(
+            taps.into_iter()
+                .map(|tap| (tap, Latest::default()))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn get(&self, tap: SignalTap) -> Option<&Latest> {
+        ComponentStore::get(self, tap)
+    }
+
+    pub(crate) fn captures(&self) -> Vec<(SignalTap, Capture)> {
+        self.0
+            .iter()
+            .map(|(tap, latest)| (*tap, Capture::new(latest.clone())))
+            .collect()
+    }
+}
+
+impl ComponentStore<SignalTap, Latest> for Waveforms {
+    fn get(&self, entity: SignalTap) -> Option<&Latest> {
+        self.0
+            .iter()
+            .find(|(tap, _)| *tap == entity)
+            .map(|(_, latest)| latest)
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Capture {

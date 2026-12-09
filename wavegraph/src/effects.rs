@@ -35,15 +35,17 @@ pub(crate) enum EffectStorage {
     None,
     Reverb(Box<[i32; REVERB_SAMPLES]>),
     Delay(Vec<i16>),
-    Master(Rc<Cell<f32>>),
+    Master(Option<Rc<Cell<f32>>>),
+    Strip(Option<crate::telemetry::InsertMeter>),
 }
 
 impl EffectStorage {
-    pub(crate) fn new(kind: &str) -> Self {
+    pub(crate) fn new(kind: &str, observed: bool) -> Self {
         match kind {
             "reverb" => Self::Reverb(Box::new([0; REVERB_SAMPLES])),
             "delay" => Self::Delay(Vec::new()),
-            "master" => Self::Master(Rc::new(Cell::new(0.))),
+            "master" => Self::Master(observed.then(|| Rc::new(Cell::new(0.)))),
+            "strip" | "strip4" => Self::Strip(observed.then(|| Rc::new(Cell::new([None; 2])))),
             _ => Self::None,
         }
     }
@@ -289,7 +291,7 @@ struct Master {
     pan: [i8; 2],
     volume: f32,
     target_volume: f32,
-    reduction: Rc<Cell<f32>>,
+    reduction: Option<Rc<Cell<f32>>>,
 }
 
 impl Master {
@@ -323,7 +325,9 @@ impl Master {
                 }
             }
         }
-        self.reduction.set(1. - self.dsp.dynamics_gain());
+        if let Some(reduction) = &self.reduction {
+            reduction.set(1. - self.dsp.dynamics_gain());
+        }
     }
 }
 
@@ -360,87 +364,90 @@ impl<'a> Effect<'a> {
                 .map(|(k, v)| (k.as_str(), v.as_str()))
                 .collect(),
         );
-        let effect = match (node.kind.as_str(), storage) {
-            ("strip" | "strip4", _) => Processor::Strip(Box::new(Strip::new(
-                &mut options,
-                rate,
-                bpm,
-                node.kind == "strip4",
-            )?)),
-            ("mixer4", _) => Processor::Mixer(Mixer::new(&mut options, rate, bpm)?),
-            ("reverb", EffectStorage::Reverb(line)) => {
-                let mut fx = Reverb::new(line);
-                for message in [
-                    FxMessage::Wet(options.number("wet", 104, 0, 128)?),
-                    FxMessage::Decay(options.number("decay", 90, 0, 127)?),
-                    FxMessage::Enabled(options.switch("enabled", true)?),
-                ] {
-                    set::<_, _, 1, 1>(&mut fx, message)
+        let effect =
+            match (node.kind.as_str(), storage) {
+                ("strip" | "strip4", EffectStorage::Strip(reduction)) => {
+                    let mut strip = Strip::new(&mut options, rate, bpm, node.kind == "strip4")?;
+                    strip.observe(reduction.clone());
+                    Processor::Strip(Box::new(strip))
                 }
-                Processor::Reverb(fx)
-            }
-            ("delay", EffectStorage::Delay(line)) => {
-                let time = if options.0.iter().any(|(k, _)| *k == "time-ms") {
-                    DelayTime::Milliseconds(options.number("time-ms", 369, 1, 2000)?)
-                } else {
-                    DelayTime::Beats(options.division()?)
-                };
-                // Four beats at the slowest supported tempo also cover the free-time range.
-                let capacity = BeatDivision::ONE
-                    .turn(i8::MAX)
-                    .frames(30, (rate, 1))
-                    .ok_or("invalid delay clock")?;
-                line.resize(
-                    usize::try_from(capacity).map_err(|_| "delay line too large")?,
-                    0,
-                );
-                let mut fx = Delay::new(line, rate).ok_or("empty delay line")?;
-                for message in [
-                    delay_spacing(time, bpm),
-                    FxMessage::Wet(options.number("wet", 76, 0, 128)?),
-                    FxMessage::Feedback(options.number("feedback", 43, 0, 95)?),
-                    FxMessage::Enabled(options.switch("enabled", true)?),
-                ] {
-                    set::<_, _, 1, 1>(&mut fx, message)
+                ("strip" | "strip4", EffectStorage::None) => Processor::Strip(Box::new(
+                    Strip::new(&mut options, rate, bpm, node.kind == "strip4")?,
+                )),
+                ("mixer4", _) => Processor::Mixer(Mixer::new(&mut options, rate, bpm)?),
+                ("reverb", EffectStorage::Reverb(line)) => {
+                    let mut fx = Reverb::new(line);
+                    for message in [
+                        FxMessage::Wet(options.number("wet", 104, 0, 128)?),
+                        FxMessage::Decay(options.number("decay", 90, 0, 127)?),
+                        FxMessage::Enabled(options.switch("enabled", true)?),
+                    ] {
+                        set::<_, _, 1, 1>(&mut fx, message)
+                    }
+                    Processor::Reverb(fx)
                 }
-                Processor::Delay(fx, time, bpm)
-            }
-            ("master", EffectStorage::Master(reduction)) => {
-                let mut dsp = MasterBus::new(rate).ok_or("zero sample rate")?;
-                let eq = [
-                    options.number("low", 0, -12, 12)?,
-                    options.number("mid", 0, -12, 12)?,
-                    options.number("high", 0, -12, 12)?,
-                ];
-                let enabled = options.switch("dynamics", true)?;
-                let dynamics = Dynamics {
-                    makeup_db: options.number("makeup", 2, 0, 12)?,
-                    threshold_db: options.number("threshold", -12, -36, 0)?,
-                    ratio_x2: options.number("ratio-x2", 4, 2, 16)?,
-                    ceiling_db: options.number("ceiling", -1, -12, 0)?,
-                };
-                let eq_enabled = options.switch("eq", true)?;
-                let volume = f32::from(options.number("volume", 128u8, 0, 128)?) / 128.;
-                dsp.edit(MasterControls::Eq(eq_enabled.then_some(eq)));
-                dsp.edit(MasterControls::Dynamics(enabled.then_some(dynamics)));
-                Processor::Master(Master {
-                    dsp,
-                    eq,
-                    eq_enabled,
-                    volume,
-                    target_volume: volume,
-                    reduction: Rc::clone(reduction),
-                    dynamics,
-                    enabled,
-                    headroom: options.number("headroom", 0, 0, 3)?,
-                    pan: [
-                        options.number("reverb-pan", 0, -64, 64)?,
-                        options.number("delay-pan", 0, -64, 64)?,
-                    ],
-                })
-            }
-            _ => return Err(format!("invalid effect or storage for {}", node.kind)),
-        };
+                ("delay", EffectStorage::Delay(line)) => {
+                    let time = if options.0.iter().any(|(k, _)| *k == "time-ms") {
+                        DelayTime::Milliseconds(options.number("time-ms", 369, 1, 2000)?)
+                    } else {
+                        DelayTime::Beats(options.division()?)
+                    };
+                    // Four beats at the slowest supported tempo also cover the free-time range.
+                    let capacity = BeatDivision::ONE
+                        .turn(i8::MAX)
+                        .frames(30, (rate, 1))
+                        .ok_or("invalid delay clock")?;
+                    line.resize(
+                        usize::try_from(capacity).map_err(|_| "delay line too large")?,
+                        0,
+                    );
+                    let mut fx = Delay::new(line, rate).ok_or("empty delay line")?;
+                    for message in [
+                        delay_spacing(time, bpm),
+                        FxMessage::Wet(options.number("wet", 76, 0, 128)?),
+                        FxMessage::Feedback(options.number("feedback", 43, 0, 95)?),
+                        FxMessage::Enabled(options.switch("enabled", true)?),
+                    ] {
+                        set::<_, _, 1, 1>(&mut fx, message)
+                    }
+                    Processor::Delay(fx, time, bpm)
+                }
+                ("master", EffectStorage::Master(reduction)) => {
+                    let mut dsp = MasterBus::new(rate).ok_or("zero sample rate")?;
+                    let eq = [
+                        options.number("low", 0, -12, 12)?,
+                        options.number("mid", 0, -12, 12)?,
+                        options.number("high", 0, -12, 12)?,
+                    ];
+                    let enabled = options.switch("dynamics", true)?;
+                    let dynamics = Dynamics {
+                        makeup_db: options.number("makeup", 2, 0, 12)?,
+                        threshold_db: options.number("threshold", -12, -36, 0)?,
+                        ratio_x2: options.number("ratio-x2", 4, 2, 16)?,
+                        ceiling_db: options.number("ceiling", -1, -12, 0)?,
+                    };
+                    let eq_enabled = options.switch("eq", true)?;
+                    let volume = f32::from(options.number("volume", 128u8, 0, 128)?) / 128.;
+                    dsp.edit(MasterControls::Eq(eq_enabled.then_some(eq)));
+                    dsp.edit(MasterControls::Dynamics(enabled.then_some(dynamics)));
+                    Processor::Master(Master {
+                        dsp,
+                        eq,
+                        eq_enabled,
+                        volume,
+                        target_volume: volume,
+                        reduction: reduction.clone(),
+                        dynamics,
+                        enabled,
+                        headroom: options.number("headroom", 0, 0, 3)?,
+                        pan: [
+                            options.number("reverb-pan", 0, -64, 64)?,
+                            options.number("delay-pan", 0, -64, 64)?,
+                        ],
+                    })
+                }
+                _ => return Err(format!("invalid effect or storage for {}", node.kind)),
+            };
         if let Some((key, _)) = options.0.first() {
             return Err(format!("unknown {} option {key}", node.kind));
         }
@@ -667,7 +674,7 @@ mod tests {
     fn slowing_the_transport_retains_full_beat_echoes_and_fixed_millisecond_delays() {
         for (spacing, expected) in [(("beats", "4"), 8_000), (("time-ms", "300"), 300)] {
             let node = node("delay", &[spacing, ("wet", "128"), ("feedback", "0")]);
-            let mut storage = EffectStorage::new("delay");
+            let mut storage = EffectStorage::new("delay", false);
             let mut effect = Effect::new(&node, 1_000, 240, &mut storage).expect("valid echo");
             let mut input = vec![I24::default(); 8_001];
             input[0] = I24::new_unchecked(1 << 20);

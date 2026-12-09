@@ -5,6 +5,7 @@ use crate::{
     effects::{Effect, EffectStorage},
     nodes::{self, Message, Transport},
     sequencer::{Pattern, PatternClip, Sequence, Step, bank::Bank},
+    telemetry::{Frame, Plan, ReductionProbe},
     voices::{self, Voice},
 };
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -44,22 +45,38 @@ pub(crate) fn with_renderer<R>(
     bpm: u16,
     run: impl FnOnce(&mut Renderer<'_, '_>, Graph) -> io::Result<R>,
 ) -> io::Result<R> {
+    with_renderer_observed(compiled, bpm, false, run)
+}
+
+pub(crate) fn with_renderer_observed<R>(
+    compiled: CompiledPatch,
+    bpm: u16,
+    observed: bool,
+    run: impl FnOnce(&mut Renderer<'_, '_>, Graph) -> io::Result<R>,
+) -> io::Result<R> {
     if !(30..=300).contains(&bpm) {
         return Err(invalid("tempo must be between 30 and 300 BPM"));
     }
     let mut storage: Vec<_> = compiled
         .nodes
         .iter()
-        .map(|n| EffectStorage::new(&n.kind))
+        .map(|n| EffectStorage::new(&n.kind, observed))
         .collect();
     let mut objects = Vec::<Box<Object<'_>>>::with_capacity(storage.len());
-    let master_reduction = storage.iter().find_map(|s| {
-        if let EffectStorage::Master(meter) = s {
-            Some(meter.clone())
-        } else {
-            None
-        }
-    });
+    let reductions = storage
+        .iter()
+        .enumerate()
+        .filter_map(|(id, storage)| {
+            let id = u8::try_from(id).ok()?;
+            match storage {
+                EffectStorage::Master(Some(meter)) => {
+                    Some(ReductionProbe::Master(id, meter.clone()))
+                }
+                EffectStorage::Strip(Some(meter)) => Some(ReductionProbe::Strip(id, meter.clone())),
+                _ => None,
+            }
+        })
+        .collect();
     let mut nodes = Vec::with_capacity(storage.len());
     let mut tracks = Vec::with_capacity(storage.len());
     for (mut node, storage) in compiled.nodes.into_iter().zip(&mut storage) {
@@ -135,15 +152,13 @@ pub(crate) fn with_renderer<R>(
         program: compiled.bytecode.clone(),
         outputs: compiled.outputs.to_vec(),
     };
-    let mixer_inputs = mixer_inputs(&graph);
     run(
         &mut Renderer {
             patch,
             tracks,
             buffers,
             outputs: compiled.outputs.map(usize::from),
-            mixer_inputs,
-            master_reduction,
+            reductions,
             clip_strips: Vec::new(),
             bank_nodes: Vec::new(),
             clock: Clock::new(RATE, bpm),
@@ -151,22 +166,6 @@ pub(crate) fn with_renderer<R>(
         },
         graph,
     )
-}
-
-/// The four pre-fader buses of the first mixer, resolved once before playback.
-fn mixer_inputs(graph: &Graph) -> Option<[u8; 4]> {
-    let mixer = graph.nodes.iter().find(|node| node.kind == "mixer4")?;
-    let (_, mut code) = graph.program.split_first()?;
-    while !code.is_empty() {
-        let (op, rest) = Op::decode(code).ok()?;
-        if let Op::Call { object, inputs, .. } = op
-            && object == mixer.id
-        {
-            return inputs.try_into().ok();
-        }
-        code = rest;
-    }
-    None
 }
 
 /// Follow the actual bass output into a strip's audio inlet. The sidechain
@@ -287,8 +286,7 @@ pub(crate) struct Renderer<'run, 'node> {
     tracks: Vec<Track>,
     buffers: Vec<[I24; FRAMES]>,
     outputs: [usize; 2],
-    mixer_inputs: Option<[u8; 4]>,
-    master_reduction: Option<alloc::rc::Rc<core::cell::Cell<f32>>>,
+    reductions: Vec<ReductionProbe>,
     clip_strips: Vec<(usize, usize)>,
     bank_nodes: Vec<u8>,
     clock: Clock,
@@ -429,33 +427,17 @@ impl Renderer<'_, '_> {
         (self.clock.transport == Transport::Paused).then(|| self.clock.step())
     }
 
-    pub(crate) fn master_reduction(&self) -> f32 {
-        self.master_reduction
-            .as_ref()
-            .map_or(0., |meter| meter.get())
+    pub(crate) fn reduction_capacity(&self) -> usize {
+        // A strip can expose up to two insert components.
+        self.reductions.len().saturating_mul(2)
     }
 
-    #[allow(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        reason = "Q23 fits exactly in f32. Dropping its low eight bits gives signed 16-bit PCM."
-    )]
-    pub(crate) fn mixer_taps(&self) -> ([f32; 4], Option<crate::scope::MixerBlock>) {
-        let mut peaks = [0.; 4];
-        let pcm = self.mixer_inputs.map(|inputs| {
-            core::array::from_fn(|i| {
-                let mut peak = 0;
-                let bus = &self.buffers[usize::from(inputs[i])];
-                let samples = core::array::from_fn(|frame| {
-                    let q23 = bus[frame].inner();
-                    peak = peak.max(q23.unsigned_abs());
-                    (q23 >> 8) as i16
-                });
-                peaks[i] = peak as f32 / 8_388_608.0;
-                samples
-            })
-        });
-        (peaks, pcm)
+    pub(crate) fn measure(&self, plan: &Plan, output: &Block, frame: &mut Frame) {
+        plan.capture(&self.buffers, output, frame);
+        frame.measurements.reductions.clear();
+        for probe in &self.reductions {
+            probe.capture(&mut frame.measurements.reductions);
+        }
     }
 
     #[cfg(test)]
@@ -721,7 +703,8 @@ connect silence.out desk.c
 connect silence.out desk.d
 output left desk.dry
 output right desk.dry";
-        with_renderer(compile(source).unwrap(), 122, |renderer, _| {
+        with_renderer(compile(source).unwrap(), 122, |renderer, graph| {
+            use crate::telemetry::{PeakLevel, SignalTap};
             let patterns = renderer.patterns();
             let pattern = &patterns[0];
             assert_eq!(pattern.alias, "kick");
@@ -736,12 +719,22 @@ output right desk.dry";
             let mut block = [[-1; 2]; FRAMES];
             renderer.render(&[MidiCommand::Play], &mut block)?;
             assert_eq!(renderer.playhead(), Some(0));
-            let ([a, b, c, d], taps) = renderer.mixer_taps();
-            assert_eq!([a, c, d], [0.0; 3]);
-            assert!(b > 0.0);
-            let [a, b, c, d] = taps.expect("first mixer");
-            assert!([a, c, d].into_iter().flatten().all(|s| s == 0));
-            assert!(b.iter().any(|&s| s != 0));
+            let desk = graph.node("desk").unwrap().id;
+            let plan = Plan::new(&graph, &[])?;
+            let mut frame = plan.buffer(renderer.reduction_capacity());
+            renderer.measure(&plan, &block, &mut frame);
+            for port in 0..4 {
+                let tap = SignalTap::Inlet { node: desk, port };
+                let peak = frame.measurements.peak(tap).unwrap();
+                let samples = &frame.taps.iter().find(|p| p.tap == tap).unwrap().samples;
+                if port == 1 {
+                    assert!(peak.maximum() > 0.0);
+                    assert!(samples.iter().any(|&s| s != 0));
+                } else {
+                    assert_eq!(peak, PeakLevel::Mono(0.0));
+                    assert!(samples.iter().all(|&s| s == 0));
+                }
+            }
             assert!(block.iter().all(|frame| *frame == [0, 0]));
             renderer.render(&[MidiCommand::Stop], &mut block)?;
             assert_eq!(renderer.playhead(), None);
@@ -786,14 +779,14 @@ output right desk.dry";
             note: 36,
             velocity: 120,
         };
-        with_renderer(compile(source).unwrap(), 122, |renderer, _| {
+        with_renderer(compile(source).unwrap(), 122, |renderer, graph| {
             let mut block = [[-1; 2]; FRAMES];
             renderer.render(&[strike(4)], &mut block)?;
             assert!(block.iter().all(|frame| *frame == [0, 0]));
             renderer.render(&[strike(3)], &mut block)?;
             assert!(block.iter().any(|frame| frame[0] != 0));
             assert!(block.iter().all(|frame| frame[1] == 0));
-            assert!(renderer.mixer_taps().1.is_none());
+            assert!(Plan::new(&graph, &[])?.taps().is_empty());
             Ok(())
         })
         .unwrap();

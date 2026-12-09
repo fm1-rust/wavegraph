@@ -25,6 +25,7 @@ pub use cpal as coreaudio;
 pub mod cpal;
 #[cfg(feature = "fm1")]
 pub mod fm1;
+pub mod meter;
 
 /// Frames per graph render and FM-1 DAC half.
 pub const FRAMES: usize = 128;

@@ -56,9 +56,84 @@ fn live_sends_are_independent_post_fader_taps_on_all_four_tracks() {
 }
 
 #[test]
+fn insert_observations_follow_the_key_bypass_and_slot_replacement() {
+    use crate::rack::{Insert, Key, Slot};
+    let mut storage = EffectStorage::new("strip4", true);
+    let EffectStorage::Strip(Some(meter)) = &storage else {
+        unreachable!()
+    };
+    let meter = meter.clone();
+    let mut plain_storage = EffectStorage::new("strip4", false);
+    let spec = node("strip4", &[]);
+    let mut observed = Effect::new(&spec, 8000, 122, &mut storage).expect("strip");
+    let mut plain = Effect::new(&spec, 8000, 122, &mut plain_storage).expect("strip");
+    let signal = I24::new_unchecked(1 << 20);
+    let key = I24::new_unchecked(1 << 22);
+    let zero = I24::default();
+    let inputs = [
+        [signal; 128],
+        [key; 128],
+        [zero; 128],
+        [zero; 128],
+        [zero; 128],
+    ];
+    let mut a = [zero; 128];
+    let mut b = [zero; 128];
+    let compressor = |slot, key, enabled| {
+        event(
+            0,
+            Message::Effect(Edit::Insert(
+                slot,
+                Insert::Compressor {
+                    key,
+                    enabled,
+                    depth: 100,
+                    split_hz: 180,
+                },
+            )),
+        )
+    };
+    let mut run = |events: &[Event<Message>]| {
+        observed.process(&mut ProcessContext {
+            frames: 128,
+            inputs: &inputs.each_ref().map(|v| v.as_slice()),
+            outputs: &mut [&mut a],
+            events,
+            emit: &mut Err,
+        });
+        plain.process(&mut ProcessContext {
+            frames: 128,
+            inputs: &inputs.each_ref().map(|v| v.as_slice()),
+            outputs: &mut [&mut b],
+            events,
+            emit: &mut Err,
+        });
+        assert_eq!(a, b);
+        meter.get()
+    };
+    let readings = run(&[
+        compressor(Slot::First, Key::External, true),
+        compressor(Slot::Second, Key::Key2, true),
+    ]);
+    assert!(readings[0].expect("first compressor reading") > 0.5);
+    assert_eq!(readings[1], Some(0.0));
+    assert_eq!(
+        run(&[compressor(Slot::First, Key::External, false)]),
+        [Some(0.0); 2]
+    );
+    assert_eq!(
+        run(&[event(
+            0,
+            Message::Effect(Edit::Insert(Slot::First, Insert::None))
+        )]),
+        [None, Some(0.0)]
+    );
+}
+
+#[test]
 fn output_fader_scales_the_compressed_dry_mix_and_both_stereo_returns() {
-    let mut storage = EffectStorage::new("master");
-    let EffectStorage::Master(meter) = &storage else {
+    let mut storage = EffectStorage::new("master", true);
+    let EffectStorage::Master(Some(meter)) = &storage else {
         unreachable!()
     };
     let meter = Rc::clone(meter);
@@ -201,7 +276,7 @@ fn free_and_clocked_delay_edits_keep_tempo_and_use_the_full_live_range() {
         ),
         (("beats", "1/16"), DelayTime::Milliseconds(1379), 1379),
     ] {
-        let mut storage = EffectStorage::new("delay");
+        let mut storage = EffectStorage::new("delay", false);
         let mut fx = Effect::new(
             &node("delay", &[starting, ("wet", "128"), ("feedback", "0")]),
             1000,
