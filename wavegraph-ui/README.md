@@ -9,7 +9,10 @@ Allocation-free instrument controls for WaveGraph. The FM-1 uses the shared
 dial for its 303 faceplate and the same 17-position pointer sweep for its mixer
 knobs. The rectangular `Led` draws the rim, lens and optional bright core
 used by the FM-1 and WG-338 drum machines. A host supplies the panel layout,
-colors and scale.
+colors and scale. The `palette` module supplies the WG-338, FM-1 and VIBEFM
+faceplates, scope glass and rack control colors. See the
+[instrument design guide](DESIGN.md#carry-the-rack-from-one-display-to-another)
+for conventions shared by the three apps.
 
 Implement `Painter` to receive filled rectangles, filled circles and line
 strokes in drawing order. `Paint<P>` lets a control draw through a concrete
@@ -141,7 +144,7 @@ use embedded_graphics::{
     pixelcolor::{Rgb565, RgbColor},
     prelude::{DrawTarget, Drawable, Pixel},
 };
-use wavegraph_ui::{Dial, DialColors, NativePainter, Paint, Point, Surface, dial_pointer, embedded::Embedded};
+use wavegraph_ui::{Dial, NativePainter, Paint, Point, Surface, dial_pointer, embedded::{Embedded, tb303}};
 
 fn prepare_panel<P: NativePainter>(panel: &mut P, background: P::Color) -> Result<Point, P::Error> {
     let surface = panel.target_mut();
@@ -162,13 +165,10 @@ let mut target = MockDisplay::<Rgb565>::new();
 target.set_allow_overdraw(true);
 let mut panel = Embedded::new(&mut target);
 let dial = Dial {
-    center: prepare_panel(&mut panel, Rgb565::BLACK)?,
+    center: prepare_panel(&mut panel, tb303::METAL)?,
     scale: 1,
     pointer: dial_pointer(64, 127),
-    colors: DialColors {
-        shadow: Rgb565::BLACK, skirt: Rgb565::BLUE, bevel: Rgb565::CYAN,
-        cap: Rgb565::BLUE, tick: Rgb565::WHITE, pointer: Rgb565::WHITE,
-    },
+    colors: tb303::DIAL,
 };
 dial.paint(&mut panel)?;
 draw_native(&mut panel, &Pixel(EgPoint::new(40, 24), Rgb565::RED))?;

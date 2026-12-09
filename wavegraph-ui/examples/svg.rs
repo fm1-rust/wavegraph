@@ -1,6 +1,6 @@
 //! Write a double-size 303 dial as native SVG shapes.
 use std::io::{self, Write};
-use wavegraph_ui::{Dial, DialColors, NativePainter, Paint, Point, Rect, Surface, dial_pointer};
+use wavegraph_ui::{Dial, NativePainter, Paint, Point, Rect, Surface, dial_pointer, palette};
 
 #[path = "support/svg.rs"]
 mod backend;
@@ -19,14 +19,7 @@ fn main() -> io::Result<()> {
         center: svg.target_mut().bounds().center(),
         scale: 2,
         pointer: dial_pointer(96, 127),
-        colors: DialColors {
-            shadow: "#595953",
-            skirt: "#333531",
-            bevel: "#aaa99c",
-            cap: "#454641",
-            tick: "#595953",
-            pointer: "#eeeddb",
-        },
+        colors: palette::TB303_DIAL,
     };
     dial.paint(&mut svg)?;
     writeln!(svg.target_mut().writer, "</svg>")
@@ -46,14 +39,14 @@ mod tests {
         let mut svg = Svg::begin(Vec::new(), bounds)?;
         assert_eq!(svg.target_mut().bounds(), bounds);
         writeln!(svg.target_mut().writer, "<g>")?;
-        svg.target_mut().clear("black")?;
+        svg.target_mut().clear(0x000000)?;
         writeln!(svg.target_mut().writer, "</g></svg>")?;
         assert_eq!(
             svg.writer,
             concat!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 7 9 3\">\n",
                 "<g>\n",
-                "<rect x=\"-4\" y=\"7\" width=\"9\" height=\"3\" fill=\"black\"/>\n",
+                "<rect x=\"-4\" y=\"7\" width=\"9\" height=\"3\" fill=\"#000000\"/>\n",
                 "</g></svg>\n",
             )
             .as_bytes()

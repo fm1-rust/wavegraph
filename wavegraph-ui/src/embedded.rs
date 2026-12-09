@@ -5,9 +5,17 @@ pub mod tb303;
 use crate::{NativePainter, Painter, Point, Rect, Surface};
 use embedded_graphics::{
     geometry::{Point as EgPoint, Size},
+    pixelcolor::Rgb565,
     prelude::{DrawTarget, Drawable, Primitive},
     primitives::{Circle, Line, PrimitiveStyle, Rectangle},
 };
+
+/// Quantize an opaque `0xRRGGBB` palette color to the panel's 5/6/5 channels.
+#[must_use]
+pub const fn rgb565(rgb: u32) -> Rgb565 {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    Rgb565::new(r >> 3, g >> 2, b >> 3)
+}
 
 /// A painter that borrows a target, including its color type and clip region.
 #[derive(Debug)]

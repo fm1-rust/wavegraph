@@ -2,18 +2,10 @@
 //! readouts and pointer positions can change without rebuilding the faceplate.
 use super::*;
 use crate::panel::{Canvas, TITLES, draw};
-use wavegraph_ui::layout::{Growth, Slot, Track, arrange};
-
-const BACK: u32 = 0x202525;
-const PLATE: u32 = 0x2D3434;
-const EDGE: u32 = 0x4F5C5A;
-const TEXT: u32 = 0xECF0EB;
-const MUTED: u32 = 0xBAC6C1;
-const MINT: u32 = 0x8CE0BB;
-const VERB: u32 = 0x9BC9EA;
-const ECHO: u32 = 0xA9A5EB;
-const EQ: u32 = 0xE5BD79;
-const DYN: u32 = 0xED9D83;
+use wavegraph_ui::{
+    layout::{Growth, Slot, Track, arrange},
+    palette::rack::{BACK, DELAY, DYNAMICS, EDGE, EQ, LEVEL, MUTED, PLATE, REVERB, TEXT},
+};
 
 pub(super) enum Widget {
     Section(Bounds, &'static str, u32),
@@ -41,7 +33,7 @@ fn header_button(b: Bounds, offset: f32, width: f32) -> Bounds {
 
 impl Widgets {
     fn channel_mix(&mut self, b: Bounds, t: usize, channel: &model::Channel, label: &'static str) {
-        self.section(b, label, VERB);
+        self.section(b, label, LEVEL);
         let Device::Level { on, .. } = channel.level else {
             unreachable!()
         };
@@ -50,11 +42,11 @@ impl Widgets {
             Action::Toggle(Group::Level(t)),
             if on { "ON" } else { "OFF" },
             on,
-            MINT,
+            LEVEL,
         );
         let [level, sends] = columns(b, [1, 2]);
-        self.fields(level, Group::Level(t), channel.level, MINT);
-        self.fields(sends, Group::Sends(t), channel.sends, VERB);
+        self.fields(level, Group::Level(t), channel.level, LEVEL);
+        self.fields(sends, Group::Sends(t), channel.sends, REVERB);
     }
     fn section(&mut self, b: Bounds, label: &'static str, accent: u32) {
         self.0.push(Widget::Section(b, label, accent));
@@ -85,6 +77,12 @@ impl Widgets {
         }
         let width = (b.width - 12.) / count as f32;
         for (i, f) in fields.into_iter().flatten().enumerate() {
+            // The second send feeds the same delay as the master return.
+            let accent = if matches!(device, Device::Sends(_)) && i == 1 {
+                DELAY
+            } else {
+                accent
+            };
             let hit = Bounds::new(
                 b.x + 6. + i as f32 * width,
                 b.y + 30.,
@@ -120,7 +118,7 @@ impl Widgets {
                 Action::ClockMode,
                 if beat { "BEAT" } else { "FREE" },
                 beat,
-                ECHO,
+                DELAY,
             );
         }
         if let (Group::Insert(t, s), Device::Slot(insert)) = (group, device) {
@@ -160,7 +158,7 @@ impl Widgets {
             Page::Inserts(t) | Page::Beat(t, _) => Some(t),
             _ => None,
         };
-        self.section(nav, t.map_or("MASTER BUS", |i| TITLES[i]), MINT);
+        self.section(nav, t.map_or("MASTER BUS", |i| TITLES[i]), LEVEL);
         let (one, two, labels) = t.map_or((Page::Master, Page::Sends, ["Devices", "Mixer"]), |i| {
             (
                 Page::Inserts(i),
@@ -175,7 +173,7 @@ impl Widgets {
                 Action::Page(next),
                 label,
                 active,
-                MINT,
+                LEVEL,
             );
         }
         match page {
@@ -183,7 +181,7 @@ impl Widgets {
                 for (i, ((box_, label), accent)) in columns(b, [15, 23, 19, 30, 9])
                     .into_iter()
                     .zip(["REVERB", "DELAY", "3-BAND EQ", "DYNAMICS", "OUTPUT"])
-                    .zip([VERB, ECHO, EQ, DYN, MINT])
+                    .zip([REVERB, DELAY, EQ, DYNAMICS, LEVEL])
                     .enumerate()
                 {
                     self.device(box_, Group::Master(i), rack.master[i], label, accent);
@@ -202,7 +200,7 @@ impl Widgets {
                         Group::Insert(t, s),
                         rack.channels[t].slots[s],
                         ["SLOT 1", "SLOT 2"][s],
-                        if s == 0 { EQ } else { DYN },
+                        if s == 0 { EQ } else { DYNAMICS },
                     );
                 }
                 self.channel_mix(sends, t, &rack.channels[t], "CHANNEL MIX");
@@ -213,7 +211,7 @@ impl Widgets {
 
     fn beat(&mut self, b: Bounds, rack: &Rack, t: usize, beat: Beat) {
         let [pick, controls, pattern] = columns(b, [16, 43, 41]);
-        self.section(pick, "BEAT FX", MINT);
+        self.section(pick, "BEAT FX", LEVEL);
         for (i, (fx, label)) in [
             (Beat::Echo, "Echo"),
             (Beat::Flanger, "Flanger"),
@@ -234,7 +232,7 @@ impl Widgets {
                 Action::Page(Page::Beat(t, fx)),
                 label,
                 beat == fx,
-                MINT,
+                LEVEL,
             );
         }
         let channel = &rack.channels[t];
@@ -246,7 +244,7 @@ impl Widgets {
         };
         if beat == Beat::Echo {
             let [depth, shared] = columns(controls, [1, 4]);
-            self.section(depth, "TRACK SEND", ECHO);
+            self.section(depth, "TRACK SEND", DELAY);
             let Device::Sends([_, level]) = channel.sends else {
                 unreachable!()
             };
@@ -268,18 +266,18 @@ impl Widgets {
                 1,
                 f,
                 f.readout(),
-                ECHO,
+                DELAY,
             ));
             self.device(
                 shared,
                 Group::Master(1),
                 rack.master[1],
                 "SHARED DELAY",
-                ECHO,
+                DELAY,
             );
         } else {
             let [clock, fx] = columns(controls, [1, 5]);
-            self.device(clock, Group::Clock(t), channel.clock, "CLOCK", MINT);
+            self.device(clock, Group::Clock(t), channel.clock, "CLOCK", LEVEL);
             self.device(
                 fx,
                 Group::Beat(t, index),
@@ -294,10 +292,11 @@ impl Widgets {
                 Group::Sends(t),
                 channel.sends,
                 "POST-FADER SENDS",
-                VERB,
+                REVERB,
             );
             return;
         }
+        let pattern_accent = if beat == Beat::Echo { DELAY } else { EQ };
         self.section(
             pattern,
             match beat {
@@ -305,7 +304,7 @@ impl Widgets {
                 Beat::Filter => "FILTER TRIGGERS",
                 _ => "SLICE PATTERN",
             },
-            ECHO,
+            pattern_accent,
         );
         if beat == Beat::Echo {
             self.button(
@@ -317,7 +316,7 @@ impl Widgets {
                     "INPUT CLOSED"
                 },
                 rack.echo_open,
-                ECHO,
+                DELAY,
             );
         } else if beat == Beat::Filter {
             let label = channel
@@ -351,7 +350,7 @@ impl Widgets {
                 Action::Step(t, beat, step),
                 (step + 1).to_string(),
                 active,
-                if beat == Beat::Filter { EQ } else { ECHO },
+                pattern_accent,
             );
         }
     }
@@ -453,7 +452,7 @@ impl Devices {
                 Widget::Reduction(b) => {
                     let db = -20. * (1. - reduction).max(0.001).log10();
                     let w = (b.width - 21.) * (db / 24.).clamp(0., 1.);
-                    c.rect(b.x + b.width - 3. - w, b.y + 5., w, 5., DYN);
+                    c.rect(b.x + b.width - 3. - w, b.y + 5., w, 5., DYNAMICS);
                 }
                 _ => {}
             }

@@ -6,6 +6,7 @@
 
 use super::{InstrumentStyle, Labels, Motion, TextGrid};
 use crate::sequencer::{SeqPage, Sequencer, song::MAX_BARS};
+use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 pub(super) fn paint(
     text: &mut TextGrid,
@@ -37,7 +38,11 @@ pub(super) fn paint(
         } else {
             b"STOP"
         },
-        ink,
+        if seq.transport.playing() {
+            rgb565(rack::LIVE)
+        } else {
+            muted
+        },
     );
     text.number(5, 1, 3, u32::from(seq.transport.bpm), ink);
     text.text(9, 1, b"BPM", muted);
@@ -59,7 +64,12 @@ pub(super) fn paint(
             (false, false) => b"      ",
         };
         text.text(0, row, [b'A'.saturating_add(id)], ink);
-        text.text(2, row, state, accent);
+        text.text(
+            2,
+            row,
+            state,
+            if active { rgb565(rack::LIVE) } else { accent },
+        );
         for ((x, slot), enabled) in [8, 11, 14, 17]
             .into_iter()
             .zip(scene.slots())
@@ -84,18 +94,18 @@ pub(super) fn paint(
     );
 
     text.text(0, 10, b"TAKE", ink);
-    let mode = if progress.recording {
-        b"RECORDING "
+    let (mode, color) = if progress.recording {
+        (b"RECORDING ", rgb565(rack::PEAK))
     } else if jam.recording {
-        b"ARMED     "
+        (b"ARMED     ", rgb565(rack::PEAK))
     } else if progress.playing_take {
-        b"REPLAY    "
+        (b"REPLAY    ", rgb565(rack::LIVE))
     } else if jam.locked {
-        b"LOCKED    "
+        (b"LOCKED    ", ink)
     } else {
-        b"FREE      "
+        (b"FREE      ", muted)
     };
-    text.text(6, 10, mode, accent);
+    text.text(6, 10, mode, color);
     text.text(0, 11, b"BAR", muted);
     if progress.recording || progress.playing_take {
         text.number(4, 11, 3, u32::from(progress.take_bar) + 1, ink);
@@ -113,7 +123,7 @@ pub(super) fn paint(
         15,
         11,
         if progress.full { b"FULL" } else { b"    " },
-        accent,
+        rgb565(rack::HOT),
     );
 
     text.text(0, 12, b"REC TAKE   K4 LOCK", muted);

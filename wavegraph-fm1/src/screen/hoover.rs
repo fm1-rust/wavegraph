@@ -19,7 +19,7 @@ impl Screen {
         }
         if !matches!(previous, Some(Page::HooverEnvelope(..))) {
             // The invalidated full-width plot paints every pixel on entry.
-            self.change_view(STYLE);
+            self.change_view(STYLE.background);
         }
         // Display time in panel units so short segments stay legible.
         let [a, b, c, r] = p.times.map(|t| usize::from(t) + 3);

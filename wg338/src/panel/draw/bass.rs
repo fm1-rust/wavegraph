@@ -1,10 +1,7 @@
 //! Silver bass-line panels. Keys and switches use the same bounds as the editor.
 
 use super::*;
-use wavegraph_ui::{Dial, DialColors};
-
-const CAP: u32 = 0xD9DADC;
-const MARK: u32 = 0x191A1C;
+use wavegraph_ui::{Dial, DialColors, palette::TB303_DIAL};
 
 fn dial_scale(index: usize) -> u8 {
     if index < 6 { 2 } else { 1 }
@@ -18,12 +15,8 @@ fn dial(c: &mut impl Canvas, x: f32, y: f32, index: usize) {
         scale: dial_scale(index),
         pointer: Point::new(0, 0),
         colors: DialColors {
-            shadow: 0x8E9093,
-            skirt: 0x54565A,
-            bevel: 0xF4F5F5,
-            cap: CAP,
-            tick: MARK,
-            pointer: CAP,
+            pointer: TB303_DIAL.cap,
+            ..TB303_DIAL
         },
     };
     let Ok(()) = dial.paint(c);
@@ -39,7 +32,7 @@ pub(super) fn pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, index: usi
         x + 7. * scale * dx,
         y + 7. * scale * dy,
         1.8 * scale,
-        MARK,
+        TB303_DIAL.pointer,
     );
 }
 

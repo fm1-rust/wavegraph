@@ -62,7 +62,7 @@ capture FIFO drops excess frames and local playback continues.
 
 1. On the instrument’s main screen or in either GLO mixer view, turn **PRESETS**
    to the destination channel. Hold **EDIT** for **0.6 seconds**, then release.
-   EDIT blinks. The instrument screen shows a green frame and the channel number.
+   EDIT blinks. The instrument screen shows a mint frame and the channel number.
    In GLO, the header changes to **CH 1 / ASSIGN** (or the corresponding channel).
 2. Turn **PRESETS** through the alphabetical instrument list. Each click highlights
    a name. After **200 ms** without a turn, the highlighted instrument takes over.
@@ -74,7 +74,7 @@ capture FIFO drops excess frames and local playback continues.
    screen, mixer overview or strip editor. Tapping during the 200 ms pause
    takes the choice immediately. PRESETS now moves between channels again.
 
-![Channel 1 with the TR-808 highlighted in the instrument list, then playing the TR-808 with the list closed and the green frame still visible](assets/instrument-swap.png)
+![Channel 1 with the TR-808 highlighted in the instrument list, then playing the TR-808 with the list closed and the mint frame still visible](assets/instrument-swap.png)
 
 A short **EDIT** press from the ordinary instrument screen opens voice mode on
 FM, Hoover, M1 Organ, Super Saw and Wavetable, or sample-region editing on Sampler.
@@ -97,11 +97,11 @@ player can tell what will change before turning a knob.
 
 Show the new channel on the first PRESETS click. The stock FM-1 patch picker
 inspired WaveGraph’s instrument-scope overlay. Dim the faceplate, center the four
-channel rows and use the focused instrument’s colors for the selected row. The
-list and large white-on-black channel number clear together 750 ms after the
+channel rows and mark the focused row in mint with an arrow. The
+list and large pale-on-charcoal channel number clear together 750 ms after the
 last detent. SEQ and the other editors flash the number in the upper left on
 that same timer. Beat FX and Channel FX keep the number in their tabs.
-The GLO mixer overview shows focus with its cyan strip highlight. Keep shared
+The GLO mixer overview shows focus with a mint rule beside the channel number. Keep shared
 artwork in place while the destination’s controls and waveform change.
 
 For example, turn **PRESETS** to channel 2. With its 303 faceplate open,
@@ -143,7 +143,7 @@ to the same control. Put mix-wide edits on a visibly global page.
 | KNOB 2 in the pattern bank | Browse the bars of the selected clip while stopped. While playing, the view follows the audio playhead. |
 | SEL in the pattern bank | Mute/unmute the displayed pattern. The other patterns and master clock continue. |
 | SELECT in the pattern bank | Turn right through Tempo (KNOB 3, 30–300 BPM), JAM and TAKE. Turn left to go back. |
-| PRESETS encoder | Each detent focuses a channel immediately. Look for the large number in the upper left or the cyan strip in the GLO mixer overview. New notes go to that channel. Held keys keep theirs. |
+| PRESETS encoder | Each detent focuses a channel immediately. Look for the large number in the upper left or the mint rule in the GLO mixer overview. New notes go to that channel. Held keys keep theirs. |
 | Piano keys in ordinary play | At the default octave, the TB-303 plays F2 to G4 and the other chromatic instruments play F3 to G5. The first six white keys trigger drums on either kit. Each pressed key lights up. |
 | OCT− / OCT+ | Lower or raise the piano roll by one octave, up to three either way. The setting follows you across presets and pages. Held keys keep their pitch. The button for the active direction blinks slowly at one octave, blinks faster at two and stays lit at three. |
 | ALGORITHM encoder | Change the monosynth or polysynth waveform, switch organ House/Analog harmonic recipes, load a 303 sound preset with channel inserts and Beat FX settings, select a wavetable bank, load the next FM or Hoover program, or choose a sampler clip. While a 303 dial or waveform switch is selected, ALGORITHM adjusts that control. |
@@ -345,7 +345,11 @@ notes from MIDI, the sequencer and the arpeggiator.
 
 ## Channel modulation
 
-The faceplate, knobs, sequencer and both insert units use the assigned instrument’s colors. The same scope palette follows the signal from the instrument page to the post-insert, pre-fader tap on Channel FX. PRESETS moves between channels throughout channel FX. Turn SELECT to highlight an insert, then ALGORITHM to browse its effect types. Turn PRESETS to compare the same slot on another channel. Tap HOME to return to the sends.
+The instrument's faceplate colors carry through to its modulation and pattern
+editors. Channel FX uses the shared charcoal rack, with ochre controls for
+slot 1, coral controls for slot 2 and a scope at the post-insert, pre-fader tap.
+Turn SELECT to highlight an insert, then ALGORITHM to browse its effect types.
+Turn PRESETS to compare the same slot on another channel. Tap HOME to return to the sends.
 
 Each channel runs its own control-rate LFO. Depth scales a bipolar sweep around the current knob setting. Changing the destination or bypassing the LFO restores that setting, including edits made during the sweep.
 
@@ -563,7 +567,7 @@ kick, ghost snares punctuate the bar turns, and open hats lead into the next
 phrase. A closed hat chokes its ringing open partner. MIDI strike velocity
 sets each voice's excitation.
 
-![TR-808 playing with kick decay at 127 and all six drum pads visible](assets/tr-808.png)
+![TR-808 playing with its four direct controls above the scope and six colored drum pads below](assets/tr-808.png)
 
 ## TR-909 instrument view
 
@@ -573,7 +577,7 @@ The six key lamps follow this kit in either scope mode. Each lamp flashes at
 the attack and glows dimly through the tail. A closed hat cuts off an open hat
 immediately.
 
-![TR-909 instrument view with the gray model name above the waveform and the orange closed-hat lamp lit](assets/tr-909.png)
+![TR-909 playing on channel 4 with its ivory faceplate, amber waveform and six drum lamps](assets/tr-909.png)
 
 Press PLAY to watch the pattern, or trigger the lamps and voices from the
 panel or USB MIDI with the transport stopped. The six physical pads keep their
@@ -1107,8 +1111,8 @@ Press GLO to see four horizontal strips with live post-fader peak meters.
 The segments rise from green through amber at −12 dBFS to red at full scale.
 Each strip has a volume fader under its meter. The center tick marks unity.
 Knobs 1–4 move the four faders directly in the overview. PRESETS moves the
-keyboard between channels. A cyan channel number and bar mark the focused strip.
-Press **SEL** to toggle its channel activator. All four start **ON** (amber).
+keyboard between channels. A mint channel number and rule mark the focused strip.
+Press **SEL** to toggle its channel activator. All four start **ON** (mint).
 An **OFF** strip mutes its live and sequenced audio along with both post-fader
 sends. Its pattern keeps time and existing effect tails ring out. Turning the
 strip back on uses its current fader and send settings, including edits made
@@ -1161,7 +1165,9 @@ Press **FX** from GLO, or **GLO** from an instrument’s FX page. Both open the
 same four-row rack. Turn SELECT to highlight a device and use the numbered
 knobs from left to right. SEL bypasses the selected device and HOME leaves
 the selection. The line across the rack separates the parallel send returns
-from the two inserts applied to the whole mix.
+from the two inserts applied to the whole mix. Light blue identifies reverb and
+lavender identifies delay here and on each channel's sends. The EQ uses ochre,
+and the compressor/limiter uses coral.
 
 On the master rack overview, **ALGORITHM** sets post-rack output gain. Turn
 left for **−6 dB** (half amplitude), or right for **0 dB** (full amplitude).
@@ -1194,14 +1200,14 @@ A 1:1 ratio leaves the limiter available on its own.
 Press **FX** on an instrument to open **Beat FX**. Echo is selected on first use.
 Tap **FX** again for **Channel FX**, and again to get back to the Beat FX you
 were using. Each bank remembers its selection. **PRESETS** chooses the channel
-on both pages. The active bank follows the focused instrument’s colors, with its
-channel number in white on black at the upper left. **Knob 1 always sets BEATS.**
+on both pages. The mint tab identifies the active bank. Its channel number
+appears at the upper left. **Knob 1 always sets BEATS.**
 The large fraction at the top center is shared by every Beat FX and every
 channel. The master BPM appears directly below it. At 120 BPM, 1 means
 500 ms and 3/4 means 375 ms. Turn SELECT to switch effects, PRESETS to focus
-a channel and HOME to return. The 808 has four groups of colored step keys and
-the 909 has ivory caps with amber lamps. The underline follows the playhead
-even when the step above it is dark.
+a channel and HOME to return. Echo steps light in lavender. The other Beat FX
+use ochre. The lime underline follows the playhead even when the step above it
+is dark.
 
 **Play the white keys like a drum machine.** Keys 1–16 address steps 1–16
 in the current channel’s pattern. On Echo a lit step feeds the delay, on
@@ -1221,7 +1227,7 @@ pages only moves the observation point.
 
 ![The same TB-303 on the Beat FX and Channel FX tabs. Each screen names the other bank beside the FX tap hint.](assets/fx-banks.png)
 
-![TR-808 Echo with four groups of colored step keys and TR-909 Slicer with ivory keys, amber lamps and a playhead under the current step](assets/beat-fx-drums.png)
+![TR-808 Echo and TR-909 Slicer with separate indicators for programmed steps and the playhead](assets/beat-fx-drums.png)
 
 | Effect | What BEATS measures | Knob 2 | Knob 3 | Knob 4 | SEL |
 | --- | --- | --- | --- | --- | --- |
@@ -1513,7 +1519,7 @@ readout follows the knob even while the scope waits for a trigger.
 The splash uses [fm1-graphics] to draw a waveform on a 24-pixel grid. The
 boot illustration combines two harmonics with phase modulation. The green WaveGraph title drops on the first low D
 of the 750 ms acid cue, bounces on the accented A and settles on the first
-909 knock. The pink FM-1 lettering then rises and lands on the high D and
+909 knock. The pink FM-1 brush lettering then rises and lands on the high D and
 closed hat. The firmware version from the `wavegraph-fm1` Cargo package appears
 in bold white beneath the logo and stays on screen for 500 ms.
 MASTER controls the cue throughout. Turning it fully down skips the rest
@@ -1528,7 +1534,7 @@ The channel, instrument and effect pickers use Orbitron Bold, as do the
 TB-303, TR-808, TR-909 and JP-8080 panels. The model marks and channel digits
 are rasterized on the host at their LCD sizes. Pickers read the 12 × 16 grid
 atlas directly, using the high coverage bit of each pixel for their ink mask.
-The selected instrument supplies the ink and background colors. Other dynamic
+Each picker draws the selected row in dark ink on mint. Other dynamic
 labels use the full two-bit coverage from the same atlas.
 The panel blends grayscale coverage into its RGB565 strip.
 The shared masks, generator and Open Font License live in
@@ -1556,7 +1562,7 @@ channel list use the same interrupt-driven writer.
 Display DMA runs below audio and panel scanning. To change the WaveGraph
 lettering, edit the [project wordmark](../assets/wavegraph-wordmark.svg) and run
 `assets/render.sh` from the repository root with Inkscape and ImageMagick.
-The firmware embeds the resulting 208 × 36, two-bit sprite. The pink FM-1
+The firmware embeds the resulting 208 × 36, two-bit sprite. The FM-1
 lettering has its own [source image](assets/fm1.png) and [packer](assets/pack_logo.py).
 
 ## Build and flash

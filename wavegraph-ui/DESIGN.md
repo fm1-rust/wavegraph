@@ -22,6 +22,79 @@ strip. A pattern selector and a cutoff knob can be enough to play a bass
 line while a different instrument has the full editor. Folding is a change
 of presentation. Playback and parameter values carry through it. [1, 3]
 
+## Carry the rack from one display to another
+
+WG-338, WaveGraph FM-1 and WaveGraph VIBEFM use one visual vocabulary.
+Choose a surface by asking **what the producer is editing**. Cutoff, an
+amplitude envelope and the instrument's pattern belong to its faceplate.
+A fader, send or insert belongs to the mixer. Opening Channel FX from an
+ivory 909 brings up the same charcoal rack as opening it from a silver 303.
+The channel number and instrument name identify the signal being edited.
+Device pickers, panel guides and the FM-1's song-wide JAM and tempo pages
+also belong to the host.
+
+The startup marks have one deliberate hardware-specific detail. On FM-1,
+pair the green WaveGraph wordmark with the original pink `FM-1` brush
+lettering. Its slanted strokes and pale pink highlights recall the 1980s
+Roland instruments in the rack. Use the supplied model artwork so those
+letterforms survive at LCD resolution. On WG-338, set both lines in green.
+
+### Rack controls
+
+Use the colors in `wavegraph_ui::palette::rack`. Lay device groups on
+`PLATE` against `BACK`. Use `TEXT` for names and values, `MUTED` for
+units and hints, and `EDGE` for control outlines and idle buttons. Put
+the identifying color on the dial pointer, fader travel, section rule
+or enabled key. Carry it through to the same control on a different page.
+
+| Control or state | Color | Where to look |
+| --- | --- | --- |
+| Level, enable and navigation | Mint (`LEVEL`) | Channel fader, output, selected rack tab or picker row |
+| Reverb | Light blue (`REVERB`) | Channel send and shared return |
+| Delay | Lavender (`DELAY`) | Channel send, shared return and Beat FX Echo |
+| EQ and other Beat FX | Ochre (`EQ`) | EQ controls, flanger, slicer and pattern filter |
+| Dynamics | Coral (`DYNAMICS`) | Compressor, limiter and gain reduction |
+| Channel inserts | Ochre for slot 1, coral for slot 2 | The slot keeps its color when its assigned effect changes |
+| Playback and signal level | Lime (`LIVE`), amber (`HOT`), red (`PEAK`) | Running step, upper meter range and peak |
+
+Keep **focus, enable and playback** legible independently. In the FM-1
+mixer a rule beside the channel number shows where the encoders will act.
+The ON/OFF key says whether the channel passes audio. The meter shows what
+is sounding. On a step grid, a lit lens marks a programmed hit and an
+underline can pass beneath an empty step. Pair color with text, position
+or shape so each state is still identifiable on a small display.
+
+### Instrument panels
+
+| Instrument | Keep across presentations |
+| --- | --- |
+| 303 | Silver face, graphite type, silver dial caps with black pointers, red lamps and a coral trace on dark glass |
+| 808 | Charcoal face, warm white type, four groups of red, orange, yellow and cream step keys, amber lamps |
+| 909 | Ivory face, graphite type, gray keys with orange lamps and a lighter reflection in each lens |
+
+Use the shared faceplates, dial colors, drum lamps and scope colors from
+`wavegraph_ui::palette`. Other instruments can have their own printed
+colors and displays. The JP-8080 blue panel and the sampler's green LCD
+are part of their identities. The Monosynth and Polysynth use the rack's
+neutral chassis around a green phosphor scope. Keep legends readable on
+each material. A bright lamp on dark glass and a small printed legend on
+silver can call for different shades of the same hue.
+
+Adapt the arrangement to the controls within reach. The FM-1 groups
+303 knobs around its encoders, VIBEFM labels its four direct controls
+across the top, and WG-338 fits the instrument into a rack row. Preserve
+the model lettering, parameter names, knob direction and indication of
+the current value. Put the channel or model where the eye first enters
+the panel, keep readouts beside their controls, and give host actions
+their own strip when they share space with an instrument.
+
+The palette stores opaque sRGB as `0xRRGGBB`. Embedded renderers use
+`wavegraph_ui::embedded::rgb565` to quantize at the display boundary.
+Review at native size with a quiet signal as well as a playing pattern.
+Check fine legends, off lamps, knob pointers and the focused row on the
+actual background. On a strip-rendered display, restore that same surface
+when a pointer moves, a meter falls or a picker closes.
+
 ## Choose what fits
 
 The host supplies a rectangle in logical units. Size the instrument for that

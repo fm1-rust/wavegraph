@@ -8,8 +8,9 @@ use backend::Svg;
 use core::error::Error;
 use std::io::{self, Write};
 use wavegraph_ui::{
-    Dial, DialColors, Paint, Painter, PathElement, PathPainter, Point, Rect, Surface, dial_pointer,
+    Dial, Paint, Painter, PathElement, PathPainter, Point, Rect, Surface, dial_pointer,
     layout::{Layout, PanelTransform, Presentation, Scaled, select_presentation},
+    palette::{TB303, TB303_DIAL, rack},
 };
 
 // One snapshot in parameter priority order. MIDI CC identifies a control across layouts.
@@ -95,7 +96,7 @@ fn dial_transform(cell: Rect) -> Option<PanelTransform> {
 
 fn paint(writer: impl Write, bounds: Rect, role: Role) -> io::Result<()> {
     let mut svg = Svg::begin(writer, bounds)?;
-    svg.clear("#222526")?;
+    svg.clear(rack::BACK)?;
     let art = role.artboard();
     let faceplate = Scaled {
         width: f64::from(art.width),
@@ -110,10 +111,11 @@ fn paint(writer: impl Write, bounds: Rect, role: Role) -> io::Result<()> {
     writeln!(
         svg.writer,
         r#"<title>WaveGraph TB-303</title>
-<style>text {{ font-family: system-ui, sans-serif; fill: #232628 }} g[id]:hover text {{ fill: #ae2820 }}</style>
-<g transform="translate({x} {y}) scale({scale})">"#
+<style>text {{ font-family: system-ui, sans-serif; fill: #{:06x} }} g[id]:hover text {{ text-decoration: underline #{:06x} }}</style>
+<g transform="translate({x} {y}) scale({scale})">"#,
+        TB303.ink, TB303.accent
     )?;
-    svg.fill_rect(art, "#c8cbce")?;
+    svg.fill_rect(art, TB303.body)?;
     writeln!(
         svg.writer,
         r#"<text x="27" y="24" font-size="14" font-weight="bold">TB-303</text>"#
@@ -128,14 +130,14 @@ fn paint(writer: impl Write, bounds: Rect, role: Role) -> io::Result<()> {
             LineTo((22., 14.)),
         ],
         2.,
-        "#bc3126",
+        TB303.accent,
     )?;
     for ((cc, name, value), cell) in role.controls() {
         writeln!(
             svg.writer,
             r#"<g id="cc-{cc}" pointer-events="all"><title>{name} {value}</title>"#
         )?;
-        svg.fill_rect(cell, "none")?;
+        svg.fill_rect(cell, TB303.body)?;
         let transform = dial_transform(cell).ok_or(io::ErrorKind::InvalidInput)?;
         let (x, y) = transform.offset();
         let scale = transform.scale();
@@ -147,14 +149,7 @@ fn paint(writer: impl Write, bounds: Rect, role: Role) -> io::Result<()> {
             center: Point::new(0, 0),
             scale: 1,
             pointer: dial_pointer(value, 127),
-            colors: DialColors {
-                shadow: "#737a7c",
-                skirt: "#262829",
-                bevel: "#747b7d",
-                cap: "#44494b",
-                tick: "#313536",
-                pointer: "#f4f0e6",
-            },
+            colors: TB303_DIAL,
         };
         dial.paint(&mut svg)?;
         let (_, bottom) = transform.to_surface(0., 14.);

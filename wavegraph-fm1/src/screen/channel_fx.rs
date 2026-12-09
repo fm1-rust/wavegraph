@@ -18,6 +18,7 @@ use fm1_rticx::{
     bsp::display::{Display, Error, SIZE},
     time::Clock,
 };
+use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 pub(super) const SCOPE: Range<u16> = 128..224;
 
@@ -84,8 +85,7 @@ impl Rack {
             } else {
                 SIZE
             };
-            let mut band = Band::new(pixels, 0, y, width, BAND as u16, theme.face)
-                .with_panel_type(super::lettering::panel_type(labels.focus));
+            let mut band = Band::new(pixels, 0, y, width, BAND as u16, theme.face);
             match y {
                 0..32 => {
                     band.fx_tabs(labels.channel, labels.view, theme);
@@ -101,22 +101,7 @@ impl Rack {
                         theme.ink,
                     );
                 }
-                32..72 => insert(
-                    &mut band,
-                    32,
-                    "1",
-                    controls.inserts[0],
-                    controls.selected == Some(0),
-                    theme,
-                ),
-                72..112 => insert(
-                    &mut band,
-                    72,
-                    "2",
-                    controls.inserts[1],
-                    controls.selected == Some(1),
-                    theme,
-                ),
+                32..112 => insert(&mut band, u8::from(y >= 72), &controls),
                 112..128 => {
                     band.title("POST FX", Point::new(5, 113), theme.accent);
                     band.label(
@@ -142,23 +127,29 @@ impl Rack {
                     );
                 }
                 _ => {
-                    let (ink, label) = if controls.selected.is_none() {
-                        band.rect(Point::new(4, 225), Size::new(232, 14), theme.selected.fill);
-                        (theme.selected.ink, "SENDS")
-                    } else {
-                        (theme.ink, "HOME SENDS")
-                    };
-                    band.label(label, Point::new(9, 228), Alignment::Left, ink);
-                    for ((x, name), value) in [(81, "2 REV"), (158, "3 ECHO")]
-                        .into_iter()
-                        .zip(controls.sends)
+                    let selected = controls.selected.is_none();
+                    let colors = RackColors::row(selected, rgb565(rack::LEVEL));
+                    band.rect(Point::new(4, 225), Size::new(232, 14), colors.surface);
+                    if selected {
+                        band.rect(Point::new(4, 225), Size::new(2, 14), colors.accent);
+                    }
+                    band.label(
+                        if selected { "SENDS" } else { "HOME SENDS" },
+                        Point::new(9, 228),
+                        Alignment::Left,
+                        colors.ink,
+                    );
+                    for ((x, name, accent), value) in
+                        [(81, "2 REV", rack::REVERB), (158, "3 ECHO", rack::DELAY)]
+                            .into_iter()
+                            .zip(controls.sends)
                     {
-                        band.label(name, Point::new(x, 228), Alignment::Left, ink);
+                        band.label(name, Point::new(x, 228), Alignment::Left, colors.label);
                         band.label(
                             str::from_utf8(&percent(value)).expect("ASCII percent"),
                             Point::new(x + 40, 228),
                             Alignment::Left,
-                            ink,
+                            rgb565(accent),
                         );
                     }
                 }
@@ -177,17 +168,14 @@ impl Rack {
     clippy::arithmetic_side_effects,
     reason = "Control ranges and both rack rows fit u32 and i32"
 )]
-fn insert(
-    band: &mut Band<'_>,
-    y: i32,
-    slot: &str,
-    fx: Insert,
-    selected: bool,
-    theme: &InstrumentStyle,
-) {
-    let colors = RackColors::channel_row(theme, selected);
+fn insert(band: &mut Band<'_>, slot: u8, controls: &Controls) {
+    let selected = controls.selected == Some(slot);
+    let slot = usize::from(slot);
+    let (y, label, accent) = [(32, "1", rack::EQ), (72, "2", rack::DYNAMICS)][slot];
+    let fx = controls.inserts[slot];
+    let colors = RackColors::row(selected, rgb565(accent));
     band.rack_row(y, selected, &colors);
-    band.label(slot, Point::new(11, y + 7), Alignment::Left, colors.label);
+    band.label(label, Point::new(11, y + 7), Alignment::Left, colors.accent);
     if fx == Insert::None {
         band.title("NONE", Point::new(26, y + 5), colors.label);
         return;
@@ -206,7 +194,11 @@ fn insert(
         if fx.enabled() { "ON" } else { "BYPASS" },
         Point::new(26, y + 23),
         Alignment::Left,
-        colors.label,
+        if fx.enabled() {
+            colors.accent
+        } else {
+            colors.label
+        },
     );
     let mut dial = |x, name, position, value: &str| {
         band.rack_dial(Point::new(x, y), name, position, value, &colors);

@@ -1,5 +1,5 @@
 //! One BEATS display and control layout for every beat effect.
-use super::{BAND, InstrumentStyle, WIDTH, drums, lettering::GRID as FACE, mixer::Band};
+use super::{BAND, InstrumentStyle, WIDTH, lettering::GRID as FACE, mixer::Band};
 use crate::{
     firmware::{Labels, Motion},
     fx::{BeatEffect, FilterSettings},
@@ -19,6 +19,7 @@ use fm1_rticx::{
     time::Clock,
 };
 use wavegraph_fx::{BeatDivision, FILTER_PATTERNS, FilterMode, StepPattern};
+use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 pub(super) const SCOPE: Range<u16> = 216..SIZE;
 
@@ -40,6 +41,13 @@ pub(super) struct Panel {
 }
 
 impl Panel {
+    fn effect_ink(&self) -> Rgb565 {
+        rgb565(match self.effect {
+            BeatEffect::Echo => rack::DELAY,
+            BeatEffect::Filter | BeatEffect::Flanger | BeatEffect::Slicer => rack::EQ,
+        })
+    }
+
     pub(super) fn new(effect: BeatEffect, labels: &Labels, motion: &Motion) -> Self {
         let fx = labels.fx;
         let percent = |v| u8::try_from((u16::from(v) * 100 + 64) / 128).expect("percentage");
@@ -130,8 +138,7 @@ impl Panel {
             } else {
                 SIZE
             };
-            let mut band = Band::new(pixels, 0, y, width, BAND as u16, theme.face)
-                .with_panel_type(super::lettering::panel_type(self.part));
+            let mut band = Band::new(pixels, 0, y, width, BAND as u16, theme.face);
             match y {
                 0..32 => {
                     band.fx_tabs(self.channel, View::BeatFx(self.effect), theme);
@@ -146,13 +153,13 @@ impl Panel {
                             BeatEffect::Flanger => "SELECT: FLANGER",
                         },
                         Point::new(29, 17),
-                        theme.ink,
+                        self.effect_ink(),
                     );
                     band.label(
                         self.part.name(),
                         Point::new(235, 19),
                         Alignment::Right,
-                        theme.accent,
+                        theme.ink,
                     );
                 }
                 32..80 => {
@@ -163,7 +170,7 @@ impl Panel {
                         Alignment::Center,
                         theme.ink,
                     );
-                    beat_value(&mut band, y, self.beats, theme.ink);
+                    beat_value(&mut band, y, self.beats, theme.accent);
                 }
                 80..104 => {
                     let bpm = heapless::format!(18; "MASTER  {} BPM", self.bpm).expect("tempo");
@@ -221,7 +228,12 @@ impl Panel {
                     {
                         band.label(label, Point::new(x, 109), Alignment::Center, theme.ink);
                         let readout = heapless::format!(4; "{}%", value).expect("percentage");
-                        band.label(&readout, Point::new(x, 128), Alignment::Center, theme.ink);
+                        band.label(
+                            &readout,
+                            Point::new(x, 128),
+                            Alignment::Center,
+                            self.effect_ink(),
+                        );
                     }
                 }
                 152..176 => band.label(
@@ -268,7 +280,7 @@ impl Panel {
                         },
                         Point::new(4, 201),
                         Alignment::Left,
-                        theme.accent,
+                        self.effect_ink(),
                     );
                     band.label(status, Point::new(236, 201), Alignment::Right, theme.ink);
                 }
@@ -279,12 +291,13 @@ impl Panel {
         // A moving playhead updates only the old and new keys (220 pixels each).
         for step in 0..16 {
             let state = self.key_state(step);
-            if previous.is_some_and(|old| old.key_state(step) == state) {
+            if previous.is_some_and(|old| old.effect == self.effect && old.key_state(step) == state)
+            {
                 continue;
             }
             let x = 10 + 13 * u16::from(step) + 4 * u16::from(step / 4);
             let mut key = Band::new(pixels, 0, 0, 11, 20, theme.face);
-            self.step_key(&mut key, theme, step, state);
+            self.step_key(&mut key, theme, state);
             lcd.write_rect_buffered(x, 176, 11, 20, key.pixels.as_flattened())
                 .await?;
         }
@@ -306,7 +319,12 @@ impl Panel {
                     (200, "4 ENV", env.as_str()),
                 ] {
                     band.label(name, Point::new(x, 104), Alignment::Center, theme.ink);
-                    band.label(value, Point::new(x, 116), Alignment::Center, theme.ink);
+                    band.label(
+                        value,
+                        Point::new(x, 116),
+                        Alignment::Center,
+                        self.effect_ink(),
+                    );
                 }
             }
             128..160 => {
@@ -316,12 +334,8 @@ impl Panel {
                     let index = row * 4 + col;
                     let left = i32::try_from(col * 60).expect("four columns");
                     let ink = if index == usize::from(f.pick.rhythm) {
-                        band.rect(
-                            Point::new(left, top),
-                            Size::new(60, 16),
-                            theme.selected.fill,
-                        );
-                        theme.selected.ink
+                        band.rect(Point::new(left, top), Size::new(60, 16), self.effect_ink());
+                        rgb565(rack::INK)
                     } else {
                         theme.ink
                     };
@@ -363,46 +377,23 @@ impl Panel {
         &self,
         band: &mut Band<'_>,
         theme: &InstrumentStyle,
-        step: u8,
         (strength, current): (u8, bool),
     ) {
         let active = strength != 0;
-        let cap = match self.part {
-            Part::Tr808 => drums::STEP_COLORS_808[usize::from(step / 4)],
-            Part::Tr909 => drums::KEY_FACE_909,
-            _ if active => theme.selected.fill,
-            _ => theme.surface,
-        };
-        let rim = if self.part.is_kit() {
-            theme.ink
-        } else {
-            theme.muted
-        };
-        let lamp = match self.part {
-            Part::Tr808 | Part::Tr909 if active => drums::LIT_LENS,
-            Part::Tr808 | Part::Tr909 => drums::DARK_LENS,
-            _ if active => theme.selected.ink,
-            _ => theme.face,
-        };
-        band.rect(Point::zero(), Size::new(11, 14), rim);
+        let accent = self.effect_ink();
+        let cap = if active { accent } else { theme.surface };
+        band.rect(Point::zero(), Size::new(11, 14), rgb565(rack::EDGE));
         band.rect(Point::new(1, 1), Size::new(9, 12), cap);
-        band.rect(
-            Point::new(2, 4),
-            Size::new(7, 5),
-            if self.part.is_kit() {
-                drums::GRAPHITE
-            } else {
-                rim
-            },
-        );
-        let width = if active {
-            u32::from(strength).div_ceil(26)
-        } else {
-            5
-        };
-        band.rect(Point::new(3, 5), Size::new(width, 3), lamp);
+        band.rect(Point::new(2, 4), Size::new(7, 5), rgb565(rack::INK));
+        if active {
+            band.rect(
+                Point::new(3, 5),
+                Size::new(u32::from(strength).div_ceil(26), 3),
+                accent,
+            );
+        }
         if current {
-            band.rect(Point::new(0, 17), Size::new(11, 3), theme.selected.fill);
+            band.rect(Point::new(0, 17), Size::new(11, 3), rgb565(rack::LIVE));
         }
     }
 }

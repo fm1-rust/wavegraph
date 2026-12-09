@@ -9,32 +9,23 @@ use crate::{
     scope::Window,
 };
 use core::{convert::Infallible, str};
+use fm1_graphics::Rgb565;
 use fm1_graphics::embedded_graphics::{
     Drawable, Pixel,
     draw_target::DrawTarget,
     geometry::OriginDimensions,
     mono_font::MonoTextStyle,
-    pixelcolor::{RgbColor, raw::ToBytes},
+    pixelcolor::raw::ToBytes,
     prelude::{Point, Primitive, Size},
     primitives::{Circle, Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
     text::{Alignment, Baseline, Text, TextStyleBuilder},
 };
-use fm1_graphics::{Rgb565, palette};
 use fm1_rticx::bsp::display::{Error, SIZE};
 use micromath::F32Ext;
-use wavegraph_ui::dial_pointer;
+use wavegraph_ui::{dial_pointer, embedded::rgb565, palette::rack};
 
-pub(super) const BACKGROUND: Rgb565 = Rgb565::new(2, 4, 6);
-pub(super) const STRIP: Rgb565 = Rgb565::new(4, 9, 12);
-pub(super) const SELECTED: Rgb565 = Rgb565::new(5, 19, 22);
-pub(super) const KNOB: Rgb565 = Rgb565::new(7, 15, 19);
-pub(super) const OUTLINE: Rgb565 = Rgb565::new(13, 28, 22);
-pub(super) const POINTER: Rgb565 = Rgb565::new(22, 47, 28);
-const GREEN: Rgb565 = Rgb565::new(5, 55, 17);
-const AMBER: Rgb565 = Rgb565::new(31, 44, 1);
-const RED: Rgb565 = Rgb565::new(31, 11, 8);
-const MOTION_OFF: Rgb565 = Rgb565::new(2, 6, 8);
-pub(super) const LABEL: Rgb565 = Rgb565::new(20, 41, 25);
+pub(super) const BACKGROUND: Rgb565 = rgb565(rack::BACK);
+pub(super) const LABEL: Rgb565 = rgb565(rack::MUTED);
 
 /// Colors shared by the channel and master rack drawing primitives.
 #[derive(Clone, Copy)]
@@ -43,45 +34,22 @@ pub(super) struct RackColors {
     pub label: Rgb565,
     pub ink: Rgb565,
     pub accent: Rgb565,
-    cap: Rgb565,
-    rim: Rgb565,
-    pointer: Rgb565,
 }
 
 impl RackColors {
     /// GLO's mixer and master rack share one palette across all channels.
-    pub const GLOBAL: Self = Self {
-        surface: STRIP,
-        label: LABEL,
-        ink: palette::WHITE,
-        accent: palette::CYAN,
-        cap: KNOB,
-        rim: OUTLINE,
-        pointer: POINTER,
-    };
+    pub const GLOBAL: Self = Self::row(false, rgb565(rack::LEVEL));
 
-    pub fn global_row(selected: bool) -> Self {
-        if selected {
-            Self {
-                surface: SELECTED,
-                pointer: palette::CYAN,
-                ..Self::GLOBAL
-            }
-        } else {
-            Self::GLOBAL
-        }
-    }
-
-    pub fn channel_row(theme: &InstrumentStyle, selected: bool) -> Self {
-        let row = theme.row(selected);
+    pub const fn row(selected: bool, accent: Rgb565) -> Self {
         Self {
-            surface: row.fill,
-            label: row.ink,
-            ink: row.ink,
-            accent: row.ink,
-            cap: theme.face,
-            rim: theme.muted,
-            pointer: theme.ink,
+            surface: if selected {
+                rgb565(rack::SELECTED_PLATE)
+            } else {
+                rgb565(rack::PLATE)
+            },
+            label: if selected { rgb565(rack::TEXT) } else { LABEL },
+            ink: rgb565(rack::TEXT),
+            accent,
         }
     }
 }
@@ -185,14 +153,18 @@ impl Surface {
             for y in (0..TOP).step_by(BAND) {
                 let mut band =
                     Band::new(pixels, 0, y, SIZE, (TOP - y).min(BAND as u16), BACKGROUND);
-                band.title(mode.title(), Point::new(8, 5), palette::WHITE);
+                band.title(mode.title(), Point::new(8, 5), rgb565(rack::TEXT));
                 let sends = if matches!(mode, MixerMode::Strip(_)) {
                     ["2 REV", "3 DLY"]
                 } else {
                     ["REV", "DLY"]
                 };
-                for (x, label) in CENTERS.into_iter().zip(sends) {
-                    band.label(label, Point::new(x, 9), Alignment::Center, LABEL);
+                for ((x, label), accent) in CENTERS
+                    .into_iter()
+                    .zip(sends)
+                    .zip([rack::REVERB, rack::DELAY])
+                {
+                    band.label(label, Point::new(x, 9), Alignment::Center, rgb565(accent));
                 }
                 band.compose(selector);
                 lcd.write_rect(0, y, SIZE, band.height, band.pixels).await?;
@@ -221,7 +193,7 @@ impl Surface {
                     y + METER_Y,
                     METER_WIDTH,
                     METER_HEIGHT,
-                    strip.background(),
+                    strip.colors().surface,
                 );
                 band.meter(y, peaks[i]);
                 band.compose(selector);
@@ -256,8 +228,8 @@ impl Surface {
 }
 
 impl ChannelStrip {
-    fn background(self) -> Rgb565 {
-        if self.selected { SELECTED } else { STRIP }
+    fn colors(self) -> RackColors {
+        RackColors::row(self.selected, rgb565(rack::LEVEL))
     }
 }
 
@@ -345,9 +317,9 @@ impl<'a> Band<'a> {
     }
 
     fn strip(&mut self, index: usize, y: u16, strip: ChannelStrip, peak: u8) {
-        let colors = RackColors::GLOBAL;
+        let colors = strip.colors();
         let y = i32::from(y);
-        self.rect(Point::new(5, y), Size::new(230, 45), strip.background());
+        self.rect(Point::new(5, y), Size::new(230, 45), colors.surface);
         if strip.focused {
             self.rect(Point::new(5, y), Size::new(2, 45), colors.accent);
         }
@@ -358,11 +330,11 @@ impl<'a> Band<'a> {
         };
         self.title(["1", "2", "3", "4"][index], Point::new(11, y + 3), number);
         let (state, fill, ink) = if strip.controls.enabled {
-            ("ON", AMBER, Rgb565::BLACK)
+            ("ON", colors.accent, rgb565(rack::INK))
         } else {
-            ("OFF", MOTION_OFF, palette::WHITE)
+            ("OFF", BACKGROUND, colors.ink)
         };
-        self.rect(Point::new(93, y + 2), Size::new(26, 14), colors.rim);
+        self.rect(Point::new(93, y + 2), Size::new(26, 14), rgb565(rack::EDGE));
         self.rect(Point::new(94, y + 3), Size::new(24, 12), fill);
         self.label(state, Point::new(106, y + 4), Alignment::Center, ink);
         self.panel_text(
@@ -383,11 +355,6 @@ impl<'a> Band<'a> {
             delay,
             ..
         } = strip.controls;
-        let ink = if strip.selected {
-            colors.accent
-        } else {
-            colors.pointer
-        };
         let rail = i32::from(METER_X) + 3;
         let travel = i32::from(METER_WIDTH) - 7;
         let thumb = rail + travel * i32::from(level) / i32::from(MAX_LEVEL);
@@ -395,10 +362,15 @@ impl<'a> Band<'a> {
         self.rect(
             Point::new(rail, y + 34),
             Size::new(travel as u32 + 1, 3),
-            MOTION_OFF,
+            rgb565(rack::INK),
         );
-        self.rect(Point::new(unity, y + 30), Size::new(1, 11), colors.rim);
-        self.rect(Point::new(thumb - 3, y + 31), Size::new(7, 9), ink);
+        self.rect(
+            Point::new(rail, y + 34),
+            Size::new((thumb - rail) as u32, 3),
+            colors.accent,
+        );
+        self.rect(Point::new(unity, y + 30), Size::new(1, 11), colors.label);
+        self.rect(Point::new(thumb - 3, y + 31), Size::new(7, 9), colors.ink);
         self.rect(Point::new(thumb, y + 32), Size::new(1, 7), colors.surface);
         self.label(
             str::from_utf8(&decibels(level)).expect("ASCII fader"),
@@ -406,13 +378,17 @@ impl<'a> Band<'a> {
             Alignment::Right,
             colors.label,
         );
-        for (x, value) in CENTERS.into_iter().zip([reverb, delay]) {
+        for ((x, value), accent) in CENTERS
+            .into_iter()
+            .zip([reverb, delay])
+            .zip([rack::REVERB, rack::DELAY])
+        {
             let readout = percent(value);
             self.small_knob(
                 Point::new(x, y + 17),
                 value,
                 UNITY,
-                [colors.cap, colors.rim, ink],
+                [BACKGROUND, rgb565(rack::EDGE), rgb565(accent)],
             );
             self.label(
                 str::from_utf8(&readout).expect("ASCII readout"),
@@ -426,12 +402,12 @@ impl<'a> Band<'a> {
     fn meter(&mut self, y: u16, peak: u8) {
         for segment in 0..SEGMENTS {
             let fill = if segment >= usize::from(peak) {
-                MOTION_OFF
+                rgb565(rack::INK)
             } else {
                 match segment {
-                    0..=6 => GREEN,
-                    7..=10 => AMBER,
-                    _ => RED,
+                    0..=6 => rgb565(rack::LIVE),
+                    7..=10 => rgb565(rack::HOT),
+                    _ => rgb565(rack::PEAK),
                 }
             };
             self.rect(
@@ -462,8 +438,10 @@ impl<'a> Band<'a> {
 
     pub(super) fn rack_row(&mut self, y: i32, selected: bool, colors: &RackColors) {
         self.rect(Point::new(4, y), Size::new(232, 38), colors.surface);
+        // The device color sits above its title, clear of the dial labels and status.
+        self.rect(Point::new(10, y + 1), Size::new(60, 2), colors.accent);
         if selected {
-            self.rect(Point::new(4, y), Size::new(2, 38), colors.accent);
+            self.rect(Point::new(4, y), Size::new(2, 38), rgb565(rack::LEVEL));
         }
     }
 
@@ -480,7 +458,7 @@ impl<'a> Band<'a> {
             top + Point::new(0, 17),
             position,
             UNITY,
-            [colors.cap, colors.rim, colors.pointer],
+            [BACKGROUND, rgb565(rack::EDGE), colors.accent],
         );
         self.label(
             readout,
@@ -493,14 +471,15 @@ impl<'a> Band<'a> {
     pub(super) fn small_knob(&mut self, center: Point, value: u8, max: u8, colors: [Rgb565; 3]) {
         self.draw_knob(
             center,
-            Point::from(dial_pointer(value, max)) * 5 / 7,
+            Point::from(dial_pointer(value, max)) * 6 / 7,
             15,
+            3,
             colors,
         );
     }
 
     pub(super) fn knob(&mut self, center: Point, value: u8, max: u8, colors: [Rgb565; 3]) {
-        self.draw_knob(center, dial_pointer(value, max).into(), 21, colors);
+        self.draw_knob(center, dial_pointer(value, max).into(), 21, 2, colors);
     }
 
     fn draw_knob(
@@ -508,6 +487,7 @@ impl<'a> Band<'a> {
         center: Point,
         tip: Point,
         diameter: u32,
+        stroke: u32,
         [face, rim, ink]: [Rgb565; 3],
     ) {
         let body = PrimitiveStyleBuilder::new()
@@ -520,7 +500,7 @@ impl<'a> Band<'a> {
             .draw(self)
             .expect("infallible strip");
         Line::new(center, center + tip)
-            .into_styled(PrimitiveStyle::with_stroke(ink, 2))
+            .into_styled(PrimitiveStyle::with_stroke(ink, stroke))
             .draw(self)
             .expect("infallible strip");
     }

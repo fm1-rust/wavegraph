@@ -4,7 +4,10 @@ use crate::{
     scope::{GRID, Stripes},
 };
 use fm1_graphics::{Rgb565, WaveformStyle, embedded_graphics::pixelcolor::RgbColor};
-use wavegraph_ui::embedded::tb303;
+use wavegraph_ui::{
+    embedded::{rgb565, tb303},
+    palette::{self, rack},
+};
 
 pub(super) struct InstrumentStyle {
     pub face: Rgb565,
@@ -49,17 +52,33 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::new(r, g, b)
 }
 
-// Dark phosphor CRT.
-pub(super) const MONO: InstrumentStyle = InstrumentStyle {
+// FM-1 adds a zero line and a short phosphor tail to the shared scope.
+const fn display_scope(colors: palette::ScopeColors, center: Color) -> WaveformStyle {
+    scope(
+        rgb565(colors.glass),
+        rgb565(colors.grid),
+        center,
+        rgb565(colors.trace),
+    )
+}
+
+pub(super) const RACK: InstrumentStyle = InstrumentStyle {
     stripes: Stripes::Normal,
-    face: rgb(0, 2, 1),
-    surface: rgb(2, 12, 4),
-    ink: rgb(27, 62, 28),
-    muted: rgb(14, 37, 17),
-    accent: rgb(10, 56, 18),
-    selected: RowColors::new(rgb(12, 54, 15), DARK_INK),
+    face: rgb565(rack::BACK),
+    surface: rgb565(rack::PLATE),
+    ink: rgb565(rack::TEXT),
+    muted: rgb565(rack::MUTED),
+    accent: rgb565(rack::LEVEL),
+    selected: RowColors::new(rgb565(rack::LEVEL), rgb565(rack::INK)),
+    peak: rgb565(rack::TEXT),
+    scope: display_scope(palette::scope::MASTER, rgb565(rack::EDGE)),
+};
+
+// Monosynth and Polysynth share a neutral chassis and green phosphor display.
+pub(super) const MONO: InstrumentStyle = InstrumentStyle {
     peak: rgb(26, 63, 23),
     scope: scope(rgb(0, 2, 1), rgb(2, 12, 4), rgb(4, 21, 7), rgb(9, 51, 11)),
+    ..RACK
 };
 // M1 charcoal, electric lime and a cool readout.
 pub(super) const ORGAN: InstrumentStyle = InstrumentStyle {
@@ -93,40 +112,29 @@ pub(super) const TB303: InstrumentStyle = InstrumentStyle {
 // The three independent 303 curves share their legend inks with the sequencer.
 pub(super) const ACID_LANES: [Color; 3] = [TB303.ink, TB303.accent, rgb(1, 20, 17)];
 
-// Black chassis and the 808's orange step keys.
+// Charcoal 808 chassis, warm white legends and amber lamps.
 pub(super) const TR808: InstrumentStyle = InstrumentStyle {
     stripes: Stripes::Wide,
-    face: rgb(3, 6, 3),
-    surface: rgb(7, 12, 5),
-    ink: rgb(30, 53, 20),
-    muted: rgb(22, 34, 13),
-    accent: rgb(31, 29, 2),
-    selected: RowColors::new(rgb(31, 35, 5), DARK_INK),
-    peak: rgb(31, 51, 13),
-    scope: scope(rgb(3, 6, 3), rgb(7, 12, 4), rgb(12, 20, 6), rgb(29, 32, 5)),
+    face: rgb565(palette::TR808.body),
+    surface: rgb565(palette::TR808.keys[0]),
+    ink: rgb565(palette::TR808.ink),
+    muted: rgb565(palette::TR808.legend),
+    accent: rgb565(palette::TR808.accent),
+    selected: RowColors::new(rgb565(palette::TR808.accent), rgb565(rack::INK)),
+    peak: rgb565(palette::drums::STRIKE_808),
+    scope: display_scope(palette::scope::TR808, rgb(12, 20, 6)),
 };
-// Ivory chassis, graphite print, burnt orange switches.
+// On the 909's light face, use a darker orange for small printed labels.
 pub(super) const TR909: InstrumentStyle = InstrumentStyle {
     stripes: Stripes::Wide,
-    face: rgb(29, 57, 26),
-    surface: rgb(25, 49, 22),
-    ink: rgb(5, 12, 7),
-    muted: rgb(10, 22, 12),
+    face: rgb565(palette::TR909.body),
+    surface: rgb565(palette::TR909.keys[0]),
+    ink: rgb565(palette::TR909.ink),
+    muted: rgb565(palette::TR909.legend),
     accent: rgb(18, 13, 1),
     selected: RowColors::new(rgb(16, 10, 1), Color::WHITE),
-    peak: rgb(20, 14, 0),
-    scope: scope(
-        rgb(29, 57, 26),
-        rgb(25, 50, 23),
-        rgb(20, 40, 18),
-        rgb(5, 15, 9),
-    ),
-};
-// Orange print and brighter orange lamps on the 909's individual instrument face.
-pub(super) const TR909_FACE: InstrumentStyle = InstrumentStyle {
-    accent: rgb(20, 20, 0),
-    peak: rgb(28, 32, 2),
-    ..TR909
+    peak: rgb565(palette::drums::STRIKE_909.1),
+    scope: display_scope(palette::scope::TR909, rgb565(palette::drums::OFF_909.1)),
 };
 // Midnight blue with amber legends and a cyan trace.
 pub(super) const JP8080: InstrumentStyle = InstrumentStyle {
@@ -284,6 +292,11 @@ mod tests {
             + 0.0722 * linear(color.b(), 31)
     }
 
+    fn contrast(a: Color, b: Color) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
     #[test]
     fn selectors_stand_out_on_both_row_and_panel() {
         for part in Part::ALL {
@@ -297,12 +310,33 @@ mod tests {
                 ("idle text", normal.ink, normal.fill, 4.5),
                 ("panel text", normal.ink, theme.face, 4.5),
             ] {
-                let (a, b) = (luminance(a), luminance(b));
-                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                let ratio = contrast(a, b);
                 assert!(
                     ratio >= minimum,
                     "{part:?} {role}: {ratio:.3}:1 < {minimum}:1"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn rack_labels_and_focus_marks_stand_out_after_rgb565_conversion() {
+        let selected = RACK.row(true);
+        assert!(contrast(selected.fill, RACK.surface) >= 4.5);
+        assert!(contrast(selected.ink, selected.fill) >= 7.0);
+
+        for plate in [RACK.face, RACK.surface, rgb565(rack::SELECTED_PLATE)] {
+            for (role, ink) in [
+                ("primary", RACK.ink),
+                ("secondary", RACK.muted),
+                ("level and focus", RACK.accent),
+                ("reverb", rgb565(rack::REVERB)),
+                ("delay", rgb565(rack::DELAY)),
+                ("EQ", rgb565(rack::EQ)),
+                ("dynamics", rgb565(rack::DYNAMICS)),
+            ] {
+                let ratio = contrast(ink, plate);
+                assert!(ratio >= 4.5, "{role} on {plate:?}: {ratio:.3}:1");
             }
         }
     }
