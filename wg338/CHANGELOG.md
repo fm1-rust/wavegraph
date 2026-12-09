@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - Use `wavegraph-patterns` for the four rack banks in workspace and packaged builds.
 - Add a level fader beside each 808 and 909 drum lane.
+- Antialias the master and instrument scope traces on the GPU so steep
+  transitions retain their line width.
 
 ## 0.1.2 (2026-12-08)
 

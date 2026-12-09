@@ -221,9 +221,12 @@ controls records fresh artwork. The rack is then cached in a GPU texture. During
 playback or a knob drag, the renderer composites moving pointers, faders,
 meters, the playhead and five scope traces over that image. Each scope has
 its own rising-edge trigger and retains the minimum and maximum sample in
-each pixel column. A new sweep updates one vector path. The small displays
-use fixed vertical magnification (4× for bass, 2× for drums). The meters
-retain their 48 dB scale.
+each pixel column. A GPU shader draws all five traces over the Vello rack.
+It measures the distance to nearby waveform segments in screen pixels so
+steep attacks keep their width and their joins stay smooth. Where several
+samples share a pixel, it fills the band between their peaks.
+The small displays use fixed vertical magnification (4× for bass, 2× for
+drums). The meters retain their 48 dB scale.
 After a pause, the scopes and meters follow the instrument and effect tails.
 The window sleeps once they settle below display resolution for one echo
 interval. An idle window uses the host's Tokio runtime to wake on a transport

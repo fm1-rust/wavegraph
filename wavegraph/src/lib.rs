@@ -75,6 +75,12 @@ mod scope;
 mod sequencer;
 mod voices;
 
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", target_pointer_width = "64"),
+    windows
+))]
+pub use audio::SystemOutput;
 #[cfg(any(unix, windows))]
 pub use editor::{BankStep, Editor, Playback, PlaybackUpdates, SceneLane, SlotPlayback};
 pub use engine::RATE as SAMPLE_RATE;

@@ -8,25 +8,85 @@ use tokio::{
     time::{self, MissedTickBehavior},
 };
 use wavegraph_audio::{
-    DeviceHost as _, Playback as _, Submission,
+    Block, DeviceHost as _, Playback, Submission,
     cpal::{Host, Output, Route, Status},
 };
+
+/// The default desktop output for an application-owned WaveGraph patch.
+///
+/// Call [`Self::refresh`] from the thread servicing this output when starting
+/// playback and periodically afterwards. [`Playback::render`] runs the graph
+/// only when the device queue has room for another stereo block. The backend
+/// handles device sample formats and conversion from the graph's sample rate.
+#[derive(Debug)]
+pub struct SystemOutput {
+    host: Host,
+    output: Output,
+    online: bool,
+}
+
+impl SystemOutput {
+    /// Initialize the desktop backend at the patch's sample rate.
+    ///
+    /// # Errors
+    /// Returns an error if the native audio host cannot be initialized.
+    pub fn new(rate: NonZeroU32) -> io::Result<Self> {
+        Ok(Self {
+            host: Host::new()?,
+            output: Output::new(rate),
+            online: false,
+        })
+    }
+
+    /// Reconcile the playback stream with the current system default.
+    ///
+    /// # Errors
+    /// Reports a device scan or stream-open failure. A failed scan preserves
+    /// the previous stream. A subsequent refresh can reopen an offline output.
+    pub fn refresh(&mut self) -> io::Result<Status> {
+        let devices = self.host.devices()?;
+        let result = self.output.sync(&self.host, &devices, Route::Default);
+        self.online = matches!(result, Ok(Status::Opened | Status::Running));
+        if let Ok(Status::Opened) = result {
+            let device = devices.default_output.as_deref().unwrap_or("default");
+            tracing::info!(device, "opened audio output");
+        }
+        result
+    }
+
+    /// Whether a stream is currently open for playback.
+    #[must_use]
+    pub fn is_online(&self) -> bool {
+        self.online
+    }
+}
+
+impl Playback for SystemOutput {
+    type Error = io::Error;
+    type Timing = ();
+
+    fn render(&mut self, render: impl FnOnce(&mut Block, ())) -> io::Result<Submission> {
+        self.output
+            .render(render)
+            .inspect_err(|_| self.online = false)
+    }
+}
 
 pub(crate) async fn play(
     rate: NonZeroU32,
     blocks: &mut mpsc::Receiver<Rendered>,
     publisher: &mut Publisher,
 ) -> io::Result<()> {
-    let host = Host::new()?;
-    let mut output = Output::new(rate);
+    let mut output = SystemOutput::new(rate)?;
     let mut scan = time::interval(Duration::from_millis(250));
     scan.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut online = false;
     let mut pending: Option<Rendered> = None;
     let mut last_warning = None;
 
     loop {
-        if online && let Some(pcm) = &pending {
+        if output.is_online()
+            && let Some(pcm) = &pending
+        {
             match output.render(|out, ()| *out = pcm.samples) {
                 Ok(Submission::Written) => {
                     publisher.submit(pcm);
@@ -35,7 +95,6 @@ pub(crate) async fn play(
                 Ok(Submission::WouldBlock | Submission::Late) => (),
                 Err(e) => {
                     // The backend closed the stream. Retain this block until it reopens.
-                    online = false;
                     warn(&mut last_warning, e);
                 }
             }
@@ -44,29 +103,14 @@ pub(crate) async fn play(
         tokio::select! {
             biased;
             // WASAPI invalidates the stream when its default endpoint changes.
-            _ = scan.tick(), if !cfg!(windows) || !online => {
-                match host.devices() {
-                    Ok(devices) => match output.sync(&host, &devices, Route::Default) {
-                        Ok(Status::Opened) => {
-                            let device = devices.default_output.as_deref().unwrap_or("default");
-                            tracing::info!(device, "opened audio output");
-                            online = true;
-                            last_warning = None;
-                        }
-                        Ok(Status::Running) => online = true,
-                        Ok(Status::Offline) => {
-                            online = false;
-                            warn(&mut last_warning, "waiting for a default output");
-                        }
-                        Err(e) => {
-                            online = false;
-                            warn(&mut last_warning, e);
-                        }
-                    },
-                    // A failed device scan can leave the current stream usable.
+            _ = scan.tick(), if !cfg!(windows) || !output.is_online() => {
+                match output.refresh() {
+                    Ok(Status::Opened) => last_warning = None,
+                    Ok(Status::Running) => (),
+                    Ok(Status::Offline) => warn(&mut last_warning, "waiting for a default output"),
                     Err(e) => warn(&mut last_warning, e),
                 }
-                if !online && blocks.is_closed() {
+                if !output.is_online() && blocks.is_closed() {
                     return Ok(());
                 }
             }
@@ -75,7 +119,7 @@ pub(crate) async fn play(
                 None => return Ok(()),
             },
             // Retry when the device callback has had time to consume queued PCM.
-            _ = time::sleep(Duration::from_millis(1)), if online && pending.is_some() => (),
+            _ = time::sleep(Duration::from_millis(1)), if output.is_online() && pending.is_some() => (),
         }
     }
 }
