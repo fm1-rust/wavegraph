@@ -46,7 +46,7 @@ pub(super) fn pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, index: usi
 fn round_lamp(c: &mut impl Canvas, x: f32, y: f32, state: Lamp) {
     let (lens, reflection) = match state {
         Lamp::Off => (0x672824, 0x9C534D),
-        Lamp::On => (0xD52A23, 0xFF9181),
+        Lamp::On | Lamp::Accent => (0xD52A23, 0xFF9181),
         Lamp::Strike => (0xFF4832, 0xFFE6BA),
     };
     c.circle(x, y, 4.1, 0x414044);

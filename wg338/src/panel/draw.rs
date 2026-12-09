@@ -63,6 +63,7 @@ const SWITCH_808: [u32; 4] = [0xC8513D, 0xD78642, 0xD3AC53, 0xD8D0B4];
 enum Lamp {
     Off,
     On,
+    Accent,
     Strike,
 }
 
@@ -72,9 +73,10 @@ fn drum_lamp(c: &mut impl Canvas, t: usize, b: Bounds, state: Lamp) {
     let (lens, core) = match (t, state) {
         (2, Lamp::Off) => (0x39221C, None),
         (2, Lamp::On) => (0xD77930, None),
+        (2, Lamp::Accent) => (0xFFBB62, None),
         (2, Lamp::Strike) => (0xFFF1AB, None),
         (_, Lamp::Off) => (0x5D483B, Some(0x786353)),
-        (_, Lamp::On) => (0xDA6A28, Some(0xFFAD59)),
+        (_, Lamp::On | Lamp::Accent) => (0xDA6A28, Some(0xFFAD59)),
         (_, Lamp::Strike) => (0xFF8E37, Some(0xFFF1C9)),
     };
     let x = (b.x + (b.width - 3. - 20.) * 0.5).round() as i32;
@@ -603,11 +605,12 @@ impl Panel {
                     },
                 );
                 c.rect(b.x, b.y + b.height - 4., b.width - 3., 1., face.seam);
-                let state = if hit.is_some() { Lamp::On } else { Lamp::Off };
+                let state = match hit {
+                    None => Lamp::Off,
+                    Some(note) if note.velocity >= 100 => Lamp::Accent,
+                    Some(_) => Lamp::On,
+                };
                 drum_lamp(c, t, b, state);
-                if t == 2 && hit.is_some_and(|n| n.velocity >= 100) {
-                    c.rect(b.x + 5., b.y + 5., 3., (b.height - 13.).max(3.), INK);
-                }
                 if self.selected.track == t
                     && self.selected.lane == lane
                     && self.selected.step == first_step + s
