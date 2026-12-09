@@ -17,10 +17,13 @@ required-features = ["cli"]
 default = ["cli"]
 cli = ["dep:clap", "dep:tracing-appender", "dep:tracing-subscriber", "tokio/signal"]
 ffi = ["dep:libc", "dep:socket2"]
+media = ["dep:symphonia", "dep:symphonia-metadata"]
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"], optional = true }
 heapless.workspace = true
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3"], optional = true }
+symphonia-metadata = { version = "0.5.5", optional = true }
 wavegraph-303.workspace = true
 wavegraph-808.workspace = true
 wavegraph-909.workspace = true

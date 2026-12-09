@@ -137,7 +137,7 @@ impl Deck {
     }
 
     fn adopt(&mut self, load: Arc<Load>) {
-        self.frames = load.frames();
+        self.frames = load.media.frames();
         self.trace = Rc::new(RefCell::new(Trace {
             analysis: load.analysis.clone(),
             ..Trace::default()
@@ -149,10 +149,10 @@ impl Deck {
 
     fn poll_load(&mut self) {
         let Some(load) = &self.pending else { return };
-        let error = load.error();
-        if load.ready().is_some() {
+        let error = load.media.error();
+        if load.media.ready().is_some() {
             if let Some(audio) = &self.audio {
-                audio.load(self.index, load.clip.clone());
+                audio.load(self.index, load.media.clip().clone());
             }
             let load = load.clone();
             self.pending = None;
@@ -209,13 +209,13 @@ impl Deck {
         // sample count even if EOF arrives during this snapshot.
         let loading = self.pending.is_some()
             || self.active.as_ref().is_some_and(|load| {
-                !load.clip.is_complete()
+                !load.media.clip().is_complete()
                     || load
                         .analysis
                         .as_ref()
-                        .is_some_and(|a| a.waveform.frames() < load.clip.available_frames())
+                        .is_some_and(|a| a.waveform.frames() < load.media.clip().available_frames())
             });
-        self.frames = self.active.as_ref().map_or(0, |load| load.frames());
+        self.frames = self.active.as_ref().map_or(0, |load| load.media.frames());
         let (frame, playing) = self
             .audio
             .as_ref()
@@ -270,12 +270,12 @@ impl Render for Deck {
         let frames = self.frames;
         let output_error = self.audio.as_ref().and_then(|audio| audio.error());
         let ready = self.active.is_some() && self.audio.is_some() && output_error.is_none();
-        let track = self.active.as_ref().and_then(|load| load.ready());
+        let track = self.active.as_ref().and_then(|load| load.media.ready());
         let title = track.map_or("Drop an MP3 here", |track| track.title.as_str());
         let subtitle = if self.status.is_empty() {
             self.active
                 .as_ref()
-                .and_then(|load| load.error())
+                .and_then(|load| load.media.error())
                 .unwrap_or_else(|| track.map_or("", |t| t.artist.as_str()))
         } else {
             &self.status
@@ -283,8 +283,8 @@ impl Render for Deck {
         let mut overview = "Overview".to_owned();
         let mut duration = clock(frames);
         if let Some(load) = &self.active {
-            let complete = load.clip.is_complete();
-            let unknown_duration = !complete && load.estimated_frames().is_none();
+            let complete = load.media.clip().is_complete();
+            let unknown_duration = !complete && load.media.estimated_frames().is_none();
             if unknown_duration {
                 duration = "…".into();
             } else if !complete {
@@ -379,8 +379,11 @@ impl Render for Deck {
                             },
                             |drag, offset, _, cx| {
                                 cx.new(|_| {
-                                    let track =
-                                        drag.load.ready().expect("active decks have metadata");
+                                    let track = drag
+                                        .load
+                                        .media
+                                        .ready()
+                                        .expect("active decks have metadata");
                                     TrackDragPreview::new(track.title.clone().into(), offset)
                                 })
                             },

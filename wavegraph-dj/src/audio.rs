@@ -2,12 +2,7 @@
 
 extern crate alloc;
 
-#[path = "clip.rs"]
-mod clip;
-
 use self::alloc::sync::Arc;
-pub(crate) use clip::{CHUNK_FRAMES, Clip};
-use clip::{Extent, FRAME_BYTES};
 use core::{
     cell::Cell,
     num::NonZeroU32,
@@ -23,6 +18,7 @@ use std::{
     thread,
     time::Instant,
 };
+use wavegraph::media::{CHUNK_FRAMES, Clip, Extent, FRAME_BYTES};
 use wavegraph::{SAMPLE_RATE, SystemOutput};
 use wavegraph_audio::{Block, FRAMES, Playback, Submission, cpal::Status};
 use wavegraph_compiler::{CompiledPatch, NodeSpec};
@@ -44,7 +40,6 @@ struct Deck {
 impl Default for Deck {
     fn default() -> Self {
         let pcm = Arc::<Clip>::default();
-        pcm.finish();
         Self {
             pcm,
             frame: 0,
@@ -128,7 +123,10 @@ impl Process<Message, I24> for Voice<'_> {
         } else {
             0
         };
-        let pcm = deck.pcm.window(deck.frame, count, &mut self.scratch);
+        let pcm = deck.pcm.read_frames(
+            deck.frame,
+            &mut self.scratch[..count.saturating_mul(FRAME_BYTES)],
+        );
         let mut sampler = StereoSampler::from_pcm16le(pcm).expect("complete stereo PCM frames");
         sampler.trigger();
         sampler.process(cx); // The sampler zero-fills any unavailable suffix.
@@ -426,18 +424,20 @@ mod tests {
     }
 
     fn fixture(samples: &[[i16; 2]]) -> Arc<Clip> {
-        let clip = Arc::<Clip>::default();
+        let (mut writer, clip) = Clip::channel();
         for chunk in samples.chunks(CHUNK_FRAMES) {
-            clip.append(pack(chunk));
+            writer.append(pack(chunk)).expect("publish PCM");
         }
-        clip.finish();
+        drop(writer);
         clip
     }
 
     #[test]
     fn doubles_resume_together_after_starvation_without_rebinding() {
-        let clip = Arc::<Clip>::default();
-        clip.append(pack(&[[100, -40]; CHUNK_FRAMES]));
+        let (mut writer, clip) = Clip::channel();
+        writer
+            .append(pack(&[[100, -40]; CHUNK_FRAMES]))
+            .expect("publish PCM");
         let state = Shared::default();
         let mut graph = Graph::default();
         for cmd in [
@@ -464,8 +464,8 @@ mod tests {
                     .all(|p| p.load(Ordering::Relaxed) == (CHUNK_FRAMES as u64) << 1 | 1)
             );
 
-            clip.append(pack(&[[80, -20]; 7]));
-            clip.finish();
+            writer.append(pack(&[[80, -20]; 7])).expect("publish PCM");
+            drop(writer);
             render(&mut block);
             assert_eq!(block[..7], [[80 << 8, -20 << 8]; 7]);
             assert!(block[7..].iter().all(|s| *s == [0; 2]));
@@ -490,7 +490,7 @@ mod tests {
     fn unavailable_seek_preserves_intent_until_paused_or_finished() {
         let state = Shared::default();
         let mut graph = Graph::default();
-        let clip = Arc::<Clip>::default();
+        let (mut writer, clip) = Clip::channel();
         graph.apply(Command::Deck(0, Transport::Load(clip.clone())), &state);
         graph.apply(Command::Deck(0, Transport::Play), &state);
         graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES + 4)), &state);
@@ -498,8 +498,10 @@ mod tests {
         assert!(graph.decks[0].playing);
         assert_eq!(graph.decks[0].frame, CHUNK_FRAMES + 4);
         graph.apply(Command::Deck(0, Transport::Pause), &state);
-        clip.append(pack(&[[10, -4]; CHUNK_FRAMES]));
-        clip.append(pack(&[[20, -8]; 10]));
+        writer
+            .append(pack(&[[10, -4]; CHUNK_FRAMES]))
+            .expect("publish PCM");
+        writer.append(pack(&[[20, -8]; 10])).expect("publish PCM");
         assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
         graph.apply(Command::Deck(0, Transport::Play), &state);
         graph.apply(Command::Fade(0), &state);
@@ -507,7 +509,7 @@ mod tests {
         assert_eq!(resumed[..6], [[20 << 8, -8 << 8]; 6]);
         assert!(resumed[6..].iter().all(|s| *s == [0; 2]));
         graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES * 8)), &state);
-        clip.finish();
+        drop(writer);
         assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
         assert_eq!(graph.decks[0].frame, CHUNK_FRAMES + 10);
         assert!(!graph.decks[0].playing);

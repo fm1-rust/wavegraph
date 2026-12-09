@@ -1,0 +1,194 @@
+//! One cancellable file decode with any number of independent PCM readers.
+use super::{Clip, ClipWriter, Track, track::open_track};
+use alloc::sync::{Arc, Weak};
+use std::{io, path::PathBuf, sync::OnceLock, thread};
+
+/// A single progressive file load. Cloning its `Arc` shares decoding and metadata.
+/// Dropping the last load cancels further reads. Existing [`Clip`] readers can
+/// still play the published prefix, and will observe completion.
+#[derive(Debug)]
+pub struct Load {
+    clip: Arc<Clip>,
+    header: OnceLock<(Track, Option<usize>)>,
+    error: OnceLock<String>,
+}
+
+impl Load {
+    fn new(clip: Arc<Clip>) -> Arc<Self> {
+        Arc::new(Self {
+            clip,
+            header: OnceLock::new(),
+            error: OnceLock::new(),
+        })
+    }
+
+    /// Start opening and decoding an MP3 on a worker and return immediately.
+    ///
+    /// # Errors
+    /// Reports failure to start the worker. File and decoder failures appear in [`Self::error`].
+    pub fn open(path: impl Into<PathBuf>) -> io::Result<Arc<Self>> {
+        Self::open_with_notify(path, || {})
+    }
+
+    /// As [`Self::open`], waking readers after each published page and on completion.
+    /// The callback runs on the decoder worker. Use a nonblocking notification
+    /// (e.g. `try_send` into a one-slot channel) and run analysis on other threads.
+    /// Pages published before a reader starts remain available to it.
+    ///
+    /// # Errors
+    /// Returns an error if the decoder thread cannot start.
+    pub fn open_with_notify(
+        path: impl Into<PathBuf>,
+        notify: impl Fn() + Send + 'static,
+    ) -> io::Result<Arc<Self>> {
+        let path = path.into();
+        let (mut writer, clip, retire) = Clip::for_decoder();
+        let load = Self::new(clip);
+        let owner = Arc::downgrade(&load);
+        thread::Builder::new()
+            .name("wavegraph media decoder".into())
+            .spawn(move || {
+                if owner.strong_count() != 0 {
+                    let result = open_track(&path).and_then(|(track, mut reader)| {
+                        publish(
+                            &owner,
+                            &mut writer,
+                            track,
+                            reader.estimated_frames(),
+                            &notify,
+                            || reader.next_chunk(),
+                        )
+                    });
+                    if let Some(load) = owner.upgrade() {
+                        match result {
+                            Err(error) => {
+                                let _ = load.error.set(error.to_string());
+                            }
+                            Ok(()) if load.clip.available_frames() == 0 => {
+                                let _ = load.error.set("track contains no audio frames".into());
+                            }
+                            Ok(()) => {}
+                        }
+                    }
+                }
+                drop(writer);
+                notify();
+                drop(notify);
+                // Release the final page directory here, even if the last reader was the audio thread.
+                retire();
+            })?;
+        Ok(load)
+    }
+
+    /// Read handle for the growing clip. Cloning this handle pins its PCM.
+    #[must_use]
+    pub fn clip(&self) -> &Arc<Clip> {
+        &self.clip
+    }
+
+    /// Display metadata once the first page is playable.
+    #[must_use]
+    pub fn ready(&self) -> Option<&Track> {
+        if self.clip.available_frames() == 0 {
+            return None;
+        }
+        self.header.get().map(|(track, _)| track)
+    }
+
+    /// Duration from the MP3 header, when available. It can be approximate.
+    #[must_use]
+    pub fn estimated_frames(&self) -> Option<usize> {
+        self.header.get().and_then(|(_, frames)| *frames)
+    }
+
+    /// Best current duration for a display, or the exact frame count at completion.
+    #[must_use]
+    pub fn frames(&self) -> usize {
+        let extent = self.clip.extent();
+        if extent.complete {
+            extent.frames
+        } else {
+            self.estimated_frames().unwrap_or(0).max(extent.frames)
+        }
+    }
+
+    /// File or decoder error, including an empty recording. Published PCM remains readable.
+    #[must_use]
+    pub fn error(&self) -> Option<&str> {
+        self.error.get().map(String::as_str)
+    }
+}
+
+fn publish(
+    owner: &Weak<Load>,
+    writer: &mut ClipWriter,
+    track: Track,
+    estimate: Option<usize>,
+    notify: &impl Fn(),
+    mut next: impl FnMut() -> Result<Option<Vec<u8>>, symphonia::core::errors::Error>,
+) -> Result<(), symphonia::core::errors::Error> {
+    if let Some(load) = owner.upgrade() {
+        let _ = load.header.set((track, estimate));
+    }
+    while owner.strong_count() != 0 {
+        let Some(page) = next()? else { break };
+        if owner.strong_count() == 0 {
+            break;
+        }
+        writer.append(page)?;
+        notify();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::CHUNK_FRAMES;
+    use core::time::Duration;
+    use std::sync::mpsc;
+
+    #[test]
+    fn first_page_is_playable_while_the_next_read_is_blocked() {
+        let (mut writer, clip) = Clip::channel();
+        let load = Load::new(clip.clone());
+        let owner = Arc::downgrade(&load);
+        let (wake, ready) = mpsc::sync_channel(1);
+        let (resume, gate) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let track = Track {
+                path: "set.mp3".into(),
+                title: "Set".into(),
+                artist: String::new(),
+                album: String::new(),
+            };
+            let mut pages = [vec![7; CHUNK_FRAMES * 4], vec![11; 4]].into_iter();
+            publish(
+                &owner,
+                &mut writer,
+                track,
+                Some(100_000),
+                &|| {
+                    let _ = wake.try_send(());
+                },
+                || {
+                    if pages.len() == 1 {
+                        gate.recv_timeout(Duration::from_secs(5)).expect("resume");
+                    }
+                    Ok(pages.next())
+                },
+            )
+            .expect("decode");
+        });
+        ready
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first page");
+        assert_eq!(load.ready().expect("playable").title, "Set");
+        assert_eq!(clip.chunk(0).expect("PCM")[0], 7);
+        assert_eq!(load.frames(), 100_000);
+        assert!(!clip.is_complete());
+        resume.send(()).expect("resume");
+        worker.join().expect("decode worker");
+        assert_eq!(load.frames(), CHUNK_FRAMES + 1);
+    }
+}
