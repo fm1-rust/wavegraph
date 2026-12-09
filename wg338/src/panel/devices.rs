@@ -42,6 +42,8 @@ pub(super) struct Devices {
     rack: Rack,
     page: Option<Page>,
     widgets: Widgets,
+    pub(super) readout_revision: u64,
+    pub(super) layout_revision: u64,
 }
 
 impl Devices {
@@ -50,6 +52,8 @@ impl Devices {
             rack: Rack::new(editor),
             page: Some(Page::Master),
             widgets: Widgets::default(),
+            readout_revision: 0,
+            layout_revision: 0,
         };
         devices.refresh(layout);
         devices
@@ -75,8 +79,14 @@ impl Devices {
         self.refresh(layout);
     }
 
-    pub fn refresh(&mut self, layout: RackLayout) {
+    pub fn refresh_layout(&mut self, layout: RackLayout) {
         self.widgets.build(self.page, &mut self.rack, layout);
+    }
+
+    fn refresh(&mut self, layout: RackLayout) {
+        self.refresh_layout(layout);
+        self.layout_revision = self.layout_revision.wrapping_add(1);
+        self.readout_revision = self.readout_revision.wrapping_add(1);
     }
 
     pub fn sends(&self, t: usize) -> [Knob; 2] {
@@ -130,7 +140,9 @@ impl Devices {
         });
         if next != *self.rack.device(group) {
             self.change(group, next, Some(index), editor)?;
-            self.widgets.update_field(group, index, value);
+            if self.widgets.update_field(group, index, value) {
+                self.readout_revision = self.readout_revision.wrapping_add(1);
+            }
         }
         Ok(())
     }

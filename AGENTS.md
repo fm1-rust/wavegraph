@@ -64,3 +64,9 @@ using the same interaction, backend, and pixel density. For WG-338, exercise
 continuous resizing at 1× and 2× with playback running and stopped. Check p99
 CPU draw-and-submit time with --timings, frame delivery during the drag, and
 final sharpness and hit-target alignment.
+
+Give each retained layer explicit invalidation rules. A tempo change, knob
+movement, or sequencer edit should refresh only the regions that display it.
+When changing those rules, measure CPU draw and submit time during playback and
+live resize, and compare settled frames at 1× and 2× to catch stale controls or
+blurred artwork.

@@ -334,6 +334,16 @@ scales the cached rack image. If the master bus reflows, the renderer paints
 its new layout and samples each instrument from its rectangle in the cache.
 The renderer replays the vectors at the final resolution once resizing settles.
 The instrument supplies new artwork when its presentation or content changes.
+
+WebRender retains a tree of pictures built from drawing commands. Its
+picture cache reuses rasterized tiles across frames. Each tile tracks the
+primitives, images, and transforms that affect it, so WebRender can repaint
+just the damaged rectangle within it. [25, 26]
+
+WG-338 uses faceplate and control bounds to decide what to repaint.
+An edit to one pattern can reuse the other instruments' pixels. Keep control
+positions and readouts independently refreshable so a tempo click or a fader
+drag can update its own area.
 During playback the GPU reuses the cached rack image while playheads, meters,
 and scopes follow the audio engine.
 A transport tick needs fresh playback data. It can reuse the existing layout.
@@ -377,3 +387,5 @@ and frame scheduling. [7, 8, 9]
 22. Roland, [TB-303 owner's manual and panel drawings](https://cdn.roland.com/assets/media/pdf/TB-303_OM.pdf).
 23. Roland, [TR-808 front-panel photographs](https://www.roland.com/global/promos/roland_tr-808/).
 24. Roland, [TR-909 front-panel photographs](https://www.roland.com/global/promos/roland_tr-909/).
+25. Mozilla Gfx Team, [WebRender: Picture Caching](https://mozillagfx.wordpress.com/2018/11/02/webrender-picture-caching/).
+26. WebRender, [Picture caching and invalidation](https://doc.servo.org/webrender/picture/#picture-caching).

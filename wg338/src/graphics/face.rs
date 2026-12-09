@@ -3,6 +3,8 @@
 use super::{
     Affine, BezPath, Gradient, RackLayout, Rect, Scene, ScenePainter, Stroke, affine, blit, srgb,
 };
+use super::{Editor, Panel, scope::Trace};
+use crate::panel::FaceState;
 
 /// Geometry of the last rack drawn into the static texture. Live overlays
 /// are never part of this image.
@@ -10,6 +12,9 @@ use super::{
 pub(super) struct CachedRack {
     pub(super) layout: RackLayout,
     pub(super) zoom: f64,
+    /// A bank can change while a drag is sampling other faces at a new scale.
+    /// Those pixels remain suitable for preview until the native redraw.
+    pub(super) exact: bool,
 }
 
 pub(super) enum Blit<'a> {
@@ -19,7 +24,9 @@ pub(super) enum Blit<'a> {
 
 impl CachedRack {
     pub(super) fn reuse(&self, layout: &RackLayout, zoom: f64, resizing: bool) -> Option<Blit<'_>> {
-        if self.layout == *layout && (self.zoom == zoom || resizing) {
+        if !resizing && !self.exact {
+            None
+        } else if self.layout == *layout && (self.zoom == zoom || resizing) {
             Some(Blit::Rack(zoom / self.zoom))
         } else if resizing && self.layout.same_faceplates(layout) {
             Some(Blit::Faces(self))
@@ -92,9 +99,37 @@ pub(super) struct FaceVectors {
     // Fold controls differ between an explicitly folded and an automatic strip.
     presentation: Option<(bool, bool)>,
     commands: Vec<Command>,
+    state: Option<FaceState>,
 }
 
 impl FaceVectors {
+    pub(super) fn paint(
+        &mut self,
+        painter: &mut ScenePainter<'_>,
+        panel: &Panel,
+        editor: &Editor,
+        track: usize,
+        compact: bool,
+        trace: &Trace,
+    ) {
+        let folded = panel.layout().collapsed(track);
+        self.draw(painter, folded, compact, |p| {
+            panel.draw_face(p, editor, track)
+        });
+        if !folded {
+            trace.background(painter);
+        }
+    }
+
+    pub(super) fn update(&mut self, state: FaceState) -> bool {
+        if self.state.as_ref() == Some(&state) {
+            return false;
+        }
+        self.state = Some(state);
+        self.invalidate();
+        true
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.presentation = None;
     }

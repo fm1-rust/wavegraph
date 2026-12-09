@@ -12,6 +12,7 @@ mod devices;
 mod draw;
 mod layout;
 mod presentation;
+mod retained;
 mod sync_controls;
 
 use bass::{BassAction, BassEdit, is_black};
@@ -20,6 +21,7 @@ pub(crate) use layout::COMPACT_HEIGHT;
 use layout::{DividerDrag, RackSizing};
 pub(crate) use layout::{FULL_RACK_HEIGHT, RackLayout};
 pub(crate) use presentation::RackView;
+pub(crate) use retained::{Control, ControlValues, FaceState};
 
 use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
 use wavegraph_808::Voice as Drum808;
@@ -321,7 +323,7 @@ impl Panel {
             } else {
                 self.layout = self.page.in_window(self.window_size);
             }
-            self.devices.refresh(self.layout);
+            self.devices.refresh_layout(self.layout);
         }
     }
 
@@ -563,7 +565,7 @@ impl Panel {
                 .set_tempo(bpm.clamp(30, 300))
                 .err()
                 .map(|e| e.to_string());
-            return true;
+            return false; // The tempo readout has its own retained pixels.
         }
         let at = self.selected;
         if at.track < 2
@@ -1232,7 +1234,7 @@ mod tests {
             layout.bass_action(0, BassAction::Slide),
         );
         assert_eq!(panel.pattern(&editor, 0).slide[15], !was_sliding);
-        assert!(panel.press(FASTER.x + 2., FASTER.y + 2., true, &mut editor));
+        assert!(!panel.press(FASTER.x + 2., FASTER.y + 2., true, &mut editor));
         assert_eq!(editor.tempo(), 132);
         host.shutdown()?;
         Ok(())

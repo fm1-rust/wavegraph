@@ -1,0 +1,239 @@
+//! Inputs to artwork that can outlive a frame. Inspect the visible pattern
+//! only on an edit or bank transition. Audio peak updates never scan its notes.
+use super::{Bounds, Editor, Panel, STEPS};
+use wavegraph::{Playback, Step};
+use wavegraph_ui::layout::PanelTransform;
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct FaceState {
+    steps: [Step; STEPS],
+    slides: [bool; STEPS],
+    bars: usize,
+    bar: usize,
+    slot: u8,
+    sounding: u8,
+    queued: Option<u8>,
+    playing: bool,
+    bass_cursor: Option<(usize, u8)>,
+    drum_cursor: Option<(usize, usize)>,
+    square: bool,
+    muffler: u8,
+    channel_enabled: bool,
+    fx_open: bool,
+}
+
+/// The 303 has the largest bank of faceplate knobs (six synth parameters and drive).
+const MAX_KNOBS: usize = 7;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct TrackValues {
+    knobs: [u8; MAX_KNOBS],
+    level: u8,
+    gains: [u8; 6],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ControlValues {
+    pub(super) tempo: u16,
+    pub(super) step: u64,
+    pub(super) playing: bool,
+    tracks: [TrackValues; 4],
+    tray: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Control {
+    Tempo,
+    Position,
+    Dial(usize, usize),
+    Level(usize),
+    DrumGain(usize, usize),
+    Devices,
+}
+
+impl ControlValues {
+    pub(super) fn dial(&self, t: usize, i: usize) -> u8 {
+        self.tracks[t].knobs[i]
+    }
+}
+
+impl Control {
+    pub(crate) fn track(self) -> Option<usize> {
+        match self {
+            Self::Dial(t, _) | Self::Level(t) | Self::DrumGain(t, _) => Some(t),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn changed(self, old: &ControlValues, new: &ControlValues) -> bool {
+        match self {
+            Self::Tempo => old.tempo != new.tempo,
+            Self::Position => (old.step, old.playing) != (new.step, new.playing),
+            Self::Dial(t, i) => old.tracks[t].knobs[i] != new.tracks[t].knobs[i],
+            Self::Level(t) => old.tracks[t].level != new.tracks[t].level,
+            Self::DrumGain(t, i) => old.tracks[t].gains[i] != new.tracks[t].gains[i],
+            Self::Devices => old.tray != new.tray,
+        }
+    }
+}
+
+impl Panel {
+    pub(crate) fn chrome_state(&self) -> (bool, u64) {
+        (self.playing, self.devices.layout_revision)
+    }
+
+    pub(crate) fn step_editor_open(&self) -> bool {
+        !self.devices.open()
+    }
+
+    pub(crate) fn face_state(&self, editor: &Editor, t: usize) -> FaceState {
+        let bar = self.view_bar(t);
+        let first = bar * STEPS;
+        let pattern = self.pattern(editor, t);
+        FaceState {
+            steps: core::array::from_fn(|i| pattern.steps[first + i].clone()),
+            slides: core::array::from_fn(|i| pattern.slide[first + i]),
+            bars: pattern.steps.len() / STEPS,
+            bar,
+            slot: self.visible_slot(t),
+            sounding: self.sounding_slot(t),
+            queued: editor.selected_slot(pattern.node),
+            playing: self.playing,
+            bass_cursor: (t < 2).then(|| (self.bass_step_index(t), self.bass_octave(t))),
+            drum_cursor: (t >= 2 && self.selected.track == t)
+                .then_some((self.selected.step, self.selected.lane)),
+            square: self.tracks[t].square,
+            muffler: self.tracks[t].muffler,
+            channel_enabled: self.devices.level(t).1,
+            fx_open: self.devices.track_open(t),
+        }
+    }
+
+    pub(crate) fn control_values(&self, editor: &Editor, playback: &Playback) -> ControlValues {
+        ControlValues {
+            tempo: editor.tempo(),
+            step: playback.step.or(playback.paused_step).unwrap_or(0),
+            playing: playback.step.is_some(),
+            tracks: core::array::from_fn(|t| {
+                let mut knobs = [0; MAX_KNOBS];
+                for (i, knob) in self.track_knobs(t).enumerate() {
+                    knobs[i] = knob.value;
+                }
+                TrackValues {
+                    knobs,
+                    level: self.devices.level(t).0,
+                    gains: if t >= 2 {
+                        self.drum_gains[t - 2]
+                    } else {
+                        [0; 6]
+                    },
+                }
+            }),
+            tray: self.devices.readout_revision,
+        }
+    }
+
+    pub(crate) fn controls(&self) -> impl Iterator<Item = Control> {
+        use Control::*;
+        [Tempo, Position, Devices]
+            .into_iter()
+            .chain((0..4).flat_map(|t| {
+                let lanes = if t >= 2 && !self.artwork.collapsed(t) {
+                    self.drum_gains[t - 2].len()
+                } else {
+                    0
+                };
+                self.track_knobs(t)
+                    .enumerate()
+                    .map(move |(i, _)| Dial(t, i))
+                    .chain(core::iter::once(Level(t)))
+                    .chain((0..lanes).map(move |i| DrumGain(t, i)))
+            }))
+    }
+
+    /// Enclose the full travel of the pointer, including its antialiased edge.
+    pub(crate) fn control_area(&self, control: Control) -> (Option<PanelTransform>, Bounds) {
+        use Control::*;
+        let header = self.layout.header.bounds;
+        let b = match control {
+            Tempo => Bounds::new(header.x + 220., 29., 85., 27.),
+            Position => Bounds::new(header.x + 532., 29., 300., 27.),
+            Dial(t, i) => {
+                let (x, y) = self.artwork.knob_center(t, i);
+                Bounds::new(x - 17., y - 17., 34., 34.)
+            }
+            Level(t) => {
+                let f = self.artwork.fader(t);
+                Bounds::new(f.x - 3., f.y, f.width + 6., f.height)
+            }
+            DrumGain(t, i) => {
+                let b = self.artwork.drum_gain(t, i);
+                Bounds::new(b.x - 3., b.y + b.height * 0.5 - 6., b.width + 6., 12.)
+            }
+            Devices => self.layout.master_tray(),
+        };
+        (control.track().map(|t| self.layout.face_fit(t)), b)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wavegraph::{Host, OutputMode, RACK_3389};
+    use winit::keyboard::KeyCode;
+
+    #[test]
+    fn edits_invalidate_only_the_artwork_that_displays_the_value()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_pattern_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let mut panel = Panel::new(&editor)?;
+        let faces =
+            |p: &Panel, e: &Editor| -> [_; 4] { core::array::from_fn(|t| p.face_state(e, t)) };
+        let before = faces(&panel, &editor);
+        let playback = Playback::default();
+        let controls = panel.control_values(&editor, &playback);
+        assert!(!panel.press(350., 35., false, &mut editor));
+        assert!(faces(&panel, &editor) == before);
+        let tempo = panel.control_values(&editor, &playback);
+        assert!(Control::Tempo.changed(&controls, &tempo));
+        assert!(!Control::Position.changed(&controls, &tempo));
+        let (x, y) = panel.layout().knob_center(0, 1);
+        panel.press(x, y, false, &mut editor);
+        panel.drag(x, y - 12., false, &mut editor);
+        panel.release();
+        let cutoff = panel.control_values(&editor, &playback);
+        assert!(Control::Dial(0, 1).changed(&tempo, &cutoff));
+        assert!(!Control::Dial(1, 1).changed(&tempo, &cutoff));
+        assert!(faces(&panel, &editor) == before);
+        let mut meters = playback;
+        meters.peaks = [0.4, 0.8];
+        meters.mixer_peaks = [0.1; 4];
+        assert!(panel.control_values(&editor, &meters) == cutoff);
+
+        panel.key(KeyCode::Enter, false, &mut editor);
+        let edited = faces(&panel, &editor);
+        assert!(edited[0] != before[0]);
+        assert!(edited[1..] == before[1..]);
+
+        // Moving drum-grid focus must also erase the previous selection.
+        for track in [2, 3] {
+            let cell = panel.layout().cell(track, 0, 0);
+            panel.press(cell.x + 2., cell.y + 2., false, &mut editor);
+            panel.release();
+            if track == 2 {
+                assert!(panel.face_state(&editor, 2) != edited[2]);
+            }
+        }
+        let drum_selection = faces(&panel, &editor);
+        panel.key(KeyCode::Tab, true, &mut editor);
+        let moved = faces(&panel, &editor);
+        assert!(moved[..2] == drum_selection[..2]);
+        assert!(moved[2] != drum_selection[2] && moved[3] != drum_selection[3]);
+        host.shutdown()?;
+        Ok(())
+    }
+}
