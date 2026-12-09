@@ -27,6 +27,7 @@ use fm1_rticx::{
     time::Clock,
 };
 use static_cell::{ConstStaticCell, StaticCell};
+use wavegraph_polysynth::VoiceMode;
 use wavegraph_ui::{embedded::rgb565, palette::rack};
 
 mod arp;
@@ -109,9 +110,9 @@ enum Page {
         crate::clipboard::Status,
         bool,
     ),
-    Scope(Channel, Part, wavegraph_organ::VoiceMode, u8, bool),
+    Scope(Channel, Part, VoiceMode, u8, bool),
     Arp(Channel, Part),
-    VoiceMode(Channel, Part, wavegraph_organ::VoiceMode),
+    VoiceMode(Channel, Part, VoiceMode),
     Lfo(Channel, Part, crate::lfo::Controls),
     Fx(Channel, Part),
     MasterFx,

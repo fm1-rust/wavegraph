@@ -3,9 +3,11 @@
 #![doc = include_str!("../README.md")]
 
 mod bank;
+mod keyboard;
 
 pub use bank::{VoiceBank, VoiceState};
 use core::array;
+pub use keyboard::{Chord, Keyboard, VoiceMode};
 use wavegraph_core::{Event, Port, Process, ProcessContext};
 use wavegraph_monosynth::Monosynth;
 pub use wavegraph_monosynth::{

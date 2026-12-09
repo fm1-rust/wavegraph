@@ -102,7 +102,7 @@ pub(super) async fn header(
         band.title("HOOVER", Point::new(8, 5), palette::WHITE);
         band.label(
             match labels.mode {
-                wavegraph_hoover::VoiceMode::Poly => "POLY SYNTH",
+                VoiceMode::Poly => "POLY SYNTH",
                 mode => crate::panel::Polyphony::label(mode),
             },
             Point::new(9, 21),

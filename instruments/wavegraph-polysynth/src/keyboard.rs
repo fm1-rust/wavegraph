@@ -1,6 +1,6 @@
-//! Four-voice keyboard modes shared by the organ and wavetable synths.
+//! Held-key priority and voicing for four-voice instruments.
 
-use crate::midi::Note;
+use wavegraph_core::midi::Note;
 
 const CHORD_COUNT: u8 = 16;
 const CHORDS: [(&str, &[u8]); CHORD_COUNT as usize] = [

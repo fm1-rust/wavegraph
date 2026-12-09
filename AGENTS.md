@@ -22,3 +22,20 @@ For embedded changes, compare the dry stems and the mix at the same sample
 rate and event offsets. Check linked size and per-voice state on the target.
 Identify hardware measurements, emulator results and static estimates when
 reporting stack depth or render time.
+
+# Choosing a crate for shared code
+
+Start with the crates that need the code. Identify the behavior they
+share, then put it in the most specific existing crate that owns that
+behavior.
+
+For example, chord voicing and voice allocation belong in
+`wavegraph-polysynth`. If those same instruments share an oscillator
+operation that also makes sense for a single voice, consider
+`wavegraph-monosynth`. When a dedicated crate already owns the behavior,
+use it. Shared envelope logic, for example, belongs in `wavegraph-adsr`.
+
+Use `wavegraph-core` sparingly. Reserve it for contracts that apply to
+WaveGraph as a whole, primarily traits such as `Process` and the small
+types that support them. If the only reason to put something in core is
+that several crates use it, keep looking for a more specific home.

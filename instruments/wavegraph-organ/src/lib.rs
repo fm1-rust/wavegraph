@@ -3,11 +3,10 @@
 #![doc = include_str!("../README.md")]
 
 pub use wavegraph_adsr::Adsr;
-pub use wavegraph_core::polyphony::{Chord, VoiceMode};
-use wavegraph_core::{midi::Note, polyphony::Keyboard};
-
 use wavegraph_adsr::{Envelope, Timing};
-use wavegraph_core::{Port, Process, ProcessContext, sine_q15};
+use wavegraph_core::{Port, Process, ProcessContext, midi::Note, sine_q15};
+use wavegraph_polysynth::Keyboard;
+pub use wavegraph_polysynth::{Chord, VoiceMode};
 use wavegraph_sample::FromSample;
 
 /// Maximum simultaneous notes, including voices in their release tail.

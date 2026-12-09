@@ -40,6 +40,7 @@ use wavegraph_monosynth::{
     FilterEnvelopeSource, Message as MonoMessage, Monosynth, Tuning, Waveform,
 };
 use wavegraph_organ::{Message as OrganMessage, Organ, POLYPHONY, Voicing};
+use wavegraph_polysynth::{Chord, VoiceMode};
 use wavegraph_sample::I24;
 use wavegraph_sampler::{PitchedMessage as SampleMessage, PitchedSampler};
 use wavegraph_supersaw::{Message as SawMessage, Supersaw};
@@ -131,13 +132,9 @@ impl Part {
         )
     }
 
-    pub(super) const fn uses_house_patterns(
-        self,
-        waveform: u8,
-        mode: wavegraph_organ::VoiceMode,
-    ) -> bool {
+    pub(super) const fn uses_house_patterns(self, waveform: u8, mode: VoiceMode) -> bool {
         match self {
-            Self::Organ => matches!(mode, wavegraph_organ::VoiceMode::Chord(_)),
+            Self::Organ => matches!(mode, VoiceMode::Chord(_)),
             Self::Sampler => waveform == crate::assets::HOUSE_M7,
             _ => false,
         }
@@ -594,7 +591,7 @@ impl Track {
                 ..track.voice
             },
             polyphony: if organ {
-                crate::panel::Polyphony::chord(wavegraph_organ::Chord::MINOR_SEVENTH)
+                crate::panel::Polyphony::chord(Chord::MINOR_SEVENTH)
             } else {
                 track.polyphony
             },
@@ -1280,7 +1277,7 @@ impl Track {
 
     fn poly_events(&self, previous: Option<&Self>, events: &mut EventBatch) {
         let mode = self.polyphony.mode;
-        if previous.map_or(wavegraph_organ::VoiceMode::Poly, |p| p.polyphony.mode) != mode {
+        if previous.map_or(VoiceMode::Poly, |p| p.polyphony.mode) != mode {
             let msg = match self.assignment.part {
                 Part::Fm => Message::Fm(FmMessage::VoiceMode(mode)),
                 Part::Hoover => Message::Hoover(HooverMessage::VoiceMode(mode)),
@@ -2933,14 +2930,13 @@ mod tests {
         track.polyphony.edit(1, 0, false, 0);
         assert_eq!(crate::panel::Polyphony::label(track.polyphony.mode), "m7");
         track.reassign(channel, Assignment::new(Part::Fm));
-        assert_eq!(track.polyphony.mode, wavegraph_organ::VoiceMode::Poly);
+        assert_eq!(track.polyphony.mode, VoiceMode::Poly);
         assert_eq!(track.voice.transpose, 0);
     }
 
     #[test]
     fn edit_page_cycles_each_polysynth_and_recalls_its_chord() {
         use crate::panel::PageButton;
-        use wavegraph_organ::{Chord, VoiceMode};
         for part in [
             Part::Organ,
             Part::Wavetable,

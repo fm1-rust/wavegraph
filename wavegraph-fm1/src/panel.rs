@@ -1,6 +1,6 @@
 //! Channel selection and page navigation for the FM-1 panel.
 
-use wavegraph_organ::{Chord, VoiceMode};
+use wavegraph_polysynth::{Chord, VoiceMode};
 
 #[cfg(test)]
 use crate::bass::Knob;

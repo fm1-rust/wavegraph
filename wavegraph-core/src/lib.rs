@@ -8,7 +8,6 @@ mod tuning;
 pub mod bytecode;
 pub mod component;
 pub mod midi;
-pub mod polyphony;
 pub use bytecode::Op;
 pub use sine::sine_q15;
 pub use tuning::Tuning;

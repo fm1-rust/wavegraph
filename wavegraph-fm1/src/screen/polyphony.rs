@@ -7,7 +7,7 @@ use fm1_graphics::embedded_graphics::{
     text::Alignment,
 };
 use fm1_rticx::bsp::display::{Error, SIZE};
-use wavegraph_organ::VoiceMode;
+use wavegraph_polysynth::VoiceMode;
 
 pub(super) async fn paint(
     lcd: &mut super::PanelDisplay<'_>,

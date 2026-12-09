@@ -24,6 +24,7 @@ use crate::{
 use fm1_audio::MasterLevel;
 use wavegraph_arp::Chord;
 use wavegraph_monosynth::FilterEnvelopeSource;
+use wavegraph_polysynth::VoiceMode;
 
 // Publish the chord and its settings under one lock. Only changed, armed
 // channels copy chord storage between the input and audio tasks.
@@ -219,7 +220,7 @@ pub(super) struct Labels {
     pub(super) bass: Controls,
     pub(super) bass_control: Option<Control>,
     pub(super) bass_preset: u8,
-    pub(super) mode: wavegraph_organ::VoiceMode,
+    pub(super) mode: VoiceMode,
     pub(super) organ: OrganControls,
     pub(super) hoover_page: crate::instrument::HooverPage,
     pub(super) hoover: wavegraph_hoover::Patch,
