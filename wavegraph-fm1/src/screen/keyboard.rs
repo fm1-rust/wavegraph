@@ -17,6 +17,7 @@ use fm1_graphics::{
     },
 };
 use fm1_rticx::bsp::display::Error;
+use wavegraph_polysynth::VoiceMode;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Status {
@@ -97,7 +98,7 @@ impl Panel {
             let pitch = core::str::from_utf8(&status.pitch).expect("pitch");
             let status_line = if organ
                 && status.voices == 0
-                && matches!(labels.mode, wavegraph_organ::VoiceMode::Chord(_))
+                && matches!(labels.mode, VoiceMode::Chord(_))
             {
                 heapless::format!(24; "{} TAP ONE KEY", labels.channel.label())
             } else {

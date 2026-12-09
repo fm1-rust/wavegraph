@@ -6,10 +6,11 @@ mod envelope;
 mod voice;
 use envelope::Timing;
 use voice::{Frame, Modulation, Tone, Voice};
-use wavegraph_core::{Event, Port, Process, ProcessContext, midi::Note, polyphony::Keyboard};
-pub use wavegraph_core::{Tuning, polyphony::VoiceMode};
+pub use wavegraph_core::Tuning;
+use wavegraph_core::{Event, Port, Process, ProcessContext, midi::Note};
 use wavegraph_fx::{Chorus, ChorusControls};
-use wavegraph_polysynth::VoiceBank;
+pub use wavegraph_polysynth::VoiceMode;
+use wavegraph_polysynth::{Keyboard, VoiceBank};
 use wavegraph_sample::FromSample;
 
 /// Number of simultaneous oscillator and envelope pairs.

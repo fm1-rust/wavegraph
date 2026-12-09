@@ -297,7 +297,7 @@ fn full_detune_has_seven_pitches_and_mix_only_raises_the_sides() {
 
 #[test]
 fn seventh_chord_matches_four_independent_stacks_and_releases_by_root() {
-    use wavegraph_core::polyphony::{Chord, VoiceMode};
+    use wavegraph_polysynth::{Chord, VoiceMode};
     let tuning = Tuning::new(44_118, 1).expect("clock");
     let mut chord = Supersaw::new(&tuning);
     let mut poly = chord.clone();

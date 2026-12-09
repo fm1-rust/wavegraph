@@ -65,6 +65,24 @@ starts its own envelope on the selected slot. FM uses the carrier envelope
 and Wavetable uses the amplitude envelope to decide when a slot is free.
 Hoover reports the same states from its Alpha Juno envelope.
 
+## Four-voice keyboard modes
+
+`Keyboard` maps held MIDI keys to the four pitches an instrument should
+render. In `Poly` each key gets a voice. In `Chord` or `Unison` the newest
+held key supplies the root. Releasing it recalls the previous held key
+with its original velocity. Use `Keyboard::step` to detune unison voices.
+
+```rust
+use wavegraph_core::midi::Note;
+use wavegraph_polysynth::{Chord, Keyboard, VoiceMode};
+
+let mut keys = Keyboard::EMPTY;
+keys.mode = VoiceMode::Chord(Chord::MINOR_SEVENTH);
+keys.press(Note { number: 60, velocity: 96 });
+let pitches = [0, 1, 2, 3].map(|slot| keys.voice(slot).map(|n| n.number));
+assert_eq!(pitches, [60, 63, 67, 70].map(Some));
+```
+
 ## License
 
 The Rust code is licensed under either of

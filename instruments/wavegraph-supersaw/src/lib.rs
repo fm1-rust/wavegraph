@@ -11,15 +11,15 @@ mod pi32v2;
 
 pub use wavegraph_adsr::Adsr;
 pub use wavegraph_core::Tuning;
+pub use wavegraph_polysynth::VoiceMode;
 
 use core::f32::consts::PI;
 use decimator::{Decimator, Scratch};
 use filter::{Coefficients, FilterParams, LowPass};
 use micromath::F32;
 use wavegraph_adsr::{Envelope, Timing};
-pub use wavegraph_core::polyphony::VoiceMode;
-use wavegraph_core::{Port, Process, ProcessContext};
-use wavegraph_core::{midi::Note, polyphony::Keyboard};
+use wavegraph_core::{Port, Process, ProcessContext, midi::Note};
+use wavegraph_polysynth::Keyboard;
 use wavegraph_sample::FromSample;
 
 /// Initial detune on the 0–127 panel scale.

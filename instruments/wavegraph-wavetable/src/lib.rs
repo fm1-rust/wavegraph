@@ -9,14 +9,13 @@ pub use bank::{BANKS, Bank};
 pub use scan::{Mode, Scan};
 pub use wavegraph_adsr::Adsr;
 pub use wavegraph_core::Tuning;
-pub use wavegraph_core::polyphony::{Chord, VoiceMode};
-use wavegraph_core::{midi::Note, polyphony::Keyboard};
+pub use wavegraph_polysynth::{Chord, VoiceMode};
 
 use bank::Level;
 use scan::{Cursor, Travel};
 use wavegraph_adsr::{Envelope, Timing};
-use wavegraph_core::{Port, Process, ProcessContext};
-use wavegraph_polysynth::{VoiceBank, VoiceState};
+use wavegraph_core::{Port, Process, ProcessContext, midi::Note};
+use wavegraph_polysynth::{Keyboard, VoiceBank, VoiceState};
 use wavegraph_sample::FromSample;
 
 /// Simultaneous voices, each with an independent oscillator and scan clock.

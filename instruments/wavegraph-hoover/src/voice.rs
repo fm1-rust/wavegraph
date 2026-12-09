@@ -4,8 +4,8 @@ use super::{
     Patch,
     envelope::{Envelope, Timing},
 };
-use wavegraph_core::{midi::Note, polyphony::VoiceMode};
-use wavegraph_polysynth::{FourPoleLowPass, VoiceState};
+use wavegraph_core::midi::Note;
+use wavegraph_polysynth::{FourPoleLowPass, VoiceMode, VoiceState};
 
 #[derive(Debug)]
 pub(super) struct Tone {

@@ -7,9 +7,10 @@ mod patch;
 pub use patch::{Patch, Ratio};
 pub use wavegraph_adsr::{Adsr, Shape, Time};
 use wavegraph_adsr::{Envelope, Timing};
-use wavegraph_core::{Port, Process, ProcessContext, midi::Note, polyphony::Keyboard, sine_q15};
-pub use wavegraph_core::{Tuning, polyphony::VoiceMode};
-use wavegraph_polysynth::{VoiceBank, VoiceState};
+pub use wavegraph_core::Tuning;
+use wavegraph_core::{Port, Process, ProcessContext, midi::Note, sine_q15};
+pub use wavegraph_polysynth::VoiceMode;
+use wavegraph_polysynth::{Keyboard, VoiceBank, VoiceState};
 use wavegraph_sample::FromSample;
 
 /// Maximum number of simultaneous notes, including release tails.

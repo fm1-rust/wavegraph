@@ -3,7 +3,9 @@ name: wavegraph-organ
 on:
   pull_request:
     paths: &wavegraph-organ-paths
+      - 'instruments/wavegraph-monosynth/**'
       - 'instruments/wavegraph-organ/**'
+      - 'instruments/wavegraph-polysynth/**'
       - 'wavegraph-adsr/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'
