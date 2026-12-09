@@ -1,10 +1,10 @@
-//! Independent, triggered oscilloscope paths for the transport and mixer inputs.
+//! Independent triggered sweeps for the transport and mixer inputs.
 
-use super::ScenePainter;
+use super::scope_pass::{ScopeParams, ScopePass};
 use crate::panel::{Bounds, Canvas};
 use core::time::Duration;
 use std::time::Instant;
-use vello_gpu::kurbo::{BezPath, Point};
+use vello_gpu::kurbo::{Affine, Rect};
 use wavegraph::Waveform;
 use wavegraph_ui::waveform_columns;
 
@@ -49,8 +49,9 @@ pub(super) struct Trace {
     screen: Screen,
     // Both the envelope bin count and the trace thickness use physical zoom.
     capture: Option<(u64, f64)>,
-    path: BezPath,
-    lower_edge: Vec<Point>,
+    // Each storage word is the signed low and high sample in little-endian order.
+    bins: Vec<[u8; 4]>,
+    dirty: bool,
     peak: u16,
 }
 
@@ -59,8 +60,8 @@ impl Trace {
         Self {
             screen,
             capture: None,
-            path: BezPath::new(),
-            lower_edge: Vec::new(),
+            bins: Vec::new(),
+            dirty: true,
             peak: 0,
         }
     }
@@ -80,10 +81,11 @@ impl Trace {
         c.rect(b.x, b.y + b.height * 0.5, b.width, 0.8, grid);
     }
 
-    /// Keep the path storage across resize, stop, and the next acquisition.
+    /// Keep the peak storage across resize, stop, and the next acquisition.
     pub(super) fn clear(&mut self) {
         self.capture = None;
-        self.path.truncate(0);
+        self.bins.clear();
+        self.dirty = true;
         self.peak = 0;
     }
 
@@ -91,22 +93,6 @@ impl Trace {
         if self.screen.area != screen.area {
             self.screen = screen;
             self.clear();
-        }
-    }
-
-    pub(super) fn draw(&self, painter: &mut ScenePainter<'_>) {
-        if self.capture.is_some() {
-            painter.color(self.screen.ink);
-            painter.scene.fill_path(&self.path);
-        } else {
-            let b = self.screen.area;
-            painter.rect(
-                b.x + 2.,
-                b.y + b.height * 0.5 - 0.55,
-                b.width - 4.,
-                1.1,
-                self.screen.ink,
-            );
         }
     }
 
@@ -126,7 +112,7 @@ impl Trace {
         let columns = (f64::from(self.screen.area.width - 4.) * scale)
             .round()
             .clamp(1., f64::from(u16::MAX)) as u16;
-        self.build(&waveform.samples, columns, scale);
+        self.build(&waveform.samples, columns);
         self.capture = Some(capture);
         fresh
     }
@@ -138,46 +124,79 @@ impl Trace {
             >= 0.25
     }
 
-    /// Fill one path between the high and low envelopes. The minimum trace
-    /// thickness keeps a DC level or a single sample per pixel visible.
-    fn build(&mut self, samples: &[i16], columns: u16, scale: f64) {
-        let bins = waveform_columns(samples, usize::from(columns));
-        self.path.truncate(0);
-        self.lower_edge.clear();
+    fn build(&mut self, samples: &[i16], columns: u16) {
+        self.bins.clear();
         self.peak = 0;
-        let len = u16::try_from(bins.len()).expect("bounded by the requested column count");
-        if len == 0 {
-            return;
-        }
-        let b = self.screen.area;
-        let left = f64::from(b.x + 2.);
-        let width = f64::from(b.width - 4.);
-        let center = f64::from(b.y + b.height * 0.5);
-        let half_stroke = (0.65 / scale).clamp(0.55, 2.);
-        let height = f64::from(b.height * 0.5) - 2. - half_stroke;
-        let amplitude =
-            |sample| height * (f64::from(sample) * self.screen.gain / 32768.).clamp(-1., 1.);
-        let dx = width / f64::from(len.saturating_sub(1).max(1));
-        for (i, (lo, hi)) in (0_u16..).zip(bins) {
+        for (lo, hi) in waveform_columns(samples, usize::from(columns)) {
             self.peak = self.peak.max(lo.unsigned_abs()).max(hi.unsigned_abs());
-            let x = left + f64::from(i) * dx;
-            let top = center - amplitude(hi) - half_stroke;
-            let bottom = center - amplitude(lo) + half_stroke;
-            if i == 0 {
-                self.path.move_to((x, top));
+            let word = u32::from(lo.cast_unsigned()) | (u32::from(hi.cast_unsigned()) << 16);
+            self.bins.push(word.to_le_bytes());
+        }
+        self.dirty = true;
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        pass: &ScopePass,
+        queue: &wgpu::Queue,
+        index: usize,
+        transform: Affine,
+    ) -> ScopeParams {
+        if self.dirty {
+            let data = if self.bins.is_empty() {
+                &[0; 4]
             } else {
-                self.path.line_to((x, top));
-            }
-            self.lower_edge.push(Point::new(x, bottom));
-            if len == 1 {
-                self.path.line_to((left + width, top));
-                self.path.line_to((left + width, bottom));
-            }
+                self.bins.as_flattened()
+            };
+            pass.upload_peaks(queue, index, data);
+            self.dirty = false;
         }
-        for &point in self.lower_edge.iter().rev() {
-            self.path.line_to(point);
+        self.params(transform)
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Physical surface dimensions are u16 and all shader positions are f32."
+    )]
+    fn params(&self, transform: Affine) -> ScopeParams {
+        let b = self.screen.area;
+        if b.width <= 4. || b.height <= 0. {
+            return ScopeParams::default();
         }
-        self.path.close_path();
+        let bounds = transform.transform_rect_bbox(Rect::from_origin_size(
+            (b.x, b.y),
+            (f64::from(b.width), f64::from(b.height)),
+        ));
+        let scale = transform.as_coeffs()[0];
+        let radius = if self.capture.is_some() {
+            (0.65 / scale).clamp(0.55, 2.) * scale
+        } else {
+            0.55 * scale
+        };
+        let inset = 2. * scale;
+        let amplitude = (bounds.height() * 0.5 - inset - radius).max(0.);
+        let [_, red, green, blue] = self.screen.ink.to_be_bytes();
+        let columns = u16::try_from(self.bins.len().max(1)).expect("one fixed sweep");
+        ScopeParams {
+            rect: [
+                bounds.x0 as f32,
+                bounds.y0 as f32,
+                bounds.width() as f32,
+                bounds.height() as f32,
+            ],
+            ink_gain: [
+                f32::from(red) / 255.,
+                f32::from(green) / 255.,
+                f32::from(blue) / 255.,
+                self.screen.gain as f32,
+            ],
+            shape: [
+                f32::from(columns),
+                inset as f32,
+                amplitude as f32,
+                radius as f32,
+            ],
+        }
     }
 }
 
@@ -230,22 +249,36 @@ impl Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vello_gpu::kurbo::Shape;
 
     #[test]
     fn downsampling_preserves_single_sample_transients_and_flat_signals() {
         let mut trace = Trace::new(Screen::master(Bounds::new(0., 0., 270., 38.)));
-        trace.build(&[0; 100], 4, 2.);
-        let silence = trace.path.bounding_box();
-        assert!(silence.height() >= 1.);
+        trace.build(&[0; 100], 4);
+        assert_eq!(trace.bins, [[0; 4]; 4]);
         let mut samples = [0; 100];
         samples[6] = i16::MAX;
         samples[98] = i16::MIN;
-        trace.build(&samples, 4, 2.);
-        let signal = trace.path.bounding_box();
-        assert!(signal.y0 < silence.y0 - 12. && signal.y1 > silence.y1 + 12.);
-        trace.build(&samples, 1, 1.);
-        assert!(trace.path.bounding_box().width() > 0.);
+        trace.build(&samples, 4);
+        assert_eq!(
+            trace.bins,
+            [[0, 0, 255, 127], [0; 4], [0; 4], [0, 128, 0, 0]]
+        );
+        trace.build(&samples, 1);
+        assert_eq!(trace.bins, [[0, 128, 255, 127]]);
+        assert_eq!(trace.peak, 32768);
+    }
+
+    #[test]
+    fn scope_quad_uses_the_same_physical_transform_as_its_glass() {
+        let mut trace = Trace::new(Screen::channel(0, Bounds::new(4., 12., 40., 20.)));
+        let transform = Affine::new([2., 0., 0., 2., 100., 250.]);
+        let idle = trace.params(transform);
+        assert_eq!(idle.rect, [108., 274., 80., 40.]);
+        assert_eq!(idle.ink_gain[3], 4.);
+        assert_eq!(idle.shape, [1., 4., 14.9, 1.1]);
+        trace.build(&[-42, 0, 42], 9);
+        assert_eq!(trace.bins, [[214, 255, 214, 255], [0; 4], [42, 0, 42, 0]]);
+        assert_eq!(trace.params(transform).shape[0], 3.);
     }
 
     #[test]
@@ -256,12 +289,12 @@ mod tests {
             samples: [0; 1024],
         };
         assert!(trace.update(&waveform, 0.5));
-        let points = trace.path.elements().len();
+        let count = trace.bins.len();
         assert!(!trace.update(&waveform, 1.));
-        assert!(trace.path.elements().len() > points);
-        let original = trace.path.clone();
+        assert!(trace.bins.len() > count);
+        trace.dirty = false;
         assert!(!trace.update(&waveform, 1.));
-        assert_eq!(trace.path, original);
+        assert!(!trace.dirty);
     }
 
     #[test]

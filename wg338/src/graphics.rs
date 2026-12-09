@@ -2,6 +2,7 @@
 
 mod face;
 mod scope;
+mod scope_pass;
 
 use core::{convert::Infallible, error::Error};
 use face::{Command, FaceVectors};
@@ -397,6 +398,7 @@ pub(crate) struct RackRenderer {
     faces: [FaceVectors; 4],
     scope: scope::Trace,
     channels: [scope::Trace; 4],
+    scope_pass: scope_pass::ScopePass,
     monitor: scope::Monitor,
     format: wgpu::TextureFormat,
     valid: bool,
@@ -440,6 +442,7 @@ impl RackRenderer {
             channels: core::array::from_fn(|t| {
                 scope::Trace::new(scope::Screen::channel(t, unpositioned))
             }),
+            scope_pass: scope_pass::ScopePass::new(device, format),
             monitor: scope::Monitor::Idle,
             format,
             valid: false,
@@ -498,6 +501,10 @@ impl RackRenderer {
         self.valid = false;
     }
 
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "The transform combines rack zoom with the fitted instrument face."
+    )]
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -543,15 +550,16 @@ impl RackRenderer {
                 }
             }
             painter.set_face(None);
+            let mut encoder = device.create_command_encoder(&Default::default());
             render(
                 &mut self.renderer,
                 &mut self.resources,
                 &self.scene,
-                device,
-                queue,
+                &mut encoder,
                 &self.cache,
                 &TextureBindings::new(),
             )?;
+            queue.submit([encoder.finish()]);
             self.valid = true;
         }
 
@@ -578,23 +586,37 @@ impl RackRenderer {
             recording: None,
         };
         panel.draw_playback(&mut painter, editor, &playback);
-        self.scope.draw(&mut painter);
-        for (t, trace) in self.channels.iter().enumerate() {
-            if !layout.collapsed(t) {
-                painter.set_face(Some(fits[t]));
-                trace.draw(&mut painter);
-            }
-        }
-        painter.set_face(None);
+        let mut encoder = device.create_command_encoder(&Default::default());
         render(
             &mut self.renderer,
             &mut self.resources,
             &self.scene,
-            device,
-            queue,
+            &mut encoder,
             target,
             &self.bindings,
-        )
+        )?;
+        let mut scopes = [scope_pass::ScopeParams::default(); 5];
+        scopes[0] = self.scope.prepare(&self.scope_pass, queue, 0, transform);
+        for (track, trace) in self.channels.iter_mut().enumerate() {
+            if !layout.collapsed(track) {
+                let slot = track + 1;
+                scopes[slot] = trace.prepare(
+                    &self.scope_pass,
+                    queue,
+                    slot,
+                    transform * affine(fits[track]),
+                );
+            }
+        }
+        self.scope_pass.draw(
+            queue,
+            &mut encoder,
+            target,
+            [self.scene.width(), self.scene.height()],
+            scopes,
+        );
+        queue.submit([encoder.finish()]);
+        Ok(())
     }
 
     fn update_scopes(
@@ -686,12 +708,10 @@ fn render(
     renderer: &mut Renderer,
     resources: &mut Resources,
     scene: &Scene,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
     bindings: &TextureBindings,
 ) -> Result<(), Box<dyn Error>> {
-    let mut encoder = device.create_command_encoder(&Default::default());
     let mut options = RenderOptions::default();
     options.target_init = TargetInit::Clear(ClearSettings::Viewport {
         color: srgb(0x141616),
@@ -699,7 +719,7 @@ fn render(
     renderer.render(
         scene,
         resources,
-        &mut encoder,
+        encoder,
         RenderTarget {
             view: target,
             depth_view: None,
@@ -707,7 +727,6 @@ fn render(
         bindings,
         options,
     )?;
-    queue.submit([encoder.finish()]);
     Ok(())
 }
 

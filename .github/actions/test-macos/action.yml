@@ -28,3 +28,12 @@ runs:
     - name: Build the graphical rack
       shell: bash
       run: cargo build --locked -p wg338
+    - name: Test and build the DJ application
+      shell: bash
+      env:
+        CARGO_INCREMENTAL: '0'
+        CARGO_PROFILE_DEV_DEBUG: '0'
+        CARGO_PROFILE_TEST_DEBUG: '0'
+      run: |
+        cargo test --locked -p wavegraph-dj
+        cargo build --locked -p wavegraph-dj

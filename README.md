@@ -46,6 +46,7 @@ on screen with a step editor for each and a live master oscilloscope.
 | [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | [![crates.io][ui-version]][ui-crate] | [![docs.rs][ui-docs-badge]][ui-docs] |
 | [`wavegraph-vibefm`](wavegraph-vibefm/) | Playable 303 with CV and gate for VIBE FM | Prototype | [Play and build](wavegraph-vibefm/README.md) |
 | [`wg338`](wg338/) | GPU-drawn four-instrument rack and step sequencer | Prototype | [Play and edit](wg338/README.md) |
+| [`wavegraph-dj`](wavegraph-dj/) | Two stereo decks, stacked waveforms and an MP3 library | Prototype | [Load and mix tracks](wavegraph-dj/README.md) |
 
 ## Instruments
 
@@ -65,7 +66,8 @@ on screen with a step editor for each and a live master oscilloscope.
 
 Most crates require Rust 1.88. `wavegraph-sample` supports Rust 1.85.
 The desktop host, `wg338`, `wavegraph-audio`, `wavegraph-fm1-core` and `wavegraph-fm1`
-require Rust 1.95. The DSP engine, instruments and FM-1 audio backend run
+require Rust 1.95. The `wavegraph-dj` desktop app requires Rust 1.100.
+The DSP engine, instruments and FM-1 audio backend run
 without `std` or a heap allocator. The patch compiler uses `alloc`.
 To build the API documentation from a checkout, run `cargo doc --workspace --no-deps --open`.
 

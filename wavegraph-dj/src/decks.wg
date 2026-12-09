@@ -1,0 +1,7 @@
+# Each deck supplies two post-fader channels. Keep the master stereo throughout.
+node a deck
+node b deck
+mix left a.left b.left
+mix right a.right b.right
+output left left.out
+output right right.out

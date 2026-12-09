@@ -9,6 +9,7 @@ members = [
     "wavegraph-audio",
     "wavegraph-compiler",
     "wavegraph-core",
+    "wavegraph-dj",
     "wavegraph-dsp",
     "wavegraph-fx",
     "wavegraph-fm1",

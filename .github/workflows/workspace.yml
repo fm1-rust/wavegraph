@@ -32,7 +32,11 @@ jobs:
                 exit 1
               fi
             done
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - &desktop-dependencies
+        name: Install desktop audio and graphics dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+          libfontconfig-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev
       - run: cargo check --workspace --locked
 
   test-cross:
@@ -43,8 +47,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cross
-      # The graphical rack targets 64-bit Linux. Exercise the portable remote client separately.
-      - run: cross test --workspace --exclude wavegraph-remote --exclude wg338 --all-features --locked --target armv7-unknown-linux-gnueabihf
+      # The graphical applications target 64-bit Linux. Exercise the portable remote client separately.
+      - run: cross test --workspace --exclude wavegraph-remote --exclude wavegraph-dj --exclude wg338 --all-features --locked --target armv7-unknown-linux-gnueabihf
       - run: cross test -p wavegraph-remote --no-default-features --features std --locked --target armv7-unknown-linux-gnueabihf
 
   msrv:
@@ -61,8 +65,9 @@ jobs:
         run: cargo +1.95.0 build --locked -p wg338
       - name: Resolve minimal dependency versions
         run: |
-          # Resolve the library minima independently of the desktop GPU dependency tree.
-          sed -i '/^    "wg338"/d' Cargo.toml
+          # The graphical applications build at their MSRVs with the shipping lockfile.
+          # wavegraph-dj runs its Rust 1.100 build in its own workflow.
+          sed -i -e '/^    "wg338"/d' -e '/^    "wavegraph-dj"/d' Cargo.toml
           rm Cargo.lock
           cargo +nightly generate-lockfile -Z minimal-versions
           # alsa-sys permits pkg-config 0.3.0, which predates stable Rust.
@@ -85,7 +90,7 @@ jobs:
         with:
           toolchain: 1.100.0
           components: clippy
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - *desktop-dependencies
       - run: cargo clippy --workspace --all-features --lib --bins --tests -- -Dwarnings
 
   rustfmt:

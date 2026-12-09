@@ -1,0 +1,529 @@
+//! One desktop window for both decks and the track library.
+
+mod deck;
+mod envelope;
+mod stack;
+
+use alloc::rc::Rc;
+use core::{cell::Cell, time::Duration};
+use std::path::PathBuf;
+
+use gpui::{
+    Bounds, Context, Div, ElementId, Entity, FontWeight, IntoElement, MouseButton,
+    PathPromptOptions, Pixels, Point, Render, SharedString, Stateful, StyleRefinement,
+    Subscription, Window, canvas, div, fill, point, prelude::*, px, rgb, size, uniform_list,
+};
+
+use crate::{
+    audio::Audio,
+    media::{self, Track},
+};
+use deck::{COLORS, Deck};
+
+const BACKGROUND: u32 = 0x151a20;
+const PANEL: u32 = 0x222a31;
+const LINE: u32 = 0x3c4a54;
+const INK: u32 = 0xf0f2ee;
+const MUTED: u32 = 0xa6b3b9;
+const BUTTON: u32 = 0x45535d;
+
+fn button(id: impl Into<ElementId>, label: &'static str, bg: u32, enabled: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .px_3()
+        .py_1()
+        .bg(rgb(bg))
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(if bg == BUTTON { INK } else { BACKGROUND }))
+        .when(enabled, |el| el.cursor_pointer().hover(|s| s.opacity(0.82)))
+        .when(!enabled, |el| el.opacity(0.5))
+        .child(label)
+}
+
+fn column(text: &str) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .pr_3()
+        .child(text.to_owned())
+}
+
+struct Performance {
+    decks: [Entity<Deck>; 2],
+    audio: Option<Rc<Audio>>,
+    online: bool,
+    crossfade: f32,
+    fader_bounds: Rc<Cell<Bounds<Pixels>>>,
+    dragging_fader: bool,
+    _subscriptions: [Subscription; 2],
+}
+
+impl Performance {
+    fn new(decks: [Entity<Deck>; 2], audio: Option<Rc<Audio>>, cx: &mut Context<Self>) -> Self {
+        let subscriptions = decks
+            .each_ref()
+            .map(|deck| cx.observe(deck, |_, _, cx| cx.notify()));
+        Self {
+            decks,
+            online: audio.is_some(),
+            audio,
+            crossfade: 0.5,
+            fader_bounds: Rc::default(),
+            dragging_fader: false,
+            _subscriptions: subscriptions,
+        }
+    }
+}
+
+impl Render for Performance {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let [(left, run_left), (right, run_right)] = self
+            .decks
+            .each_ref()
+            .map(|deck| deck.update(cx, |deck, _| deck.snapshot(self.online)));
+        if run_left || run_right {
+            window.request_animation_frame();
+        }
+        div()
+            .flex()
+            .flex_shrink_0()
+            .w_full()
+            .gap_1()
+            .child(self.decks[0].clone())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(stack::waveforms(
+                        [left, right],
+                        window.viewport_size().height,
+                    ))
+                    .child(self.mixer(cx)),
+            )
+            .child(self.decks[1].clone())
+    }
+}
+
+struct Library {
+    decks: [Entity<Deck>; 2],
+    tracks: Vec<Track>,
+    selected: Option<usize>,
+    scan_id: u64,
+    library_status: String,
+}
+
+pub(crate) struct DjApp {
+    performance: Entity<Performance>,
+    library: Entity<Library>,
+    audio: Option<Rc<Audio>>,
+    audio_error: Option<String>,
+}
+
+impl DjApp {
+    pub(crate) fn new(
+        audio: Result<Audio, String>,
+        initial_path: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (audio, audio_error) = match audio {
+            Ok(audio) => (Some(Rc::new(audio)), None),
+            Err(error) => (None, Some(format!("Audio output unavailable: {error}"))),
+        };
+        let decks = core::array::from_fn(|index| cx.new(|_| Deck::new(index, audio.clone())));
+        let performance = cx.new(|cx| Performance::new(decks.clone(), audio.clone(), cx));
+        let library = cx.new(|cx| Library::new(decks, initial_path, cx));
+        let app = Self {
+            performance,
+            library,
+            audio,
+            audio_error,
+        };
+        // The desktop audio backend follows the default device even while both decks are idle.
+        // Redraw on disconnect/reconnect without continuously animating a stopped deck.
+        if app.audio.is_some() {
+            let executor = cx.background_executor().clone();
+            cx.spawn(async move |app, cx| {
+                loop {
+                    executor.timer(Duration::from_secs(1)).await;
+                    if app
+                        .update(cx, |app, cx| {
+                            let error = app.audio.as_ref().and_then(|output| output.error());
+                            if error != app.audio_error {
+                                app.audio_error = error;
+                                app.performance.update(cx, |performance, cx| {
+                                    performance.online = app.audio_error.is_none();
+                                    cx.notify();
+                                });
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        app
+    }
+}
+
+impl Library {
+    fn new(
+        decks: [Entity<Deck>; 2],
+        initial_path: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut library = Self {
+            decks,
+            tracks: Vec::new(),
+            selected: None,
+            scan_id: 0,
+            library_status: "Choose a folder of MP3 tracks".into(),
+        };
+        if let Some(path) = initial_path {
+            library.scan(path, cx);
+        }
+        library
+    }
+
+    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open music folder".into()),
+        });
+        cx.spawn(async move |app, cx| {
+            let result = picker.await;
+            let _ = app.update(cx, |app, cx| match result {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        app.scan(path, cx);
+                    }
+                }
+                Ok(Ok(None)) | Err(_) => {}
+                Ok(Err(error)) => {
+                    app.library_status = format!("Couldn’t open folder picker: {error}");
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn scan(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.scan_id = self.scan_id.wrapping_add(1);
+        let request = self.scan_id;
+        let folder = path.display().to_string();
+        self.library_status = format!("Reading {folder}…");
+        let entries = cx
+            .background_executor()
+            .spawn(async move { media::scan(&path) });
+        cx.spawn(async move |app, cx| {
+            let result = entries.await;
+            let _ = app.update(cx, |app, cx| {
+                if app.scan_id != request {
+                    return;
+                }
+                match result {
+                    Ok(tracks) => {
+                        app.tracks = tracks;
+                        app.selected = None;
+                        app.library_status = format!("{} tracks · {folder}", app.tracks.len());
+                    }
+                    Err(error) => app.library_status = format!("Couldn’t read {folder}: {error}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn load_selected(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(track) = self.selected.and_then(|i| self.tracks.get(i)) {
+            self.decks[index].update(cx, |deck, cx| deck.load(track.path.clone(), cx));
+        }
+    }
+}
+
+impl Performance {
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "The fader normalizes bounded screen coordinates after checking its width."
+    )]
+    fn fader_at(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let bounds = self.fader_bounds.get();
+        if bounds.size.width <= px(0.) {
+            return;
+        }
+        self.crossfade = ((x - bounds.left()) / bounds.size.width).clamp(0., 1.);
+        if let Some(audio) = &self.audio {
+            audio.set_crossfader(self.crossfade);
+        }
+        cx.notify();
+    }
+
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "All fader geometry is in logical screen pixels."
+    )]
+    fn mixer(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let bounds_cache = self.fader_bounds.clone();
+        let fraction = self.crossfade;
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .py_1()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .child(div().absolute().left_2().child("Crossfader"))
+            .child(div().text_color(rgb(COLORS[0])).child("A"))
+            .child(
+                div()
+                    .id("crossfader")
+                    .w(px(176.))
+                    .h(px(24.))
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|app, ev: &gpui::MouseDownEvent, _, cx| {
+                            app.dragging_fader = true;
+                            app.fader_at(ev.position.x, cx);
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(|app, ev: &gpui::MouseMoveEvent, _, cx| {
+                        if ev.dragging() && app.dragging_fader {
+                            app.fader_at(ev.position.x, cx);
+                        }
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|app, _, _, _| app.dragging_fader = false),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|app, _, _, _| app.dragging_fader = false),
+                    )
+                    .child(
+                        canvas(
+                            move |bounds, _, _| bounds_cache.set(bounds),
+                            move |bounds, (), window, _| {
+                                let width = bounds.size.width;
+                                let y = bounds.center().y;
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        point(bounds.left(), y - px(2.)),
+                                        size(width, px(4.)),
+                                    ),
+                                    rgb(LINE),
+                                ));
+                                let head = bounds.left() + (width - px(8.)) * fraction;
+                                window.paint_quad(fill(
+                                    Bounds::new(point(head, y - px(8.)), size(px(8.), px(16.))),
+                                    rgb(INK),
+                                ));
+                            },
+                        )
+                        .size_full(),
+                    ),
+            )
+            .child(div().text_color(rgb(COLORS[1])).child("B"))
+    }
+}
+
+struct TrackDragPreview {
+    title: SharedString,
+    offset: Point<Pixels>,
+}
+
+impl TrackDragPreview {
+    fn new(title: SharedString, offset: Point<Pixels>) -> Self {
+        Self { title, offset }
+    }
+}
+
+impl Render for TrackDragPreview {
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "The preview is positioned in logical window coordinates."
+    )]
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let width = px(176.);
+        let gap = px(8.);
+        // GPUI anchors the drag view at the source element's offset to the cursor.
+        let x = if window.mouse_position().x + width + gap > window.viewport_size().width {
+            self.offset.x - width - gap
+        } else {
+            self.offset.x + gap
+        };
+        div().child(
+            div()
+                .relative()
+                .left(x)
+                .top(self.offset.y + gap)
+                .w(width)
+                .px_2()
+                .py_1()
+                .bg(rgb(PANEL))
+                .border_1()
+                .border_color(rgb(LINE))
+                .text_color(rgb(INK))
+                .text_sm()
+                .truncate()
+                .child(self.title.clone()),
+        )
+    }
+}
+
+impl Render for Library {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let selected = self.selected.is_some();
+        let rows = uniform_list(
+            "tracks",
+            self.tracks.len(),
+            cx.processor(|app, range: core::ops::Range<usize>, _, cx| {
+                range
+                    .map(|i| {
+                        let track = &app.tracks[i];
+                        let selected = app.selected == Some(i);
+                        div()
+                            .id(("track", i))
+                            .w_full()
+                            .h(px(32.))
+                            .flex()
+                            .items_center()
+                            .px_3()
+                            .text_sm()
+                            .border_b_1()
+                            .border_color(rgb(0x2b343c))
+                            .bg(rgb(if selected { 0x334951 } else { BACKGROUND }))
+                            .when(!selected, |el| el.hover(|style| style.bg(rgb(PANEL))))
+                            .cursor_grab()
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                app.selected = Some(i);
+                                cx.notify();
+                            }))
+                            .on_drag(track.clone(), |track, offset, _, cx| {
+                                cx.new(|_| {
+                                    TrackDragPreview::new(track.title.clone().into(), offset)
+                                })
+                            })
+                            .child(column(&track.title))
+                            .child(column(&track.artist))
+                            .child(column(&track.album))
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .w_full()
+        .flex_1()
+        .min_h_0();
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .child(self.toolbar(selected, cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(28.))
+                    .px_3()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .border_b_1()
+                    .border_color(rgb(LINE))
+                    .child(column("Title"))
+                    .child(column("Artist"))
+                    .child(column("Album")),
+            )
+            .child(rows)
+    }
+}
+
+impl Render for DjApp {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(rgb(BACKGROUND))
+            .text_color(rgb(INK))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .h(px(26.))
+                    .flex_shrink_0()
+                    .justify_between()
+                    .child(div().font_weight(FontWeight::BOLD).child("WaveGraph DJ"))
+                    .when_some(self.audio_error.clone(), |el, error| {
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(COLORS[1]))
+                                .child(error),
+                        )
+                    }),
+            )
+            .child(self.performance.clone())
+            .child(
+                self.library
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
+            )
+    }
+}
+
+impl Library {
+    fn toolbar(&self, selected: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap_2()
+            .bg(rgb(PANEL))
+            .px_3()
+            .py_2()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("Library"))
+            .child(
+                button("open-folder", "Open folder", BUTTON, true)
+                    .on_click(cx.listener(|app, _, _, cx| app.choose_folder(cx))),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child(self.library_status.clone()),
+            )
+            .children(
+                ["Load A", "Load B"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, label)| {
+                        button(("load", i), label, COLORS[i], selected).when(selected, |el| {
+                            el.on_click(cx.listener(move |app, _, _, cx| app.load_selected(i, cx)))
+                        })
+                    }),
+            )
+    }
+}
