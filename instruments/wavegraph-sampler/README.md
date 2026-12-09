@@ -104,7 +104,7 @@ a 64-frame de-click, and positive values set the fade in milliseconds.
 
 `PitchedMessage::Timbre` sets a four-pole digital resonant low-pass filter
 and independent amplitude and filter envelopes. Both use the compact
-`wavegraph_adsr::Shape`. Cutoff can track the keyboard and strike velocity.
+`wavegraph_envelope::adsr::Shape`. Cutoff can track the keyboard and strike velocity.
 Signed envelope depth selects rising or inverted sweeps. A timbre edit
 retimes all sounding voices of the selected clip without resetting their cursors. A shaped
 amplitude contour uses its own ADSR release. `Timbre::DRY` passes the

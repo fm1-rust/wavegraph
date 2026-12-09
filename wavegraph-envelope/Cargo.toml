@@ -1,6 +1,6 @@
 [package]
-name = "wavegraph-adsr"
-description = "Sample-clocked attack, decay, sustain and release envelopes for WaveGraph"
+name = "wavegraph-envelope"
+description = "Sample-clocked ADSR and multistage linear envelopes for WaveGraph"
 version = "0.1.0"
 edition = "2024"
 rust-version.workspace = true

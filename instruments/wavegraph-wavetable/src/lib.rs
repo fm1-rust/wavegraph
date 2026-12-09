@@ -7,14 +7,14 @@ mod scan;
 
 pub use bank::{BANKS, Bank};
 pub use scan::{Mode, Scan};
-pub use wavegraph_adsr::Adsr;
 pub use wavegraph_core::Tuning;
+pub use wavegraph_envelope::adsr::Adsr;
 pub use wavegraph_polysynth::{Chord, VoiceMode};
 
 use bank::Level;
 use scan::{Cursor, Travel};
-use wavegraph_adsr::{Envelope, Timing};
 use wavegraph_core::{Port, Process, ProcessContext, midi::Note};
+use wavegraph_envelope::adsr::{Envelope, Timing};
 use wavegraph_polysynth::{Keyboard, VoiceBank, VoiceState};
 use wavegraph_sample::FromSample;
 

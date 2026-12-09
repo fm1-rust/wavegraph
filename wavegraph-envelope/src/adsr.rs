@@ -1,6 +1,6 @@
-#![no_std]
-#![forbid(unsafe_code)]
-#![doc = include_str!("../README.md")]
+//! Attack, decay, sustain, and release with live segment edits.
+
+use crate::Cursor;
 
 mod shape;
 pub use shape::{Shape, Time};
@@ -106,65 +106,59 @@ pub struct Timing {
     sustain_slew: Ramp,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stage {
-    Attack,
-    Decay,
-    Sustain,
-    Release, // Holds at zero after the ramp ends.
-}
+type AdsrCursor = Cursor<2>;
+const ATTACK: usize = 0;
+const DECAY: usize = 1;
 
 /// The gain and gate state of one voice. Advance once per audio frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Envelope {
-    stage: Stage,
-    level: f32,
+    cursor: AdsrCursor,
     from: f32,
-    left: u32,
     inv_frames: f32,
 }
 
 impl Envelope {
     /// A closed gate at zero gain, also suitable for a freshly stolen voice.
     pub const IDLE: Self = Self {
-        stage: Stage::Release,
-        level: 0.0,
+        cursor: AdsrCursor::IDLE,
         from: 0.0,
-        left: 0,
         inv_frames: 0.0,
     };
 
     /// Current envelope level in 0..=1, without advancing the clock.
     #[must_use]
     pub const fn level(&self) -> f32 {
-        self.level
+        self.cursor.level
     }
 
     /// Whether the key is still held, including at zero sustain.
     #[must_use]
     pub fn is_gated(&self) -> bool {
-        self.stage != Stage::Release
+        self.cursor.gated()
     }
 
     /// Whether a released voice has reached silence and can be reclaimed.
     #[must_use]
     pub fn is_idle(&self) -> bool {
-        !self.is_gated() && self.level == 0.0
+        !self.is_gated() && self.level() == 0.0
     }
 
     /// Begin attack from the current level. A gate already held plays legato.
     pub fn gate_on(&mut self, timing: &Timing) {
         if !self.is_gated() {
-            self.begin(Stage::Attack, timing.attack);
+            self.cursor.stage = ATTACK;
+            self.begin(timing.attack);
         }
     }
 
     /// Release from the current level. Repeated note-offs do not extend the tail.
     pub fn gate_off(&mut self, timing: &Timing) {
         if self.is_gated() {
-            self.begin(Stage::Release, timing.release);
-            if self.left == 0 {
-                self.level = 0.0;
+            self.cursor.stage = AdsrCursor::RELEASE;
+            self.begin(timing.release);
+            if self.cursor.left == 0 {
+                self.cursor.level = 0.0;
             }
         }
     }
@@ -181,29 +175,28 @@ impl Envelope {
         reason = "The remaining duration rounds to the nearest nonnegative frame count."
     )]
     pub fn retime(&mut self, old: &Timing, new: &Timing) {
-        let (before, after) = match self.stage {
-            Stage::Attack if old.attack.frames != new.attack.frames => (old.attack, new.attack),
-            Stage::Release if old.release.frames != new.release.frames => {
+        let (before, after) = match self.cursor.stage {
+            ATTACK if old.attack.frames != new.attack.frames => (old.attack, new.attack),
+            AdsrCursor::RELEASE if old.release.frames != new.release.frames => {
                 (old.release, new.release)
             }
-            Stage::Decay if old.decay.frames != new.decay.frames || old.sustain != new.sustain => {
+            DECAY if old.decay.frames != new.decay.frames || old.sustain != new.sustain => {
                 (old.decay, new.decay)
             }
-            Stage::Sustain if old.sustain != new.sustain => {
-                self.begin(Stage::Sustain, new.sustain_slew);
+            AdsrCursor::HOLD if old.sustain != new.sustain => {
+                self.begin(new.sustain_slew);
                 return;
             }
             _ => return,
         };
-        let left =
-            (self.left as f32 * (after.frames as f32 / before.frames.max(1) as f32) + 0.5) as u32;
-        self.begin(self.stage, Ramp::new(left));
+        let left = (self.cursor.left as f32 * (after.frames as f32 / before.frames.max(1) as f32)
+            + 0.5) as u32;
+        self.begin(Ramp::new(left));
     }
 
-    fn begin(&mut self, stage: Stage, ramp: Ramp) {
-        self.stage = stage;
-        self.from = self.level;
-        self.left = ramp.frames;
+    fn begin(&mut self, ramp: Ramp) {
+        self.from = self.cursor.level;
+        self.cursor.left = ramp.frames;
         self.inv_frames = ramp.inv_frames;
     }
 
@@ -213,31 +206,50 @@ impl Envelope {
         reason = "Envelope interpolation uses f32."
     )]
     pub fn advance(&mut self, timing: &Timing) -> f32 {
-        if self.stage == Stage::Attack && self.left == 0 {
-            self.level = 1.0;
-            self.begin(Stage::Decay, timing.decay);
+        if self.cursor.stage == ATTACK && self.cursor.left == 0 {
+            self.cursor.level = 1.0;
+            self.cursor.next_stage();
+            self.begin(timing.decay);
         }
-        let target = match self.stage {
-            Stage::Attack => 1.0,
-            Stage::Decay | Stage::Sustain => timing.sustain,
-            Stage::Release => 0.0,
+        let attack = self.cursor.stage == ATTACK;
+        let target = match self.cursor.stage {
+            ATTACK => 1.0,
+            AdsrCursor::RELEASE => 0.0,
+            _ => timing.sustain,
         };
-        if self.left == 0 {
-            self.level = target;
-        } else {
-            self.left = self.left.wrapping_sub(1);
-            let left = self.left as f32 * self.inv_frames;
-            // Linear attack and curved decay/release, with exact finite endpoints.
-            let weight = if self.stage == Stage::Attack {
-                left
-            } else {
-                left * left
-            };
-            self.level = target + (self.from - target) * weight;
+        self.cursor.advance(target, |_, left| {
+            let left = left as f32 * self.inv_frames;
+            let weight = if attack { left } else { left * left };
+            target + (self.from - target) * weight
+        });
+        if self.cursor.stage == DECAY && self.cursor.left == 0 {
+            self.cursor.next_stage();
         }
-        if self.stage == Stage::Decay && self.left == 0 {
-            self.stage = Stage::Sustain;
+        self.level()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_decay_keeps_the_attack_peak_for_one_frame() {
+        let timing = Adsr {
+            attack_us: 2_000,
+            sustain_percent: 0,
+            release_us: 2_000,
+            ..Adsr::GATE
         }
-        self.level
+        .at_sample_period(0.001);
+        let mut env = Envelope::IDLE;
+        env.gate_on(&timing);
+        for expected in [0.5, 1.0, 0.0] {
+            assert_eq!(env.advance(&timing), expected);
+        }
+        assert!(env.is_gated());
+        assert!(!env.is_idle());
+        env.gate_off(&timing);
+        assert!(env.is_idle());
     }
 }

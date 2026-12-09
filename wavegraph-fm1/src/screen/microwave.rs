@@ -217,7 +217,7 @@ fn edit_controls(program: Program) -> [super::controls::Control; 4] {
         Control::time(
             "3 ATTACK",
             program.position_envelope.adsr().attack_us,
-            &wavegraph_adsr::TIMES_US[1..=34],
+            &wavegraph_envelope::adsr::TIMES_US[1..=34],
         )
     } else {
         Control::new(

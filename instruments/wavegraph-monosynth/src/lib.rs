@@ -10,13 +10,13 @@ pub mod percussion;
 
 pub use filter::FourPoleLowPass;
 pub use sine::sine_q15;
-pub use wavegraph_adsr::Adsr;
 pub use wavegraph_core::Tuning;
+pub use wavegraph_envelope::adsr::Adsr;
 
 use filter::LowPass;
 use shape::Shape;
-use wavegraph_adsr::{Envelope, Timing};
 use wavegraph_core::{Port, Process, ProcessContext};
+use wavegraph_envelope::adsr::{Envelope, Timing};
 use wavegraph_sample::FromSample;
 
 /// The four oscillator shapes from the FM-1 waveform demo.

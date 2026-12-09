@@ -1,7 +1,7 @@
 //! FM-1 encoder mappings and the VCA envelope preview.
 
 use crate::capture::{Trace, WIDTH};
-use wavegraph_adsr::{Adsr, TIMES_US as TIME_US};
+use wavegraph_envelope::adsr::{Adsr, TIMES_US as TIME_US};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct EnvelopeControls(Adsr);
