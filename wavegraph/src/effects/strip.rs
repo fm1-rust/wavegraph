@@ -1,7 +1,7 @@
 //! Two serial inserts followed by the FM-1 flanger, pattern filter and slicer.
 
 use super::{Options, insert::InsertSlot};
-use crate::rack::Edit;
+use crate::{rack::Edit, telemetry::InsertMeter};
 use wavegraph_fx::{
     BeatClock, BeatFx, Flanger, FlangerControls, PatternFilter, PatternFilterControls, Slicer,
     SlicerControls, StepPattern,
@@ -12,6 +12,7 @@ use wavegraph_sample::I24;
 pub(super) struct Strip {
     rate: u32,
     slots: [InsertSlot; 2],
+    reduction: Option<InsertMeter>,
     pub(super) multi_key: bool,
     clock: BeatClock,
     paused: bool,
@@ -69,6 +70,7 @@ impl Strip {
             rate,
             multi_key,
             slots,
+            reduction: None,
             clock,
             paused: false,
             flanger,
@@ -87,6 +89,10 @@ impl Strip {
             slicer,
             slicer_controls,
         })
+    }
+
+    pub(super) fn observe(&mut self, reduction: Option<InsertMeter>) {
+        self.reduction = reduction;
     }
 
     pub(super) fn restart(&mut self) {
@@ -210,5 +216,8 @@ impl Strip {
             self.filter_phase.advance(samples.len());
         }
         self.slicer.process_in_place(samples);
+        if let Some(reduction) = &self.reduction {
+            reduction.set(self.slots.each_ref().map(InsertSlot::gain_reduction));
+        }
     }
 }

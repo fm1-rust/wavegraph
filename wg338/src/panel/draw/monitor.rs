@@ -2,11 +2,7 @@ use super::*;
 
 impl Panel {
     /// The mixer compares all four channels in the space freed below a drag.
-    pub(super) fn draw_lower_meters(
-        &self,
-        c: &mut impl Canvas,
-        live: Option<&wavegraph::Playback>,
-    ) {
+    pub(super) fn draw_lower_meters(&self, c: &mut impl Canvas, live: Option<[f32; 4]>) {
         for (track, face) in FACES.iter().enumerate() {
             let Some(area) = self.layout.lower_channel(track) else {
                 return;
@@ -20,11 +16,11 @@ impl Panel {
                 area.width - 8.,
                 area.height - top - 2. * pad,
             );
-            if let Some(playback) = live {
+            if let Some(peaks) = live {
                 c.rect(
                     meter.x,
                     meter.y,
-                    meter.width * meter_value(playback.mixer_peaks[track]),
+                    meter.width * meter_value(peaks[track]),
                     meter.height,
                     face.accent,
                 );
@@ -48,11 +44,7 @@ impl Panel {
     }
 
     /// The channel level uses any width released by shrinking its faceplate.
-    pub(super) fn draw_channel_monitors(
-        &self,
-        c: &mut impl Canvas,
-        live: Option<&wavegraph::Playback>,
-    ) {
+    pub(super) fn draw_channel_monitors(&self, c: &mut impl Canvas, live: Option<[f32; 4]>) {
         for (track, face) in FACES.iter().enumerate() {
             let area = self.layout.channel_monitor(track);
             if area.width <= 0. {
@@ -75,7 +67,7 @@ impl Panel {
                     meter_scale(c, meter, meter.x + meter.width + 4.);
                 }
             }
-            vertical_meter(c, meter, live.map(|p| p.mixer_peaks[track]), face.accent);
+            vertical_meter(c, meter, live.map(|p| p[track]), face.accent);
         }
     }
 }

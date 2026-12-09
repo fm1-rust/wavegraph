@@ -580,6 +580,7 @@ impl ApplicationHandler<AppEvent> for App {
                     .set_window(viewport.view, viewport.width, viewport.height);
                 let view = texture.texture.create_view(&Default::default());
                 let playback = self.playback.current();
+                let paused_step = playback.paused_step;
                 if self.panel.sync_playback(&self.editor, &playback) {
                     display.renderer.invalidate();
                 }
@@ -609,7 +610,7 @@ impl ApplicationHandler<AppEvent> for App {
                 {
                     display.window.request_redraw();
                 } else {
-                    self.wait_for_audio(playback.paused_step);
+                    self.wait_for_audio(paused_step);
                 }
                 if update_cursor {
                     self.update_cursor();

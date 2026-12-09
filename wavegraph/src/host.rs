@@ -3,6 +3,7 @@ use crate::{
     CompiledPatch, Editor, Graph, MidiCommand, Pattern, PatternBank, PatternClip, Playback, Rpc,
     editor::{Command, EditorBank, Monitor},
     engine,
+    telemetry::{DynamicsTap, Frame, PeakLevel, Plan, SignalTap, TapBlock},
 };
 use alloc::sync::Arc;
 use core::{future::Future, time::Duration};
@@ -114,7 +115,21 @@ impl Control {
 pub(crate) struct Rendered {
     pub(crate) samples: Block,
     playback: Playback,
-    mixer: Option<crate::scope::MixerBlock>,
+    taps: Vec<TapBlock>,
+    recycle: Option<std_mpsc::SyncSender<Frame>>,
+}
+
+impl Drop for Rendered {
+    fn drop(&mut self) {
+        if let Some(recycle) = self.recycle.take() {
+            // The receiver may already have stopped. Never block output or
+            // shutdown while returning preallocated telemetry storage.
+            let _ = recycle.try_send(Frame {
+                measurements: core::mem::take(&mut self.playback.measurements),
+                taps: core::mem::take(&mut self.taps),
+            });
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -129,7 +144,7 @@ impl Publisher {
             first.send_replace(Some(0));
         }
         if let Some(monitor) = &mut self.monitor {
-            monitor.submit(block.playback, &block.samples, block.mixer.as_ref());
+            monitor.submit(&block.playback, &block.samples, &block.taps);
         }
     }
 }
@@ -174,7 +189,7 @@ impl Session {
     /// # Errors
     /// Returns an error for invalid patch options, tempo or thread creation.
     pub fn new(patch: CompiledPatch, bpm: u16, mode: OutputMode) -> io::Result<Self> {
-        Self::bind(patch, bpm, mode, None).map(|(session, _)| session)
+        Self::bind(patch, bpm, mode, None, Vec::new()).map(|(session, _, _)| session)
     }
 
     /// Bind a stopped graph and enable live pattern editing and submitted-audio monitoring.
@@ -201,6 +216,24 @@ impl Session {
         bpm: u16,
         mode: OutputMode,
         banks: Vec<PatternBank>,
+    ) -> io::Result<(Self, Editor)> {
+        Self::with_pattern_banks_and_taps(patch, bpm, mode, banks, Vec::new())
+    }
+
+    /// Bind an editor with additional native signal port observations.
+    /// The main output, every mixer input, and native dynamics readings are
+    /// observed by default. Additional taps use node IDs in compiled patch order.
+    /// Taps remain fixed for the lifetime of the bound graph.
+    ///
+    /// # Errors
+    /// Returns invalid signal addresses or the same errors as
+    /// [`Self::with_pattern_banks`].
+    pub fn with_pattern_banks_and_taps(
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<PatternBank>,
+        additional: Vec<SignalTap>,
     ) -> io::Result<(Self, Editor)> {
         let invalid = |why| io::Error::new(io::ErrorKind::InvalidInput, why);
         if banks.len() > 4 {
@@ -240,9 +273,15 @@ impl Session {
                 selected: 0,
             });
         }
-        let (mut session, patterns) = Self::bind(patch, bpm, mode, Some(clips))?;
-        let (editor, monitor) =
-            Editor::new(session.control.clone(), patterns, bpm, nodes, snapshots);
+        let (mut session, patterns, taps) = Self::bind(patch, bpm, mode, Some(clips), additional)?;
+        let (editor, monitor) = Editor::new(
+            session.control.clone(),
+            patterns,
+            bpm,
+            nodes,
+            snapshots,
+            taps,
+        );
         session.publisher.monitor = Some(Box::new(monitor));
         Ok((session, editor))
     }
@@ -252,22 +291,38 @@ impl Session {
         bpm: u16,
         mode: OutputMode,
         editor_banks: Option<Vec<(u8, Vec<PatternClip>)>>,
-    ) -> io::Result<(Self, Vec<Pattern>)> {
+        additional: Vec<SignalTap>,
+    ) -> io::Result<(Self, Vec<Pattern>, Vec<SignalTap>)> {
         let (commands, mut events) = mpsc::channel(engine::MAX_COMMANDS);
-        let (pcm, blocks) = mpsc::channel(2);
+        const QUEUED: usize = 2;
+        // Two queued blocks, one pending output, and one producer-owned block.
+        const IN_FLIGHT: usize = 4;
+        let (pcm, blocks) = mpsc::channel(QUEUED);
         let (ready, startup) = std_mpsc::sync_channel(1);
         let dsp = thread::Builder::new()
             .name("wavegraph-dsp".into())
             .spawn(move || {
-                engine::with_renderer(patch, bpm, |renderer, graph| {
-                    let editing = editor_banks.is_some();
+                let editing = editor_banks.is_some();
+                engine::with_renderer_observed(patch, bpm, editing, |renderer, graph| {
                     let patterns = if let Some(clips) = editor_banks {
                         renderer.install_banks(clips, &graph)?;
                         renderer.patterns()
                     } else {
                         Vec::new()
                     };
-                    if ready.send((graph, patterns)).is_err() {
+                    let plan = editing
+                        .then(|| Plan::new(&graph, &additional))
+                        .transpose()?;
+                    let (recycle, pool) = std_mpsc::sync_channel(IN_FLIGHT);
+                    if let Some(plan) = &plan {
+                        for _ in 0..IN_FLIGHT {
+                            recycle
+                                .try_send(plan.buffer(renderer.reduction_capacity()))
+                                .expect("empty telemetry pool");
+                        }
+                    }
+                    let taps = plan.as_ref().map_or_else(Vec::new, Plan::taps);
+                    if ready.send((graph, patterns, taps)).is_err() {
                         return Ok(());
                     }
                     // A player session requests Play on its first block.
@@ -281,27 +336,49 @@ impl Session {
                             start.take().into_iter().chain(commands),
                             &mut samples,
                         )?;
-                        let (playback, mixer) = if editing {
-                            let (mixer_peaks, taps) = renderer.mixer_taps();
+                        let (playback, taps, recycle) = if let Some(plan) = &plan {
+                            let mut frame = pool
+                                .try_recv()
+                                .map_err(|_| io::Error::other("telemetry buffer pool exhausted"))?;
+                            renderer.measure(plan, &samples, &mut frame);
+                            let measurements = frame.measurements;
+                            let peaks = match measurements.peak(SignalTap::Main) {
+                                Some(PeakLevel::Stereo(peaks)) => peaks,
+                                _ => [0.; 2],
+                            };
+                            let mixer_peaks = [0, 1, 2, 3].map(|port| {
+                                plan.first_mixer
+                                    .and_then(|node| {
+                                        measurements.peak(SignalTap::Inlet { node, port })
+                                    })
+                                    .map_or(0., PeakLevel::maximum)
+                            });
+                            let master_reduction = plan
+                                .first_master
+                                .and_then(|node| measurements.reduction(DynamicsTap::Master(node)))
+                                .map_or(0., |r| r.0);
                             (
                                 Playback {
                                     step: renderer.playhead(),
                                     paused_step: renderer.paused_step(),
                                     slots: renderer.slot_positions(),
                                     mixer_peaks,
-                                    master_reduction: renderer.master_reduction(),
-                                    peaks: stereo_peaks(&samples),
+                                    master_reduction,
+                                    peaks,
+                                    measurements,
                                 },
-                                taps,
+                                frame.taps,
+                                Some(recycle.clone()),
                             )
                         } else {
-                            (Playback::default(), None)
+                            (Playback::default(), Vec::new(), None)
                         };
                         if pcm
                             .blocking_send(Rendered {
                                 samples,
                                 playback,
-                                mixer,
+                                taps,
+                                recycle,
                             })
                             .is_err()
                         {
@@ -311,7 +388,7 @@ impl Session {
                     Ok(())
                 })
             })?;
-        let (graph, patterns) = match startup.recv() {
+        let (graph, patterns, taps) = match startup.recv() {
             Ok(bound) => bound,
             Err(_) => {
                 join(dsp)?;
@@ -337,6 +414,7 @@ impl Session {
                 dsp: Some(dsp),
             },
             patterns,
+            taps,
         ))
     }
 
@@ -451,8 +529,28 @@ impl Host {
         mode: OutputMode,
         banks: Vec<PatternBank>,
     ) -> io::Result<(Self, Editor)> {
-        let (session, editor) =
-            Session::with_pattern_banks(crate::compile(source)?, bpm, mode, banks)?;
+        Self::start_with_pattern_banks_and_taps(source, bpm, mode, banks, Vec::new())
+    }
+
+    /// Open an editor with additional signal taps, identified by compiled node
+    /// ID and signal port ordinal. See [`Session::with_pattern_banks_and_taps`].
+    ///
+    /// # Errors
+    /// Returns compile, startup, bank validation, or invalid signal tap errors.
+    pub fn start_with_pattern_banks_and_taps(
+        source: &str,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<PatternBank>,
+        additional: Vec<SignalTap>,
+    ) -> io::Result<(Self, Editor)> {
+        let (session, editor) = Session::with_pattern_banks_and_taps(
+            crate::compile(source)?,
+            bpm,
+            mode,
+            banks,
+            additional,
+        )?;
         Ok((Self::start_with(session, |_| Ok(()))?, editor))
     }
 
@@ -617,20 +715,6 @@ fn join(thread: thread::JoinHandle<io::Result<()>>) -> io::Result<()> {
         .map_err(|_| io::Error::other("WaveGraph worker panicked"))?
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "Signed Q23 magnitudes are exactly representable in f32."
-)]
-fn stereo_peaks(block: &Block) -> [f32; 2] {
-    let mut peak = [0; 2];
-    for samples in block {
-        for (level, value) in peak.iter_mut().zip(samples) {
-            *level = (*level).max(value.unsigned_abs());
-        }
-    }
-    peak.map(|p| p as f32 / 8_388_608.0)
-}
-
 async fn output(
     mode: OutputMode,
     blocks: &mut mpsc::Receiver<Rendered>,
@@ -682,9 +766,19 @@ mod tests {
         for _ in 0..64 {
             let block = session.blocks.recv().await.expect("DSP running");
             assert_eq!(block.samples, [[0; 2]; FRAMES]);
-            assert_eq!(block.playback, Playback::default());
+            assert_eq!(block.playback.step, None);
+            assert_eq!(block.playback.peaks, [0.; 2]);
+            assert!(
+                block
+                    .playback
+                    .measurements
+                    .peaks()
+                    .all(|(_, p)| p.maximum() == 0.)
+            );
             session.publisher.submit(&block);
         }
+        // The first submission makes the previously absent components available.
+        let idle = updates.current();
         assert!(
             time::timeout(Duration::from_millis(5), updates.changed())
                 .await
@@ -702,10 +796,10 @@ mod tests {
             }
             assert_eq!(block.playback.step, Some(0));
             assert!(block.samples.iter().any(|frame| *frame != [0; 2]));
-            assert_eq!(editor.playback(), Playback::default());
+            assert_eq!(editor.playback(), idle);
             session.publisher.submit(&block);
             let observed = time::timeout(Duration::from_secs(1), updates.changed()).await?;
-            assert_eq!(observed, Some(block.playback));
+            assert_eq!(observed, Some(block.playback.clone()));
             drop(session);
             assert!(updates.changed().await.is_none());
             return Ok(());

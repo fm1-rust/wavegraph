@@ -1,5 +1,8 @@
 //! Live pattern editing and output monitoring for an in-process instrument.
-use crate::{Control, MidiCommand, Note, Pattern, Step, Waveform, scope};
+use crate::{
+    Control, MidiCommand, Note, Pattern, Step, Waveform, scope,
+    telemetry::{Measurements, SignalTap, TapBlock},
+};
 use std::io;
 use tokio::sync::watch;
 use wavegraph_audio::Block;
@@ -16,7 +19,7 @@ pub struct SlotPlayback {
 
 /// Meters and transport position from the most recently submitted PCM block.
 /// Device buffering can place this ahead of the loudspeakers.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Playback {
     /// Zero-based sixteenth since the last Start. Present while the transport plays.
     pub step: Option<u64>,
@@ -28,6 +31,8 @@ pub struct Playback {
     pub mixer_peaks: [f32; 4],
     /// Fraction of gain removed by the first master's compressor and limiter, excluding makeup.
     pub master_reduction: f32,
+    /// Entity-keyed observations of the same submitted block.
+    pub measurements: Measurements,
     pub(crate) slots: [Option<(u8, SlotPlayback)>; 4],
 }
 
@@ -106,7 +111,7 @@ impl PlaybackUpdates {
     /// Copy the current state and mark it seen by this subscriber.
     #[must_use]
     pub fn current(&mut self) -> Playback {
-        *self.0.borrow_and_update()
+        self.0.borrow_and_update().clone()
     }
 
     /// Wait for new state, or return `None` when the output has closed.
@@ -149,7 +154,7 @@ pub struct Editor {
     control: Control,
     playback: watch::Receiver<Playback>,
     waveform: scope::Latest,
-    mixer_waveforms: [scope::Latest; 4],
+    waveforms: scope::Waveforms,
     patterns: Vec<Pattern>,
     banks: Vec<EditorBank>,
     tempo: u16,
@@ -163,6 +168,7 @@ impl Editor {
         tempo: u16,
         nodes: Vec<Node>,
         mut banks: Vec<EditorBank>,
+        taps: Vec<SignalTap>,
     ) -> (Self, Monitor) {
         for bank in &mut banks {
             let current = patterns
@@ -174,14 +180,14 @@ impl Editor {
         let (state, playback) = watch::channel(Playback::default());
         let waveform = scope::Latest::default();
         let capture = scope::Capture::new(waveform.clone());
-        let mixer_waveforms = <[scope::Latest; 4]>::default();
-        let mixer_captures = mixer_waveforms.clone().map(scope::Capture::new);
+        let waveforms = scope::Waveforms::new(taps);
+        let captures = waveforms.captures();
         (
             Self {
                 control,
                 playback,
                 waveform,
-                mixer_waveforms,
+                waveforms,
                 patterns,
                 banks,
                 tempo,
@@ -190,7 +196,7 @@ impl Editor {
             Monitor {
                 state,
                 capture,
-                mixer_captures,
+                captures,
             },
         )
     }
@@ -473,7 +479,7 @@ impl Editor {
     /// Snapshot of the latest submitted block. Reading never waits for another block.
     #[must_use]
     pub fn playback(&self) -> Playback {
-        *self.playback.borrow()
+        self.playback.borrow().clone()
     }
 
     /// Subscribe to changes after the current submitted playback state. Clocked
@@ -489,7 +495,7 @@ impl Editor {
     /// before the first sweep or while the host is publishing a new one.
     #[must_use]
     pub fn waveform(&self) -> Option<Waveform> {
-        *self.waveform.try_lock().ok()?
+        self.waveform_at(SignalTap::Main)
     }
 
     /// Latest independent sweep of a pre-fader input to the first `mixer4`.
@@ -497,7 +503,29 @@ impl Editor {
     /// input or when a complete sweep is unavailable.
     #[must_use]
     pub fn mixer_waveform(&self, input: usize) -> Option<Waveform> {
-        *self.mixer_waveforms.get(input)?.try_lock().ok()?
+        let node = self
+            .control
+            .graph()
+            .nodes
+            .iter()
+            .find(|n| n.kind == "mixer4")?
+            .id;
+        self.waveform_at(SignalTap::Inlet {
+            node,
+            port: u8::try_from(input).ok()?,
+        })
+    }
+
+    /// Copy a selected signal's latest completed sweep without waiting for the publisher.
+    /// Returns `None` for an unobserved signal or an unavailable sweep.
+    #[must_use]
+    pub fn waveform_at(&self, tap: SignalTap) -> Option<Waveform> {
+        let latest = if tap == SignalTap::Main {
+            &self.waveform
+        } else {
+            self.waveforms.get(tap)?
+        };
+        *latest.try_lock().ok()?
     }
 }
 
@@ -509,27 +537,27 @@ fn unknown_slot() -> io::Error {
 pub(crate) struct Monitor {
     state: watch::Sender<Playback>,
     capture: scope::Capture,
-    mixer_captures: [scope::Capture; 4],
+    captures: Vec<(SignalTap, scope::Capture)>,
 }
 
 impl Monitor {
-    pub(crate) fn submit(
-        &mut self,
-        playback: Playback,
-        samples: &Block,
-        mixer: Option<&scope::MixerBlock>,
-    ) {
+    pub(crate) fn submit(&mut self, playback: &Playback, samples: &Block, taps: &[TapBlock]) {
         self.capture.submit_master(samples);
-        if let Some(mixer) = mixer {
-            for (capture, input) in self.mixer_captures.iter_mut().zip(mixer) {
-                capture.submit(input.iter().copied());
-            }
+        for ((tap, capture), block) in self.captures.iter_mut().zip(taps) {
+            debug_assert_eq!(*tap, block.tap);
+            capture.submit(block.samples.iter().copied());
         }
         self.state.send_if_modified(|previous| {
-            if *previous == playback {
+            if &*previous == playback {
                 return false;
             }
-            *previous = playback;
+            previous.step = playback.step;
+            previous.paused_step = playback.paused_step;
+            previous.slots = playback.slots;
+            previous.peaks = playback.peaks;
+            previous.mixer_peaks = playback.mixer_peaks;
+            previous.master_reduction = playback.master_reduction;
+            previous.measurements.copy_from(&playback.measurements);
             true
         });
     }

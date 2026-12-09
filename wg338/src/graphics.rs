@@ -19,7 +19,7 @@ use vello_gpu::{
     kurbo::{Affine, BezPath, Circle, Line, Rect, Shape, Stroke},
     peniko::Gradient,
 };
-use wavegraph::{Editor, Playback};
+use wavegraph::{Editor, Playback, telemetry::SignalTap};
 use wavegraph_ui::{NativePainter, Painter, PathElement, PathPainter, Point, Surface};
 
 use crate::panel::{Bounds, Canvas, Control, ControlValues, Panel, RackLayout, RackView, WIDTH};
@@ -705,11 +705,16 @@ impl RackRenderer {
             return idle;
         }
         let mut fresh = editor
-            .waveform()
+            .waveform_at(SignalTap::Main)
             .is_some_and(|w| self.scope.update(&w, scale));
+        let mixer = editor.control().graph().node("mixer").map(|n| n.id);
         for (input, trace) in self.channels.iter_mut().enumerate() {
             if !layout.collapsed(input)
-                && let Some(waveform) = editor.mixer_waveform(input)
+                && let Some(node) = mixer
+                && let Some(waveform) = editor.waveform_at(SignalTap::Inlet {
+                    node,
+                    port: u8::try_from(input).expect("four rack channels"),
+                })
             {
                 fresh |= trace.update(&waveform, channel_scales[input]);
             }
@@ -750,10 +755,9 @@ fn blit(scene: &mut Scene, transform: Affine, pixels: Rect) {
 /// The rack meters cover the top 48 dB.
 pub(crate) fn above_meter_floor(playback: &Playback) -> bool {
     playback
-        .peaks
-        .iter()
-        .chain(&playback.mixer_peaks)
-        .any(|&p| p > 0.00398)
+        .measurements
+        .peaks()
+        .any(|(_, peak)| peak.maximum() > 0.00398)
 }
 
 fn cache_view(

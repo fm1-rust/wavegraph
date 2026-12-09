@@ -97,6 +97,13 @@ impl InsertSlot {
         }
     }
 
+    pub(super) fn gain_reduction(&self) -> Option<f32> {
+        match &self.dsp {
+            Processor::Ducker(fx) => Some(fx.low_band_gain_reduction()),
+            _ => None,
+        }
+    }
+
     pub(super) fn render(
         &mut self,
         samples: &mut [I24],

@@ -73,6 +73,7 @@ mod rpc;
 #[cfg(any(unix, windows))]
 mod scope;
 mod sequencer;
+pub mod telemetry;
 mod voices;
 
 #[cfg(any(
