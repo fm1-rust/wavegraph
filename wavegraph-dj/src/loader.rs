@@ -1,12 +1,15 @@
 //! Both decks can share the same file load and its analysis results.
 use crate::analysis::{Analysis, AnalysisPool};
+use crate::artwork::Artwork;
 use alloc::sync::Arc;
+use gpui::{App, Entity};
 use std::{io, path::PathBuf};
 use wavegraph_core::component::ComponentStore;
 use wavegraph_media::{self as media, waveform::Waveform};
 
 pub(crate) struct Load {
     pub(crate) media: Arc<media::Load>,
+    pub(crate) artwork: Entity<Artwork>,
     analysis: Option<Arc<Analysis>>,
 }
 
@@ -16,14 +19,32 @@ impl Load {
         self.analysis.as_ref()?.get(self.media.clip().as_ref())
     }
 
-    pub(crate) fn start(path: PathBuf, pool: Option<&AnalysisPool>) -> io::Result<Arc<Self>> {
+    pub(crate) fn start(
+        path: PathBuf,
+        pool: Option<&AnalysisPool>,
+        cx: &mut App,
+    ) -> io::Result<Arc<Self>> {
         let wake = pool.cloned();
-        let media = media::Load::open_with_notify(path, move || {
-            if let Some(pool) = &wake {
-                pool.wake();
+        let (send, artwork) = Artwork::channel(cx);
+        let mut send = Some(send);
+        let media = media::Load::open_with_events(path, move |event| match event {
+            media::LoadEvent::Metadata(metadata) => {
+                if let Some(send) = send.take() {
+                    let _ = send.send(metadata.cover_art);
+                }
             }
+            media::LoadEvent::PageReady | media::LoadEvent::Finished => {
+                if let Some(pool) = &wake {
+                    pool.wake();
+                }
+            }
+            _ => {}
         })?;
         let analysis = pool.map(|pool| pool.track(media.clip().clone()));
-        Ok(Arc::new(Self { media, analysis }))
+        Ok(Arc::new(Self {
+            media,
+            analysis,
+            artwork,
+        }))
     }
 }

@@ -172,7 +172,7 @@ impl Deck {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        self.pending = match Load::start(path, self.pool.as_ref()) {
+        self.pending = match Load::start(path, self.pool.as_ref(), cx) {
             Ok(load) => {
                 self.status = format!("Loading {name}…");
                 Some(load)
@@ -340,6 +340,16 @@ impl Render for Deck {
         let frames = self.frames;
         let output_error = self.audio.as_ref().and_then(|audio| audio.error());
         let ready = self.active.is_some() && self.audio.is_some() && output_error.is_none();
+        // Keep small labels legible even over a white record sleeve.
+        let label_ink = if self
+            .active
+            .as_ref()
+            .is_some_and(|load| load.artwork.read(cx).has_image())
+        {
+            0xdce4e6
+        } else {
+            MUTED
+        };
         let track = self.active.as_ref().and_then(|load| load.media.ready());
         let title = track.map_or("Drop an MP3 here", |track| track.title.as_str());
         let subtitle = if self.status.is_empty() {
@@ -380,6 +390,7 @@ impl Render for Deck {
         let target = cx.weak_entity();
         div()
             .id(("deck", self.index))
+            .relative()
             .w(relative(0.21))
             .min_w(px(136.))
             .max_w(px(242.))
@@ -417,6 +428,13 @@ impl Render for Deck {
                     cx.notify();
                 }
             }))
+            .when_some(self.active.as_ref(), |deck, load| {
+                deck.child(
+                    load.artwork
+                        .clone()
+                        .cached(StyleRefinement::default().absolute().inset_0().size_full()),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -433,7 +451,7 @@ impl Render for Deck {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(label_ink))
                             .child(format!("{} / {duration}", clock(frame))),
                     ),
             )
@@ -470,7 +488,7 @@ impl Render for Deck {
                             .h_5()
                             .truncate()
                             .text_sm()
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(label_ink))
                             .child(subtitle.to_string()),
                     ),
             )
@@ -478,7 +496,7 @@ impl Render for Deck {
                 div()
                     .mt_auto()
                     .text_xs()
-                    .text_color(rgb(MUTED))
+                    .text_color(rgb(label_ink))
                     .child(overview),
             )
             .child(

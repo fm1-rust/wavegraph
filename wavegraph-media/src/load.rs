@@ -1,7 +1,20 @@
 //! One cancellable file decode with any number of independent PCM readers.
-use super::{Clip, ClipWriter, Track, track::open_track};
+use super::{Clip, ClipWriter, Track, TrackMetadata, track::open_track};
 use alloc::sync::{Arc, Weak};
 use std::{io, path::PathBuf, sync::OnceLock, thread};
+
+/// Messages from a single decoder worker, delivered in publication order.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum LoadEvent {
+    /// Emitted once after the file opens successfully and before any PCM pages.
+    /// The recipient owns the bundle and can pass it to another thread.
+    Metadata(TrackMetadata),
+    /// Another page of PCM is available from the clip.
+    PageReady,
+    /// The decoder stopped. Its final extent and any load error are now visible.
+    Finished,
+}
 
 /// A single progressive file load. Cloning its `Arc` shares decoding and metadata.
 /// Dropping the last load cancels further reads. Existing [`Clip`] readers can
@@ -41,7 +54,32 @@ impl Load {
         path: impl Into<PathBuf>,
         notify: impl Fn() + Send + 'static,
     ) -> io::Result<Arc<Self>> {
-        let path = path.into();
+        Self::start(path.into(), false, move |event| {
+            if matches!(event, LoadEvent::PageReady | LoadEvent::Finished) {
+                notify();
+            }
+        })
+    }
+
+    /// Open a file and receive its metadata, PCM publication and completion events.
+    /// The callback runs on the decoder worker. Hand off expensive work such as
+    /// image decoding to another thread. A file that fails to open only emits
+    /// [`LoadEvent::Finished`].
+    ///
+    /// # Errors
+    /// Reports failure to start the worker.
+    pub fn open_with_events(
+        path: impl Into<PathBuf>,
+        notify: impl FnMut(LoadEvent) + Send + 'static,
+    ) -> io::Result<Arc<Self>> {
+        Self::start(path.into(), true, notify)
+    }
+
+    fn start(
+        path: PathBuf,
+        include_art: bool,
+        mut notify: impl FnMut(LoadEvent) + Send + 'static,
+    ) -> io::Result<Arc<Self>> {
         let (mut writer, clip, retire) = Clip::for_decoder();
         let load = Self::new(clip);
         let owner = Arc::downgrade(&load);
@@ -49,16 +87,17 @@ impl Load {
             .name("wavegraph media decoder".into())
             .spawn(move || {
                 if owner.strong_count() != 0 {
-                    let result = open_track(&path).and_then(|(track, mut reader)| {
-                        publish(
-                            &owner,
-                            &mut writer,
-                            track,
-                            reader.estimated_frames(),
-                            &notify,
-                            || reader.next_chunk(),
-                        )
-                    });
+                    let result =
+                        open_track(&path, include_art).and_then(|(metadata, mut reader)| {
+                            publish(
+                                &owner,
+                                &mut writer,
+                                metadata,
+                                reader.estimated_frames(),
+                                &mut notify,
+                                || reader.next_chunk(),
+                            )
+                        });
                     if let Some(load) = owner.upgrade() {
                         match result {
                             Err(error) => {
@@ -72,7 +111,7 @@ impl Load {
                     }
                 }
                 drop(writer);
-                notify();
+                notify(LoadEvent::Finished);
                 drop(notify);
                 // Release the final page directory here, even if the last reader was the audio thread.
                 retire();
@@ -122,13 +161,14 @@ impl Load {
 fn publish(
     owner: &Weak<Load>,
     writer: &mut ClipWriter,
-    track: Track,
+    metadata: TrackMetadata,
     estimate: Option<usize>,
-    notify: &impl Fn(),
+    notify: &mut impl FnMut(LoadEvent),
     mut next: impl FnMut() -> Result<Option<Vec<u8>>, symphonia::core::errors::Error>,
 ) -> Result<(), symphonia::core::errors::Error> {
     if let Some(load) = owner.upgrade() {
-        let _ = load.header.set((track, estimate));
+        let _ = load.header.set((metadata.track.clone(), estimate));
+        notify(LoadEvent::Metadata(metadata));
     }
     while owner.strong_count() != 0 {
         let Some(page) = next()? else { break };
@@ -136,7 +176,7 @@ fn publish(
             break;
         }
         writer.append(page)?;
-        notify();
+        notify(LoadEvent::PageReady);
     }
     Ok(())
 }
@@ -166,10 +206,16 @@ mod tests {
             publish(
                 &owner,
                 &mut writer,
-                track,
+                TrackMetadata {
+                    track,
+                    title_from_filename: false,
+                    cover_art: None,
+                },
                 Some(100_000),
-                &|| {
-                    let _ = wake.try_send(());
+                &mut |event| {
+                    if matches!(event, LoadEvent::PageReady) {
+                        let _ = wake.try_send(());
+                    }
                 },
                 || {
                     if pages.len() == 1 {

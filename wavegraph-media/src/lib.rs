@@ -33,9 +33,9 @@ mod track;
 #[cfg(feature = "std")]
 pub use clip::{Clip, ClipWriter, Extent};
 #[cfg(feature = "mp3")]
-pub use load::Load;
+pub use load::{Load, LoadEvent};
 #[cfg(feature = "mp3")]
-pub use track::{Track, read_track};
+pub use track::{CoverArt, Track, TrackMetadata, read_track};
 
 /// Sample rate of the desktop loader's normalized PCM.
 pub const SAMPLE_RATE: u32 = 44_100;
