@@ -1,9 +1,11 @@
 //! A Vello painter and the GPU-resident rack faceplate.
 
+mod cache;
 mod face;
 mod scope;
 mod scope_pass;
 
+use cache::{Damage, RackFrame, RackImage};
 use core::{convert::Infallible, error::Error, time::Duration};
 use face::{Blit, CachedRack, Command, FaceVectors};
 use std::collections::HashMap;
@@ -20,7 +22,7 @@ use vello_gpu::{
 use wavegraph::{Editor, Playback};
 use wavegraph_ui::{NativePainter, Painter, PathElement, PathPainter, Point, Surface};
 
-use crate::panel::{Bounds, Canvas, Panel, RackLayout, RackView, WIDTH};
+use crate::panel::{Bounds, Canvas, Control, ControlValues, Panel, RackLayout, RackView, WIDTH};
 use wavegraph_ui::layout::PanelTransform;
 
 /// Smallest full editor in desktop points per rack unit.
@@ -146,9 +148,33 @@ struct ScenePainter<'a> {
     recording: Option<Vec<Command>>,
 }
 
-impl ScenePainter<'_> {
+impl<'a> ScenePainter<'a> {
+    fn new(
+        scene: &'a mut Scene,
+        font: &'a mut Font,
+        layout: RackLayout,
+        transform: Affine,
+    ) -> Self {
+        scene.set_transform(transform);
+        Self {
+            scene,
+            font,
+            rack_transform: transform,
+            transform,
+            layout,
+            recording: None,
+        }
+    }
+
     fn color(&mut self, rgb: u32) {
         self.emit(Command::Color(rgb));
+    }
+
+    fn chrome(&mut self, panel: &Panel, editor: &Editor, scope: &scope::Trace) {
+        panel.draw_chrome(self, editor);
+        let master = self.layout.master_scope();
+        self.text(master.x, master.y - 17., 10., "MASTER SCOPE", 0xABB4AE);
+        scope.background(self);
     }
     fn fill_rounded(&mut self, b: Bounds, radius: f32) {
         let rect = Rect::new(
@@ -391,8 +417,12 @@ pub(crate) struct RackRenderer {
     renderer: Renderer,
     resources: Resources,
     scene: Scene,
-    cache: wgpu::TextureView,
-    bindings: TextureBindings,
+    backdrop: RackImage,
+    controls: RackImage,
+    values: Option<ControlValues>,
+    chrome_state: (bool, u64),
+    damage: Damage,
+    content_changed: bool,
     viewport: Viewport,
     font: Font,
     faces: [FaceVectors; 4],
@@ -425,17 +455,18 @@ impl RackRenderer {
                 height,
             },
         );
-        let cache = cache_view(device, format, width, height);
-        let mut bindings = TextureBindings::new();
-        bindings.insert(FACEPLATE, cache.clone());
         // The first faceplate draw positions each visible scope from the panel layout.
         let unpositioned = Bounds::new(0., 0., 0., 0.);
         Self {
             renderer,
             resources,
             scene: Scene::new(width, height),
-            cache,
-            bindings,
+            backdrop: RackImage::new(device, format, width, height),
+            controls: RackImage::new(device, format, 1, 1),
+            values: None,
+            chrome_state: (false, 0),
+            damage: Damage::default(),
+            content_changed: true,
             viewport: Viewport::new(width, height, density, [false; 4]),
             font: Font::new(),
             faces: Default::default(),
@@ -492,8 +523,7 @@ impl RackRenderer {
     }
 
     pub(crate) fn invalidate(&mut self) {
-        self.faces.iter_mut().for_each(FaceVectors::invalidate);
-        self.cached = None;
+        self.content_changed = true;
     }
 
     pub(crate) fn invalidate_geometry(&mut self) {
@@ -502,47 +532,58 @@ impl RackRenderer {
         self.refine_at = Instant::now().checked_add(Duration::from_millis(120));
     }
 
+    /// During a responsive resize the scene contains the reflowed rack.
+    /// Otherwise the backdrop texture holds the complete static artwork.
     fn draw_static(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         panel: &Panel,
         editor: &Editor,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<RackFrame, Box<dyn Error>> {
         let layout = panel.layout();
         let zoom = self.viewport.zoom;
         let master = layout.master_scope();
         self.scope.position(scope::Screen::master(master));
         self.scene.reset();
-        let source = match self
-            .cached
+        let cached = self.cached;
+        let reuse = cached
             .as_ref()
-            .and_then(|cache| cache.reuse(&layout, zoom, self.refine_at.is_some()))
-        {
-            Some(Blit::Rack(scale)) => {
-                if scale == 1. {
-                    self.refine_at = None;
-                }
-                self.blit_rack(scale);
-                return Ok(());
+            .and_then(|cache| cache.reuse(&layout, zoom, self.refine_at.is_some()));
+        let preview_edit = self.content_changed && self.refine_at.is_some() && reuse.is_some();
+        let source = match reuse {
+            Some(Blit::Rack(scale)) if !self.content_changed => {
+                return Ok(RackFrame::Cached(scale));
             }
-            Some(Blit::Faces(source)) => Some(source),
-            None => None,
+            Some(Blit::Faces(source)) if !self.content_changed => Some(source),
+            _ => None,
         };
+        let changed: [bool; 4] = core::array::from_fn(|t| {
+            self.content_changed && self.faces[t].update(panel.face_state(editor, t))
+        });
+        let native = cached
+            .as_ref()
+            .filter(|cache| cache.exact && cache.layout == layout && cache.zoom == zoom);
+        if self.content_changed && native.is_some() && self.chrome_state == panel.chrome_state() {
+            self.damage = Damage {
+                faces: changed,
+                footer: panel.step_editor_open(),
+            };
+            self.refresh_regions(device, queue, panel, editor)?;
+            self.content_changed = false;
+            return Ok(RackFrame::Cached(1.));
+        }
         let transform = self.viewport.transform();
-        self.scene.set_transform(transform);
-        let mut painter = ScenePainter {
-            scene: &mut self.scene,
-            font: &mut self.font,
-            rack_transform: transform,
-            transform,
-            layout,
-            recording: None,
-        };
-        panel.draw_chrome(&mut painter, editor);
-        painter.text(master.x, master.y - 17., 10., "MASTER SCOPE", 0xABB4AE);
-        self.scope.background(&mut painter);
+        let mut painter = ScenePainter::new(&mut self.scene, &mut self.font, layout, transform);
+        painter.chrome(panel, editor, &self.scope);
         let art = panel.artwork();
+        let reusable = if preview_edit {
+            cached.as_ref()
+        } else {
+            native
+        };
+        let mut exact = true;
+        let mut sampled_backdrop = false;
         for (t, trace) in self.channels.iter_mut().enumerate() {
             painter.set_face(Some(layout.face_fit(t)));
             if layout.collapsed(t) {
@@ -550,50 +591,38 @@ impl RackRenderer {
             } else {
                 trace.position(scope::Screen::channel(t, art.channel_scope(t)));
             }
-            if let Some(source) = source {
+            if let Some(source) = source.or(reusable.filter(|_| !changed[t])) {
                 source.blit_face(painter.scene, t, painter.transform);
+                sampled_backdrop = true;
+                exact &= native.is_some();
             } else {
-                self.faces[t].draw(
+                self.faces[t].paint(
                     &mut painter,
-                    layout.collapsed(t),
+                    panel,
+                    editor,
+                    t,
                     self.viewport.view.is_compact(),
-                    |painter| panel.draw_face(painter, editor, t),
+                    trace,
                 );
-                if !layout.collapsed(t) {
-                    trace.background(&mut painter);
-                }
             }
         }
-        if source.is_none() {
-            let (w, h) = (self.scene.width(), self.scene.height());
-            if (u32::from(w), u32::from(h))
-                != (self.cache.texture().width(), self.cache.texture().height())
-            {
-                self.cache = cache_view(device, self.format, w, h);
-                self.bindings.insert(FACEPLATE, self.cache.clone());
-            }
-            let mut encoder = device.create_command_encoder(&Default::default());
-            render(
-                &mut self.renderer,
-                &mut self.resources,
-                &self.scene,
-                &mut encoder,
-                &self.cache,
-                &TextureBindings::new(),
-            )?;
-            queue.submit([encoder.finish()]);
-            self.cached = Some(CachedRack { layout, zoom });
-            self.refine_at = None;
-            self.scene.reset();
-            self.blit_rack(1.);
+        if source.is_some() {
+            return Ok(RackFrame::Reflowed);
         }
-        Ok(())
-    }
-
-    fn blit_rack(&mut self, scale: f64) {
-        let texture = self.cache.texture();
-        let pixels = Rect::new(0., 0., texture.width().into(), texture.height().into());
-        blit(&mut self.scene, Affine::scale(scale), pixels);
+        // Sample unaffected faces from the previous backdrop. Write to the
+        // other texture so the source is never also the render attachment.
+        self.replace_backdrop(device, queue, sampled_backdrop)?;
+        self.cached = Some(CachedRack {
+            layout,
+            zoom,
+            exact,
+        });
+        self.content_changed = false;
+        self.chrome_state = panel.chrome_state();
+        self.damage = Damage::default();
+        self.values = None;
+        self.scene.reset();
+        Ok(RackFrame::Rebuilt)
     }
 
     #[allow(
@@ -612,18 +641,12 @@ impl RackRenderer {
         let transform = self.viewport.transform();
         let layout = panel.layout();
         let fits: [_; 4] = core::array::from_fn(|track| layout.face_fit(track));
-        self.draw_static(device, queue, panel, editor)?;
-        self.scene.set_transform(transform);
+        let frame = self.draw_static(device, queue, panel, editor)?;
         let channel_scales = fits.map(|fit| self.viewport.zoom * fit.scale());
         let playback = self.update_scopes(editor, playback, panel, channel_scales);
-        let mut painter = ScenePainter {
-            scene: &mut self.scene,
-            font: &mut self.font,
-            rack_transform: transform,
-            transform,
-            layout,
-            recording: None,
-        };
+        let values = panel.control_values(editor, &playback);
+        let retained = self.draw_controls(device, queue, panel, values, frame)?;
+        let mut painter = ScenePainter::new(&mut self.scene, &mut self.font, layout, transform);
         panel.draw_playback(&mut painter, editor, &playback);
         let mut encoder = device.create_command_encoder(&Default::default());
         render(
@@ -632,7 +655,12 @@ impl RackRenderer {
             &self.scene,
             &mut encoder,
             target,
-            &self.bindings,
+            if retained {
+                &self.controls.bindings
+            } else {
+                &self.backdrop.bindings
+            },
+            clear_target(),
         )?;
         let mut scopes = [scope_pass::ScopeParams::default(); 5];
         scopes[0] = self.scope.prepare(&self.scope_pass, queue, 0, transform);
@@ -746,7 +774,10 @@ fn cache_view(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         })
         .create_view(&Default::default())
@@ -759,11 +790,10 @@ fn render(
     encoder: &mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
     bindings: &TextureBindings,
+    target_init: TargetInit<'_>,
 ) -> Result<(), Box<dyn Error>> {
     let mut options = RenderOptions::default();
-    options.target_init = TargetInit::Clear(ClearSettings::Viewport {
-        color: srgb(0x141616),
-    });
+    options.target_init = target_init;
     renderer.render(
         scene,
         resources,
@@ -776,6 +806,12 @@ fn render(
         options,
     )?;
     Ok(())
+}
+
+fn clear_target() -> TargetInit<'static> {
+    TargetInit::Clear(ClearSettings::Viewport {
+        color: srgb(0x141616),
+    })
 }
 
 #[cfg(test)]
@@ -803,6 +839,7 @@ mod tests {
         let cache = CachedRack {
             layout: panel.layout(),
             zoom: 1.,
+            exact: true,
         };
         let mut resize = |width, height, density| {
             let vp = Viewport::new(width, height, density, panel.manual_folds());
@@ -815,6 +852,16 @@ mod tests {
             Some(Blit::Rack(2.))
         ));
         assert!(cache.reuse(&retina, zoom, false).is_none());
+        let preview = CachedRack {
+            exact: false,
+            zoom,
+            layout: retina,
+        };
+        assert!(matches!(
+            preview.reuse(&retina, zoom, true),
+            Some(Blit::Rack(1.))
+        ));
+        assert!(preview.reuse(&retina, zoom, false).is_none());
 
         let (wide, zoom) = resize(2000, 806, 1.);
         assert!(matches!(

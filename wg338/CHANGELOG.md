@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Keep unchanged instrument faceplates, control positions, and transport
+  readouts on the GPU across rack edits and playback frames.
 - Scale cached instrument faceplates on the GPU during window and divider
   drags, then redraw at the final display resolution.
 - Use `wavegraph-patterns` for the four rack banks in workspace and packaged builds.

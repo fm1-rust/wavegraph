@@ -217,13 +217,6 @@ impl Panel {
         }
         c.rack_title(left + 22., 9.);
         c.text(left + 224., 15., 10., "TEMPO", MUTED);
-        c.text(
-            left + 224.,
-            31.,
-            19.,
-            &format!("{} BPM", editor.tempo()),
-            TEXT,
-        );
         button(c, SLOWER, "-", false, TEXT);
         button(c, FASTER, "+", false, TEXT);
         transport_key(c, PLAY, self.is_playing());
@@ -640,6 +633,52 @@ impl Panel {
         );
     }
 
+    pub(crate) fn draw_value(&self, c: &mut impl Canvas, control: Control, values: &ControlValues) {
+        match control {
+            Control::Tempo => c.text(
+                self.layout.header.bounds.x + 224.,
+                31.,
+                19.,
+                &format!("{} BPM", values.tempo),
+                TEXT,
+            ),
+            Control::Position => {
+                let step = values.step;
+                let col = step % STEPS as u64;
+                c.text(
+                    self.layout.header.bounds.x + 535.,
+                    31.,
+                    19.,
+                    &format!("{} . {} . {}", step / 16 + 1, col / 4 + 1, col % 4 + 1),
+                    if values.playing { TEXT } else { MUTED },
+                );
+            }
+            Control::Dial(t, i) => {
+                let (x, y) = self.artwork.knob_center(t, i);
+                let value = values.dial(t, i);
+                if t < 2 {
+                    bass::pointer(c, x, y, value, i);
+                } else {
+                    dial_pointer(c, x, y, value, FACES[t].accent);
+                }
+            }
+            Control::Level(t) => {
+                let f = self.artwork.fader(t);
+                let fy = f.y + f.height * 0.5;
+                let pos = f.x + f32::from(self.devices.level(t).0) * f.width / 255.;
+                c.rect(f.x, fy - 1., pos - f.x, 2., FACES[t].accent);
+                c.rect(pos - 2., fy - 5., 4., 10., FACES[t].ink);
+            }
+            Control::DrumGain(t, lane) => {
+                let rail = self.artwork.drum_gain(t, lane);
+                let cy = rail.y + rail.height * 0.5;
+                let length = rail.width * f32::from(self.drum_gains[t - 2][lane]) / 127.;
+                c.rect(rail.x, cy - 1., length, 2., FACES[t].accent);
+                c.rect(rail.x + length - 2., cy - 5., 4., 10., FACES[t].ink);
+            }
+            Control::Devices => self.devices.draw_values(c),
+        }
+    }
     pub(crate) fn draw_playback(
         &self,
         c: &mut impl Canvas,
@@ -684,19 +723,6 @@ impl Panel {
             }
             c.set_face(None);
         }
-        let position_x = self.layout.header.bounds.x + 535.;
-        if let Some(step) = playback.step.or(playback.paused_step) {
-            let col = step % STEPS as u64;
-            c.text(
-                position_x,
-                31.,
-                19.,
-                &format!("{} . {} . {}", step / 16 + 1, col / 4 + 1, col % 4 + 1),
-                if playback.step.is_some() { TEXT } else { MUTED },
-            );
-        } else {
-            c.text(position_x, 31., 19., "1 . 1 . 1", MUTED);
-        }
         let side_meters = self.layout.side_meters();
         let meters_in_side = self.layout.meters_in_side();
         for (channel, peak) in playback.peaks.into_iter().enumerate() {
@@ -730,37 +756,16 @@ impl Panel {
             }
         }
         for (t, peak) in playback.mixer_peaks.into_iter().enumerate() {
-            c.set_face(Some(self.layout.face_fit(t)));
-            for (index, knob) in self.track_knobs(t).enumerate() {
-                let (x, y) = self.artwork.knob_center(t, index);
-                if t < 2 {
-                    bass::pointer(c, x, y, knob.value, index);
-                } else {
-                    dial_pointer(c, x, y, knob.value, FACES[t].accent);
-                }
-            }
-            let f = self.artwork.fader(t);
-            let fy = f.y + f.height * 0.5;
-            let pos = f.x + f32::from(self.devices.level(t).0) * f.width / 255.;
-            c.rect(f.x, fy - 1., pos - f.x, 2., FACES[t].accent);
-            c.rect(pos - 2., fy - 5., 4., 10., FACES[t].ink);
             if self.artwork.collapsed(t) {
                 continue;
             }
-            if t >= 2 {
-                for (lane, gain) in self.drum_gains[t - 2].iter().enumerate() {
-                    let rail = self.artwork.drum_gain(t, lane);
-                    let cy = rail.y + rail.height * 0.5;
-                    let length = rail.width * f32::from(*gain) / 127.;
-                    c.rect(rail.x, cy - 1., length, 2., FACES[t].accent);
-                    c.rect(rail.x + length - 2., cy - 5., 4., 10., FACES[t].ink);
-                }
-            }
+            c.set_face(Some(self.layout.face_fit(t)));
             let level = meter_value(peak);
             if t < 2 {
                 let count = (level * f32::from(bass::VU_LEDS)).round() as u8;
                 bass::meter_leds(c, self.artwork.channel_scope(t).y - 7., count, true);
             } else {
+                let f = self.artwork.fader(t);
                 c.rect(
                     f.x,
                     self.artwork.channel_scope(t).y - 7.,
@@ -773,7 +778,7 @@ impl Panel {
         c.set_face(None);
         self.draw_channel_monitors(c, Some(playback));
         self.draw_lower_meters(c, Some(playback));
-        self.devices.draw_live(c, playback.master_reduction);
+        self.devices.draw_reduction(c, playback.master_reduction);
         if let Some(error) = &self.error {
             c.rect(
                 self.layout.footer_right_x(700.),

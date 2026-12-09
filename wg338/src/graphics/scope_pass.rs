@@ -17,6 +17,7 @@ pub(super) struct ScopePass {
     bindings: wgpu::BindGroup,
     uniforms: wgpu::Buffer,
     peaks: wgpu::Buffer,
+    last_frame: Option<([u16; 2], [ScopeParams; SCOPE_COUNT])>,
 }
 
 impl ScopePass {
@@ -81,6 +82,7 @@ impl ScopePass {
             bindings,
             uniforms,
             peaks,
+            last_frame: None,
         }
     }
 
@@ -93,14 +95,15 @@ impl ScopePass {
         queue.write_buffer(&self.peaks, start, peaks);
     }
 
-    pub(super) fn draw(
-        &self,
+    fn update_uniforms(
+        &mut self,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
         viewport: [u16; 2],
         scopes: [ScopeParams; SCOPE_COUNT],
     ) {
+        if self.last_frame == Some((viewport, scopes)) {
+            return;
+        }
         let mut frame = [0; UNIFORM_BYTES];
         let header = [f32::from(viewport[0]), f32::from(viewport[1]), 0., 0.];
         let scope_fields = scopes
@@ -113,7 +116,18 @@ impl ScopePass {
             bytes.copy_from_slice(&value.to_le_bytes());
         }
         queue.write_buffer(&self.uniforms, 0, &frame);
+        self.last_frame = Some((viewport, scopes));
+    }
 
+    pub(super) fn draw(
+        &mut self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        viewport: [u16; 2],
+        scopes: [ScopeParams; SCOPE_COUNT],
+    ) {
+        self.update_uniforms(queue, viewport, scopes);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("WG-338 scope overlay"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

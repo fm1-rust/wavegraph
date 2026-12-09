@@ -219,11 +219,15 @@ The renderer retains each instrument's paths and lettering and caches the
 static rack in a GPU texture. A proportional window resize scales that image
 in one draw. When the master bus changes shape or a divider moves, the GPU
 samples each instrument's rectangle from the same texture and the renderer
-draws the responsive controls at their new bounds. Folds and edits refresh
-the artwork. Once the drag settles, the renderer draws the vectors at the
-final pixel resolution. During playback or a knob drag, the renderer composites
-moving pointers, faders, meters, the playhead, and five scope traces over
-that image. Each scope has
+draws the responsive controls at their new bounds. Once the drag settles,
+the renderer draws the vectors at the final pixel resolution. A pattern edit
+refreshes the affected instruments and reuses the other faceplates. A second
+GPU texture holds the rack with its knob pointers, faders, and readouts
+during playback. A stopped rack can present an isolated edit directly from
+the backdrop.
+When a value changes, the renderer restores that area's background and
+draws its new value. Playback adds the playhead, meters, and five scope
+traces to the finished rack. Each scope has
 its own rising-edge trigger and retains the minimum and maximum sample in
 each pixel column. A GPU shader draws all five traces over the Vello rack.
 It measures the distance to nearby waveform segments in screen pixels so

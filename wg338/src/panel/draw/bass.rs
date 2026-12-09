@@ -8,7 +8,7 @@ fn dial_scale(index: usize) -> u8 {
 }
 
 /// The FM-1 dial supplies the cached skirt, cap, bevel and printed graduations.
-/// Its witness mark is drawn with continuous rotation in the live pass below.
+/// Paint its rotating witness mark separately when the value changes.
 fn dial(c: &mut impl Canvas, x: f32, y: f32, index: usize) {
     let dial = Dial {
         center: Point::new(x as i32, y as i32),

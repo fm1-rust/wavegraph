@@ -367,15 +367,18 @@ impl Widgets {
         self.controls().find(|(_, bounds, _)| bounds.contains(x, y))
     }
 
-    pub fn update_field(&mut self, group: Group, index: usize, value: i16) {
+    pub fn update_field(&mut self, group: Group, index: usize, value: i16) -> bool {
+        let mut visible = false;
         for w in &mut self.0 {
             if let Widget::Dial(_, g, i, f, readout, _) = w
                 && (*g, *i) == (group, index)
             {
                 f.value = value;
                 *readout = f.readout();
+                visible = true;
             }
         }
+        visible
     }
 }
 
@@ -429,32 +432,34 @@ impl Devices {
         }
     }
 
-    pub(in crate::panel) fn draw_live(&self, c: &mut impl Canvas, reduction: f32) {
+    pub(in crate::panel) fn draw_values(&self, c: &mut impl Canvas) {
         for w in &self.widgets.0 {
-            match w {
-                Widget::Dial(b, _, _, f, readout, accent) => {
-                    let x = b.x + b.width * 0.5;
-                    let fraction = f32::from(f.value - f.min) / f32::from(f.max - f.min);
-                    match f.unit {
-                        Unit::Volume => {
-                            let w = fraction * (b.width - 18.);
-                            c.rect(b.x + 9., b.y + 18., w, 3., *accent);
-                            c.rect(b.x + 6. + w, b.y + 11., 6., 17., TEXT);
-                        }
-                        Unit::Choices(_) | Unit::Beats => {
-                            c.centered_text(x, b.y + 11., 12., readout, *accent);
-                            continue;
-                        }
-                        _ => draw::dial_pointer(c, x, b.y + 19., midi(fraction), *accent),
+            if let Widget::Dial(b, _, _, f, readout, accent) = w {
+                let x = b.x + b.width * 0.5;
+                let fraction = f32::from(f.value - f.min) / f32::from(f.max - f.min);
+                match f.unit {
+                    Unit::Volume => {
+                        let w = fraction * (b.width - 18.);
+                        c.rect(b.x + 9., b.y + 18., w, 3., *accent);
+                        c.rect(b.x + 6. + w, b.y + 11., 6., 17., TEXT);
                     }
-                    c.centered_text(x, b.y + 56., 13., readout, TEXT);
+                    Unit::Choices(_) | Unit::Beats => {
+                        c.centered_text(x, b.y + 11., 12., readout, *accent);
+                        continue;
+                    }
+                    _ => draw::dial_pointer(c, x, b.y + 19., midi(fraction), *accent),
                 }
-                Widget::Reduction(b) => {
-                    let db = -20. * (1. - reduction).max(0.001).log10();
-                    let w = (b.width - 21.) * (db / 24.).clamp(0., 1.);
-                    c.rect(b.x + b.width - 3. - w, b.y + 5., w, 5., DYNAMICS);
-                }
-                _ => {}
+                c.centered_text(x, b.y + 56., 13., readout, TEXT);
+            }
+        }
+    }
+
+    pub(in crate::panel) fn draw_reduction(&self, c: &mut impl Canvas, reduction: f32) {
+        for widget in &self.widgets.0 {
+            if let Widget::Reduction(b) = widget {
+                let db = -20. * (1. - reduction).max(0.001).log10();
+                let w = (b.width - 21.) * (db / 24.).clamp(0., 1.);
+                c.rect(b.x + b.width - 3. - w, b.y + 5., w, 5., DYNAMICS);
             }
         }
     }
