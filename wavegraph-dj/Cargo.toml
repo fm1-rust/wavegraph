@@ -21,7 +21,6 @@ wavegraph-core.workspace = true
 wavegraph-dsp.workspace = true
 wavegraph-sample.workspace = true
 wavegraph-sampler = { workspace = true, features = ["stereo"] }
-wavegraph-ui.workspace = true
 
 [lints]
 workspace = true

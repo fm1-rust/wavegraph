@@ -1,7 +1,7 @@
 //! Performance waveforms share a time axis relative to each deck's transport.
 
-use alloc::rc::Rc;
-use core::ops::Range;
+use alloc::{rc::Rc, sync::Arc};
+use core::{cell::RefCell, ops::Range};
 
 use gpui::{
     Bounds, ContentMask, Div, FontWeight, IntoElement, Path, Pixels, Window, canvas, div, fill,
@@ -9,14 +9,23 @@ use gpui::{
 };
 
 use super::{INK, MUTED, deck::COLORS, envelope::Envelope};
-use crate::media::DETAIL_FRAMES;
+use crate::analysis::{Analysis, DETAIL_FRAMES, PeakWindow};
 
 const HALF_WINDOW: usize = wavegraph::SAMPLE_RATE as usize * 2;
 
 pub(super) struct Lane {
-    pub(super) peaks: Rc<[(i16, i16)]>,
+    pub(super) analysis: Option<Arc<Analysis>>,
+    pub(super) detail: Rc<RefCell<Detail>>,
     pub(super) frame: usize,
     pub(super) frames: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Detail {
+    request: Option<(Range<usize>, usize, usize)>,
+    peaks: Option<PeakWindow>,
+    geometry: Option<(Bounds<Pixels>, usize, usize)>,
+    path: Option<Path>,
 }
 
 impl Lane {
@@ -47,47 +56,50 @@ impl Lane {
         clippy::cast_sign_loss,
         reason = "Positive device pixels and fixed-size peak bins cover a bounded four-second window."
     )]
-    fn envelope(&self, bounds: Bounds<Pixels>, scale_factor: f32) -> Option<Path> {
+    fn envelope(&self, bounds: Bounds<Pixels>, window: &mut Window) -> Option<Path> {
+        let waveform = &self.analysis.as_ref()?.waveform;
         let visible = self.visible();
-        let width = f32::from(bounds.size.width) * scale_factor;
-        if visible.is_empty() || width < 1. {
+        let width = f32::from(bounds.size.width) * window.scale_factor();
+        if visible.is_empty() || visible.start >= waveform.frames() || width < 1. {
             return None;
         }
-
-        // Anchor peak groups to the track and include a neighbor on either side.
-        // Clipping their slopes gives continuous movement across viewport edges.
-        let bins_per_column = ((HALF_WINDOW * 2) as f32 / (DETAIL_FRAMES as f32 * width))
-            .ceil()
-            .max(1.) as usize;
-        let frames_per_column = bins_per_column * DETAIL_FRAMES;
-        let first = (visible.start / frames_per_column).saturating_sub(1) * bins_per_column;
-        let end =
-            ((visible.end.div_ceil(frames_per_column) + 1) * bins_per_column).min(self.peaks.len());
-        let amplitude = f32::from(bounds.size.height) * 0.46 / 32768.;
-        let x = |frame| bounds.left() + bounds.size.width * self.fraction(frame);
-        let mut envelope = Envelope::new();
-        for (column, bins) in self.peaks[first..end].chunks(bins_per_column).enumerate() {
-            let (lo, hi) = bins
-                .iter()
-                .copied()
-                .fold((0, 0), |(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
-            let top = bounds.center().y - px(f32::from(hi) * amplitude);
-            let bottom = bounds.center().y - px(f32::from(lo) * amplitude);
-            let start_frame = (first + column * bins_per_column) * DETAIL_FRAMES;
-            let end_frame = (start_frame + bins.len() * DETAIL_FRAMES).min(self.frames);
-            if start_frame == 0 {
-                envelope.push(x(0), top, bottom);
-            }
-            envelope.push(x(start_frame.midpoint(end_frame)), top, bottom);
-            if end_frame == self.frames {
-                envelope.push(x(end_frame), top, bottom);
+        // Request neighboring bins so their slopes remain continuous across the
+        // clipping edges. Use the same resolution at the head and tail of a track.
+        let stride = (HALF_WINDOW * 2)
+            .div_ceil(width.ceil() as usize)
+            .max(DETAIL_FRAMES);
+        let guard = stride * 2;
+        let range =
+            visible.start.saturating_sub(guard)..visible.end.saturating_add(guard).min(self.frames);
+        let columns = range.len().div_ceil(stride);
+        let geometry = (bounds, self.frame, range.end);
+        let request = (range.clone(), columns, waveform.frames().min(range.end));
+        let mut detail = self.detail.borrow_mut();
+        if detail.request.as_ref() != Some(&request) {
+            if let Some(peaks) = waveform.read(range, columns) {
+                detail.peaks = Some(peaks);
+                detail.request = Some(request);
+                detail.geometry = None;
+            } else {
+                window.request_animation_frame();
             }
         }
-        envelope.finish()
+        // A seek can move past the last readable window while analysis publishes.
+        let (cached, _, _) = detail.request.as_ref()?;
+        if cached.start >= visible.end || cached.end <= visible.start {
+            return None;
+        }
+        if detail.geometry != Some(geometry) {
+            let peaks = detail.peaks.as_ref()?;
+            let x = |frame| bounds.left() + bounds.size.width * self.fraction(frame);
+            detail.path = Envelope::from_peaks(peaks, self.frames, bounds, 0.46, 0., x);
+            detail.geometry = Some(geometry);
+        }
+        detail.path.clone()
     }
 
     fn paint(&self, bounds: Bounds<Pixels>, color: u32, window: &mut Window) {
-        if let Some(path) = self.envelope(bounds, window.scale_factor()) {
+        if let Some(path) = self.envelope(bounds, window) {
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 window.paint_path(path, rgb(color));
             });
@@ -199,7 +211,8 @@ mod tests {
 
     fn lane(frame: usize, frames: usize) -> Lane {
         Lane {
-            peaks: Rc::default(),
+            analysis: None,
+            detail: Rc::default(),
             frame,
             frames,
         }
