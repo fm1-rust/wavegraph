@@ -449,6 +449,13 @@ impl RackLayout {
         )
     }
 
+    /// The rail shares its lane's full hit height and stops short of step one.
+    pub(super) fn drum_gain(&self, track: usize, lane: usize) -> Bounds {
+        const LEFT: f32 = 307.;
+        let row = self.cell(track, lane, 0);
+        Bounds::new(LEFT, row.y, row.x - LEFT - 12., row.height)
+    }
+
     pub(super) fn grid_hit(&self, track: usize, bar: usize, x: f32, y: f32) -> Option<Selection> {
         let step = ((x - GRID_X) / self.column()).floor();
         if !(0.0..STEPS as f32).contains(&step) {

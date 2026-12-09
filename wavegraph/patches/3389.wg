@@ -35,7 +35,7 @@ connect drums808.kick strip4.key3
 connect drums808.out  strip4.key4
 
 # Dry mix and two post-fader sends. Echo patterns gate the delay input.
-node mixer mixer4 ch=9 headroom=3 levels=108,120,88,80 reverb=80,96,12,0 delay=104,112,0,0 echo1=x...x...x...x... echo2=..x...x...x...x.
+node mixer mixer4 ch=9 headroom=3 levels=108,120,176,80 reverb=80,96,12,0 delay=104,112,0,0 echo1=x...x...x...x... echo2=..x...x...x...x.
 connect strip1.out mixer.a
 connect strip2.out mixer.b
 connect strip3.out mixer.c

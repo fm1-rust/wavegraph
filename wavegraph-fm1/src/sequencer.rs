@@ -6,7 +6,7 @@ use crate::{
     panel::{Assignment, CHANNELS, Channel, Navigation},
 };
 use pattern::{Automation, BAR, ChannelSlots, Clip, Slot};
-use wavegraph_909::{BassDrum, Tr909, Voice};
+use wavegraph_909::{Tr909, Voice};
 use wavegraph_dsp::{Event, Port, Process, ProcessContext, bytecode::Error, midi::MidiMessage};
 use wavegraph_sample::I24;
 
@@ -976,6 +976,7 @@ pub(super) enum DrumMessage {
     Trigger(Voice, u8),
     Controls808(wavegraph_808::Controls),
     Decay909([u8; 3]),
+    Levels([u8; 6]),
     Stop,
 }
 
@@ -1056,6 +1057,16 @@ impl Kit {
                 kit.send(wavegraph_808::Message::Controls(c))
             }
             (Self::Tr808(kit), DrumMessage::Stop) => kit.send(wavegraph_808::Message::Stop),
+            (Self::Tr808(kit), DrumMessage::Levels(levels)) => {
+                for (voice, level) in wavegraph_808::Voice::ALL.into_iter().zip(levels) {
+                    kit.set_gain(voice, level);
+                }
+            }
+            (Self::Tr909(kit), DrumMessage::Levels(levels)) => {
+                for (voice, level) in Voice::ALL.into_iter().zip(levels) {
+                    kit.set_gain(voice, level);
+                }
+            }
             (Self::Tr909(kit), DrumMessage::Trigger(voice, _)) => kit.trigger(voice),
             (Self::Tr909(kit), DrumMessage::Stop) => kit.stop(),
             (Self::Tr909(kit), DrumMessage::Decay909(decay)) => kit.set_decay(decay),
@@ -1075,10 +1086,6 @@ pub(super) struct DrumMachine {
 }
 
 impl DrumMachine {
-    #[allow(
-        clippy::arithmetic_side_effects,
-        reason = "The weighted sum of six i16 voices fits i32 before clamping to Q23."
-    )]
     // SAFETY: FM-1 startup copies the drum kernel into executable SRAM.
     #[cfg_attr(
         target_os = "none",
@@ -1086,40 +1093,9 @@ impl DrumMachine {
         inline(never)
     )]
     fn render(&mut self, out: &mut [I24], key: &mut [I24]) {
-        let kit = match &mut self.kit {
-            Kit::Tr808(kit) => return kit.render_mix_kick(out, key),
-            Kit::Tr909(kit) => kit,
-        };
-        if !Voice::ALL.into_iter().any(|v| kit.voice_active(v)) {
-            out.fill(I24::default());
-            key.fill(I24::default());
-            return;
-        }
-        // A firmware DMA half fits in a single accumulation pass.
-        const CHUNK: usize = 128;
-        for (out, key) in out.chunks_mut(CHUNK).zip(key.chunks_mut(CHUNK)) {
-            let mut sum = [0; CHUNK];
-            let kick_frames = sum.iter_mut().zip(key.iter_mut());
-            if !kit.mix_stem(Voice::Kick, kick_frames, |(total, key), pcm| {
-                *key = I24::new_unchecked(i32::from(pcm) << 8);
-                *total = BassDrum::parallel_drive(pcm) << 8;
-            }) {
-                key.fill(I24::default());
-            }
-            for (voice, gain) in [
-                (Voice::Snare, 136),
-                (Voice::Clap, 176),
-                (Voice::ClosedHat, 90),
-                (Voice::OpenHat, 90),
-                (Voice::Ride, 90),
-            ] {
-                kit.mix_stem(voice, sum[..out.len()].iter_mut(), |total, sample| {
-                    *total += i32::from(sample) * gain;
-                });
-            }
-            for (out, sample) in out.iter_mut().zip(sum) {
-                *out = I24::new_unchecked(sample.clamp(-(1 << 23), (1 << 23) - 1));
-            }
+        match &mut self.kit {
+            Kit::Tr808(kit) => kit.render_mix_kick(out, key),
+            Kit::Tr909(kit) => kit.render_driven_mix(out, key, [136, 176, 90, 90, 90]),
         }
     }
 }
@@ -2039,6 +2015,7 @@ mod tests {
         let Kit::Tr909(mut reference) = drums.kit else {
             unreachable!()
         };
+        let mut levels = [64_u8; 6];
         for (strikes, frames) in [
             (&Voice::ALL[..], 0),
             (&[Voice::ClosedHat][..], 1),
@@ -2048,6 +2025,10 @@ mod tests {
             (&[][..], 257),
             (&[Voice::ClosedHat, Voice::Ride][..], 128),
         ] {
+            if frames == 64 {
+                levels = [48, 96, 0, 32, 88, 127];
+                drums.kit.send(DrumMessage::Levels(levels));
+            }
             for &voice in strikes {
                 drums.kit.send(DrumMessage::Trigger(voice, 127));
                 reference.trigger(voice);
@@ -2057,13 +2038,17 @@ mod tests {
             drums.render(&mut mix[..frames], &mut key[..frames]);
             for (sample, sidechain) in mix.iter().zip(&key).take(frames) {
                 let [kick, drums @ ..] = reference.next_voices();
-                let [snare, clap, closed, open, ride] = drums.map(i32::from);
-                let sum = BassDrum::parallel_drive(kick) * 256
-                    + snare * 136
-                    + clap * 176
-                    + (closed + open + ride) * 90;
+                let kick_gain = i32::from(levels[0]) * 4;
+                let mut sum = wavegraph_909::BassDrum::parallel_drive(kick) * kick_gain;
+                for ((pcm, gain), trim) in drums
+                    .into_iter()
+                    .zip(&levels[1..])
+                    .zip([136, 176, 90, 90, 90])
+                {
+                    sum += (i32::from(pcm) * i32::from(*gain) * trim) >> 6;
+                }
                 assert_eq!(sample.inner(), sum.clamp(-(1 << 23), (1 << 23) - 1));
-                assert_eq!(sidechain.inner(), i32::from(kick) << 8);
+                assert_eq!(sidechain.inner(), i32::from(kick) * kick_gain);
             }
         }
     }

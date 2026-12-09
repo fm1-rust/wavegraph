@@ -171,14 +171,7 @@ impl Tr808 {
                 self.snare.set_tone(c.snare_tone);
                 self.snare.set_snappy(c.snappy);
             }
-            Message::Level(voice, level) => match voice {
-                Voice::Kick => self.kick.set_level(level),
-                Voice::Snare => self.snare.set_level(level),
-                Voice::ClosedHat => self.closed.set_level(level),
-                Voice::OpenHat => self.open.set_level(level),
-                Voice::Clap => self.clap.set_level(level),
-                Voice::Cowbell => self.cowbell.set_level(level),
-            },
+            Message::Level(voice, level) => self.set_amplitude(voice, voices::unit(level)),
             Message::Stop => {
                 self.kick.stop();
                 self.snare.stop();
@@ -190,6 +183,12 @@ impl Tr808 {
                 self.opened_this_frame = false;
             }
         }
+    }
+
+    /// Set a voice's output gain, including its ringing tail. Zero mutes,
+    /// 64 is unity and 127 gives just under 6 dB of boost.
+    pub fn set_gain(&mut self, voice: Voice, value: u8) {
+        self.set_amplitude(voice, f32::from(value.min(127)) / 64.0);
     }
 
     /// Strike a child at the current frame.

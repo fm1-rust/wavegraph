@@ -33,6 +33,8 @@ An individual-output capture includes that shaping at its recorded settings.
 `Voice::outlet()` returns the corresponding dry outlet. Use outlet 0 for the
 stock mix, or patch the dry voices through individual effects and sum them in
 the graph. All seven outlets come from one render of each voice.
+`Tr909::set_gain(voice, value)` adjusts the voice in its dry outlet and the
+kit mix. Zero mutes, 64 is unity, and 127 adds nearly 6 dB.
 
 ```rust
 use wavegraph_909::{Samples, Tr909, Voice};

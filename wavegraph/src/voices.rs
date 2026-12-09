@@ -3,12 +3,13 @@
 use core::ops::RangeInclusive;
 use wavegraph_303::{Message as BassMessage, Muffler, Tb303, Waveform};
 use wavegraph_808::{Controls, Tr808};
-use wavegraph_909::{BassDrum, Samples, Tr909};
+use wavegraph_909::{Samples, Tr909};
 use wavegraph_compiler::{Node, NodeSpec};
 use wavegraph_core::{Port, Process, ProcessContext, midi::MidiMessage};
-use wavegraph_sample::{FromSample, I24, types::i24};
+use wavegraph_sample::I24;
 
 use crate::nodes::Message;
+use crate::rack::DRUM_GAIN_CCS;
 
 pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
     let outputs: &'static [&'static str] = match kind {
@@ -256,6 +257,10 @@ impl Voice {
                     }
                 }
                 Control(120 | 123, _) => kit.send(wavegraph_808::Message::Stop),
+                Control(cc, value) if DRUM_GAIN_CCS.contains(&cc) => {
+                    let lane = usize::from(cc.saturating_sub(DRUM_GAIN_CCS.start));
+                    kit.set_gain(wavegraph_808::Voice::ALL[lane], value);
+                }
                 Control(cc, value) => {
                     match cc {
                         74 => controls.kick_tone = value,
@@ -271,6 +276,10 @@ impl Voice {
             Self::Kit909(kit) => match midi {
                 On(note) => kit.note_on(note),
                 Control(120 | 123, _) => kit.stop(),
+                Control(cc, value) if DRUM_GAIN_CCS.contains(&cc) => {
+                    let lane = usize::from(cc.saturating_sub(DRUM_GAIN_CCS.start));
+                    kit.set_gain(wavegraph_909::Voice::ALL[lane], value);
+                }
                 Control(75, value) => kit.set_decay(
                     [u8::try_from(u16::from(value) * 100 / 127).expect("seven-bit MIDI"); 3],
                 ),
@@ -297,16 +306,7 @@ impl Voice {
             }
             Self::Kit909(kit) => {
                 let (mix, kick) = outputs.split_at_mut(1);
-                for (out, sidechain) in mix[0][frames.clone()].iter_mut().zip(&mut kick[0][frames])
-                {
-                    let [dry_kick, drums @ ..] = kit.next_voices();
-                    *sidechain = I24::from_sample_(dry_kick);
-                    // Keep the other five voices at 3/4 gain and saturate once after summing.
-                    let rest: i32 = drums.into_iter().map(i32::from).sum();
-                    let kick = BassDrum::parallel_drive(dry_kick) << 8;
-                    let mix = kick.saturating_add(rest.saturating_mul(192));
-                    *out = I24::new_unchecked(mix.clamp(i24::MIN.inner(), i24::MAX.inner()));
-                }
+                kit.render_driven_mix(&mut mix[0][frames.clone()], &mut kick[0][frames], [192; 5]);
             }
         }
     }
@@ -346,7 +346,9 @@ fn muffler_mode(value: u8) -> Muffler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wavegraph_909::BassDrum;
     use wavegraph_core::{Event, midi::Note};
+    use wavegraph_sample::FromSample;
 
     #[test]
     fn clip_automation_returns_to_the_patch_or_last_live_setting() {
@@ -377,6 +379,43 @@ mod tests {
         assert_eq!(cutoff(&voice), live);
         voice.apply(Message::ClipControl(74, 127));
         assert_eq!(cutoff(&voice), 8000.);
+    }
+
+    #[test]
+    fn drum_gain_controllers_mute_and_restore_each_ringing_lane() {
+        for (kind, pads) in [
+            ("tr808", [36, 38, 42, 46, 39, 56]),
+            ("tr909", [36, 38, 39, 42, 46, 51]),
+        ] {
+            let node = Node {
+                alias: "kit".into(),
+                kind: kind.into(),
+                options: vec![],
+                line: 1,
+            };
+            for (cc, number) in DRUM_GAIN_CCS.zip(pads) {
+                let mut voice = Voice::new(&node, 44_100).expect("factory kit");
+                voice.apply(Message::Midi(MidiMessage::On(Note {
+                    number,
+                    velocity: 110,
+                })));
+                for level in [64, 0, 127] {
+                    voice.apply(Message::Midi(MidiMessage::Control(cc, level)));
+                    let mut mix = [I24::default(); 128];
+                    let mut key = mix;
+                    voice.render(&mut [&mut mix, &mut key], 0..128);
+                    assert_eq!(
+                        mix.iter().any(|s| s.inner() != 0),
+                        level != 0,
+                        "{kind} {number}"
+                    );
+                    assert_eq!(
+                        key.iter().any(|s| s.inner() != 0),
+                        level != 0 && number == 36
+                    );
+                }
+            }
+        }
     }
 
     #[test]

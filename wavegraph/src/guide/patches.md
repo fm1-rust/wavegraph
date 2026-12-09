@@ -40,8 +40,11 @@ up to 32 ASCII letters and digits beginning with a letter.
 | Instrument | MIDI CCs |
 | --- | --- |
 | `tb303` | 74 cutoff, 71 resonance, 12 envelope depth, 75 decay, 73 attack, 16 accent, 17 overdrive, 18 Muffler (0–42 Off, 43–84 position 1, 85–127 position 2), 104 tuning, 70 waveform, 102 slide |
-| `tr808` | 74 kick tone, 75 kick decay, 71 snare tone, 16 snappy |
-| `tr909` | 75 decay |
+| `tr808` | 74 kick tone, 75 kick decay, 71 snare tone, 16 snappy. CCs 20–25 set kick, snare, closed hat, open hat, clap and cowbell gain. |
+| `tr909` | 75 decay. CCs 20–25 set kick, snare, clap, closed hat, open hat and ride gain. |
+
+The six drum gains act on ringing voices as well as new strikes. A value
+of 0 mutes the voice, 64 is unity, and 127 adds nearly 6 dB.
 
 The [effects reference](crate::guide::effects) covers `strip`, `mixer4`, `reverb`,
 `delay` and `master`. The [3389 rack](crate::RACK_3389) shows how to use the

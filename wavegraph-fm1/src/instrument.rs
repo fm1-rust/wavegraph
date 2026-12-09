@@ -376,7 +376,7 @@ enum Bank {
     Synth(SynthControls),
     Hoover(HooverPatch, HooverPage),
     None,
-    Kit(DrumHits),
+    Kit(DrumHits, DrumMix),
     Wave([WaveProgram; 2]),
     Sampler(
         [SampleProgram; crate::assets::SAMPLE_NAMES.len()],
@@ -402,6 +402,37 @@ impl HooverPage {
 pub(super) struct DrumHits {
     pub(super) panel: HitLog<8>,
     pub(super) midi: HitLog<32>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum DrumPage {
+    Shape,
+    Levels1,
+    Levels2,
+}
+
+impl DrumPage {
+    pub(super) const fn level_offset(self) -> Option<usize> {
+        match self {
+            Self::Shape => None,
+            Self::Levels1 => Some(0),
+            Self::Levels2 => Some(3),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct DrumMix {
+    pub(super) page: DrumPage,
+    /// MIDI fader positions in the kit's panel-pad order. 64 is unity.
+    pub(super) levels: [u8; 6],
+}
+
+impl DrumMix {
+    const INITIAL: Self = Self {
+        page: DrumPage::Shape,
+        levels: [64; 6],
+    };
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -467,10 +498,13 @@ impl Track {
                     ..SynthControls::INITIAL
                 }),
                 Part::Hoover => Bank::Hoover(HooverPatch::DOMINATOR, HooverPage::Times),
-                Part::Tr808 | Part::Tr909 => Bank::Kit(DrumHits {
-                    panel: HitLog::EMPTY,
-                    midi: HitLog::EMPTY,
-                }),
+                Part::Tr808 | Part::Tr909 => Bank::Kit(
+                    DrumHits {
+                        panel: HitLog::EMPTY,
+                        midi: HitLog::EMPTY,
+                    },
+                    DrumMix::INITIAL,
+                ),
                 Part::Wavetable => Bank::Wave([
                     WaveProgram::new(Scan::RESONANT),
                     WaveProgram::new(Scan::VOCAL),
@@ -744,10 +778,17 @@ impl Track {
     }
 
     pub(super) fn drum_hits_mut(&mut self) -> Option<&mut DrumHits> {
-        if let Bank::Kit(hits) = &mut self.bank {
+        if let Bank::Kit(hits, _) = &mut self.bank {
             Some(hits)
         } else {
             None
+        }
+    }
+
+    pub(super) const fn drum_mix(&self) -> DrumMix {
+        match &self.bank {
+            Bank::Kit(_, mix) => *mix,
+            _ => DrumMix::INITIAL,
         }
     }
 
@@ -873,7 +914,24 @@ impl Track {
                 return;
             }
             (View::Envelope, Part::Tr808 | Part::Tr909) => {
-                self.turn_knobs(knobs);
+                let Bank::Kit(_, mix) = &mut self.bank else {
+                    unreachable!("drum envelope editor")
+                };
+                let page = (mix.page as i16)
+                    .saturating_add(i16::from(select))
+                    .saturating_add(i16::from(sel));
+                mix.page = match page.rem_euclid(3) {
+                    0 => DrumPage::Shape,
+                    1 => DrumPage::Levels1,
+                    _ => DrumPage::Levels2,
+                };
+                if let Some(start) = mix.page.level_offset() {
+                    for (level, delta) in mix.levels[start..].iter_mut().zip(&knobs[..3]) {
+                        *level = level.saturating_add_signed(*delta).min(127);
+                    }
+                } else {
+                    self.turn_knobs(knobs);
+                }
                 return;
             }
             (View::Envelope, Part::Mono | Part::Polysynth) => {
@@ -981,6 +1039,12 @@ impl Track {
             Part::Bass => self.bass_events(old.as_ref())?,
             Part::Tr808 | Part::Tr909 => {
                 let mut events = EventBatch::new();
+                let levels = self.drum_mix().levels;
+                if levels != old.map_or(DrumMix::INITIAL.levels, |t| t.drum_mix().levels) {
+                    events
+                        .push(at(Message::Drum(DrumMessage::Levels(levels))))
+                        .map_err(|_| Error::Capacity)?;
+                }
                 if self.assignment.part == Part::Tr808
                     && old.is_none_or(|t| t.drums808 != self.drums808)
                 {
@@ -2466,11 +2530,11 @@ impl Instrument<'_> {
                     )
                 })?;
             }
-            if let Bank::Kit(hits) = &track.bank
+            if let Bank::Kit(hits, _) = &track.bank
                 && !track.arp.enabled
             {
                 let old_hits = old.as_ref().and_then(|t| match &t.bank {
-                    Bank::Kit(hits) => Some(hits),
+                    Bank::Kit(hits, _) => Some(hits),
                     _ => None,
                 });
                 hits.panel
@@ -4994,6 +5058,27 @@ mod tests {
             assert_eq!(instrument.drums, lamps);
             Ok(())
         })
+    }
+
+    #[test]
+    fn drum_env_pages_edit_six_levels_independently_of_shape() -> Result<(), Error> {
+        for part in [Part::Tr808, Part::Tr909] {
+            let mut track = Track::new(Assignment::new(part));
+            let initial = track;
+            track.edit_panel(View::Envelope, 1, [-64, 0, 12, 80], false);
+            track.edit_panel(View::Envelope, 0, [0, -32, 63, 80], true);
+            let levels = [0, 64, 76, 64, 32, 127];
+            assert_eq!(track.drum_mix().levels, levels);
+            assert_eq!(
+                track.events(Some(initial))?.as_slice(),
+                &[at(Message::Drum(DrumMessage::Levels(levels)))]
+            );
+            track.edit_panel(View::Envelope, 1, [0; 4], false);
+            assert_eq!(track.drum_mix().page, DrumPage::Shape);
+            assert_eq!(track.drums808, initial.drums808);
+            assert_eq!(track.decay909, initial.decay909);
+        }
+        Ok(())
     }
 
     #[test]

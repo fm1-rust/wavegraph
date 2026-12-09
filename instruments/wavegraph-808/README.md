@@ -47,6 +47,8 @@ wiring, call `with_cowbell_outlet()` on one `Metal` source. Connect its first
 signal outlet to both hats and its second outlet to the cowbell.
 Kick Tone and Decay, snare Tone and Snappy, and individual voice levels
 accept values from 0 to 127.
+For a mixer fader with room to boost, use `Tr808::set_gain(voice, value)`.
+It sets the same output level with unity at 64 and silence at 0.
 
 Roland's [TR-808 Service Notes][service] show the cowbell and handclap signal
 paths on page 7 and the two cowbell tuning periods on page 14.

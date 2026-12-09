@@ -40,7 +40,7 @@ stopped transport for live playing.
 
 The `mixer4` inputs are `a`, `b`, `c` and `d`. The `dry`, `reverb` and
 `delay` outputs carry the master dry sum and two independent post-fader sends.
-Set `levels=108,120,88,80`, for example, to specify faders in Q7 units
+Set `levels=108,120,176,80`, for example, to specify faders in Q7 units
 (unity is 128, maximum is 255). The `reverb` and `delay` options each take
 four send levels between 0 and 128. Neutral defaults are unity faders and
 zero sends.

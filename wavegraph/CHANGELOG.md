@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+- Control individual 808 and 909 voice gains with MIDI CCs 20–25.
+- Raise the 808 channel by 6 dB in the 3389 factory rack.
+
 ## 0.1.5 (2026-12-08)
 
 ### Added

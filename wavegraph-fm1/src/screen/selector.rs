@@ -295,7 +295,7 @@ impl ChannelHud {
     }
 }
 
-/// Set only the ink pixels from the precomputed 12-bit glyph scanlines.
+/// Set only the ink pixels from each thresholded glyph scanline.
 fn draw_letters(line: &mut [[u8; 2]], text: &[u8], y: usize, ink: [u8; 2]) {
     for (cell, &byte) in line.chunks_exact_mut(GRID.width()).zip(text) {
         let mut bits = picker_row(byte, y);

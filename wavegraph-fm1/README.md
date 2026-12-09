@@ -364,6 +364,11 @@ Each channel runs its own control-rate LFO. Depth scales a bipolar sweep around 
 
 On the TR-808, ENV exposes the kick body and transient controls alongside snare tone and wire level. On the TR-909, knobs 1–3 adjust the modeled kick, snare and clap tails from 0–100% of their stock decay times. The factory pattern starts at 55%. Both drum pages show strike and tail activity. The 909 hats and ride play their recorded tails, and closing the hat still chokes the open hat.
 
+On either kit, turn **SELECT** or press **SEL** in ENV to reach **VOICE LEVELS 1–3**
+and **VOICE LEVELS 4–6**. Knobs 1–3 adjust the three displayed voices in pad
+order. At 0 the voice is silent, 64 is unity, and 127 gives nearly 6 dB of
+boost. Changes take effect while a drum is ringing.
+
 ## Monosynth and polysynth
 
 The polysynth assigns a monosynth voice to each of up to four notes. Hold a
@@ -1121,7 +1126,7 @@ mute. Reassigning a 303 also recalls that strip’s last 303 preset.
 
 | Factory mix (128 = unity) | 303 bass | 303 harmony | TR-808 | TR-909 |
 | --- | ---: | ---: | ---: | ---: |
-| Fader | 108 | 120 | 88 | 80 |
+| Fader | 108 | 120 | 176 | 80 |
 | Reverb send | 80 | 96 | 12 | 0 |
 | Delay send | 104 | 112 | 0 | 0 |
 
@@ -1521,10 +1526,10 @@ glyph mappings and metrics for layout.
 
 The channel, instrument and effect pickers use Orbitron Bold, as do the
 TB-303, TR-808, TR-909 and JP-8080 panels. The model marks and channel digits
-are rasterized on the host at their LCD sizes. The build also packs each
-12-pixel scanline of a picker glyph into a single word. At draw time the
-selected instrument supplies the ink and background colors. Other dynamic
-labels use the original two-bit coverage from the 12 × 16 grid atlas.
+are rasterized on the host at their LCD sizes. Pickers read the 12 × 16 grid
+atlas directly, using the high coverage bit of each pixel for their ink mask.
+The selected instrument supplies the ink and background colors. Other dynamic
+labels use the full two-bit coverage from the same atlas.
 The panel blends grayscale coverage into its RGB565 strip.
 The shared masks, generator and Open Font License live in
 [wavegraph-ui](../wavegraph-ui/assets/panel-type/).

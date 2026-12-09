@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Add per-voice gain for the three modeled drums and three sampled cymbals.
 - Use the monosynth's bipolar noise source for the kick, snare and hand clap.
 
 ## 0.1.2 (2026-12-08)

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Raise the cowbell output by 3.5 dB and add per-voice gain with unity at 64.
 - Compile the kit's receive and transmit note assignments from `tr808.wg`.
 - Add a handclap on MIDI 39 and a cowbell on MIDI 56. The kit now exposes
   seven signal outlets and `next_voices` returns six samples in dry-stem order.
