@@ -1,5 +1,6 @@
 {
-  "what": "Make four-channel acid tracks with bass synths, drum machines and a sampler. Program patterns, record notes and mix each channel through its own effects. Play it on the FM-1 or try it in your browser.",
+  "what": "Make four-channel acid tracks with 303 bass synths, 808 and 909 drum machines, and many more instruments. Program patterns, record notes and mix each channel through its own effects.",
+  "author": "DJ Cryptologist",
   "kinds": ["groove"],
   "play": "https://wavegraph.org/fm1/",
   "cheat": "https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/README.md",
