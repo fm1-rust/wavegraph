@@ -1152,7 +1152,7 @@ mute. Reassigning a 303 also recalls that strip’s last 303 preset.
 
 | Factory mix (128 = unity) | 303 bass | 303 harmony | TR-808 | TR-909 |
 | --- | ---: | ---: | ---: | ---: |
-| Fader | 108 | 120 | 176 | 80 |
+| Fader | 104 | 104 | 192 | 96 |
 | Reverb send | 80 | 96 | 12 | 0 |
 | Delay send | 104 | 112 | 0 | 0 |
 
@@ -1209,9 +1209,9 @@ time, turn Knob 4 left to FREE, then turn Knob 1 in 5 ms steps. Turn Knob 4
 right to follow the master again. Knob 3 on a mixer strip sets its Echo send.
 
 EQ starts flat with band splits at 250 Hz and 3.2 kHz. The compressor starts
-at −12 dBFS, 2:1, with +2 dB makeup. Its 15 ms attack lets the front of a kick
+at −10 dBFS, 2:1, with +1 dB makeup. Its 15 ms attack lets the front of a kick
 through and its 150 ms release brings the gain back between beats. Makeup
-feeds a separate sample-peak limiter with an initial −1 dBFS ceiling and
+feeds a separate sample-peak limiter with an initial −3 dBFS ceiling and
 80 ms release. The GR readout shows their combined gain reduction in dB.
 A 1:1 ratio leaves the limiter available on its own.
 

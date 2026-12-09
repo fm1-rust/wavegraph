@@ -74,7 +74,7 @@ fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
     activate(&mut panel, &mut editor, Action::Page(Page::Sends));
     let level = Group::Level(3);
     activate(&mut panel, &mut editor, Action::Toggle(level));
-    assert_eq!(panel.devices.level(3), (80, false));
+    assert_eq!(panel.devices.level(3), (96, false));
     let faceplate = panel.layout.fader(3);
     panel.press(
         faceplate.x + faceplate.width * 0.5,

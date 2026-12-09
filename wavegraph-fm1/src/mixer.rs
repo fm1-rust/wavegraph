@@ -40,24 +40,24 @@ impl Mixer {
     pub(super) const INITIAL: Self = Self([
         Strip {
             enabled: true,
-            level: 108,
+            level: 104,
             reverb: 80,
             delay: 104,
         },
         Strip {
             enabled: true,
-            level: 120,
+            level: 104,
             reverb: 96,
             delay: 112,
         },
         Strip {
             enabled: true,
-            level: 176,
+            level: 192,
             reverb: 12,
             delay: 0,
         },
         Strip {
-            level: 80,
+            level: 96,
             ..Strip::UNITY
         },
     ]);
@@ -186,7 +186,7 @@ mod tests {
     fn overview_knobs_move_the_four_faders_without_touching_the_sends() {
         let mut mixer = Mixer::INITIAL;
         mixer.turn_faders([1, -2, i8::MIN, i8::MAX]);
-        assert_eq!(mixer.0.map(|s| s.level), [112, 112, 0, 255]);
+        assert_eq!(mixer.0.map(|s| s.level), [108, 96, 0, 255]);
         assert_eq!(
             mixer.0.map(|s| (s.reverb, s.delay)),
             Mixer::INITIAL.0.map(|s| (s.reverb, s.delay))
@@ -250,7 +250,7 @@ mod tests {
             mixer.events(Some(edited)).as_slice(),
             &[at(MixerMessage::Level {
                 track: 1,
-                level: 132
+                level: 116
             })]
         );
         assert!(meter.update(mixer, &loud)[ch.index()] > 0);

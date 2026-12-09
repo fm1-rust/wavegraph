@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Start the M1 Organ in one-key minor seventh chord mode, one octave lower, with house patterns and an on-panel playing guide.
 - Compile the factory SEQ bank from the shared MIDI sources in `wavegraph-patterns`.
-- Mix individual 808 and 909 voices on the ENV page and raise the factory 808 channel by 6 dB.
+- Mix individual 808 and 909 voices on the ENV page.
+- Bring both drum kits forward in the factory mix and ease the master compression.
 
 ## 0.1.8 (2026-12-08)
 
