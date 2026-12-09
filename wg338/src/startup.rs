@@ -251,6 +251,9 @@ impl ApplicationHandler<AppEvent> for Startup {
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         if !self.loading {
+            if let Some(app) = &mut self.app {
+                app.about_to_wait(events);
+            }
             return;
         }
         let Some(display) = self.app.as_ref().and_then(|app| app.display.as_ref()) else {

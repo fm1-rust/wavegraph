@@ -1,6 +1,46 @@
-//! Static instrument vectors stay in the artwork's own coordinate system.
+//! Reuse static instrument artwork across rack transforms.
 
-use super::{Affine, BezPath, Gradient, Rect, ScenePainter, Stroke, srgb};
+use super::{
+    Affine, BezPath, Gradient, RackLayout, Rect, Scene, ScenePainter, Stroke, affine, blit, srgb,
+};
+
+/// Geometry of the last rack drawn into the static texture. Live overlays
+/// are never part of this image.
+#[derive(Clone, Copy)]
+pub(super) struct CachedRack {
+    pub(super) layout: RackLayout,
+    pub(super) zoom: f64,
+}
+
+pub(super) enum Blit<'a> {
+    Rack(f64),
+    Faces(&'a CachedRack),
+}
+
+impl CachedRack {
+    pub(super) fn reuse(&self, layout: &RackLayout, zoom: f64, resizing: bool) -> Option<Blit<'_>> {
+        if self.layout == *layout && (self.zoom == zoom || resizing) {
+            Some(Blit::Rack(zoom / self.zoom))
+        } else if resizing && self.layout.same_faceplates(layout) {
+            Some(Blit::Faces(self))
+        } else {
+            None
+        }
+    }
+
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "Both affines map the same authored face into physical pixels."
+    )]
+    pub(super) fn blit_face(&self, scene: &mut Scene, track: usize, to_screen: Affine) {
+        let to_texture = Affine::scale(self.zoom) * affine(self.layout.face_fit(track));
+        let b = self.layout.authored_face_bounds(track);
+        let face = Rect::from_origin_size((b.x, b.y), (f64::from(b.width), f64::from(b.height)));
+        // Include the full texels that already contain the antialiased edges.
+        let texels = to_texture.transform_rect_bbox(face).expand();
+        blit(scene, to_screen * to_texture.inverse(), texels);
+    }
+}
 
 pub(super) enum Command {
     Color(u32),
@@ -83,7 +123,7 @@ impl FaceVectors {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graphics::{Canvas, Font, RackLayout, Scene};
+    use crate::graphics::{Canvas, Font};
     use wavegraph_ui::layout::PanelTransform;
 
     #[test]

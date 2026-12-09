@@ -329,11 +329,13 @@ can choose its presentation once and keep the controls aligned with them.
 
 Cache the resolved spans. Paint from them and use the inverse of the same
 `PanelTransform` for pointer input. WG-338 retains each static faceplate's
-vector commands in its authored coordinates. On a zoom, the desktop renderer
-replays the commands with the new transform and paints the result at the
-display's resolution. The instrument only supplies new artwork when its
-presentation or content changes. During playback the GPU reuses the cached
-rack image while playheads, meters and scopes follow the audio engine.
+vector commands in its authored coordinates. During a window resize the GPU
+scales the cached rack image. If the master bus reflows, the renderer paints
+its new layout and samples each instrument from its rectangle in the cache.
+The renderer replays the vectors at the final resolution once resizing settles.
+The instrument supplies new artwork when its presentation or content changes.
+During playback the GPU reuses the cached rack image while playheads, meters,
+and scopes follow the audio engine.
 A transport tick needs fresh playback data. It can reuse the existing layout.
 
 Use `Painter` for common controls and `PathPainter` for custom vector outlines.

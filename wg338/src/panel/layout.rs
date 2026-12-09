@@ -290,13 +290,14 @@ pub(crate) struct RackLayout {
 }
 
 impl RackLayout {
-    pub(super) fn for_view(view: RackView, sizing: RackSizing) -> Self {
-        Self::for_window(view, sizing, (WIDTH, view.height()))
+    pub(super) fn for_view(view: RackView, mut sizing: RackSizing) -> Self {
+        sizing.folded = view.effective_folds(sizing.folded);
+        Self::place(WIDTH, view.height(), sizing, view)
     }
 
-    pub(super) fn for_window(view: RackView, mut sizing: RackSizing, window: (f32, f32)) -> Self {
-        sizing.folded = view.effective_folds(sizing.folded);
-        Self::place(WIDTH, view.height(), sizing, view, window)
+    #[cfg(test)]
+    pub(super) fn for_window(view: RackView, sizing: RackSizing, window: (f32, f32)) -> Self {
+        Self::for_view(view, sizing).in_window(window)
     }
 
     #[cfg(test)]
@@ -311,16 +312,10 @@ impl RackLayout {
         } else {
             MIN_HEIGHT
         });
-        Self::place(width, height, sizing, RackView::FULL, (width, height))
+        Self::place(width, height, sizing, RackView::FULL)
     }
 
-    fn place(
-        width: f32,
-        height: f32,
-        sizing: RackSizing,
-        view: RackView,
-        window: (f32, f32),
-    ) -> Self {
+    fn place(width: f32, height: f32, sizing: RackSizing, view: RackView) -> Self {
         let width = width.max(WIDTH);
         let (time, bank, bass_columns) = face::columns();
         let mut editors = editor_requests(bass_columns);
@@ -332,10 +327,9 @@ impl RackLayout {
         let mut slots = sizing.rows(height, editors);
         let split_heights = ROW_SLOTS.map(|i| slots[i].extent());
         let released = face::pack(&mut slots, sizing.folded, width);
-        let window_height = window.1.max(height);
         let header_extra = if slots[9].extent() > 0. {
             // With all editors folded the scope already has its own lane.
-            slots[9].end += window_height - height + released;
+            slots[9].end += released;
             0.
         } else {
             // Put reclaimed height on the appropriate side of a dragged
@@ -348,13 +342,12 @@ impl RackLayout {
                 }
                 _ => released,
             };
-            let extra = window_height - height + above;
             for slot in &mut slots[1..=9] {
-                slot.start += extra;
-                slot.end += extra;
+                slot.start += above;
+                slot.end += above;
             }
             slots[9].end += released - above;
-            extra
+            above
         };
         let rows = core::array::from_fn(|i| Slot {
             expanded: !sizing.folded[i],
@@ -362,11 +355,8 @@ impl RackLayout {
         });
         Self {
             width,
-            height: window_height,
-            header: master::MasterHeader::new(
-                window.0.max(width),
-                f32::from(HEADER - GAP) + header_extra,
-            ),
+            height,
+            header: master::MasterHeader::new(width, f32::from(HEADER - GAP) + header_extra),
             time,
             bank,
             bass_columns,
@@ -377,8 +367,35 @@ impl RackLayout {
             face_fits: core::array::from_fn(|i| face::fit(i, rows[i], width, split_heights[i])),
             ruler: slots[5],
             scope: slots[9],
-            footer_top: window_height - f32::from(FOOTER),
+            footer_top: height - f32::from(FOOTER),
         }
+    }
+
+    /// Place the resolved page in the window. Only the master takes up surplus
+    /// space. The four row heights and their authored control geometry stay fixed.
+    pub(super) fn in_window(mut self, (width, height): (f32, f32)) -> Self {
+        if width > self.width {
+            self.header = master::MasterHeader::new(width, self.header.bounds.height);
+        }
+        if height > self.height {
+            let extra = height - self.height;
+            if !self.has_lower_scope() {
+                self.header.bounds.height += extra;
+                for (track, row) in self.rows.iter_mut().enumerate() {
+                    row.start += extra;
+                    row.end += extra;
+                    let scale = self.face_fits[track].scale();
+                    self.face_fits[track] = face::at_top(track, row.start, scale);
+                }
+                self.ruler.start += extra;
+                self.ruler.end += extra;
+                self.scope.start += extra;
+            }
+            self.scope.end += extra;
+            self.footer_top = height - f32::from(FOOTER);
+            self.height = height;
+        }
+        self
     }
 
     pub(crate) fn collapsed(&self, track: usize) -> bool {

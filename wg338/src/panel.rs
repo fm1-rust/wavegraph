@@ -181,6 +181,7 @@ enum Drag {
 }
 
 pub(crate) struct Panel {
+    page: RackLayout,
     layout: RackLayout,
     artwork: RackLayout,
     sizing: RackSizing,
@@ -262,6 +263,7 @@ impl Panel {
         });
         let layout = RackLayout::for_view(RackView::FULL, RackSizing::default());
         Ok(Self {
+            page: layout,
             layout,
             artwork: layout.authored(),
             sizing: RackSizing::default(),
@@ -282,6 +284,10 @@ impl Panel {
 
     pub(crate) fn layout(&self) -> RackLayout {
         self.layout
+    }
+
+    pub(crate) fn artwork(&self) -> RackLayout {
+        self.artwork
     }
 
     pub(crate) fn shell_contains(&self, x: f32, y: f32) -> bool {
@@ -308,9 +314,13 @@ impl Panel {
     pub(crate) fn set_window(&mut self, view: RackView, width: f32, height: f32) {
         if self.view != view || self.window_size != (width, height) {
             self.release();
-            self.view = view;
             self.window_size = (width, height);
-            self.place_rows();
+            if self.view != view {
+                self.view = view;
+                self.place_rows();
+            } else {
+                self.layout = self.page.in_window(self.window_size);
+            }
             self.devices.refresh(self.layout);
         }
     }
@@ -326,8 +336,9 @@ impl Panel {
     }
 
     fn place_rows(&mut self) {
-        self.layout = RackLayout::for_window(self.view, self.sizing, self.window_size);
-        self.artwork = self.layout.authored();
+        self.page = RackLayout::for_view(self.view, self.sizing);
+        self.artwork = self.page.authored();
+        self.layout = self.page.in_window(self.window_size);
     }
 
     fn toggle_fold(&mut self, track: usize) {
