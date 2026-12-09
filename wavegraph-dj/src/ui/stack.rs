@@ -1,15 +1,18 @@
 //! Performance waveforms share a time axis relative to each deck's transport.
 
+mod strips;
+
 use alloc::{rc::Rc, sync::Arc};
 use core::{cell::RefCell, ops::Range};
 
 use gpui::{
-    Bounds, ContentMask, Div, FontWeight, IntoElement, Path, Pixels, Window, canvas, div, fill,
-    point, prelude::*, px, relative, rgb, size,
+    Bounds, ContentMask, Div, FontWeight, IntoElement, Pixels, Window, canvas, div, fill, point,
+    prelude::*, px, relative, rgb, size,
 };
-use wavegraph_media::waveform::{DETAIL_FRAMES, PeakWindow, Waveform};
+use wavegraph_media::waveform::Waveform;
 
-use super::{INK, MUTED, deck::COLORS, envelope::Envelope};
+use super::{INK, MUTED, deck::COLORS};
+pub(super) use strips::Detail;
 
 const HALF_WINDOW: usize = wavegraph::SAMPLE_RATE as usize * 2;
 
@@ -20,25 +23,17 @@ pub(super) struct Lane {
     pub(super) frames: usize,
 }
 
-#[derive(Default)]
-pub(super) struct Detail {
-    request: Option<(Range<usize>, usize, usize)>,
-    peaks: Option<PeakWindow>,
-    geometry: Option<(Bounds<Pixels>, usize, usize)>,
-    path: Option<Path>,
-}
-
 impl Lane {
     fn visible(&self) -> Range<usize> {
         self.frame.saturating_sub(HALF_WINDOW)
             ..self.frame.saturating_add(HALF_WINDOW).min(self.frames)
     }
 
-    // Subtract on the frame clock before converting to logical pixels. Even the
-    // two neighboring columns just outside the viewport keep subpixel precision.
+    // Subtract on the frame clock before converting to pixels so the strip
+    // edges and the cursor stay aligned late in a long track.
     #[allow(
         clippy::cast_precision_loss,
-        reason = "The distance is bounded by the four-second viewport and its neighboring columns."
+        reason = "Only the visible strips are projected relative to the transport."
     )]
     fn fraction(&self, frame: usize) -> f32 {
         let distance = frame.abs_diff(self.frame) as f32 / (HALF_WINDOW * 2) as f32;
@@ -51,59 +46,33 @@ impl Lane {
 
     #[allow(
         clippy::arithmetic_side_effects,
-        clippy::cast_possible_truncation,
-        clippy::cast_precision_loss,
-        clippy::cast_sign_loss,
-        reason = "Positive device pixels and fixed-size peak bins cover a bounded four-second window."
+        reason = "Strip edges project onto the lane's time axis."
     )]
-    fn envelope(&self, bounds: Bounds<Pixels>, window: &mut Window) -> Option<Path> {
-        let waveform = self.waveform.as_ref()?;
-        let visible = self.visible();
-        let width = f32::from(bounds.size.width) * window.scale_factor();
-        if visible.is_empty() || visible.start >= waveform.frames() || width < 1. {
-            return None;
-        }
-        // Request neighboring bins so their slopes remain continuous across the
-        // clipping edges. Use the same resolution at the head and tail of a track.
-        let stride = (HALF_WINDOW * 2)
-            .div_ceil(width.ceil() as usize)
-            .max(DETAIL_FRAMES);
-        let guard = stride * 2;
-        let range =
-            visible.start.saturating_sub(guard)..visible.end.saturating_add(guard).min(self.frames);
-        let columns = range.len().div_ceil(stride);
-        let geometry = (bounds, self.frame, range.end);
-        let request = (range.clone(), columns, waveform.frames().min(range.end));
-        let mut detail = self.detail.borrow_mut();
-        if detail.request.as_ref() != Some(&request) {
-            if let Some(peaks) = waveform.read(range, columns) {
-                detail.peaks = Some(peaks);
-                detail.request = Some(request);
-                detail.geometry = None;
-            } else {
-                window.request_animation_frame();
-            }
-        }
-        // A seek can move past the last readable window while analysis publishes.
-        let (cached, _, _) = detail.request.as_ref()?;
-        if cached.start >= visible.end || cached.end <= visible.start {
-            return None;
-        }
-        if detail.geometry != Some(geometry) {
-            let peaks = detail.peaks.as_ref()?;
-            let x = |frame| bounds.left() + bounds.size.width * self.fraction(frame);
-            detail.path = Envelope::from_peaks(peaks, self.frames, bounds, 0.46, 0., x);
-            detail.geometry = Some(geometry);
-        }
-        detail.path.clone()
-    }
-
     fn paint(&self, bounds: Bounds<Pixels>, color: u32, window: &mut Window) {
-        if let Some(path) = self.envelope(bounds, window) {
-            window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                window.paint_path(path, rgb(color));
-            });
+        let Some(waveform) = &self.waveform else {
+            return;
+        };
+        let Some(format) = strips::Format::new(bounds.size, window.scale_factor(), color) else {
+            return;
+        };
+        let mut detail = self.detail.borrow_mut();
+        if !detail.update(waveform, self.visible(), self.frames, format) {
+            window.request_animation_frame();
         }
+        let x = |frame| bounds.left() + bounds.size.width * self.fraction(frame);
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for (range, image) in detail.images() {
+                let at = Bounds::from_corners(
+                    point(x(range.start), bounds.top()),
+                    point(x(range.end), bounds.bottom()),
+                );
+                if let Err(err) =
+                    window.paint_image(at, at, Default::default(), image.clone(), 0, false)
+                {
+                    eprintln!("Could not paint waveform strip: {err}");
+                }
+            }
+        });
     }
 }
 

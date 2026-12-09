@@ -1,6 +1,27 @@
 use gpui::{Bounds, Path, PathBuilder, Pixels, Point, point, px};
 
-use wavegraph_media::waveform::PeakWindow;
+use wavegraph_media::waveform::{Peak, PeakWindow};
+
+/// Both views place peaks at bin midpoints and cap the trace at the real
+/// endpoints, including the short final bin of a partially analyzed track.
+pub(super) fn columns(
+    data: &PeakWindow,
+    total_frames: usize,
+) -> impl DoubleEndedIterator<Item = (usize, Peak)> + Clone + '_ {
+    let stride = data.frames_per_peak;
+    let window_end = data
+        .first_frame
+        .saturating_add(data.peaks.len().saturating_mul(stride));
+    let end = window_end.min(data.analyzed_frames).min(total_frames);
+    let bins = (data.first_frame..end)
+        .step_by(stride)
+        .zip(data.peaks.iter().copied());
+    let first = bins.clone().next();
+    let last = bins.clone().next_back().map(|(_, peak)| (end, peak));
+    let midpoints = bins
+        .map(move |(start, peak)| (start.midpoint(start.saturating_add(stride).min(end)), peak));
+    first.into_iter().chain(midpoints).chain(last)
+}
 
 /// Connect the upper and lower peaks from left to right into one filled path.
 pub(super) struct Envelope {
@@ -52,26 +73,11 @@ impl Envelope {
     ) -> Option<Path> {
         let center = bounds.center().y;
         let amplitude = f32::from(bounds.size.height) * height / 32768.;
-        let analyzed_frames = data.analyzed_frames.min(total_frames);
         let mut path = Self::new();
-        let mut start = data.first_frame;
-        for (i, &(lo, hi)) in data.peaks.iter().enumerate() {
-            if start >= analyzed_frames {
-                break;
-            }
-            let end = start
-                .saturating_add(data.frames_per_peak)
-                .min(analyzed_frames);
+        for (frame, (lo, hi)) in columns(data, total_frames) {
             let top = center - px(f32::from(hi) * amplitude + half_stroke);
             let bottom = center - px(f32::from(lo) * amplitude - half_stroke);
-            if i == 0 {
-                path.push(x(start), top, bottom);
-            }
-            path.push(x(start.midpoint(end)), top, bottom);
-            if end == analyzed_frames || i + 1 == data.peaks.len() {
-                path.push(x(end), top, bottom);
-            }
-            start = end;
+            path.push(x(frame), top, bottom);
         }
         path.finish()
     }

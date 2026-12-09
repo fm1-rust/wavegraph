@@ -348,6 +348,16 @@ During playback the GPU reuses the cached rack image while playheads, meters,
 and scopes follow the audio engine.
 A transport tick needs fresh playback data. It can reuse the existing layout.
 
+WaveGraph DJ has two views of the same audio. The [deck overview](../wavegraph-dj/src/ui/deck.rs)
+stays still, so a cached GPUI child can replay the prepared path while the
+playhead moves above it. The [detail lanes](../wavegraph-dj/src/ui/stack/strips.rs)
+scroll beneath a fixed cursor. They retain rasterized strips in audio-frame
+coordinates, select peak resolution from the physical viewport, and place
+each strip from the same transport snapshot as the overview. Adjacent strips
+read the peak bins on both sides of their join so a transient stays continuous.
+Already analyzed parts of the track can keep their images while the
+analysis worker fills in the visible end.
+
 Use `Painter` for common controls and `PathPainter` for custom vector outlines.
 Moves, lines, quadratic and cubic curves, and closes map to Pathfinder's
 `Path2D`, Linebender's `kurbo::PathEl`, and SVG paths. That lets a desktop GPU
