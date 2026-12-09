@@ -11,7 +11,7 @@ pub use clap::HandClap;
 use core::ops::Range;
 pub use pattern::DEMO_PATTERN;
 use wavegraph_core::{Port, Process, ProcessContext};
-use wavegraph_sample::FromSample;
+use wavegraph_sample::{FromSample, I24, types::i24};
 use wavegraph_sampler::Sampler;
 
 /// Send a voice to the message inlet to strike it.
@@ -106,6 +106,7 @@ pub struct Tr909<'a> {
     clap: HandClap,
     kick: BassDrum,
     snare: SnareDrum,
+    gains: [u8; 6],
     // An open strike wins over a closed strike until audio time advances.
     opened_this_frame: bool,
 }
@@ -175,6 +176,7 @@ impl<'a> Tr909<'a> {
             closed_hat,
             open_hat,
             ride,
+            gains: [64; 6],
             opened_this_frame: false,
         })
     }
@@ -186,6 +188,12 @@ impl<'a> Tr909<'a> {
         self.kick.set_decay(self.clock, kick);
         self.snare.set_decay(self.clock, snare);
         self.clap.set_decay(self.clock, clap);
+    }
+
+    /// Set a voice's output gain, including its ringing tail. Zero mutes,
+    /// 64 is unity and 127 gives just under 6 dB of boost.
+    pub fn set_gain(&mut self, voice: Voice, value: u8) {
+        self.gains[voice as usize] = value.min(127);
     }
 
     /// Deliver a MIDI note-on at the current frame. One-shots play at their
@@ -259,8 +267,18 @@ impl<'a> Tr909<'a> {
     /// Advance one dry stem and mix it directly into the destination. Returns
     /// true if the voice was active at the start of a nonempty span. Call once
     /// for each voice over the same span before sending the next trigger.
-    #[inline(never)]
     pub fn mix_stem<I: ExactSizeIterator>(
+        &mut self,
+        voice: Voice,
+        output: I,
+        mut mix: impl FnMut(I::Item, i16),
+    ) -> bool {
+        let gain = self.gains[voice as usize];
+        self.mix_raw_stem(voice, output, |out, pcm| mix(out, scale(pcm, gain)))
+    }
+
+    #[inline(never)]
+    fn mix_raw_stem<I: ExactSizeIterator>(
         &mut self,
         voice: Voice,
         output: I,
@@ -284,18 +302,62 @@ impl<'a> Tr909<'a> {
         true
     }
 
+    /// Render the rack mix with parallel kick drive and a separate clean kick
+    /// for sidechaining. The kick fader follows the drive so it changes only
+    /// the output level. The other five `trims` are in dry-outlet order, in
+    /// units of 1/256, in addition to each voice's adjustable gain.
+    ///
+    /// # Panics
+    /// Panics if the output buffers have different lengths.
+    #[inline]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "PCM16 times a byte trim and a seven-bit gain fits i32. The six Q23 contributions fit the wide sum."
+    )]
+    pub fn render_driven_mix(&mut self, out: &mut [I24], key: &mut [I24], trims: [u8; 5]) {
+        assert_eq!(out.len(), key.len());
+        if !Voice::ALL.into_iter().any(|v| self.voice_active(v)) {
+            out.fill(I24::default());
+            key.fill(I24::default());
+            return;
+        }
+        let q23 = |s: i32| I24::new_unchecked(s.clamp(i24::MIN.inner(), i24::MAX.inner()));
+        let kick_gain = i32::from(self.gains[Voice::Kick as usize]) << 2;
+        const CHUNK: usize = 128;
+        for (out, key) in out.chunks_mut(CHUNK).zip(key.chunks_mut(CHUNK)) {
+            let mut sum = [0_i32; CHUNK];
+            let kick_frames = sum.iter_mut().zip(key.iter_mut());
+            if !self.mix_raw_stem(Voice::Kick, kick_frames, |(total, key), pcm| {
+                *key = q23(i32::from(pcm) * kick_gain);
+                *total = BassDrum::parallel_drive(pcm) * kick_gain;
+            }) {
+                key.fill(I24::default());
+            }
+            for (&voice, trim) in Voice::ALL[1..].iter().zip(trims) {
+                let gain = i32::from(self.gains[voice as usize]) * i32::from(trim);
+                self.mix_raw_stem(voice, sum[..out.len()].iter_mut(), |total, pcm| {
+                    *total += (i32::from(pcm) * gain) >> 6;
+                });
+            }
+            for (out, s) in out.iter_mut().zip(sum) {
+                *out = q23(s);
+            }
+        }
+    }
+
     /// Advance all six voices one frame and return dry PCM in [`Voice::ALL`] order.
     #[inline]
     pub fn next_voices(&mut self) -> [i16; 6] {
         self.opened_this_frame = false;
-        [
+        let pcm = [
             self.kick.next_frame(),
             self.snare.next_frame(),
             self.clap.next_frame(),
             self.closed_hat.next_frame(),
             self.open_hat.next_frame(),
             self.ride.next_frame(),
-        ]
+        ];
+        core::array::from_fn(|i| scale(pcm[i], self.gains[i]))
     }
 
     /// Render only the mono mix, using the same gain as signal outlet zero.
@@ -314,6 +376,16 @@ impl<'a> Tr909<'a> {
             }
         }
     }
+}
+
+#[inline]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    reason = "A PCM16 sample times a seven-bit gain fits i32; clamp before narrowing."
+)]
+fn scale(pcm: i16, gain: u8) -> i16 {
+    ((i32::from(pcm) * i32::from(gain)) >> 6).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
 }
 
 #[inline]

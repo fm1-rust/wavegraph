@@ -37,7 +37,7 @@ const HEIGHT: usize = 160;
 const HALF: usize = HEIGHT / 2;
 const DRUM_ROW_HEIGHT: usize = 22;
 pub(super) const ROLL_ROWS: core::ops::Range<u16> = TOP as u16..(TOP + HEIGHT) as u16;
-fn drum_label(part: Part, v: Voice) -> &'static str {
+pub(super) fn drum_label(part: Part, v: Voice) -> &'static str {
     match v {
         Voice::Kick => "KICK",
         Voice::Snare => "SNARE",

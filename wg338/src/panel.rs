@@ -28,7 +28,7 @@ use winit::keyboard::KeyCode;
 
 pub(crate) const WIDTH: f32 = 1264.0;
 pub(crate) const HEIGHT: f32 = 806.0;
-const GRID_X: f32 = 314.0;
+const GRID_X: f32 = 376.0;
 const STEPS: usize = 16;
 const MIXER: u8 = 9;
 
@@ -163,6 +163,10 @@ enum Drag {
         value: f32,
     },
     Volume(usize),
+    DrumGain {
+        track: usize,
+        lane: usize,
+    },
     Fader(devices::Group, Bounds, i16),
     Device {
         group: devices::Group,
@@ -183,6 +187,7 @@ pub(crate) struct Panel {
     sync: sync_controls::SyncControls,
     devices: devices::Devices,
     tracks: Vec<Track>,
+    drum_gains: [[u8; 6]; 2],
     banks: [banks::BankView; 4],
     selected: Selection,
     bass: [BassEdit; 2],
@@ -261,6 +266,7 @@ impl Panel {
             view: RackView::FULL,
             window_size: (WIDTH, FULL_RACK_HEIGHT),
             tracks,
+            drum_gains: [[64; 6]; 2],
             banks: Default::default(),
             selected: Selection::default(),
             bass,
@@ -484,6 +490,16 @@ impl Panel {
             .map(|e| e.to_string());
     }
 
+    fn set_drum_gain(&mut self, editor: &Editor, track: usize, lane: usize, x: f32) {
+        let b = self.artwork.drum_gain(track, lane);
+        let value = midi((x - b.x) / b.width);
+        let cc = wavegraph::rack::DRUM_GAIN_CCS.start + lane as u8;
+        if self.drum_gains[track - 2][lane] != value && self.cc(editor, track as u8 + 1, cc, value)
+        {
+            self.drum_gains[track - 2][lane] = value;
+        }
+    }
+
     pub(crate) fn press(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
         self.drag = None;
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
@@ -636,6 +652,13 @@ impl Panel {
         if t < 2 {
             return self.press_bass(t, x, y, shift, editor);
         }
+        if let Some(lane) =
+            (0..lanes(t).len()).find(|&lane| self.artwork.drum_gain(t, lane).contains(x, y))
+        {
+            self.drag = Some(Drag::DrumGain { track: t, lane });
+            self.set_drum_gain(editor, t, lane, x);
+            return false;
+        }
         if let Some(at) = self.artwork.grid_hit(t, self.view_bar(t), x, y) {
             let existing = self.note(editor, at);
             let note = self.new_note(editor, at);
@@ -659,6 +682,7 @@ impl Panel {
                 Drag::Pitch(t)
                 | Drag::BassStep(t, _)
                 | Drag::Volume(t)
+                | Drag::DrumGain { track: t, .. }
                 | Drag::Knob { track: t, .. }
                 | Drag::Grid(Selection { track: t, .. }, _),
             ) => self.layout.face_point(t, x, y),
@@ -688,6 +712,7 @@ impl Panel {
             Some(Drag::Pitch(t)) => return self.drag_pitch(t, x, y, editor),
             Some(Drag::BassStep(t, accent)) => return self.drag_bass_step(t, x, y, accent, editor),
             Some(Drag::Volume(t)) => self.volume(editor, t, x),
+            Some(Drag::DrumGain { track, lane }) => self.set_drum_gain(editor, track, lane, x),
             Some(Drag::Knob {
                 track,
                 knob,
@@ -1119,6 +1144,38 @@ mod tests {
         click(&mut panel, &mut editor, layout.bank_key(0, 1));
         click(&mut panel, &mut editor, layout.bank_arrow(0, true));
         assert_eq!(panel.bass_note(&editor, 0).map(|n| n.number), Some(pitch));
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn drum_lane_faders_follow_the_scaled_face_and_leave_steps_alone()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
+        let mut panel = Panel::new(&editor)?;
+        panel.set_shell_size(1536., 940.);
+        for track in 2..4 {
+            let pattern = panel.pattern(&editor, track).clone();
+            let fit = panel.layout.face_fit(track);
+            for lane in 0..6 {
+                let b = panel.artwork.drum_gain(track, lane);
+                let y = f64::from(b.y + b.height * 0.5);
+                let (x, sy) = fit.to_surface(f64::from(b.x + 1.), y);
+                panel.press(x as f32, sy as f32, false, &mut editor);
+                let (x, _) = fit.to_surface(f64::from(b.x + b.width + 20.), y);
+                panel.drag(x as f32, sy as f32, false, &mut editor);
+                panel.release();
+                assert_eq!(panel.drum_gains[track - 2][lane], 127);
+                assert_eq!(
+                    panel.drum_gains[track - 2]
+                        .get(lane + 1)
+                        .copied()
+                        .unwrap_or(64),
+                    64
+                );
+            }
+            assert_eq!(*panel.pattern(&editor, track), pattern);
+        }
         host.shutdown()?;
         Ok(())
     }

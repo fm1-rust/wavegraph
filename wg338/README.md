@@ -19,6 +19,10 @@ level. The scope traces are red and rose on the two bass lines, amber on the
 808 and orange on the 909. On the 808, four groups of colored keys sit on a
 charcoal panel. The 909 uses orange indicators on ivory.
 
+Drag the **LEVEL** fader beside a drum name to mix that voice. The left end
+mutes it, the center tick is unity, and the right end adds nearly 6 dB.
+The instrument's **VOL** fader sets the level of the whole kit.
+
 Resize the window to zoom the entire rack. Knobs stay round, steps keep
 their proportions, and the vector artwork is drawn at the display's
 resolution. In a tall window the master waveform grows into the extra

@@ -52,7 +52,7 @@ impl Mixer {
         },
         Strip {
             enabled: true,
-            level: 88,
+            level: 176,
             reverb: 12,
             delay: 0,
         },

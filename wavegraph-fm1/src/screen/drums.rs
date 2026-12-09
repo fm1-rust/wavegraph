@@ -1,7 +1,11 @@
 //! Drum faceplates and per-voice activity beneath the live kit scope.
 
 use super::{InstrumentStyle, mixer::Band, selector::Selector, tr808};
-use crate::{instrument::Part, panel::Channel, sequencer::DrumLamp};
+use crate::{
+    instrument::{DrumPage, Part},
+    panel::Channel,
+    sequencer::DrumLamp,
+};
 use fm1_graphics::Rgb565;
 use fm1_graphics::embedded_graphics::{
     Drawable,
@@ -209,6 +213,7 @@ impl Panel {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) struct Envelope {
     channel: Channel,
+    page: DrumPage,
     values: [u8; 4],
     lamps: [DrumLamp; 6],
 }
@@ -217,13 +222,19 @@ impl Envelope {
     pub(super) fn new(labels: &crate::firmware::Labels, lamps: [DrumLamp; 6]) -> Self {
         let c = labels.drums808;
         let [kick, snare, clap] = labels.decay909;
-        let values = if labels.focus == Part::Tr808 {
+        let mix = labels.drum_mix;
+        let values = if let Some(start) = mix.page.level_offset() {
+            let mut values = [0; 4];
+            values[..3].copy_from_slice(&mix.levels[start..][..3]);
+            values
+        } else if labels.focus == Part::Tr808 {
             [c.kick_tone, c.kick_decay, c.snare_tone, c.snappy]
         } else {
             [kick, snare, clap, 0]
         };
         Self {
             channel: labels.channel,
+            page: mix.page,
             values,
             lamps,
         }
@@ -240,7 +251,17 @@ impl Envelope {
         if old == Some(self) {
             return Ok(());
         }
+        let old = old.filter(|old| old.page == self.page);
         let is_808 = labels.focus == Part::Tr808;
+        let gain_voices = self
+            .page
+            .level_offset()
+            .map(|start| &labels.focus.pads()[start..][..3]);
+        let max = if is_808 || gain_voices.is_some() {
+            127
+        } else {
+            100
+        };
         let controls: &[(&str, Voice)] = if is_808 {
             &[
                 ("KICK TONE", Voice::Kick),
@@ -257,11 +278,19 @@ impl Envelope {
         };
         for y in (0..SIZE).step_by(super::BAND) {
             let row = usize::from(y.saturating_sub(48) / 40);
-            let control = (48..208).contains(&y).then(|| controls.get(row)).flatten();
+            let control = if !(48..208).contains(&y) {
+                None
+            } else if let Some(voices) = gain_voices {
+                voices
+                    .get(row)
+                    .map(|&v| (super::sequencer::drum_label(labels.focus, v), v))
+            } else {
+                controls.get(row).copied()
+            };
             let header_dirty = y < 24 && old.is_some_and(|old| old.channel != self.channel);
             if !header_dirty
                 && old.is_some_and(|old| {
-                    control.is_none_or(|&(_, voice)| {
+                    control.is_none_or(|(_, voice)| {
                         old.values[row] == self.values[row]
                             && old.lamps[voice as usize] == self.lamps[voice as usize]
                     })
@@ -285,21 +314,25 @@ impl Envelope {
                     theme.muted,
                 );
                 band.label(
-                    "ONE-SHOT VOICES",
+                    match self.page {
+                        DrumPage::Shape => "SHAPE",
+                        DrumPage::Levels1 => "VOICE LEVELS 1-3",
+                        DrumPage::Levels2 => "VOICE LEVELS 4-6",
+                    },
                     Point::new(10, 28),
                     Alignment::Left,
                     theme.accent,
                 );
-            } else if let Some(&(name, voice)) = control {
+            } else if let Some((name, voice)) = control {
                 let top = 48 + i32::try_from(row).expect("four rows") * 40;
                 let value = self.values[row];
-                let unit = if is_808 { "/127" } else { "%" };
+                let unit = if max == 127 { "/127" } else { "%" };
                 let readout = heapless::format!(8; "{value}{unit}").expect("short drum value");
                 band.rect(Point::new(6, top), Size::new(228, 36), theme.surface);
                 band.knob(
                     Point::new(22, top + 18),
                     value,
-                    if is_808 { 127 } else { 100 },
+                    max,
                     [theme.face, theme.muted, theme.accent],
                 );
                 band.label(
@@ -327,11 +360,7 @@ impl Envelope {
                 );
             } else if y >= 208 {
                 band.label(
-                    if is_808 {
-                        "CLOSED HAT CHOKES OPEN HAT"
-                    } else {
-                        "HATS / RIDE  -  SAMPLE TAILS"
-                    },
+                    "SELECT / SEL   CHANGE PAGE",
                     Point::new(10, 221),
                     Alignment::Left,
                     theme.ink,

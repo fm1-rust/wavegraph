@@ -537,6 +537,9 @@ impl Panel {
                 );
             } else {
                 let label = if split { TITLES[t] } else { "RHYTHM" };
+                let rail = self.artwork.drum_gain(t, 0);
+                let level_x = fit.to_surface(f64::from(rail.x), 0.).0 as f32;
+                c.text(level_x, y, 10., "LEVEL", MUTED);
                 c.text(
                     36.,
                     y,
@@ -573,6 +576,11 @@ impl Panel {
         let first_step = self.view_bar(t) * STEPS;
         for (lane, &(pitch, label)) in lanes(t).iter().enumerate() {
             let bounds = self.artwork.cell(t, lane, 0);
+            let rail = self.artwork.drum_gain(t, lane);
+            let cy = rail.y + rail.height * 0.5;
+            c.rect(rail.x, cy - 1., rail.width, 2., face.seam);
+            let unity = rail.x + rail.width * (64. / 127.);
+            c.rect(unity, cy - 5., 1., 10., face.legend);
             c.text(
                 254.,
                 bounds.y + (bounds.height - 12.) * 0.5,
@@ -773,6 +781,15 @@ impl Panel {
             c.rect(pos - 2., fy - 5., 4., 10., FACES[t].ink);
             if self.artwork.collapsed(t) {
                 continue;
+            }
+            if t >= 2 {
+                for (lane, gain) in self.drum_gains[t - 2].iter().enumerate() {
+                    let rail = self.artwork.drum_gain(t, lane);
+                    let cy = rail.y + rail.height * 0.5;
+                    let length = rail.width * f32::from(*gain) / 127.;
+                    c.rect(rail.x, cy - 1., length, 2., FACES[t].accent);
+                    c.rect(rail.x + length - 2., cy - 5., 4., 10., FACES[t].ink);
+                }
             }
             let level = meter_value(peak);
             if t < 2 {

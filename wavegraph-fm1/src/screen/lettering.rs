@@ -41,8 +41,26 @@ pub(super) const JP: Mask = xip!(JP8080);
 
 /// Twelve thresholded GRID pixels on a glyph scanline, starting at bit 15.
 pub(super) fn picker_row(byte: u8, y: usize) -> u16 {
-    const ROWS: &[u16] = flash_asset!(u16, include!(concat!(env!("OUT_DIR"), "/picker-rows.rs")));
-    ROWS[Font::glyph_index(byte) * GRID.height() + y]
+    // Read the same atlas as the anti-aliased text. Each group of four
+    // pixels contributes its four high coverage bits to the picker mask.
+    const fn ink(b: u8) -> u8 {
+        ((b >> 4) & 8) | ((b >> 3) & 4) | ((b >> 2) & 2) | ((b >> 1) & 1)
+    }
+    const INK: [u8; 256] = {
+        let mut table = [0; 256];
+        let mut b = 0_u8;
+        loop {
+            table[b as usize] = ink(b);
+            if b == u8::MAX {
+                break;
+            }
+            b += 1;
+        }
+        table
+    };
+    let [a, b, c] = GRID.glyph(byte).packed().as_chunks::<3>().0[y];
+    let nibble = |b: u8| u16::from(INK[usize::from(b)]);
+    (nibble(a) << 12) | (nibble(b) << 8) | (nibble(c) << 4)
 }
 
 pub(super) fn blend(pixel: &mut [u8; 2], ink: Rgb565, coverage: u8) {

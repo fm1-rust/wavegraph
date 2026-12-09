@@ -113,6 +113,7 @@ impl Settings {
             hoover_page: track.hoover_page(),
             drums808: track.drums808,
             decay909: track.decay909,
+            drum_mix: track.drum_mix(),
             sampler: track.sample_program(),
             slice: if track.amen_slices() {
                 let pads = track.sample_pads();
@@ -186,7 +187,11 @@ impl Settings {
             {
                 self.tracks[self.nav.focus.index()].envelope_target != EnvelopeTarget::Amp
             }
-            View::Envelope if self.nav.part().is_kit() => false,
+            View::Envelope if self.nav.part().is_kit() => self.tracks[self.nav.focus.index()]
+                .drum_mix()
+                .page
+                .level_offset()
+                .is_some(),
             View::Scope | View::SampleEdit | View::Envelope => {
                 self.tracks[self.nav.focus.index()].voice_tap
             }
@@ -221,6 +226,7 @@ pub(super) struct Labels {
     pub(super) fm: crate::fm::Controls,
     pub(super) drums808: wavegraph_808::Controls,
     pub(super) decay909: [u8; 3],
+    pub(super) drum_mix: crate::instrument::DrumMix,
     pub(super) sampler: crate::sampler::Program,
     pub(super) slice: Option<(u8, [u8; 2])>,
     pub(super) saw: SawControls,
