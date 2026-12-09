@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 gpui = { version = "0.3.0", default-features = false }
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+image = { version = "0.25", default-features = false }
+tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
 wavegraph.workspace = true
 wavegraph-audio = { workspace = true, features = ["cpal"] }
 wavegraph-compiler.workspace = true

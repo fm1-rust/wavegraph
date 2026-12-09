@@ -51,6 +51,14 @@ data. A moving meter, scope, or playhead should update independently of the
 faceplate beneath it. On embedded displays, redraw only the affected regions.
 Let an idle UI sleep.
 
+Choose retained mode for artwork that survives many frames while its position,
+clip, or a small overlay changes. A stationary GPUI overview can replay cached
+scene primitives beneath its playhead. For a scrolling waveform, keep bounded
+strips in track coordinates and move the visible strips under the cursor.
+Keep cheap, changing primitives such as the cursor itself in the frame draw.
+The [graphics design notes](wavegraph-ui/DESIGN.md#keep-layout-off-the-playback-path)
+describe how WG-338 applies the same split to faceplates and live controls.
+
 During a window resize or divider drag, preserve each Scaled panel’s authored
 layout. Transform its cached artwork on the GPU and use the inverse transform
 for hit testing. Reflow only the Responsive groups whose constraints changed.
@@ -65,8 +73,19 @@ continuous resizing at 1× and 2× with playback running and stopped. Check p99
 CPU draw-and-submit time with --timings, frame delivery during the drag, and
 final sharpness and hit-target alignment.
 
-Give each retained layer explicit invalidation rules. A tempo change, knob
-movement, or sequencer edit should refresh only the regions that display it.
-When changing those rules, measure CPU draw and submit time during playback and
-live resize, and compare settled frames at 1× and 2× to catch stale controls or
-blurred artwork.
+Give each retained layer an owner, a lifetime, and explicit invalidation rules.
+Key it by the source content actually drawn and the presentation that affects
+its pixels, including resolution and color. A tempo change, knob movement, or
+sequencer edit should refresh only the regions that display it. Keep playback
+position out of the key when it only places the artwork. For progressive
+data, refresh the strips that overlap new samples and any neighbors that use
+those samples at an edge.
+
+Bound scrolling caches to the viewport and any deliberate prefetch margin.
+Drop a deck's cache when its track is replaced.
+
+Count path builds, rasterizations, or uploads alongside CPU draw and submit
+time during playback and live resize. Verify that moving an overlay reuses
+its backdrop and that scrolling prepares only newly exposed or changed
+content. Compare settled frames at 1× and 2× and check seeks, partial
+analysis, and track boundaries for stale pixels, seams, or misaligned input.
