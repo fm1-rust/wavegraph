@@ -11,19 +11,18 @@ use crate::{
 use core::{fmt::Write, str};
 use fm1_graphics::Rgb565;
 use fm1_graphics::embedded_graphics::{
-    Drawable,
     pixelcolor::IntoStorage,
-    prelude::{Point, Primitive, Size},
-    primitives::{PrimitiveStyle, Rectangle},
+    prelude::{Point, Size},
+    primitives::Rectangle,
     text::Alignment,
 };
-use fm1_rticx::bsp::display::Error;
+use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
 use wavegraph_ui::{
     Dial, DialColors, Paint, dial_pointer,
     embedded::{
-        Embedded,
-        tb303::{DIAL, GRAPHITE, IVORY, LAMP, METAL, OXIDE, SHADOW},
+        Embedded, rgb565,
+        tb303::{DIAL, GRAPHITE, IVORY, LAMP, OXIDE, SHADOW},
     },
 };
 
@@ -37,6 +36,19 @@ const DISPLAY_HEADING: u16 = 64;
 
 const CELL_WIDTH: u16 = 40;
 const CELL_HEIGHT: u16 = 31;
+const LABEL_TOP: u16 = 21;
+const DRIVE_WIDTH: u16 = 56;
+const MUFFLER_X: u16 = CELL_WIDTH + DRIVE_WIDTH;
+const MUFFLER_WIDTH: u16 = 44;
+const LEGEND_X: u16 = MUFFLER_X + MUFFLER_WIDTH;
+
+pub(super) const HOUSING: Rgb565 = rgb565(0xC8C8C7);
+const ENCODER_PLATE: Rgb565 = rgb565(0x959899);
+const LEGEND_RAIL: Rgb565 = rgb565(0x323536);
+const RAIL_INK: Rgb565 = rgb565(0xF3F3F3);
+const SEAM: Rgb565 = rgb565(0x73797B);
+const PLATE_LIP: Rgb565 = rgb565(0xB5BABA);
+const LOWER_PLATE: Rgb565 = rgb565(0xD7D9D8);
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Status {
@@ -222,23 +234,54 @@ fn muffler_switch(band: &mut Band<'_>, selector: &Selector, state: Snapshot) {
     } else {
         GRAPHITE
     });
-    for (x, label) in [(10, "OFF"), (30, "1"), (50, "2")] {
+    for (x, label) in [(9, "OFF"), (22, "1"), (35, "2")] {
         band.label(label, Point::new(x, 0), Alignment::Center, ink);
     }
     slider(
         band,
         selector,
         Point::new(4, 10),
-        40,
-        20 * state.controls.muffler as u16,
+        22,
+        11 * state.controls.muffler as u16,
     );
-    band.label("MUFFLER", Point::new(30, 21), Alignment::Center, ink);
+    band.label("MUFFLER", Point::new(22, 21), Alignment::Center, ink);
 }
 
 impl DialState {
-    fn draw(&self, band: &mut Band<'_>, selector: &Selector, knob: Knob, center: Point) {
+    fn draw(
+        &self,
+        band: &mut Band<'_>,
+        selector: &Selector,
+        knob: Knob,
+        center: Point,
+        encoder: Option<usize>,
+    ) {
         let shade = selector.shader();
-        let encoder = Knob::direct().iter().position(|&k| k == knob);
+        if let Some(index) = encoder {
+            // Each dirty tile restores its piece of one plate, including the two outside edges.
+            let w = u32::from(CELL_WIDTH);
+            let h = u32::from(CELL_HEIGHT);
+            band.rect(
+                Point::new(0, i32::from(LABEL_TOP)),
+                Size::new(w, h - u32::from(LABEL_TOP)),
+                shade(LEGEND_RAIL),
+            );
+            band.rect(Point::zero(), Size::new(w, 1), shade(SEAM));
+            band.rect(
+                Point::new(0, i32::from(CELL_HEIGHT - 1)),
+                Size::new(w, 1),
+                shade(PLATE_LIP),
+            );
+            if index == 0 {
+                band.rect(Point::zero(), Size::new(1, h), shade(SEAM));
+            } else if index + 1 == Knob::direct().len() {
+                band.rect(
+                    Point::new(i32::from(CELL_WIDTH - 1), 1),
+                    Size::new(1, h - 1),
+                    shade(PLATE_LIP),
+                );
+            }
+        }
         let [legend, tick, mark] = if self.selected {
             [TB303.selected.ink; 3]
         } else {
@@ -260,15 +303,6 @@ impl DialState {
         let mut painter = Embedded::new(band);
         dial.paint(&mut painter).expect("infallible strip");
         if let Some(index) = encoder {
-            // Each clipped dial cell paints its part of one continuous frame.
-            let x = 1 - i32::try_from(index).expect("four encoders") * i32::from(CELL_WIDTH);
-            Rectangle::new(
-                Point::new(x, 0),
-                Size::new(u32::from(CELL_WIDTH) * 4 - 2, u32::from(CELL_HEIGHT)),
-            )
-            .into_styled(PrimitiveStyle::with_stroke(shade(mark), 1))
-            .draw(painter.target_mut())
-            .expect("infallible strip");
             painter.target_mut().label(
                 ["1", "2", "3", "4"][index],
                 Point::new(3, 4),
@@ -284,12 +318,11 @@ impl DialState {
         band.label(
             match knob {
                 Knob::Resonance => "RESO",
-                Knob::Overdrive => "OD",
                 _ => ascii(knob.name()),
             },
-            Point::new(center.x, 21),
+            Point::new(center.x, i32::from(LABEL_TOP)),
             Alignment::Center,
-            shade(legend),
+            shade(if encoder.is_some() { RAIL_INK } else { legend }),
         );
     }
 }
@@ -326,31 +359,43 @@ impl Panel {
         if old == Some(state) {
             return Ok(());
         }
-        let paper = selector.shade(METAL);
-        let glass = selector.shade(GRAPHITE);
+        let shade = selector.shader();
+        let paper = shade(HOUSING);
+        let lower = shade(LOWER_PLATE);
+        let glass = shade(GRAPHITE);
         if entering {
+            // Printed seams lie between control tiles. Only the uncovered end of
+            // the lower plate needs its own fill behind the Bass Line lettering.
+            for (x, y, w, h, finish) in [
+                (DISPLAY_X - 1, 0, DISPLAY_WIDTH + 2, 30, SHADOW),
+                (0, EXTRA_ROW - 1, SIZE, 1, SEAM),
+                (LEGEND_X, EXTRA_ROW, SIZE - LEGEND_X, 1, IVORY),
+                (
+                    LEGEND_X,
+                    EXTRA_ROW + 1,
+                    SIZE - LEGEND_X,
+                    CELL_HEIGHT - 1,
+                    LOWER_PLATE,
+                ),
+                (0, SCOPE_TOP - 1, SIZE, 1, TB303.muted),
+            ] {
+                lcd.fill_rect(x, y, w, h, shade(finish).into_storage())
+                    .await?;
+            }
             let mut logo = Band::new(pixels, 0, 0, 78, 20, paper);
             wordmark(&mut logo, selector);
             lcd.write_rect(0, 0, 78, 20, logo.pixels).await?;
-            let mut legend = Band::new(pixels, 0, 0, 90, 18, paper);
+            let mut legend = Band::new(pixels, 0, 0, 90, 18, lower);
             legend.mask(Point::zero(), lettering::BASS_LINE, 0, [glass; 2]);
             legend.overlay_at(selector, 145, EXTRA_ROW + 6);
             lcd.write_rect(145, EXTRA_ROW + 6, 90, 18, legend.pixels)
                 .await?;
-            lcd.fill_rect(
-                DISPLAY_X - 1,
-                0,
-                DISPLAY_WIDTH + 2,
-                30,
-                selector.shade(SHADOW).into_storage(),
-            )
-            .await?;
         }
         let editing = state.selected.is_some();
         if old.is_some_and(|s| s.selected.is_some()) != editing {
             let y = SCOPE_TOP - 10;
             // Leave the scope divider on the last row of the faceplate.
-            let mut hint = Band::new(pixels, 0, 0, 90, 9, paper).with_panel_type(true);
+            let mut hint = Band::new(pixels, 0, 0, 90, 9, lower).with_panel_type(true);
             if editing {
                 hint.label(
                     "ALG SET / HOME",
@@ -415,13 +460,25 @@ impl Panel {
             let fill = if selected {
                 selector.shade(TB303.selected.fill)
             } else {
-                paper
+                lower
             };
-            let mut band = Band::new(pixels, 0, 0, 60, CELL_HEIGHT, fill).with_panel_type(true);
+            let mut band =
+                Band::new(pixels, 0, 0, MUFFLER_WIDTH, CELL_HEIGHT, fill).with_panel_type(true);
+            band.rect(
+                Point::zero(),
+                Size::new(u32::from(MUFFLER_WIDTH), 1),
+                shade(IVORY),
+            );
             muffler_switch(&mut band, selector, state);
-            band.overlay_at(selector, 2 * CELL_WIDTH, EXTRA_ROW);
-            lcd.write_rect(2 * CELL_WIDTH, EXTRA_ROW, 60, CELL_HEIGHT, band.pixels)
-                .await?;
+            band.overlay_at(selector, MUFFLER_X, EXTRA_ROW);
+            lcd.write_rect(
+                MUFFLER_X,
+                EXTRA_ROW,
+                MUFFLER_WIDTH,
+                CELL_HEIGHT,
+                band.pixels,
+            )
+            .await?;
         }
         for (i, knob) in Knob::PANEL.into_iter().enumerate() {
             let dial = state.dial(knob);
@@ -432,7 +489,12 @@ impl Panel {
             let slot = u16::try_from(i).expect("eight knobs");
             let x = CELL_WIDTH * (slot % 6);
             let y = if slot < 6 { KNOB_ROW } else { EXTRA_ROW };
-            let center = Point::new(i32::from(CELL_WIDTH / 2), 11);
+            let width = if knob == Knob::Overdrive {
+                DRIVE_WIDTH
+            } else {
+                CELL_WIDTH
+            };
+            let center = Point::new(i32::from(width / 2), 11);
             // A moving sequencer marker only damages its old and new footprints.
             // Draw the final dial clipped to that area to restore the underlying bevel and ticks.
             let area = if let Some(previous) = previous
@@ -447,20 +509,28 @@ impl Panel {
             } else {
                 Rectangle::new(
                     Point::zero(),
-                    Size::new(u32::from(CELL_WIDTH), u32::from(CELL_HEIGHT)),
+                    Size::new(u32::from(width), u32::from(CELL_HEIGHT)),
                 )
             };
             let dx = area.top_left.x as u16;
             let dy = area.top_left.y as u16;
             let w = area.size.width as u16;
             let h = area.size.height as u16;
+            let encoder = Knob::direct().iter().position(|&k| k == knob);
             let fill = if dial.selected {
                 selector.shade(TB303.selected.fill)
+            } else if encoder.is_some() {
+                shade(ENCODER_PLATE)
+            } else if y == EXTRA_ROW {
+                lower
             } else {
                 paper
             };
             let mut cell = Band::new(pixels, dx, dy, w, h, fill).with_panel_type(true);
-            dial.draw(&mut cell, selector, knob, center);
+            if y == EXTRA_ROW {
+                cell.rect(Point::zero(), Size::new(u32::from(width), 1), shade(IVORY));
+            }
+            dial.draw(&mut cell, selector, knob, center, encoder);
             cell.overlay_at(selector, x + dx, y + dy);
             lcd.write_rect(x + dx, y + dy, w, h, cell.pixels).await?;
         }

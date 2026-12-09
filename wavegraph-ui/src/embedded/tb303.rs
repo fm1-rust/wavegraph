@@ -15,7 +15,7 @@ pub const SURFACE: Rgb565 = rgb565(TB303.keys[1]);
 pub const GRAPHITE: Rgb565 = rgb565(TB303.ink);
 /// Bevels and secondary markings.
 pub const SHADOW: Rgb565 = rgb565(TB303_DIAL.skirt);
-/// Oxide-red legends and encoder outlines on silver.
+/// Oxide-red ink for legends and automation marks on silver.
 pub const OXIDE: Rgb565 = rgb565(0x80251E);
 /// Light switch actuators and readout legends.
 pub const IVORY: Rgb565 = rgb565(TB303.edge);

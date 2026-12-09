@@ -39,7 +39,7 @@ const BASS: &[Target] = &[
     bass("DECAY", Destination::Decay),
     bass("ACCENT", Destination::Accent),
     bass("ATTACK", Destination::Attack),
-    bass("OD", Destination::Overdrive),
+    bass("OVERDRIVE", Destination::Overdrive),
 ];
 const SYNTH: &[Target] = &[
     knob("CUTOFF", 0, 18),
@@ -165,6 +165,20 @@ impl Controls {
 
     pub fn shape(self) -> Shape {
         SHAPES[usize::from(self.shape)]
+    }
+
+    #[cfg(target_os = "none")]
+    pub(super) fn panel_positions(self, part: Part) -> [(u8, u8); 4] {
+        [
+            (self.shape, (SHAPES.len() - 1) as u8),
+            if self.sync {
+                (self.division, (LENGTHS.len() - 1) as u8)
+            } else {
+                (self.rate, (RATES.len() - 1) as u8)
+            },
+            (self.depth, 127),
+            (self.target, (part.lfo_targets().len() - 1) as u8),
+        ]
     }
     pub fn target(self, part: Part) -> Target {
         part.lfo_targets()[usize::from(self.target)]

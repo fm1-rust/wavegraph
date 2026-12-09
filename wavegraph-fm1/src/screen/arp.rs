@@ -52,13 +52,13 @@ impl Panel {
             Mode::AsPlayed => "As played",
             Mode::Random => "Random",
         };
-        let rate = match c.division {
-            Division::Quarter => "1/4",
-            Division::Eighth => "1/8",
-            Division::EighthTriplet => "1/8 T",
-            Division::Sixteenth => "1/16",
-            Division::SixteenthTriplet => "1/16 T",
-            Division::ThirtySecond => "1/32",
+        let (rate, rate_step) = match c.division {
+            Division::Quarter => ("1/4", 0),
+            Division::Eighth => ("1/8", 1),
+            Division::EighthTriplet => ("1/8 T", 2),
+            Division::Sixteenth => ("1/16", 3),
+            Division::SixteenthTriplet => ("1/16 T", 4),
+            Division::ThirtySecond => ("1/32", 5),
         };
         let mut gate = String::<5>::new();
         write!(gate, "{}%", c.gate).expect("gate percent");
@@ -101,19 +101,32 @@ impl Panel {
                     band.rect(Point::new(10, 45), Size::new(220, 1), colors.accent);
                 }
                 48..136 => {
-                    for (x, top, label, value) in [
-                        (10, 53, "1  ORDER", mode),
-                        (128, 53, "2  RATE", rate),
+                    for (x, top, label, value, setting, max) in [
+                        (10, 53, "1  ORDER", mode, c.mode as u8, 4),
+                        (128, 53, "2  RATE", rate, rate_step, 5),
                         (
                             10,
                             96,
                             "3  OCTAVES",
                             ["1", "2", "3", "4"][usize::from(c.octaves - 1)],
+                            c.octaves - 1,
+                            3,
                         ),
-                        (128, 96, "4  GATE", gate.as_str()),
+                        (128, 96, "4  GATE", gate.as_str(), c.gate - 1, 99),
                     ] {
                         band.label(label, Point::new(x, top), Alignment::Left, colors.accent);
-                        band.title(value, Point::new(x, top + 14), colors.ink);
+                        band.knob(
+                            Point::new(x + 12, top + 23),
+                            setting,
+                            max,
+                            [colors.surface, colors.muted, colors.accent],
+                        );
+                        band.label(
+                            value,
+                            Point::new(x + 31, top + 18),
+                            Alignment::Left,
+                            colors.ink,
+                        );
                     }
                 }
                 136..200 => {
@@ -129,6 +142,7 @@ impl Panel {
                         Alignment::Left,
                         colors.ink,
                     );
+                    band.slide_switch(Point::new(90, 225), u8::from(on), 1, colors);
                     band.title(
                         if on { "ON" } else { "OFF" },
                         Point::new(10, 219),
@@ -140,6 +154,7 @@ impl Panel {
                         Alignment::Left,
                         colors.ink,
                     );
+                    band.slide_switch(Point::new(210, 225), u8::from(c.latch), 1, colors);
                     band.title(
                         if c.latch { "HOLD" } else { "OFF" },
                         Point::new(128, 219),

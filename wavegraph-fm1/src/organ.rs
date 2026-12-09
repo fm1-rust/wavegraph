@@ -32,7 +32,7 @@ pub(super) struct Controls {
     percussion: u8,
     decay_ms: u16,
     pub(super) envelope: EnvelopeControls,
-    last: Knob,
+    pub(super) last: Knob,
 }
 
 impl Controls {
@@ -75,6 +75,16 @@ impl Controls {
                 Knob::Release => self.envelope.turn_organ([0, 0, 0, delta]),
             }
             self.last = knob;
+        }
+    }
+
+    #[cfg(target_os = "none")]
+    pub(super) fn slider(self) -> (u8, u8) {
+        match self.last {
+            Knob::Tone => (self.tone, 127),
+            Knob::Percussion => (self.percussion, 127),
+            Knob::Decay => ((self.decay_ms.saturating_sub(5) / 5) as u8, 99),
+            Knob::Release => ((self.envelope.adsr().release_us / 5_000) as u8, 200),
         }
     }
 

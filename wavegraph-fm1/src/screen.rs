@@ -33,6 +33,7 @@ mod arp;
 mod badge;
 mod beat_fx;
 mod channel_fx;
+mod controls;
 mod drums;
 mod envelope_plot;
 mod fm;
@@ -41,6 +42,7 @@ mod help;
 mod hoover;
 mod jam;
 mod jp8080;
+mod keyboard;
 mod lettering;
 mod lfo;
 mod polyphony;
@@ -137,6 +139,9 @@ pub(super) struct Screen {
     wave: microwave::Panel,
     fm: fm::Panel,
     sampler: sampler::Panel,
+    controls: controls::Strip,
+    tempo: Option<u16>,
+    keyboard: keyboard::Panel,
     mixer: mixer::Surface,
     rack: master_fx::Rack,
     channel_fx: channel_fx::Rack,
@@ -174,6 +179,9 @@ impl Screen {
             wave: microwave::Panel::default(),
             fm: fm::Panel::default(),
             sampler: sampler::Panel::default(),
+            controls: controls::Strip::default(),
+            tempo: None,
+            keyboard: keyboard::Panel::default(),
             mixer: mixer::Surface::default(),
             rack: master_fx::Rack::default(),
             channel_fx: channel_fx::Rack::default(),
@@ -200,6 +208,8 @@ impl Screen {
         self.sweep = None;
         self.scope_palette = None;
         self.sequence.invalidate();
+        self.controls = controls::Strip::default();
+        self.tempo = None;
     }
 
     pub(super) fn set_battery_low(&mut self, low: bool) {
@@ -328,7 +338,7 @@ impl Screen {
         if previous != Some(page) {
             let entering = !matches!(previous, Some(Page::Envelope(_, part, ..)) if part == focus);
             let style = theme.scope;
-            let (face, label, ink, unit) = (theme.face, theme.ink, theme.accent, theme.muted);
+            let (face, label, ink) = (theme.face, theme.ink, theme.accent);
             let header = if focus == Part::Organ { 16 } else { 32 };
             if entering {
                 self.change_view(theme.face);
@@ -347,8 +357,6 @@ impl Screen {
             if entering {
                 // The curve's dirty tiles stay between the two label bands.
                 lcd.fill_rect(0, 0, SIZE, header, face.into_storage())
-                    .await?;
-                lcd.fill_rect(0, 192, SIZE, SIZE - 192, face.into_storage())
                     .await?;
             }
             if entering
@@ -407,16 +415,13 @@ impl Screen {
                     _ => self.text.text(0, 0, b"VCA ENVELOPE", ink),
                 }
             }
-            let adsr = controls.adsr();
-            let colors = [label, ink, unit];
-            self.text.text(8, 13, labels.channel.label(), unit);
-            env_time(self.text, 0, 12, b"A", adsr.attack_us, colors);
-            env_time(self.text, 10, 12, b"D", adsr.decay_us, colors);
-            self.text.text(0, 14, b"S", label);
-            self.text
-                .number(1, 14, 4, u32::from(adsr.sustain_percent), ink);
-            self.text.text(5, 14, b"/100", unit);
-            env_time(self.text, 10, 14, b"R", adsr.release_us, colors);
+            // Negative FM pitch envelopes can reach the bottom of the plot.
+            let (x, y) = if focus == Part::Fm { (15, 0) } else { (8, 11) };
+            self.text.text(x, y, labels.channel.label(), theme.muted);
+            let faders = controls::envelope(focus, controls.adsr());
+            self.controls
+                .paint(lcd, self.strip, self.selector, labels, &faders)
+                .await?;
         }
         self.text.paint_panel(lcd).await
     }
@@ -600,13 +605,8 @@ impl Screen {
                 self.text.text(16, 1, b"S", muted);
             } else {
                 display.fill_rect(0, 0, SIZE, SIZE, background).await?;
-                if view == SeqPage::Tempo {
-                    self.text.text(0, 4, b"TEMPO", muted);
-                    self.text.text(0, 6, b"MASTER TEMPO", ink);
-                    self.text.text(0, 8, b"KNOB 3", active);
-                }
             }
-            if !matches!(view, SeqPage::Jam | SeqPage::Take) {
+            if !matches!(view, SeqPage::Tempo | SeqPage::Jam | SeqPage::Take) {
                 self.text.text(8, 1, b"BPM", muted);
             }
         }
@@ -652,7 +652,9 @@ impl Screen {
         };
         self.text.text(0, 1, status, colors.ink);
         self.text.highlight(1, 0..4, colors);
-        self.text.number(5, 1, 3, u32::from(seq.transport.bpm), ink);
+        if view != SeqPage::Tempo {
+            self.text.number(5, 1, 3, u32::from(seq.transport.bpm), ink);
+        }
         let enabled = seq.enabled[seq.channel.index()];
         self.text.text(
             12,
@@ -670,6 +672,11 @@ impl Screen {
                 self.page = Some(page);
             }
         } else if view == SeqPage::Tempo {
+            if self.tempo != Some(seq.transport.bpm) {
+                let mut display = PanelDisplay::new(lcd, clock, viewport)?;
+                sequencer::tempo(&mut display, self.strip, seq.transport.bpm, theme).await?;
+                self.tempo = Some(seq.transport.bpm);
+            }
             let status = seq.save.label();
             self.text.text(
                 0,
@@ -1181,14 +1188,9 @@ impl Screen {
         let labels = frame.labels;
         let viewport = self.viewport();
         let bass = labels.focus == Part::Bass;
-        let organ = labels.focus == Part::Organ;
         let drums = labels.focus.is_kit();
         let sampler = labels.focus == Part::Sampler;
-        let saw = labels.focus == Part::Supersaw;
-        let wave = labels.focus == Part::Wavetable;
         let hoover = labels.focus == Part::Hoover;
-        let fm = labels.focus == Part::Fm;
-        let muted = self.selector.shade(theme.muted);
         let page = Page::Scope(
             labels.channel,
             labels.focus,
@@ -1206,51 +1208,43 @@ impl Screen {
             previous => previous != Some(page),
         };
         if changed_page {
-            self.change_view(self.selector.shade(theme.face));
+            let face = if bass { tb303::HOUSING } else { theme.face };
+            self.change_view(self.selector.shade(face));
         }
-        // Leave room for the halo above and below the connected trace.
+        let rows = match labels.focus {
+            Part::Sampler => 56..160,
+            Part::Tr808 | Part::Tr909 => 56..184,
+            Part::Bass => tb303::SCOPE_TOP..SIZE,
+            Part::Wavetable => 32..controls::TOP,
+            Part::Supersaw => 32..controls::PERFORMANCE_TOP,
+            Part::Organ => 40..184,
+            _ => 40..controls::PERFORMANCE_TOP,
+        };
+        let (header, footer) = (rows.start, SIZE - rows.end);
+        // Preserve the drum and sampler gain scales and the full excursion of the 303.
         let trace = if sampler {
             frame
                 .trace
                 .map(|y| (58 + u16::from(y) * 100 / HEIGHT as u16) as u8)
         } else if drums {
             frame.trace.map(|y| (60 + u16::from(y) * 5 / 8) as u8)
-        } else if saw || wave || fm || hoover {
-            frame.trace.map(|y| (44 + u16::from(y) * 4 / 5) as u8)
         } else if bass {
             const SPAN: u16 = SIZE - tb303::SCOPE_TOP - 4;
             frame
                 .trace
                 .map(|y| (tb303::SCOPE_TOP + 2 + u16::from(y) * SPAN / (HEIGHT as u16 - 1)) as u8)
-        } else if organ {
-            frame.trace.map(|y| (36 + u16::from(y) * 7 / 8) as u8)
         } else {
-            fit_trace(&frame.trace, &(32..SIZE - 32))
-        };
-        let (header, footer) = if sampler {
-            (56, 80)
-        } else if drums {
-            (56, 56)
-        } else if bass {
-            (tb303::SCOPE_TOP, 0)
-        } else if fm || hoover {
-            (40, 40)
-        } else if saw || wave {
-            (32, 40)
-        } else if organ {
-            (16, 32)
-        } else {
-            (32, 32)
+            fit_trace(&frame.trace, &rows)
         };
         let sweep = Sweep { trace, head };
         let center = if sampler {
             108
-        } else if bass {
-            header + (SIZE - header) / 2
-        } else {
+        } else if drums {
             SIZE / 2
+        } else {
+            (rows.start + rows.end) / 2
         };
-        self.paint_scope(lcd, clock, sweep, theme, (header..SIZE - footer, center))
+        self.paint_scope(lcd, clock, sweep, theme, (rows, center))
             .await?;
         let mut background = changed_page.then(|| {
             viewport::FaceBackground::new(
@@ -1263,11 +1257,6 @@ impl Screen {
         let mut display = PanelDisplay::new(lcd, clock, viewport)?;
         if let Some(background) = background.as_mut() {
             display.complete_face(background);
-        }
-        if changed_page && bass {
-            display
-                .fill_rect(0, header - 1, SIZE, 1, muted.into_storage())
-                .await?;
         }
         {
             let mut draw = pin!(self.paint_instrument_controls(
@@ -1290,8 +1279,7 @@ impl Screen {
         theme: &InstrumentStyle,
         changed_page: bool,
     ) -> Result<(), Error> {
-        let [ink, muted, bright] =
-            [theme.accent, theme.muted, theme.ink].map(self.selector.shader());
+        let [ink, muted] = [theme.accent, theme.muted].map(self.selector.shader());
         if labels.focus == Part::Bass {
             let automation = motion
                 .bass_automation
@@ -1308,25 +1296,6 @@ impl Screen {
                     changed_page,
                 )
                 .await;
-        }
-        if labels.focus == Part::Hoover {
-            if changed_page {
-                hoover::header(display, self.strip, self.selector, labels).await?;
-            }
-            self.text.text(0, 13, b"CUT  BEND PWM  CHOR", muted);
-            let p = labels.hoover;
-            for (x, v) in [p.cutoff, p.sweep, p.pwm, p.chorus].into_iter().enumerate() {
-                self.text.number(x * 5, 14, 3, u32::from(v), bright);
-            }
-            return self.text.paint_panel(display).await;
-        }
-        if labels.focus == Part::Fm {
-            let mut page =
-                pin!(
-                    self.fm
-                        .paint(display, self.strip, self.selector, labels, changed_page)
-                );
-            return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
         }
         if labels.focus == Part::Sampler {
             let mut draw = pin!(self.sampler.paint(
@@ -1349,12 +1318,6 @@ impl Screen {
                     motion.wave_frames[labels.channel.index()],
                     changed_page,
                 )
-                .await;
-        }
-        if labels.focus == Part::Supersaw {
-            return self
-                .jp
-                .paint(display, self.strip, self.selector, *labels, changed_page)
                 .await;
         }
         if labels.focus.is_kit() {
@@ -1402,74 +1365,39 @@ impl Screen {
             display.flush().await?;
             return self.text.paint_panel(display).await;
         }
-        let voice = labels.voice;
-        let (name, tap) = if labels.focus == Part::Organ {
-            self.text.text(0, 0, b"M1 ORGAN", ink);
-            if changed_page {
-                // The grid folds lowercase to uppercase. Preserve the exact chord symbol.
-                let mut band = mixer::Band::new(
-                    self.strip,
-                    144,
-                    224,
-                    48,
-                    16,
-                    self.selector.shade(theme.face),
-                );
-                band.label(
-                    crate::panel::Polyphony::label(labels.mode),
-                    fm1_graphics::embedded_graphics::prelude::Point::new(168, 227),
-                    fm1_graphics::embedded_graphics::text::Alignment::Center,
-                    ink,
-                );
-                display.write_rect(144, 224, 48, 16, band.pixels).await?;
+        let knobs: &[_] = match labels.focus {
+            Part::Hoover => {
+                if changed_page {
+                    hoover::header(display, self.strip, self.selector, labels).await?;
+                }
+                &hoover::controls(labels.hoover)
             }
-            let voices = labels
-                .poly_keys
-                .iter()
-                .filter(|key| key.note.is_some())
-                .count();
-            self.text.text(9, 0, b"V", muted);
-            self.text
-                .number(10, 0, 1, u32::try_from(voices).unwrap_or(0), bright);
-            let (name, value, units) = labels.organ.readout();
-            self.text.text(0, 13, name, muted);
-            self.text.number(10, 13, 4, u32::from(value), bright);
-            self.text.text(15, 13, units, muted);
-            let voicing = if voice.waveform == 0 {
-                b"HOUSE   "
-            } else {
-                b"ANALOG  "
-            };
-            (voicing.as_slice(), b"ORG")
-        } else {
-            self.text.text(0, 0, labels.focus.name(), ink);
-            self.text.text(0, 1, b"1 CUTOFF", muted);
-            self.text.number(9, 1, 5, u32::from(voice.cutoff_hz()), ink);
-            self.text.text(15, 1, b"HZ", muted);
-            self.text.text(0, 13, b"2 ENV", muted);
-            self.text
-                .number(5, 13, 3, u32::from(labels.filter_depth), bright);
-            self.text.text(8, 13, b"%", muted);
-            self.text.text(10, 13, b"3 SHP", muted);
-            self.text
-                .number(16, 13, 3, u32::from(labels.osc_shape), bright);
-            self.text.text(19, 13, b"%", muted);
-            (voice.mono_waveform().1, b"VCA")
+            Part::Fm => {
+                self.fm
+                    .paint(display, self.strip, self.selector, labels, changed_page)
+                    .await?;
+                &fm::controls(labels.fm.patch)
+            }
+            Part::Supersaw => {
+                self.jp
+                    .paint(display, self.strip, self.selector, labels, changed_page)
+                    .await?;
+                &jp8080::controls(labels)
+            }
+            _ => {
+                self.keyboard
+                    .paint(display, self.strip, self.selector, labels, changed_page)
+                    .await?;
+                if labels.focus == Part::Organ {
+                    return display.flush().await;
+                }
+                &keyboard::synth_controls(labels)
+            }
         };
-        self.text.text(
-            12,
-            0,
-            if labels.half_gain { b"HALF" } else { b"FULL" },
-            muted,
-        );
-        self.text
-            .text(17, 0, if labels.voice_tap { tap } else { b"DAC" }, muted);
-        self.text.text(0, 14, name, ink);
-        self.text.text(9, 14, voice.note_name(), bright);
-        self.text.text(16, 14, b"V", muted);
-        let velocity = voice.gate.note.map_or(0, |note| u32::from(note.velocity));
-        self.text.number(17, 14, 3, velocity, ink);
-        self.text.paint_panel(display).await
+        self.controls
+            .paint(display, self.strip, self.selector, labels, knobs)
+            .await?;
+        display.flush().await
     }
 }
 
@@ -1481,26 +1409,6 @@ fn transport_status(labels: &Labels) -> &'static str {
     } else {
         "MUTE"
     }
-}
-
-fn env_time(
-    text: &mut TextGrid,
-    x: usize,
-    y: usize,
-    label: &[u8],
-    us: u32,
-    [print, ink, muted]: [Rgb565; 3],
-) {
-    let (value, unit) = if us != 0 && us.is_multiple_of(1_000_000) {
-        (us / 1_000_000, b"S ")
-    } else if us.is_multiple_of(1000) {
-        (us / 1000, b"MS")
-    } else {
-        (us, b"US")
-    };
-    text.text(x, y, label, print);
-    text.number(x + 1, y, 5, value, ink);
-    text.text(x + 6, y, unit, muted);
 }
 
 impl Screen {

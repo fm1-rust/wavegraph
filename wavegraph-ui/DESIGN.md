@@ -68,9 +68,37 @@ or shape so each state is still identifiable on a small display.
 
 | Instrument | Keep across presentations |
 | --- | --- |
-| 303 | Silver face, graphite type, silver dial caps with black pointers, red lamps and a coral trace on dark glass |
-| 808 | Charcoal face, warm white type, four groups of red, orange, yellow and cream step keys, amber lamps |
-| 909 | Ivory face, graphite type, gray keys with orange lamps and a lighter reflection in each lens |
+| 303 | Silver face, graphite type, silver dial caps with black pointers, red lamps and a coral trace on dark glass. [22] |
+| 808 | Charcoal face, warm white type, four groups of red, orange, yellow and cream step keys, amber lamps. [23] |
+| 909 | Ivory face, graphite type, gray keys with orange lamps and a lighter reflection in each lens. [24] |
+| Monosynth / Polysynth | Group the VCF and VCO sliders on a neutral chassis. Give the caps index lines and the rails printed graduations. One gate lamp or four voice lamps distinguish the SH-101 and SH-01A arrangements. [13, 14] |
+| M1 Organ | Put the last-touched parameter in a workstation LCD. Light its cursor key and move one VALUE slider through the selected parameter's range. The sound refers to the M1 Organ 2 program. [15] |
+| Hoover | Pair an Alpha Juno tone dial and LCD with a compact PG-300 programmer. Give the envelope times and levels faders, and give the discrete DCO and high-pass choices switches with visible stops. [16, 17] |
+| FM Synth | Pair the DX7's brown panel and green membrane legends with vertical data-entry faders. Draw the actual two-operator route, including the modulator's feedback loop. [18] |
+| Super Saw | Use the JP-8080's blue panel, filter sliders, rotary OSC 1 controls and separate envelope faders. Cutoff and resonance are a pair, as are detune and mix. [19] |
+| Wavetable | Use the Microwave I's red data wheel, green readout and parameter matrix. The wheel follows the edit cursor. A separate frame indicator follows the sounding voice. [20] |
+| Sampler | Put the four lettered Emulator II performance sliders under a two-line sample display. Keep the printed A–D positions as the FM-1 encoders change jobs between playback and region editing. [21] |
+
+Start a faceplate by checking the engine's instrument guide, a straight-on
+photograph and the panel diagram. Find the gesture that gives that machine
+its character. On the M1 one slider edits the parameter under the cursor.
+On the JP-8080 a producer can read the filter and oscillator settings side
+by side. Preserve that difference when bringing both onto four encoders.
+
+Draw the moving part from the stored parameter. Clockwise raises a fader
+or advances a pointer or switch through its detents. Space logarithmic
+times by encoder steps so a short attack has some travel. Print the exact
+time, ratio, pitch or frequency beside it when a producer might want to
+recall the setting. A program number, tempo or waveform frame also has a
+useful literal reading. Give playback its own indicator when it can move
+independently of the control.
+
+Group direct encoders with the material of the faceplate. On the FM-1's 303,
+one silver plate holds the four numbered dials. A continuous graphite rail
+carries their names in pale lettering, from Cutoff on the left to Decay on the
+right. Tuning and Accent sit outside it. A thin seam catches the light above
+the brighter lower panel. The rail stays readable as edit focus and sequencer
+automation move independently.
 
 Use the shared faceplates, dial colors, drum lamps and scope colors from
 `wavegraph_ui::palette`. Other instruments can have their own printed
@@ -335,3 +363,15 @@ and frame scheduling. [7, 8, 9]
 10. Adobe, [InDesign zoom and view controls](https://helpx.adobe.com/indesign/desktop/get-started/settings-and-preferences/zoom-and-view-options.html).
 11. Typst, [Fractional space in a layout](https://typst.app/docs/reference/layout/fraction/).
 12. Apple, [Cocoa View Programming Guide, resizing subviews](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/CocoaViewsGuide/WorkingWithAViewHierarchy/WorkingWithAViewHierarchy.html).
+13. Roland, [SH-101 owner's manual, front panel and patch sheets](https://synthfool.com/docs/Roland/SH_Series/Roland%20SH-101%20Owners%20%26%20Service%20Manuals.pdf).
+14. Roland, [SH-01A panel photographs and voice modes](https://www.roland.com/us/products/sh-01a/).
+15. Korg, [M1 guide, front and rear panel controls](https://cdn.korg.com/us/support/download/files/e9e67c8c8e643bbfdd7300867f2f1a58.pdf#page=6).
+16. Roland, [Alpha Juno-2 owner's manual](https://cdn.roland.com/assets/media/pdf/JUNO-2_OM.pdf).
+17. Roland, [PG-300 programmer panel](https://cdn.roland.com/assets/media/pdf/PG-300_OM.pdf).
+18. Yamaha Design Laboratory, [DX7 photographs and designer's commentary](https://www.yamaha.com/en/tech-design/design/insights/id_009/).
+19. Roland, [JP-8080 owner's manual, oscillator and filter panels](https://static.roland.com/assets/media/pdf/JP-8080_OM.pdf).
+20. Waldorf, [Microwave 1 and its original hardware interface](https://waldorfmusic.com/microwave-1/).
+21. E-mu Systems, [Emulator II owner's manual, realtime controls](https://www.theemus.com/documentation/emulatorii/Emulator_II_Manual.pdf).
+22. Roland, [TB-303 owner's manual and panel drawings](https://cdn.roland.com/assets/media/pdf/TB-303_OM.pdf).
+23. Roland, [TR-808 front-panel photographs](https://www.roland.com/global/promos/roland_tr-808/).
+24. Roland, [TR-909 front-panel photographs](https://www.roland.com/global/promos/roland_tr-909/).

@@ -50,26 +50,37 @@ impl Screen {
             HooverPage::Tone => 17..20,
         };
         self.text.highlight(1, columns, style::HOOVER.selected);
-        let (names, values): (&[u8], [u8; 4]) = match target {
-            HooverPage::Times => (b"T1   T2   T3   T4  ", p.times),
+        use controls::{Actuator, Control};
+        let (names, values, maxima) = match target {
+            HooverPage::Times => (["1 T1", "2 T2", "3 T3", "4 T4"], p.times, [127; 4]),
             HooverPage::Levels => (
-                b"L1   L2   L3   RES ",
+                ["1 L1", "2 L2", "3 L3", "4 RESO"],
                 [p.levels[0], p.levels[1], p.levels[2], p.resonance],
+                [127; 4],
             ),
             HooverPage::Tone => (
-                b"HPF  ENV  RATE NOI ",
+                ["1 HPF", "2 VCF ENV", "3 PWM RATE", "4 NOISE"],
                 [p.hpf, p.filter_env, p.pwm_rate, p.noise],
+                [3, 127, 127, 3],
             ),
             HooverPage::Dco => (
-                b"PUL  SAW  SUB  LVL ",
+                ["1 PULSE", "2 SAW", "3 SUB", "4 SUB LVL"],
                 [p.pulse_wave, p.saw_wave, p.sub_wave, p.sub_level],
+                [3, 5, 5, 3],
             ),
         };
-        self.text.text(8, 12, labels.channel.label(), STRIPE);
-        self.text.text(0, 13, names, STRIPE);
-        for (i, v) in values.into_iter().enumerate() {
-            self.text.number(i * 5, 14, 3, u32::from(v), LCD);
-        }
+        let controls: [_; 4] = core::array::from_fn(|i| {
+            let c = Control::raw(names[i], values[i], maxima[i]);
+            if maxima[i] <= 5 {
+                c.with(Actuator::Switch)
+            } else {
+                c
+            }
+        });
+        self.text.text(8, 11, labels.channel.label(), STRIPE);
+        self.controls
+            .paint(lcd, self.strip, self.selector, labels, &controls)
+            .await?;
         self.text.paint_panel(lcd).await
     }
 }
@@ -99,6 +110,13 @@ pub(super) async fn header(
             STRIPE,
         );
         band.rect(Point::new(98, 5), Size::new(105, 24), LCD);
+        // ALGORITHM recalls the displayed tone, like the Alpha Dial beside the LCD.
+        band.knob(
+            Point::new(216, 17),
+            labels.voice.waveform,
+            3,
+            [STYLE.background, style::HOOVER.muted, style::HOOVER.ink],
+        );
         band.label(
             wavegraph_hoover::Patch::PRESETS[usize::from(labels.voice.waveform)].0,
             Point::new(105, 12),
@@ -121,4 +139,14 @@ pub(super) async fn header(
         lcd.write_rect(0, y, 228, BAND as u16, band.pixels).await?;
     }
     lcd.flush().await
+}
+
+pub(super) fn controls(p: wavegraph_hoover::Patch) -> [controls::Control; 4] {
+    use controls::{Actuator, Control};
+    [
+        Control::raw("1 CUTOFF", p.cutoff, 127),
+        Control::raw("2 PITCH", p.sweep, 127),
+        Control::raw("3 PWM", p.pwm, 127),
+        Control::raw("4 CHORUS", p.chorus, 127).with(Actuator::Dial),
+    ]
 }

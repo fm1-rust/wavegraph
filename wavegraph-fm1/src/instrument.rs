@@ -5476,6 +5476,19 @@ mod tests {
     }
 
     #[test]
+    fn wavetable_edit_wheel_follows_an_encoder_at_its_end_stop() -> Result<(), Error> {
+        let mut track = Track::new(Assignment::new(Part::Wavetable));
+        let initial = track;
+        assert_eq!(track.wave_program().scan.end, 127);
+        track.edit_panel(View::Scope, 0, [0, 1, 0, 0], false);
+        assert_eq!(track.wave_program().cursor, 1);
+        assert!(track.events(Some(&initial))?.is_empty());
+        track.edit_panel(View::Scope, 0, [0; 4], false);
+        assert_eq!(track.wave_program().cursor, 1);
+        Ok(())
+    }
+
+    #[test]
     fn wavetable_position_edits_follow_the_selected_program_and_leave_amp_independent()
     -> Result<(), Error> {
         let mut track = Track::new(Assignment::new(Part::Wavetable));

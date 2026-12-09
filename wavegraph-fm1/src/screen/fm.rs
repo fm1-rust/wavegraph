@@ -1,11 +1,10 @@
-//! Two-operator routing, a green LCD and four flat membrane-style controls.
+//! DX-style membrane legends and data-entry sliders for the two-operator voice.
 
 use super::{BAND, mixer::Band, selector::Selector};
 use crate::{
     firmware::Labels,
     panel::{Channel, Polyphony},
 };
-use core::fmt::Write;
 use fm1_graphics::{
     Rgb565,
     embedded_graphics::{
@@ -14,7 +13,6 @@ use fm1_graphics::{
     },
 };
 use fm1_rticx::bsp::display::Error;
-use heapless::String;
 use wavegraph_fm::{Patch, VoiceMode};
 
 pub(super) const FACE: Rgb565 = super::style::FM.face;
@@ -24,12 +22,10 @@ const LCD: Rgb565 = super::style::FM.scope.background;
 const INK: Rgb565 = super::style::FM.scope.trace;
 // Leave the overload indicator at the right edge of the header visible.
 const HEADER_WIDTH: u16 = 228;
-const KEY: Rgb565 = super::style::FM.surface;
 
 #[derive(Default)]
 pub(super) struct Panel {
     header: Option<(u8, Channel, VoiceMode, bool)>,
-    patch: Option<Patch>,
 }
 
 impl Panel {
@@ -90,39 +86,25 @@ impl Panel {
             self.header = Some(header);
         }
 
-        if entering || self.patch != Some(fm.patch) {
-            let patch = fm.patch;
-            for (i, name) in ["1 RATIO", "2 INDEX", "3 DECAY", "4 FDBK"]
-                .into_iter()
-                .enumerate()
-            {
-                let mut value = String::<8>::new();
-                match i {
-                    0 => value.push_str(patch.ratio.label()).expect("ratio label"),
-                    1 => write!(value, "{}", patch.index).expect("index"),
-                    2 => {
-                        let us = patch.modulator.decay.micros();
-                        if us.is_multiple_of(1000) {
-                            write!(value, "{}ms", us / 1000)
-                        } else {
-                            write!(value, "{}us", us)
-                        }
-                        .expect("segment time")
-                    }
-                    _ => write!(value, "{}", patch.feedback).expect("feedback"),
-                }
-                let x = u16::try_from(i * 60).expect("four keys");
-                let left = i32::from(x);
-                let mut band = Band::new(pixels, x, 202, 60, 32, FACE);
-                band.rect(Point::new(left + 2, 204), Size::new(56, 29), GREEN);
-                band.rect(Point::new(left + 3, 205), Size::new(54, 27), KEY);
-                band.label(name, Point::new(left + 30, 207), Center, GREEN);
-                band.label(&value, Point::new(left + 30, 220), Center, PRINT);
-                band.compose(selector);
-                lcd.write_rect(x, 202, 60, 32, band.pixels).await?;
-            }
-            self.patch = Some(patch);
-        }
-        lcd.flush().await
+        Ok(())
     }
+}
+
+pub(super) fn controls(patch: Patch) -> [super::controls::Control; 4] {
+    use super::controls::{Control, Reading};
+    [
+        Control::new(
+            "1 RATIO",
+            patch.ratio as u8,
+            (wavegraph_fm::Ratio::ALL.len() - 1) as u8,
+            Reading::Text(patch.ratio.label()),
+        ),
+        Control::raw("2 INDEX", patch.index, 127),
+        Control::time(
+            "3 DECAY",
+            patch.modulator.decay.micros(),
+            &wavegraph_adsr::TIMES_US,
+        ),
+        Control::raw("4 FDBK", patch.feedback, 127),
+    ]
 }
