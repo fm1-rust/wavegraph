@@ -190,8 +190,8 @@ impl Canvas for ScenePainter<'_> {
             .map(|data| BezPath::from_svg(data).expect("bundled transport title outline"))
         });
         let origin = Affine::translate((f64::from(x), f64::from(y)));
-        for (outline, ink) in OUTLINES.iter().zip([0x8CE0BB, 0xFF6DB9]) {
-            self.color(ink);
+        self.color(0x8CE0BB);
+        for outline in OUTLINES.iter() {
             self.emit(Command::Fill(origin * outline));
         }
     }
