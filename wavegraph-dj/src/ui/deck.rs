@@ -3,8 +3,9 @@ use core::{cell::RefCell, time::Duration};
 use std::{path::PathBuf, time::Instant};
 
 use gpui::{
-    Bounds, Context, ExternalPaths, IntoElement, MouseButton, Path, Pixels, Render, WeakEntity,
-    Window, canvas, div, fill, point, prelude::*, px, relative, rgb, size,
+    Bounds, Context, Entity, ExternalPaths, IntoElement, MouseButton, Path, Pixels, Render,
+    StyleRefinement, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, relative, rgb,
+    size,
 };
 use wavegraph_media::waveform::Waveform;
 
@@ -21,6 +22,8 @@ pub(super) const COLORS: [u32; 2] = [0x6edecb, 0xffaa66];
 #[derive(Default)]
 struct Trace {
     waveform: Option<Arc<Waveform>>,
+    color: u32,
+    frames: usize,
     bounds: Option<Bounds<Pixels>>,
     geometry: Option<(Bounds<Pixels>, f32, usize, usize)>,
     path: Option<Path>,
@@ -34,31 +37,44 @@ struct Trace {
     reason = "The overview has bounded peaks sampled at the canvas's physical pixel density."
 )]
 impl Trace {
-    fn paint(
-        &mut self,
-        bounds: Bounds<Pixels>,
-        color: u32,
-        frame: usize,
-        frames: usize,
-        window: &mut Window,
-    ) {
+    fn is_current(&self, frames: usize) -> bool {
+        let analyzed = self
+            .waveform
+            .as_ref()
+            .map_or(0, |waveform| waveform.frames());
+        analyzed == 0
+            || self
+                .geometry
+                .is_some_and(|(_, _, duration, prefix)| (duration, prefix) == (frames, analyzed))
+    }
+
+    /// Returns false when the analysis worker holds the peak pyramid.
+    fn prepare_path(&mut self, bounds: Bounds<Pixels>, scale: f32) -> bool {
+        let Some(waveform) = &self.waveform else {
+            return true;
+        };
+        let frames = self.frames;
+        let analyzed = waveform.frames();
+        if frames == 0 || analyzed == 0 || self.geometry == Some((bounds, scale, frames, analyzed))
+        {
+            return true;
+        }
+        let columns = (f32::from(bounds.size.width) * scale).ceil() as usize;
+        let Some(peaks) = waveform.read(0..frames, columns.max(1)) else {
+            return false;
+        };
+        self.path = Envelope::from_peaks(&peaks, frames, bounds, 0.43, 0.6, |at| {
+            bounds.left() + bounds.size.width * (at as f32 / frames as f32)
+        });
+        self.geometry = Some((bounds, scale, frames, peaks.analyzed_frames));
+        true
+    }
+
+    fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
         self.bounds = Some(bounds);
         let scale = window.scale_factor();
-        if let Some(waveform) = &self.waveform
-            && frames > 0
-        {
-            let key = (bounds, scale, frames, waveform.frames());
-            if self.geometry != Some(key) {
-                let columns = (f32::from(bounds.size.width) * scale).ceil() as usize;
-                if let Some(peaks) = waveform.read(0..frames, columns.max(1)) {
-                    self.path = Envelope::from_peaks(&peaks, frames, bounds, 0.43, 0.6, |at| {
-                        bounds.left() + bounds.size.width * (at as f32 / frames as f32)
-                    });
-                    self.geometry = Some(key);
-                } else {
-                    window.request_animation_frame();
-                }
-            }
+        if !self.prepare_path(bounds, scale) {
+            window.request_animation_frame();
         }
         window.paint_quad(fill(
             Bounds::new(
@@ -67,18 +83,51 @@ impl Trace {
             ),
             rgb(LINE),
         ));
-        if let Some(path) = &self.path {
-            window.paint_path(path.clone(), rgb(color));
+        if let Some(path) = &self.path
+            && self.geometry.is_some_and(|(area, density, frames, _)| {
+                (area, density, frames) == (bounds, scale, self.frames)
+            })
+        {
+            window.paint_path(path.clone(), rgb(self.color));
         }
-        if frames > 0 {
+    }
+}
+
+impl Render for Trace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let trace = cx.entity();
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, cx| {
+                trace.update(cx, |trace, _| trace.paint(bounds, window));
+            },
+        )
+        .size_full()
+    }
+}
+
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::cast_precision_loss,
+    reason = "The playhead is clamped to the overview width."
+)]
+fn playhead(frame: usize, frames: usize) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            if frames == 0 {
+                return;
+            }
             let progress = frame.min(frames) as f32 / frames as f32;
             let head = bounds.left() + (bounds.size.width - px(2.)).max(px(0.)) * progress;
             window.paint_quad(fill(
                 Bounds::new(point(head, bounds.top()), size(px(2.), bounds.size.height)),
                 rgb(0xffffff),
             ));
-        }
-    }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 struct DeckDrag {
@@ -92,7 +141,7 @@ pub(super) struct Deck {
     pool: Option<AnalysisPool>,
     active: Option<Arc<Load>>,
     pending: Option<Arc<Load>>,
-    trace: Rc<RefCell<Trace>>,
+    trace: Option<Entity<Trace>>,
     detail: Rc<RefCell<stack::Detail>>,
     position: (usize, bool),
     frames: usize,
@@ -108,7 +157,7 @@ impl Deck {
             pool,
             active: None,
             pending: None,
-            trace: Rc::default(),
+            trace: None,
             detail: Rc::default(),
             position: (0, false),
             frames: 0,
@@ -138,13 +187,31 @@ impl Deck {
 
     fn adopt(&mut self, load: Arc<Load>) {
         self.frames = load.media.frames();
-        self.trace = Rc::new(RefCell::new(Trace {
-            waveform: load.waveform().cloned(),
-            ..Trace::default()
-        }));
+        self.trace = None;
         self.detail = Rc::default();
         self.active = Some(load);
         self.status.clear();
+    }
+
+    fn overview_trace(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let trace = self.trace.get_or_insert_with(|| {
+            cx.new(|_| Trace {
+                waveform: self
+                    .active
+                    .as_ref()
+                    .and_then(|load| load.waveform().cloned()),
+                color: COLORS[self.index],
+                ..Trace::default()
+            })
+        });
+        if trace.read(cx).is_current(self.frames) {
+            trace.clone().cached(StyleRefinement::default().size_full())
+        } else {
+            // Draw a new duration or prefix in this frame. Once the read succeeds,
+            // GPUI can replay the prepared path beneath the moving playhead.
+            trace.update(cx, |trace, _| trace.frames = self.frames);
+            trace.clone().into_element()
+        }
     }
 
     fn poll_load(&mut self) {
@@ -241,7 +308,7 @@ impl Deck {
         reason = "Click positions are clamped to this in-memory track's frame range."
     )]
     fn seek(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let Some(bounds) = self.trace.borrow().bounds else {
+        let Some(bounds) = self.trace.as_ref().and_then(|trace| trace.read(cx).bounds) else {
             return;
         };
         if let Some(audio) = &self.audio
@@ -267,6 +334,7 @@ fn clock(frame: usize) -> String {
 
 impl Render for Deck {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let trace = self.overview_trace(cx);
         let color = COLORS[self.index];
         let (frame, playing) = self.position;
         let frames = self.frames;
@@ -307,7 +375,6 @@ impl Render for Deck {
                 }
             }
         }
-        let trace = self.trace.clone();
         let name = if self.index == 0 { "A" } else { "B" };
         let drop_color = rgb(if self.index == 0 { 0x284b48 } else { 0x543c2d });
         let target = cx.weak_entity();
@@ -417,6 +484,7 @@ impl Render for Deck {
             .child(
                 div()
                     .id(("wave", self.index))
+                    .relative()
                     .min_h(px(24.))
                     .max_h(px(56.))
                     .flex_1()
@@ -429,17 +497,8 @@ impl Render for Deck {
                             }),
                         )
                     })
-                    .child(
-                        canvas(
-                            |_, _, _| {},
-                            move |bounds, _, window, _| {
-                                trace
-                                    .borrow_mut()
-                                    .paint(bounds, color, frame, frames, window)
-                            },
-                        )
-                        .size_full(),
-                    ),
+                    .child(trace)
+                    .child(playhead(frame, frames)),
             )
             .child(
                 div()
@@ -484,5 +543,40 @@ impl Render for Deck {
                             }),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overview_replays_only_the_painted_prefix_at_the_current_duration() {
+        let waveform = Arc::new(Waveform::default());
+        let mut trace = Trace {
+            waveform: Some(waveform.clone()),
+            frames: 1024,
+            ..Trace::default()
+        };
+        let bounds = Bounds::new(point(px(8.), px(12.)), size(px(200.), px(32.)));
+        assert!(trace.is_current(1024));
+
+        waveform.append(&[[0, 128, 255, 127]; 256]);
+        assert!(!trace.is_current(1024));
+        assert!(trace.prepare_path(bounds, 1.));
+        assert!(trace.path.is_some());
+        assert!(trace.is_current(1024));
+
+        waveform.append(&[[0; 4]; 128]);
+        assert!(!trace.is_current(1024));
+        assert!(trace.prepare_path(bounds, 1.));
+        assert!(trace.is_current(1024));
+
+        // EOF can correct an estimated duration after analysis has caught up.
+        assert!(!trace.is_current(384));
+        trace.frames = 384;
+        assert!(trace.prepare_path(bounds, 2.));
+        assert_eq!(trace.geometry, Some((bounds, 2., 384, 384)));
+        assert!(trace.is_current(384));
     }
 }
