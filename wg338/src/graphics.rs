@@ -6,6 +6,7 @@ mod scope;
 use core::{convert::Infallible, error::Error};
 use face::{Command, FaceVectors};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::time::Instant;
 use ttf_parser::{Face, OutlineBuilder};
 use vello_gpu::{
@@ -174,6 +175,25 @@ impl Canvas for ScenePainter<'_> {
     fn set_face(&mut self, fit: Option<PanelTransform>) {
         self.transform = fit.map_or(self.rack_transform, |fit| self.rack_transform * affine(fit));
         self.scene.set_transform(self.transform);
+    }
+
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "Translate the title outlines into rack coordinates."
+    )]
+    fn rack_title(&mut self, x: f32, y: f32) {
+        static OUTLINES: LazyLock<[BezPath; 2]> = LazyLock::new(|| {
+            [
+                include_str!("../assets/title/wavegraph.path"),
+                include_str!("../assets/title/wg-338.path"),
+            ]
+            .map(|data| BezPath::from_svg(data).expect("bundled transport title outline"))
+        });
+        let origin = Affine::translate((f64::from(x), f64::from(y)));
+        for (outline, ink) in OUTLINES.iter().zip([0x8CE0BB, 0xFF6DB9]) {
+            self.color(ink);
+            self.emit(Command::Fill(origin * outline));
+        }
     }
 
     fn centered_text(&mut self, center_x: f32, y: f32, size: f32, text: &str, color: u32) {

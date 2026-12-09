@@ -253,7 +253,7 @@ impl Panel {
         if scope_lane.height > 0. {
             fill(c, scope_lane, BG);
         }
-        c.text(left + 22., 16., 31., "WG-338", TEXT);
+        c.rack_title(left + 22., 9.);
         c.text(left + 224., 15., 10., "TEMPO", MUTED);
         c.text(
             left + 224.,

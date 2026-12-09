@@ -37,6 +37,8 @@ pub(crate) trait Canvas:
 {
     /// Compose a faceplate's uniform fit with the rack transform, or return to rack coordinates.
     fn set_face(&mut self, fit: Option<wavegraph_ui::layout::PanelTransform>);
+    /// Place the two-line WaveGraph WG-338 title at its top-left corner.
+    fn rack_title(&mut self, x: f32, y: f32);
     /// Colors are opaque 0xRRGGBB. Text is positioned by its top-left corner.
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32);
     fn line(&mut self, x: f32, y: f32, x2: f32, y2: f32, width: f32, color: u32);
