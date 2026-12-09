@@ -1,0 +1,23 @@
+[package]
+name = "wavegraph-media"
+description = "Progressive audio loading and clip analysis for WaveGraph"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+categories = ["multimedia::audio", "embedded", "no-std"]
+keywords = ["audio", "dsp", "waveform", "pcm"]
+
+[features]
+default = []
+alloc = []
+std = ["alloc"]
+mp3 = ["std", "dep:symphonia", "dep:symphonia-metadata"]
+
+[dependencies]
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3"], optional = true }
+symphonia-metadata = { version = "0.5.5", optional = true }
+
+[lints]
+workspace = true

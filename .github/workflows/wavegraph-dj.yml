@@ -10,6 +10,7 @@ on:
       - 'wavegraph-compiler/**'
       - 'wavegraph-core/**'
       - 'wavegraph-dsp/**'
+      - 'wavegraph-media/**'
       - 'wavegraph-sample/**'
       - 'wavegraph-ui/**'
       - Cargo.toml

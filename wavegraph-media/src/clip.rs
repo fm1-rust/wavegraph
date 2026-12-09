@@ -9,10 +9,7 @@ use std::{
     sync::{OnceLock, mpsc},
 };
 
-/// Stereo frames per published page, except for the final tail.
-pub const CHUNK_FRAMES: usize = 2048;
-/// Bytes per interleaved stereo PCM16LE frame.
-pub const FRAME_BYTES: usize = 4;
+use super::{CHUNK_FRAMES, FRAME_BYTES};
 
 type Slots = Box<[OnceLock<Vec<u8>>]>;
 type Directory = [OnceLock<Slots>; usize::BITS as usize];
@@ -119,6 +116,7 @@ impl Clip {
         (ClipWriter(clip.clone()), clip)
     }
 
+    #[cfg(feature = "mp3")]
     pub(super) fn for_decoder() -> (ClipWriter, Arc<Self>, impl FnOnce() + Send + 'static) {
         let (sender, receiver) = mpsc::sync_channel(1);
         let (writer, clip) = Self::channel_with(Some(sender));

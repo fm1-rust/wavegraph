@@ -7,14 +7,14 @@ use gpui::{
     Bounds, ContentMask, Div, FontWeight, IntoElement, Path, Pixels, Window, canvas, div, fill,
     point, prelude::*, px, relative, rgb, size,
 };
+use wavegraph_media::waveform::{DETAIL_FRAMES, PeakWindow, Waveform};
 
 use super::{INK, MUTED, deck::COLORS, envelope::Envelope};
-use crate::analysis::{Analysis, DETAIL_FRAMES, PeakWindow};
 
 const HALF_WINDOW: usize = wavegraph::SAMPLE_RATE as usize * 2;
 
 pub(super) struct Lane {
-    pub(super) analysis: Option<Arc<Analysis>>,
+    pub(super) waveform: Option<Arc<Waveform>>,
     pub(super) detail: Rc<RefCell<Detail>>,
     pub(super) frame: usize,
     pub(super) frames: usize,
@@ -57,7 +57,7 @@ impl Lane {
         reason = "Positive device pixels and fixed-size peak bins cover a bounded four-second window."
     )]
     fn envelope(&self, bounds: Bounds<Pixels>, window: &mut Window) -> Option<Path> {
-        let waveform = &self.analysis.as_ref()?.waveform;
+        let waveform = self.waveform.as_ref()?;
         let visible = self.visible();
         let width = f32::from(bounds.size.width) * window.scale_factor();
         if visible.is_empty() || visible.start >= waveform.frames() || width < 1. {
@@ -211,7 +211,7 @@ mod tests {
 
     fn lane(frame: usize, frames: usize) -> Lane {
         Lane {
-            analysis: None,
+            waveform: None,
             detail: Rc::default(),
             frame,
             frames,

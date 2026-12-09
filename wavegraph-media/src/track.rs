@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(track.title, "Fresh");
         let first = reader.next_chunk()?.expect("first PCM page");
         let last = reader.next_chunk()?.expect("short final page");
-        assert_eq!(first.len(), crate::media::CHUNK_FRAMES * 4);
+        assert_eq!(first.len(), crate::CHUNK_FRAMES * 4);
         assert_eq!(first.len() + last.len(), 3 * 1152 * 4);
         assert!(first.into_iter().chain(last).all(|b| b == 0));
         assert!(reader.next_chunk()?.is_none());
