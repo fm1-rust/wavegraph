@@ -10,16 +10,16 @@ const COLS: usize = TextGrid::COLUMNS;
 const ROWS: usize = TextGrid::ROWS;
 const CELL_W: u16 = 12;
 const CELL_H: u16 = 16;
-type CellPixels = [[[u8; 2]; CELL_W as usize]; CELL_H as usize];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Cell {
-    ch: u8,
-    ink: Rgb565,
+// A row keeps its ink aligned without padding every character to four bytes.
+#[derive(Clone, Copy, Debug)]
+struct Row {
+    chars: [u8; COLS],
+    ink: [Rgb565; COLS],
 }
-const BLANK: Cell = Cell {
-    ch: b' ',
-    ink: palette::MUTED,
+const BLANK: Row = Row {
+    chars: [b' '; COLS],
+    ink: [palette::MUTED; COLS],
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +32,7 @@ struct Highlight {
 /// Fixed dashboard cells with native-size panel lettering.
 #[derive(Debug)]
 pub struct TextGrid {
-    cells: [[Cell; COLS]; ROWS],
+    cells: [Row; ROWS],
     dirty: [u32; ROWS],
     background: Rgb565,
     highlight: Option<Highlight>,
@@ -48,7 +48,7 @@ impl TextGrid {
     #[must_use]
     pub const fn with_background(background: Rgb565) -> Self {
         Self {
-            cells: [[BLANK; COLS]; ROWS],
+            cells: [BLANK; ROWS],
             dirty: [0; ROWS],
             background,
             highlight: None,
@@ -73,16 +73,14 @@ impl TextGrid {
     // Keep one dirty-cell loop in flash across all literal lengths and SEQ fields.
     #[inline(never)]
     fn write_text(&mut self, x: usize, y: usize, text: &[u8], ink: Rgb565) {
-        let Some(cells) = self.cells.get_mut(y).and_then(|row| row.get_mut(x..)) else {
+        let Some(row) = self.cells.get_mut(y) else {
             return;
         };
-        for (column, (cell, &ch)) in (x..).zip(cells.iter_mut().zip(text)) {
-            let next = Cell {
-                ch: ch.to_ascii_uppercase(),
-                ink,
-            };
-            if *cell != next {
-                *cell = next;
+        for (column, &ch) in (x..COLS).zip(text) {
+            let ch = ch.to_ascii_uppercase();
+            if row.chars[column] != ch || row.ink[column] != ink {
+                row.chars[column] = ch;
+                row.ink[column] = ink;
                 self.dirty[y] |= 1 << column;
             }
         }
@@ -178,15 +176,18 @@ impl TextGrid {
     ) -> Result<(), Error> {
         for (x, y, ch, colors) in self.dirty_cells() {
             let mask = super::lettering::GRID.glyph(ch);
-            let mut pixels: CellPixels =
-                [[colors.fill.to_be_bytes(); CELL_W as usize]; CELL_H as usize];
-            for (row, line) in pixels.iter_mut().enumerate() {
-                for (col, pixel) in line.iter_mut().enumerate() {
-                    super::lettering::blend(pixel, colors.ink, mask.coverage(col, row));
-                }
+            // Every pixel in a cell uses the same ink and background. Blend
+            // the four coverage levels once, then expand four pixels per byte.
+            let palette = [0, 1, 2, 3].map(|coverage| {
+                let mut pixel = colors.fill.to_be_bytes();
+                super::lettering::blend(&mut pixel, colors.ink, coverage);
+                pixel
+            });
+            let mut pixels = [[0; 2]; (CELL_W * CELL_H) as usize];
+            for (out, &packed) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(mask.packed()) {
+                *out = [6, 4, 2, 0].map(|shift| palette[usize::from((packed >> shift) & 3)]);
             }
-            lcd.write_rect(x, y, CELL_W, CELL_H, pixels.as_flattened_mut())
-                .await?;
+            lcd.write_rect(x, y, CELL_W, CELL_H, &mut pixels).await?;
         }
         lcd.flush().await?;
         self.dirty.fill(0);
@@ -207,12 +208,19 @@ impl TextGrid {
                 }
                 let col = pending.trailing_zeros() as usize;
                 pending &= !(1 << col);
-                let cell = self.cells[row][col];
+                let cells = &self.cells[row];
                 let colors = self
                     .highlight
                     .filter(|h| h.row == row && h.mask & (1 << col) != 0)
-                    .map_or(RowColors::new(self.background, cell.ink), |h| h.colors);
-                Some((col as u16 * CELL_W, row as u16 * CELL_H, cell.ch, colors))
+                    .map_or(RowColors::new(self.background, cells.ink[col]), |h| {
+                        h.colors
+                    });
+                Some((
+                    col as u16 * CELL_W,
+                    row as u16 * CELL_H,
+                    cells.chars[col],
+                    colors,
+                ))
             })
         })
     }

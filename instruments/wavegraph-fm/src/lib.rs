@@ -276,13 +276,16 @@ impl<'a> Fm<'a> {
     }
 
     fn render<S: FromSample<f32>>(&mut self, output: &mut [S]) {
-        if self.voices.slots().iter().all(|v| v.envelopes[0].is_idle()) {
+        let voices = self
+            .voices
+            .sounding_prefix_mut(|v| !v.envelopes[0].is_idle());
+        if voices.is_empty() {
             output.fill_with(|| S::from_sample_(0.0));
             return;
         }
         for sample in output {
             let mut sum = 0.0;
-            for v in self.voices.slots_mut() {
+            for v in &mut *voices {
                 if !v.envelopes[0].is_idle() {
                     sum += v.sample(&self.timing, self.pitch_span, self.feedback);
                 }

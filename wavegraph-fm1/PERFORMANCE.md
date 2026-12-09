@@ -1,9 +1,77 @@
 # FM-1 audio performance
 
 The original 303 repair below is checkpoint `b29af83`. Measurements in each
-section apply to the firmware and workload named there. The latest
+section apply to the firmware and workload named there. The
 [runtime-selected audio kernels](#runtime-selected-audio-kernels) cover the
 graph, keyed inserts, stereo return and Super Saw.
+
+## Firmware space and render headroom after per-voice drum gains
+
+The baseline is `8b56d9e`. Both Firmware Hub images used prefix 338,
+the firmware profile, default assets and the same pi32v2 toolchain.
+The optimized package has SHA-256
+`6bce37ed0500a64425f1f064ad9c1413096489e20d6811af38b40c62053a1ffd`.
+
+| Linked resource | Baseline | Optimized |
+| --- | ---: | ---: |
+| Application | 439,564 B | 436,188 B |
+| Upper-flash assets | 401,313 B | 400,221 B |
+| Whole sectors free before writable pattern storage | 0 | 1 × 4,096 B |
+| Gap between the CPU1 user stack top and CPU0 supervisor stack floor | 1,504 B | 3,776 B |
+
+The Pump Panel plate saves 1,824 bytes of SRAM. The reverb computes the
+storage its caller needs at the selected rate and room size. Each fixed input
+diffuser keeps exactly the delay it plays. The display saves 300 bytes of
+static cell storage by keeping the character and ink arrays separate.
+Two labels now carry their finished pixels in flash, eliminating the full
+9×15 font and its runtime text renderer. The factory samples are unchanged.
+
+The 808 and 909 share the float-to-PCM conversion with the existing Q23
+path. The usual in-range sample takes one ordered magnitude check.
+The flat master EQ still updates its two filter histories, and the long
+delay writes its companded history directly. The encoder produces the same
+code for all 65,536 PCM16 inputs. Ordinary track edits borrow the current
+and previous settings. The arpeggiator and LFO can still transform their
+own copies. FM and wavetable voices check the sounding range once per span
+and continue to check for releases within that range.
+
+### Emulator timings
+
+The strict 240 MHz dual-core emulator (`badaa01`) ran the portable DSP path
+with timed LCD transfers and `Machine::run(32)`. CPU1 renders 128 frames per job.
+Times below are microseconds, rounded to the nearest whole microsecond.
+The minimum ready margin is the time between worker completion and the
+refill interrupt, excluding the once-per-second worker stack scan.
+
+| Rack and input | Median worker, before → after | Peak worker, before → after | Minimum ready margin, before → after |
+| --- | ---: | ---: | ---: |
+| Factory rack, playing | 1,360 → 1,335 | 2,045 → 1,977 | 538 → 588 |
+| Two Pump Panel 303s, 808 at maximum kick decay, six-pad bursts every 250 ms with a separate open-hat retrigger | 1,612 → 1,531 | 2,360 → 2,256 | 88 → 198 |
+| Same rack and keys, bursts every 112 ms | 1,626 → 1,541 | 2,359 → 2,254 | 34 → 188 |
+| Two Pump Panel 303s and two 909s, after stop and restart | 1,386 → 1,350 | 2,260 → 2,175 | 323 → 397 |
+| Factory rack, stopped | 551 → 585 | 675 → 700 | 1,857 → 1,855 |
+
+Both builds had zero refill overruns, silent halves and discarded jobs in
+all five replays. The physical board and USB capture timing remain unmeasured
+for this pass. Both static Super Saw assignment routes pass the 12,288-byte
+CPU1 stack budget, at 8,728 bytes for native DSP and 7,692 for portable DSP.
+
+Factory playback (278,016 stereo frames) and the dual-909 replay (286,848)
+matched the baseline byte for byte. The host control sweep also matched on
+all 23 graph buses over 89,600 frames at 44,118 Hz, including patch swaps,
+live notes, arp and LFO edits. Separate dry-stem, drum mix and sidechain
+comparisons matched at 32, 44.1 and 48 kHz.
+
+The pad scripts drove the emulated panel by wall clock. With 250 ms between
+bursts, both images registered all 238 scheduled hits. Some landed in adjacent
+DMA blocks across the two images. At 112 ms the baseline registered 399 of
+525 strikes and the optimized image registered 397. The touch detector saw
+two 16 ms open-hat releases on the baseline and a continuous hold on the
+optimized image. The resulting two additional hits in the baseline affect
+its PCM and workload. Holding that pad through those two gaps in the
+baseline replay matched the accepted hits in every render job. All 379,392
+stereo frames then matched byte for byte, with no alignment adjustment.
+The baseline peak worker time and minimum ready margin were unchanged.
 
 ## What the failure was
 

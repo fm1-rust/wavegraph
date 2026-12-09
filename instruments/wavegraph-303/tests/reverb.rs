@@ -16,6 +16,19 @@ fn storage_and_block_bounds() {
 }
 
 #[test]
+fn storage_estimate_fits_exactly_at_supported_rates_and_room_sizes() {
+    for rate in [1.0, 5_514.75, 29_761.0, 48_000.0] {
+        for size in [0.0, 0.38, 1.0] {
+            let len = Reverb::storage_frames(rate, size).expect("supported layout");
+            let mut storage = vec![0.0; len];
+            assert!(Reverb::with_max_size(rate, &mut storage, size).is_some());
+            storage.pop();
+            assert!(Reverb::with_max_size(rate, &mut storage, size).is_none());
+        }
+    }
+}
+
+#[test]
 fn a_size_limited_plate_matches_the_full_tank_across_ring_wraps() {
     let rate = 8823.6;
     let mut full_memory = vec![0.0; Reverb::FRAMES];

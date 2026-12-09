@@ -258,7 +258,7 @@ fn recall_keeps_held_notes_slide_transpose_and_other_performance_controls() -> R
     assert_eq!(track.arp_revision, before.arp_revision);
     assert_eq!(track.voice_tap, before.voice_tap);
     assert_eq!(track.assignment, before.assignment);
-    let events = track.events(Some(before))?;
+    let events = track.events(Some(&before))?;
     assert!(!events.is_empty());
     assert!(events.iter().all(|event| !matches!(
         event.message,
@@ -274,7 +274,7 @@ fn every_preset_uses_post_vca_od_and_sel_keeps_the_scope_action() -> Result<(), 
         let before = track;
         track.bass = preset.controls;
         track.voice.waveform = preset.waveform;
-        let events = track.events(Some(before))?;
+        let events = track.events(Some(&before))?;
         assert!(events.contains(&at(BassMessage::Overdrive(
             f32::from(track.bass.detent(Knob::Overdrive)) / 36.0,
         ))));

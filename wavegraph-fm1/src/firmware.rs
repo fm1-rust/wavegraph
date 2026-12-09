@@ -494,7 +494,7 @@ mod app {
             ConstStaticCell::new([0; REVERB_SAMPLES]);
         static DELAY_STORAGE: ConstStaticCell<[i16; SHORT_ECHO]> =
             ConstStaticCell::new([0; SHORT_ECHO]);
-        use crate::bass::space::PLATE_SAMPLES;
+        const PLATE_SAMPLES: usize = crate::bass::space::plate_samples(RATE_HZ);
         static PLATE: ConstStaticCell<[f32; PLATE_SAMPLES]> =
             ConstStaticCell::new([0.0; PLATE_SAMPLES]);
         let history = take_echo_history();

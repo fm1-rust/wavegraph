@@ -5,8 +5,16 @@ use wavegraph_sample::I24;
 
 const DIVISOR: usize = 8;
 pub(crate) const CHUNK: usize = 64;
-// At 44,118 Hz the reduced-rate Dattorro tank at size 0.38 fits in 5,120 samples.
-pub(crate) const PLATE_SAMPLES: usize = 5_120;
+const PLATE_SIZE: f32 = 0.38;
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Match the plate's reduced sample rate."
+)]
+pub(crate) const fn plate_samples(rate: u32) -> usize {
+    Reverb::storage_frames(rate as f32 / DIVISOR as f32, PLATE_SIZE)
+        .expect("supported bass return sample rate")
+}
 
 /// Two eighth notes at the lowest supported tempo and one guard sample.
 #[allow(
@@ -122,7 +130,7 @@ impl<'a> Space<'a> {
             return None;
         }
         let reduced = rate as f32 / DIVISOR as f32;
-        let plate = Reverb::with_max_size(reduced, storage, 0.38)?;
+        let plate = Reverb::with_max_size(reduced, storage, PLATE_SIZE)?;
         echo.fill(0);
         let mut space = Self {
             rate,
@@ -309,7 +317,7 @@ mod tests {
         fn render(chunks: &[usize]) -> Vec<[i32; 2]> {
             let rate = 44_118;
             let mut echo = vec![0; echo_samples(rate)];
-            let mut plate = vec![0.0; PLATE_SAMPLES];
+            let mut plate = vec![0.0; plate_samples(rate)];
             let mut space = Space::new(rate, &mut echo, &mut plate).expect("factory stereo return");
             space.set_tempo(144);
             let mut input = vec![0.0; 23_000];
@@ -338,7 +346,7 @@ mod tests {
         const RATE: u32 = 44_100;
         for bpm in [30, 144, 300] {
             let mut history = vec![0; echo_samples(RATE)];
-            let mut room = vec![0.0; PLATE_SAMPLES];
+            let mut room = vec![0.0; plate_samples(RATE)];
             let mut space = Space::new(RATE, &mut history, &mut room).expect("factory space");
             space.set_tempo(bpm);
             let delay = (RATE as usize * 30 + usize::from(bpm) * DIVISOR / 2)

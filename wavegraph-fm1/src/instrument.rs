@@ -969,43 +969,39 @@ impl Track {
     }
 
     // The direct path releases its gates when the arpeggiator takes ownership.
-    fn direct(mut self, offset: KnobOffset) -> Self {
-        offset.apply(&mut self);
+    fn apply_direct(&mut self, offset: KnobOffset) {
+        offset.apply(self);
         if self.arp.enabled {
             self.voice.gate = Gate::default();
             self.poly_keys = [PolyKey::EMPTY; POLYPHONY];
         }
-        self
     }
 
-    // Control conversion is needed only after a panel or quantized LFO change.
-    // Keep its copies and instrument-specific event builders out of the audio loop.
+    // Only LFO offsets and arpeggiated gates need writable copies of the panel
+    // snapshots. Keep both copies off the stack for ordinary edits and recalls.
     #[inline(never)]
-    fn direct_events(
+    fn adjusted_events(
         &self,
         previous: Option<&Self>,
         offset: KnobOffset,
         previous_offset: KnobOffset,
     ) -> Result<EventBatch, Error> {
-        if self.assignment.part == Part::Bass
-            && let Some(old) = previous
-            && !self.arp.enabled
-            && !old.arp.enabled
-            && offset == KnobOffset::default()
-            && previous_offset == KnobOffset::default()
-        {
-            return self.bass_events(Some(old));
+        let mut track = *self;
+        track.apply_direct(offset);
+        let mut previous = previous.copied();
+        if let Some(old) = &mut previous {
+            old.apply_direct(previous_offset);
         }
-        self.direct(offset)
-            .events(previous.map(|track| track.direct(previous_offset)))
+        track.events(previous.as_ref())
     }
 
-    fn events(self, old: Option<Self>) -> Result<EventBatch, Error> {
+    #[inline(never)]
+    fn events(&self, old: Option<&Self>) -> Result<EventBatch, Error> {
         let mut events = match self.assignment.part {
             Part::Mono => self.monophonic_events(old),
             Part::Polysynth => {
-                let mut events = self.mono_controls(old.as_ref());
-                self.poly_key_events(old.as_ref(), &mut events);
+                let mut events = self.mono_controls(old);
+                self.poly_key_events(old, &mut events);
                 events
             }
             Part::Sampler => self.sampler_events(old),
@@ -1036,7 +1032,7 @@ impl Track {
             }
             Part::Organ => self.organ_events(old),
             Part::Wavetable => self.wave_events(old),
-            Part::Bass => self.bass_events(old.as_ref())?,
+            Part::Bass => self.bass_events(old)?,
             Part::Tr808 | Part::Tr909 => {
                 let mut events = EventBatch::new();
                 let levels = self.drum_mix().levels;
@@ -1122,7 +1118,7 @@ impl Track {
         events
     }
 
-    fn saw_controls(self, previous: Option<Self>) -> EventBatch {
+    fn saw_controls(&self, previous: Option<&Self>) -> EventBatch {
         let mut events = EventBatch::new();
         let mut changed = |differs: bool, message: SawMessage| {
             if differs {
@@ -1156,7 +1152,7 @@ impl Track {
         events
     }
 
-    fn sampler_events(self, previous: Option<Self>) -> EventBatch {
+    fn sampler_events(&self, previous: Option<&Self>) -> EventBatch {
         let mut events = EventBatch::new();
         if previous.is_none_or(|p| p.voice.waveform != self.voice.waveform) {
             push_control(
@@ -1190,13 +1186,13 @@ impl Track {
                 Message::Sampler(SampleMessage::Timbre(program.timbre)),
             );
         }
-        self.poly_key_events(previous.as_ref(), &mut events);
+        self.poly_key_events(previous, &mut events);
         events
     }
 
-    fn monophonic_events(self, previous: Option<Self>) -> EventBatch {
+    fn monophonic_events(&self, previous: Option<&Self>) -> EventBatch {
         let part = Part::Mono;
-        let mut events = self.mono_controls(previous.as_ref());
+        let mut events = self.mono_controls(previous);
         let before = previous.and_then(|p| p.voice.sounding());
         let next = self.voice.sounding();
         let fresh = previous.is_some_and(|p| p.voice.gate.phrase != self.voice.gate.phrase);
@@ -1211,7 +1207,7 @@ impl Track {
         events
     }
 
-    fn organ_events(self, previous: Option<Self>) -> EventBatch {
+    fn organ_events(&self, previous: Option<&Self>) -> EventBatch {
         let mut events = self.organ.events(previous.map(|parts| parts.organ));
         self.poly_events(previous, &mut events);
         let shape = self.voice.waveform;
@@ -1234,7 +1230,7 @@ impl Track {
         }
     }
 
-    fn wave_events(self, previous: Option<Self>) -> EventBatch {
+    fn wave_events(&self, previous: Option<&Self>) -> EventBatch {
         let mut events = EventBatch::new();
         let bank = self.voice.waveform;
         let program = self.wave_program();
@@ -1261,7 +1257,7 @@ impl Track {
         events
     }
 
-    fn poly_events(self, previous: Option<Self>, events: &mut EventBatch) {
+    fn poly_events(&self, previous: Option<&Self>, events: &mut EventBatch) {
         let mode = self.polyphony.mode;
         if previous.map_or(wavegraph_organ::VoiceMode::Poly, |p| p.polyphony.mode) != mode {
             let msg = match self.assignment.part {
@@ -1274,7 +1270,7 @@ impl Track {
             };
             push_control(events, msg);
         }
-        self.poly_key_events(previous.as_ref(), events);
+        self.poly_key_events(previous, events);
     }
 
     fn poly_key_events(&self, previous: Option<&Self>, events: &mut EventBatch) {
@@ -2466,14 +2462,16 @@ impl Instrument<'_> {
                     Route::Knob { index, span } => offset = KnobOffset::new(index, span, amount),
                 }
             }
-            let mut panel = if !CACHE_CONTROLS {
-                track
-                    .direct(offset)
-                    .events(old.map(|t| t.direct(self.offsets[i])))?
-            } else if !changed && offset == self.offsets[i] {
+            let mut panel = if CACHE_CONTROLS && !changed && offset == self.offsets[i] {
                 EventBatch::new()
+            } else if CACHE_CONTROLS
+                && !track.arp.enabled
+                && offset == KnobOffset::default()
+                && old.is_none_or(|t| !t.arp.enabled && self.offsets[i] == KnobOffset::default())
+            {
+                track.events(old)?
             } else {
-                track.direct_events(old, offset, self.offsets[i])?
+                track.adjusted_events(old, offset, self.offsets[i])?
             };
             offsets[i] = offset;
             if part == Part::Sampler && (old.is_none() || self.previous_bpm != self.transport.bpm) {
@@ -2908,7 +2906,7 @@ mod tests {
                 _ => at(WaveMessage::VoiceMode(mode)),
             };
             assert_eq!(
-                track.events(Some(old)).expect("mode edit").as_slice(),
+                track.events(Some(&old)).expect("mode edit").as_slice(),
                 &[msg]
             );
             track.polyphony.edit(0, 0, true, 0);
@@ -3373,19 +3371,19 @@ mod tests {
             let strike = |velocity| at(OrganMessage::NoteOn { note: 65, velocity });
             assert_eq!(
                 parts[1]
-                    .organ_events(Some(Track::TEST_TRACKS[1]))
+                    .organ_events(Some(&Track::TEST_TRACKS[1]))
                     .as_slice(),
                 &[strike(60), strike(100)]
             );
             let both = parts;
             keys.release(first);
             parts[1].poly_keys = keys.poly_keys();
-            assert!(parts[1].organ_events(Some(both[1])).is_empty());
+            assert!(parts[1].organ_events(Some(&both[1])).is_empty());
             let remaining = parts;
             keys.release(last);
             parts[1].poly_keys = keys.poly_keys();
             assert_eq!(
-                parts[1].organ_events(Some(remaining[1])).as_slice(),
+                parts[1].organ_events(Some(&remaining[1])).as_slice(),
                 &[at(OrganMessage::NoteOff(65))]
             );
         }
@@ -3414,7 +3412,7 @@ mod tests {
         mono.turn_waveform(Part::Mono, 2);
         mono.gate.note = Some(note(69, 80));
         assert_eq!(
-            parts[0].monophonic_events(Some(initial[0])).as_slice(),
+            parts[0].monophonic_events(Some(&initial[0])).as_slice(),
             &[
                 at(MonoMessage::Waveform(Waveform::Sawtooth)),
                 at(MonoMessage::CutoffHz(2500)),
@@ -3428,14 +3426,14 @@ mod tests {
         let held = parts;
         parts[0].voice.turn_cutoff(i8::MIN);
         assert_eq!(
-            parts[0].monophonic_events(Some(held[0])).as_slice(),
+            parts[0].monophonic_events(Some(&held[0])).as_slice(),
             &[at(MonoMessage::CutoffHz(10))]
         );
         parts[0].voice.turn_cutoff(i8::MAX);
         assert_eq!(parts[0].voice.cutoff_hz(), 20000);
         let open = parts;
         parts[0].voice.turn_cutoff(1);
-        assert!(parts[0].monophonic_events(Some(open[0])).is_empty());
+        assert!(parts[0].monophonic_events(Some(&open[0])).is_empty());
         assert_eq!(parts[2].bass.readout(Knob::Cutoff).1, 1000);
     }
 
@@ -3458,7 +3456,7 @@ mod tests {
         keys.press(note(60, 80));
         parts[0].voice.gate = keys.gates()[0];
         assert_eq!(
-            parts[0].monophonic_events(Some(first[0])).as_slice(),
+            parts[0].monophonic_events(Some(&first[0])).as_slice(),
             &[at(MonoMessage::NoteOff(60)), play(60)]
         );
 
@@ -3466,14 +3464,14 @@ mod tests {
         keys.press(note(67, 80));
         parts[0].voice.gate = keys.gates()[0];
         assert_eq!(
-            parts[0].monophonic_events(Some(repeated[0])).as_slice(),
+            parts[0].monophonic_events(Some(&repeated[0])).as_slice(),
             &[play(67)]
         );
         let legato = parts;
         keys.release(67);
         parts[0].voice.gate = keys.gates()[0];
         assert_eq!(
-            parts[0].monophonic_events(Some(legato[0])).as_slice(),
+            parts[0].monophonic_events(Some(&legato[0])).as_slice(),
             &[play(60)]
         );
     }
@@ -3485,7 +3483,7 @@ mod tests {
             let initial = track;
             track.turn_knobs([0, 1, 2, 0]);
             assert_eq!(
-                track.events(Some(initial))?.as_slice(),
+                track.events(Some(&initial))?.as_slice(),
                 &[
                     at(MonoMessage::FilterEnvelopeDepth(
                         initial.synth_controls().depth + 1
@@ -3513,7 +3511,7 @@ mod tests {
                 independent.synth_controls().envelope
             );
             assert_eq!(
-                track.events(Some(independent))?.as_slice(),
+                track.events(Some(&independent))?.as_slice(),
                 &[
                     at(MonoMessage::VcaEnvelope(track.voice_envelope.adsr())),
                     at(MonoMessage::FilterEnvelopeSource(FilterEnvelopeSource::Amp)),
@@ -4008,16 +4006,16 @@ mod tests {
             nav.turn(1, 0);
             track.edit_panel(nav.view, 1, [0; 4], false);
             assert_eq!(nav.bass_control(), Some(control));
-            assert!(track.events(Some(before))?.is_empty());
+            assert!(track.events(Some(&before))?.is_empty());
             nav.turn_algorithm(1);
             track.turn_algorithm(nav.view, nav.bass_control(), 1);
             assert_eq!(nav.bass_presets[0], PresetSelection::FIRST);
-            assert_eq!(track.events(Some(before))?.as_slice(), &[at(message)]);
+            assert_eq!(track.events(Some(&before))?.as_slice(), &[at(message)]);
         }
         let before = track;
         track.edit_panel(nav.view, 0, [1, 2, 3, 4], false);
         assert_eq!(
-            track.events(Some(before))?.as_slice(),
+            track.events(Some(&before))?.as_slice(),
             &[
                 at(BassMessage::CutoffHz(630.0)),
                 at(BassMessage::Resonance(0.53)),
@@ -4414,7 +4412,7 @@ mod tests {
         });
         assert_eq!(mix[0][0].inner() << DRY_HEADROOM, full * 3 / 2);
         let mut echo_storage = vec![0; 17_650];
-        let mut plate_storage = vec![0.0; crate::bass::space::PLATE_SAMPLES];
+        let mut plate_storage = vec![0.0; crate::bass::space::plate_samples(44_118)];
         let mut master = Master::new(
             44_118,
             &mut echo_storage,
@@ -5070,7 +5068,7 @@ mod tests {
             let levels = [0, 64, 76, 64, 32, 127];
             assert_eq!(track.drum_mix().levels, levels);
             assert_eq!(
-                track.events(Some(initial))?.as_slice(),
+                track.events(Some(&initial))?.as_slice(),
                 &[at(Message::Drum(DrumMessage::Levels(levels)))]
             );
             track.edit_panel(View::Envelope, 1, [0; 4], false);
@@ -5450,7 +5448,7 @@ mod tests {
         assert_eq!(track.voice_envelope, initial.voice_envelope);
         assert_eq!(track.voice, initial.voice);
         assert_eq!(
-            track.events(Some(initial))?.as_slice(),
+            track.events(Some(&initial))?.as_slice(),
             &[at(SawMessage::FilterEnvelope(
                 track.saw.filter_envelope.adsr()
             ))]
@@ -5461,12 +5459,12 @@ mod tests {
         assert_eq!(track.saw.filter_envelope, filter.saw.filter_envelope);
         assert_eq!(track.voice_tap, initial.voice_tap);
         assert_eq!(
-            track.events(Some(filter))?.as_slice(),
+            track.events(Some(&filter))?.as_slice(),
             &[at(SawMessage::AmpEnvelope(track.voice_envelope.adsr()))]
         );
         let amp = track;
         track.edit_panel(nav.view, 1, [0; 4], false);
-        assert!(track.events(Some(amp))?.is_empty());
+        assert!(track.events(Some(&amp))?.is_empty());
         assert_eq!(track.saw.filter_envelope, filter.saw.filter_envelope);
         nav.press(crate::panel::PageButton::Env);
         track.edit_panel(nav.view, -1, [0; 4], true);
@@ -5495,7 +5493,7 @@ mod tests {
         assert_eq!(track.voice_tap, initial.voice_tap);
         assert_eq!(track.voice.transpose, initial.voice.transpose);
         assert_eq!(
-            track.events(Some(initial))?.as_slice(),
+            track.events(Some(&initial))?.as_slice(),
             &[
                 at(WaveMessage::Scan(resonant.scan)),
                 at(WaveMessage::PositionEnvelope(
@@ -5508,7 +5506,7 @@ mod tests {
         assert_eq!(track.wave_program(), WaveProgram::new(Scan::VOCAL));
         assert!(
             track
-                .events(Some(before))?
+                .events(Some(&before))?
                 .contains(&at(WaveMessage::PositionEnvelope(
                     EnvelopeControls::WAVETABLE_POSITION.adsr()
                 )))
@@ -5518,7 +5516,7 @@ mod tests {
         let before = track;
         track.edit_panel(View::Envelope, 0, [2, 0, 0, 0], true);
         assert_eq!(
-            track.events(Some(before))?.as_slice(),
+            track.events(Some(&before))?.as_slice(),
             &[at(WaveMessage::Envelope(track.voice_envelope.adsr()))]
         );
         assert_eq!(track.wave_program(), resonant);

@@ -78,14 +78,11 @@ impl<'a, const STRIDE: usize> History<'a, STRIDE> {
 fn encode(sample: i32) -> u8 {
     let mag = sample.unsigned_abs().min(32_635) + 132;
     let exponent = 24 - mag.leading_zeros();
-    let mantissa = (mag >> (exponent + 3)) & 15;
-    let code = (exponent << 4 | mantissa) as u8;
-    // Quantize toward silence so a quiet repeat cannot sustain itself in the feedback loop.
-    let code = if decode(code).unsigned_abs() > sample.unsigned_abs() {
-        code.saturating_sub(1)
-    } else {
-        code
-    };
+    // Each decoded magnitude is at the center of its quantization interval.
+    // Keep one extra mantissa bit and subtract half a step before truncating
+    // to select the largest decoded magnitude no louder than the input.
+    let half_steps = (exponent << 5) | ((mag >> (exponent + 2)) & 31);
+    let code = (half_steps.saturating_sub(1) >> 1) as u8;
     (u8::from(sample < 0) << 7) | code
 }
 
@@ -106,9 +103,14 @@ mod tests {
     fn companding_never_adds_magnitude_to_feedback() {
         for sample in i16::MIN..=i16::MAX {
             let sample = i32::from(sample);
-            let decoded = decode(encode(sample));
+            let code = encode(sample);
+            let decoded = decode(code);
             assert!(decoded.unsigned_abs() <= sample.unsigned_abs());
             assert!(decoded == 0 || decoded.signum() == sample.signum());
+            let magnitude = code & 127;
+            assert!(
+                magnitude == 127 || decode(magnitude + 1).unsigned_abs() > sample.unsigned_abs()
+            );
         }
     }
 }

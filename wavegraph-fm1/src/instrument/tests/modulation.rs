@@ -33,7 +33,7 @@ fn every_knob_destination_sends_native_changes_and_restores_the_panel() -> Resul
                     let mut knobs = [0; 4];
                     knobs[usize::from(index)] = sign * i8::try_from(span).expect("encoder range");
                     effective.turn_knobs(knobs);
-                    let sent = effective.events(Some(base))?;
+                    let sent = effective.events(Some(&base))?;
                     heard |= !sent.is_empty();
                     rack.render(tracks, &mut buses)?;
                     assert_eq!(
@@ -48,7 +48,7 @@ fn every_knob_destination_sends_native_changes_and_restores_the_panel() -> Resul
                     rack.render(tracks, &mut buses)?;
                     assert_eq!(
                         rack.events[i].as_slice(),
-                        base.events(Some(effective))?.as_slice(),
+                        base.events(Some(&effective))?.as_slice(),
                         "restore {}",
                         target.name
                     );

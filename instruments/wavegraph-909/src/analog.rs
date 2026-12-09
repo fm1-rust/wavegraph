@@ -1,6 +1,7 @@
 //! Signal models for the bass drum and snare circuits.
 
 use wavegraph_monosynth::percussion::{LfsrNoise, RoundedTriangle, Strike, SweptTone};
+use wavegraph_sample::pcm16_from_f32;
 
 /// A rational graph clock converted once, before rendering.
 #[derive(Clone, Copy, Debug)]
@@ -38,15 +39,6 @@ impl Clock {
     pub(crate) fn frames(self, seconds: f32) -> u32 {
         ((self.0 * seconds + 0.5) as u32).max(1)
     }
-}
-
-#[inline]
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "The final conversion saturates to signed PCM."
-)]
-pub(crate) fn pcm(signal: f32) -> i16 {
-    signal as i16
 }
 
 /// Pitch-swept, waveshaped kick with a separate short noise attack.
@@ -124,7 +116,7 @@ impl BassDrum {
         };
         let signal = tone + self.click * self.noise.next_frame();
         self.click *= self.click_decay;
-        pcm(signal * 12_000.0)
+        pcm16_from_f32(signal * 12_000.0)
     }
 }
 
@@ -211,6 +203,6 @@ impl SnareDrum {
         self.body *= self.body_decay;
         self.snap *= self.snap_decay;
         self.bend *= self.bend_decay;
-        pcm(signal * 10_400.0)
+        pcm16_from_f32(signal * 10_400.0)
     }
 }

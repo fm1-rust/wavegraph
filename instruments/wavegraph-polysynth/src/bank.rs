@@ -50,6 +50,15 @@ impl<V, const N: usize> VoiceBank<V, N> {
         &mut self.slots
     }
 
+    /// Slots through the last sounding voice. Later slots stay silent until
+    /// the next event. Earlier slots can be idle or finish their release mid-span.
+    pub fn sounding_prefix_mut(&mut self, sounding: impl Fn(&V) -> bool) -> &mut [V] {
+        match self.slots.iter().rposition(sounding) {
+            Some(last) => &mut self.slots[..=last],
+            None => &mut [],
+        }
+    }
+
     /// Select the newest voice assigned to this pitch, including a release tail.
     /// Otherwise take the first idle slot, then the oldest release, then the
     /// oldest held voice. Move the chosen slot to the front so the caller can
@@ -80,6 +89,18 @@ impl<V, const N: usize> VoiceBank<V, N> {
 #[cfg(test)]
 mod tests {
     use super::{VoiceBank, VoiceState::*};
+
+    #[test]
+    fn a_release_tail_can_outlive_newer_voices() {
+        let mut bank = VoiceBank::new([Held(67), Idle, Released(60), Idle]);
+        let sounding = |state: &_| *state != Idle;
+        assert_eq!(
+            bank.sounding_prefix_mut(sounding),
+            [Held(67), Idle, Released(60)]
+        );
+        bank.slots_mut().fill(Idle);
+        assert!(bank.sounding_prefix_mut(sounding).is_empty());
+    }
 
     #[test]
     fn a_restrike_takes_precedence_over_idle_slots_and_other_tails() {

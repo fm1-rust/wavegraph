@@ -421,7 +421,7 @@ fn a_one_shot_retriggers_on_a_new_strike_but_not_when_an_older_key_is_uncovered(
     let released = keys.tracks[0];
     assert!(
         !released
-            .events(Some(struck))
+            .events(Some(&struck))
             .expect("release")
             .iter()
             .any(|e| matches!(e.message, Message::Sampler(SampleMessage::NoteOn(_))))
@@ -429,7 +429,7 @@ fn a_one_shot_retriggers_on_a_new_strike_but_not_when_an_older_key_is_uncovered(
     keys.press(note(60, 80));
     assert!(
         keys.tracks[0]
-            .events(Some(released))
+            .events(Some(&released))
             .expect("restrike")
             .iter()
             .any(|e| e.message == Message::Sampler(SampleMessage::NoteOn(note(60, 80))))
@@ -448,7 +448,7 @@ fn releasing_the_fifth_key_does_not_relaunch_a_stolen_amen() {
     keys.release(64);
     assert_eq!(
         keys.tracks[0]
-            .events(Some(old))
+            .events(Some(&old))
             .expect("release")
             .as_slice(),
         &[at(Message::Sampler(SampleMessage::NoteOff(64)))]
@@ -468,7 +468,7 @@ fn changing_to_one_shot_while_holding_a_loop_still_releases_the_loop() {
     keys.release(64);
     assert_eq!(
         keys.tracks[0]
-            .events(Some(before))
+            .events(Some(&before))
             .expect("key release")
             .as_slice(),
         &[at(Message::Sampler(SampleMessage::NoteOff(64)))]
@@ -489,7 +489,7 @@ fn edit_sliders_set_loop_trim_and_keyboard_tracking_on_the_audio_voice() {
     assert_eq!(track.sample_program().playback, playback);
     assert!(
         track
-            .events(Some(before))
+            .events(Some(&before))
             .expect("track events")
             .iter()
             .any(|e| e.message == Message::Sampler(SampleMessage::Playback(playback)))

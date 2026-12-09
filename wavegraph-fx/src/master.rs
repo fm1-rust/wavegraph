@@ -219,13 +219,13 @@ impl MasterBus {
     )]
     pub fn process_stereo(&mut self, center: i32, left_return: i32, right_return: i32) -> [I24; 2] {
         self.gains.advance();
-        let [lo, mid, hi, makeup] = self.gains.current;
+        let makeup = self.gains.current[3];
         let left = left_return as f32;
         let right = right_return as f32;
         let sum = self
             .bands
-            .tick(center as f32 + (left + right) * 0.5, [lo, mid, hi]);
-        let side = self.side_bands.tick((left - right) * 0.5, [lo, mid, hi]);
+            .tick(center as f32 + (left + right) * 0.5, &self.gains);
+        let side = self.side_bands.tick((left - right) * 0.5, &self.gains);
         let mut stereo = [sum + side, sum - side];
         if self.dynamics {
             let _ = self.compress(sum.abs() + side.abs());
@@ -271,8 +271,7 @@ impl MasterBus {
     pub fn process_sample(&mut self, sum: i32) -> I24 {
         let x = sum as f32;
         self.gains.advance();
-        let [lo, mid, hi, _] = self.gains.current;
-        let eq = self.bands.tick(x, [lo, mid, hi]);
+        let eq = self.bands.tick(x, &self.gains);
         let y = if self.dynamics { self.compress(eq) } else { eq };
         I24::from_pcm_f32(y)
     }

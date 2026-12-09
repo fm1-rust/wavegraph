@@ -1,7 +1,8 @@
 //! The TR-909 hand clap's noise filter and two amplitude envelopes.
 
-use crate::analog::{Clock, pcm};
+use crate::analog::Clock;
 use wavegraph_monosynth::percussion::{BandPass, LfsrNoise};
+use wavegraph_sample::pcm16_from_f32;
 
 /// A circuit-inspired hand clap. A message on inlet 0 retriggers both envelopes.
 /// The noise and filter keep their state across strikes.
@@ -121,6 +122,6 @@ impl HandClap {
             self.burst_decay
         };
         self.tail *= self.tail_decay;
-        pcm(output * 16_000.0)
+        pcm16_from_f32(output * 16_000.0)
     }
 }
