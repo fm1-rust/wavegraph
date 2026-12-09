@@ -13,7 +13,7 @@ use wavegraph_909::Voice as Drum909;
 const RACK: [u16; 4] = [0x0200, 0x1200, 0x2400, 0x3300];
 // Dry-stem order to WGS1 lane bit. The 808 cowbell shares the 909 ride's slot.
 const LANES_808: [usize; 6] = [0, 1, 3, 4, 2, 5];
-pub(super) const MAX_TAIL: usize = 19_968 - crate::patterns::DATA.len();
+pub(super) const MAX_TAIL: usize = 19_968 - wavegraph_patterns::fm1::LEN;
 pub(super) fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid FM-1 sequence bank")
 }

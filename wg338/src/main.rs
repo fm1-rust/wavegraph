@@ -48,7 +48,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "--pattern-credits" => {
-                print!("{}", patterns::NOTICE);
+                print!("{}", wavegraph_patterns::NOTICE);
                 return Ok(());
             }
             "--help" | "-h" => {

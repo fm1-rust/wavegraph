@@ -194,8 +194,10 @@ static RAVE_NOTICE: [u8; include_bytes!("../samples/rave/NOTICE.txt").len()] =
 #[used]
 // SAFETY: the linker keeps this immutable text in read-only upper flash.
 #[unsafe(link_section = ".fm1_assets.keep")]
-static PATTERN_NOTICE: [u8; include_bytes!("../patterns/NOTICE.txt").len()] =
-    *include_bytes!("../patterns/NOTICE.txt");
+static PATTERN_NOTICE: [u8; wavegraph_patterns::NOTICE.len()] = *wavegraph_patterns::NOTICE
+    .as_bytes()
+    .first_chunk()
+    .expect("complete pattern notice");
 
 #[cfg(target_os = "none")]
 pub(crate) mod fonts {

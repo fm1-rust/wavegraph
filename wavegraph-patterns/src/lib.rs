@@ -1,0 +1,166 @@
+//! Factory MIDI clips for WaveGraph instruments. Each instrument feature enables eight slots.
+//! The `wg338` feature selects both 303 lines and both drum kits. The `fm1` feature selects
+//! all ten banks in their on-flash order. Clips borrow their timed events directly from the image.
+#![no_std]
+
+mod catalog;
+mod format;
+#[cfg(test)]
+mod tests;
+
+pub use catalog::{Bank, FM1_BANKS};
+pub use format::{SLOTS, TICKS_PER_BAR, TICKS_PER_BEAT};
+use wavegraph_core::midi::MidiMessage;
+
+/// Display names of the eight factory slots, in playback order.
+pub const SLOT_NAMES: [&str; SLOTS] = [
+    "Original",
+    "Undertow",
+    "Jack Track",
+    "Negative Space",
+    "Acid Trip – Pulse",
+    "Acid Trip – Full Kit",
+    "Acid Trip – Break",
+    "Devil Fish",
+];
+
+/// Credits and license for the AfterBirth arrangements in the factory clips.
+pub const NOTICE: &str = include_str!("../midi/NOTICE.txt");
+
+#[cfg(not(feature = "fm1"))]
+const IMAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
+#[cfg(feature = "fm1")]
+const IMAGE: &[u8] = fm1::IMAGE;
+#[cfg(feature = "fm1")]
+const _: () = assert!(Bank::ALL.len() == FM1_BANKS.len());
+
+/// Identity of the complete FM-1 seed, independent of the selected playback banks.
+#[cfg(feature = "fm1-sync")]
+pub mod fm1 {
+    pub(super) const SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fm1.bin"));
+
+    /// Byte length of the complete WGS1 image, excluding saved edits.
+    pub const LEN: usize = SEED.len();
+
+    /// Fingerprint exchanged when opening an FM-1 bank transfer.
+    pub const FINGERPRINT: u32 = wavegraph_remote::bank::fingerprint(SEED);
+
+    /// Complete WGS1 seed for installation in the FM-1 factory section.
+    #[cfg(feature = "fm1")]
+    pub const IMAGE: &[u8; LEN] = include_bytes!(concat!(env!("OUT_DIR"), "/fm1.bin"));
+}
+
+impl Bank {
+    /// Read a zero-based slot, including its original note-offs and controller changes.
+    #[must_use]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "Only compiled bank indices and slots below SLOTS reach the lookup."
+    )]
+    pub fn clip(self, slot: usize) -> Option<Clip<'static>> {
+        if slot >= SLOTS {
+            return None;
+        }
+        Clip::read(IMAGE, self as usize * SLOTS + slot)
+    }
+}
+
+/// One timestamped MIDI message in the four-byte WGS1 representation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(transparent)]
+pub struct Event([u8; 4]);
+
+impl Event {
+    /// Tick relative to the beginning of the clip.
+    #[must_use]
+    pub const fn tick(self) -> u16 {
+        u16::from_le_bytes([self.0[0], self.0[1]]) >> 4
+    }
+
+    const fn decode(self) -> Option<MidiMessage> {
+        MidiMessage::decode([(self.0[0] & 15) << 4, self.0[2], self.0[3]])
+    }
+
+    /// Note or control-change message at this tick.
+    #[must_use]
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "Only validated events can be obtained from a clip."
+    )]
+    pub const fn message(self) -> MidiMessage {
+        self.decode().expect("validated WGS1 event")
+    }
+}
+
+/// Borrowed pitches and timed events for one factory clip.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Clip<'a> {
+    /// Length in 4/4 bars.
+    pub bars: u8,
+    /// Unique note-on pitches in descending order in the factory MIDI.
+    pub pitches: &'a [u8],
+    /// Events in playback order, including simultaneous messages and boundary note-offs.
+    pub events: &'a [Event],
+}
+
+impl<'a> Clip<'a> {
+    /// Read a flat directory entry from a WGS1 image, which may have a saved-edit tail.
+    /// Returns `None` for an invalid entry, event or index.
+    #[must_use]
+    pub fn read(image: &'a [u8], index: usize) -> Option<Self> {
+        let header = image.strip_prefix(b"WGS1")?;
+        let base = image.get(..word(header)?)?;
+        let directory_end = word(base.get(6..)?)?;
+        let (offsets, rem) = base.get(6..directory_end)?.as_chunks::<2>();
+        if !rem.is_empty() {
+            return None;
+        }
+        let (first, next) = offsets.get(index..)?.split_first()?;
+        let start = usize::from(u16::from_le_bytes(*first));
+        if start < directory_end {
+            return None;
+        }
+        let end = next
+            .first()
+            .map_or(base.len(), |n| usize::from(u16::from_le_bytes(*n)));
+        let (header, bytes) = base.get(start..end)?.split_first_chunk::<4>()?;
+        let &[bars @ 1..=4, pitch_count, lo, hi] = header else {
+            return None;
+        };
+        let (pitches, records) = bytes.split_at_checked(usize::from(pitch_count))?;
+        let (events, rem) = records.as_chunks::<4>();
+        if !rem.is_empty()
+            || events.len() != usize::from(u16::from_le_bytes([lo, hi]))
+            || pitches.iter().any(|&p| p > 127)
+        {
+            return None;
+        }
+        // SAFETY: Event is transparent over [u8; 4], with the same size, alignment and valid bits.
+        let events =
+            unsafe { core::slice::from_raw_parts(events.as_ptr().cast::<Event>(), events.len()) };
+        let clip = Self {
+            bars,
+            pitches,
+            events,
+        };
+        let mut last = 0;
+        for &event in events {
+            let tick = event.tick();
+            if event.decode().is_none() || tick < last || tick > clip.length() {
+                return None;
+            }
+            last = tick;
+        }
+        Some(clip)
+    }
+
+    /// Clip length in factory ticks.
+    #[must_use]
+    pub const fn length(&self) -> u16 {
+        self.bars as u16 * TICKS_PER_BAR
+    }
+}
+
+fn word(bytes: &[u8]) -> Option<usize> {
+    Some(usize::from(u16::from_le_bytes(*bytes.first_chunk()?)))
+}

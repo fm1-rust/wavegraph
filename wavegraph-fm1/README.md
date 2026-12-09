@@ -807,7 +807,7 @@ AfterBirth AB-3389. Both 303 lines are transposed from C to D to sit alongside
 the factory bassline. The monosynth, M1 organ, Super Saw and wavetable each
 have eight clips, with their own voicings and rhythms. The polysynth starts
 with the organ's eight chord patterns and saves edits in its own bank.
-[Pattern sources and kit mappings](patterns/README.md)
+[Pattern sources and kit mappings](../wavegraph-patterns/midi/README.md)
 
 The melodic grid shows note lengths. On a 303, **A** marks an accent and **S**
 a note entered with slide. Three traces show the cutoff, resonance and drive
@@ -951,8 +951,8 @@ local kit leaves silent. Reassigning an instrument resets that channel’s arp.
 
 ## MIDI files and USB MIDI
 
-Each bank has eight Standard MIDI Files under [patterns/](patterns/).
-For example, drag `patterns/tb303-low/01.mid` into a DAW to hear or edit the
+Each bank has eight Standard MIDI Files under [the shared MIDI directory](../wavegraph-patterns/midi/).
+For example, drag `wavegraph-patterns/midi/tb303-low/01.mid` into a DAW to hear or edit the
 original bassline. For import, save a clip over `01.mid` through `08.mid` in
 the desired bank, then [build and flash](#build-and-flash). MIDI files are the
 source for both playback and the display. The build compiles the events, pitches
@@ -1703,7 +1703,7 @@ The Rust code is licensed under either of
 at your option.
 
 The firmware also includes [CC0 sample recordings](samples/rave/NOTICE.txt),
-[MIT-licensed AfterBirth patterns](patterns/NOTICE.txt) and
+[MIT-licensed AfterBirth patterns](../wavegraph-patterns/midi/NOTICE.txt) and
 [Orbitron panel lettering](../wavegraph-ui/assets/panel-type/OFL.txt) under the SIL Open Font License.
 The [installation guide](INSTALL.md#update-loader-and-boot-area) identifies the
 MPL-2.0 update loader and the notices for the V15 boot area in each release.

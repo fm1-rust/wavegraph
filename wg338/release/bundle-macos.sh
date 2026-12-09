@@ -1,8 +1,8 @@
 #!/bin/sh
 # Wrap a Cargo-built executable in a signed Finder-launchable app.
 set -eu
-if [ "$#" -ne 2 ]; then
-    echo "Usage: $0 <wg338 executable> <output.app>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+    echo "Usage: $0 <wg338 executable> <output.app> [native wg338 executable for credits]" >&2
     exit 2
 fi
 crate=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
@@ -23,7 +23,8 @@ done
 iconutil -c icns "$iconset" -o "$contents/Resources/WG-338.icns"
 cp "$1" "$contents/MacOS/wg338"
 cp "$crate/LICENSE-APACHE" "$crate/LICENSE-MIT" "$crate/Ubuntu-FONT-LICENSE.txt" "$contents/Resources/"
-cp "$crate/assets/Pattern-NOTICE.txt" "$contents/Resources/Pattern-NOTICE.txt"
+# Use the native executable to read the embedded notice when cross-packaging.
+"${3:-$contents/MacOS/wg338}" --pattern-credits > "$contents/Resources/Pattern-NOTICE.txt"
 sed "s/@VERSION@/${version%%[-+]*}/g" "$crate/release/Info.plist" > "$contents/Info.plist"
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - --timestamp=none "$2"

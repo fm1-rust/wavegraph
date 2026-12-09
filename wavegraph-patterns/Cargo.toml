@@ -1,0 +1,39 @@
+[package]
+name = "wavegraph-patterns"
+description = "Factory MIDI pattern banks for WaveGraph instruments"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+categories = ["embedded", "multimedia::audio", "no-std"]
+keywords = ["audio", "midi", "sequencer"]
+
+[features]
+default = []
+mono = []
+organ = []
+tb303-low = []
+tr909 = []
+tr808 = []
+supersaw = []
+wavetable = []
+tb303-high = []
+sampler = []
+house-m7 = []
+wg338 = ["tb303-low", "tb303-high", "tr808", "tr909"]
+fm1 = ["wg338", "mono", "organ", "supersaw", "wavetable", "sampler", "house-m7", "fm1-sync"]
+fm1-sync = ["dep:wavegraph-remote"]
+
+[dependencies]
+wavegraph-core.workspace = true
+wavegraph-remote = { workspace = true, optional = true }
+
+[build-dependencies]
+midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true

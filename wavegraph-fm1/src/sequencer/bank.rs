@@ -8,23 +8,22 @@
 )]
 use super::{
     edit::{Address, Edits, HOUSE_M7_BANK, Step},
-    pattern::{BAR, Clip, SLOTS, Timed},
+    pattern::{Clip, SLOTS},
     song::Song,
 };
 use crate::{instrument::Part, panel::Channel};
 pub(crate) mod transfer;
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
+use wavegraph_patterns::fm1 as factory;
 
-const CLIPS: usize = 80;
+const CLIPS: usize = wavegraph_patterns::Bank::ALL.len() * SLOTS;
 const DIRECTORY: usize = 6 + CLIPS * 2;
 pub(super) const SECTORS: usize = 5;
 pub(super) const CAPACITY: usize = 4096 * SECTORS - 512;
-const FACTORY_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
 #[cfg_attr(target_os = "none", unsafe(link_section = ".wavegraph.factory"))]
 #[used]
-static WAVEGRAPH_FACTORY_BANK: [u8; FACTORY_BYTES.len()] =
-    *include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
-const TAIL: usize = CAPACITY - FACTORY_BYTES.len();
+static WAVEGRAPH_FACTORY_BANK: [u8; factory::LEN] = *factory::IMAGE;
+const TAIL: usize = CAPACITY - factory::LEN;
 const PACKED_BAR: u16 = 0x8000;
 // Zero is never a bar ID. Existing banks start directly with their first edit.
 const SONG_PREFIX: &[u8; 4] = b"\0\0S1";
@@ -39,37 +38,6 @@ fn word(bytes: &[u8], at: usize) -> Option<usize> {
     )))
 }
 
-struct ClipData<'a> {
-    bars: u8,
-    pitches: &'a [u8],
-    events: &'a [[u8; 4]],
-}
-
-fn parse_clip(bytes: &[u8]) -> Option<ClipData<'_>> {
-    let [bars @ 1..=4, count, ..] = *bytes else {
-        return None;
-    };
-    let events = word(bytes, 2)?;
-    let (pitches, data) = bytes.get(4..)?.split_at_checked(usize::from(count))?;
-    let (items, rem) = data.as_chunks::<4>();
-    (items.len() == events && rem.is_empty()).then_some(ClipData {
-        bars,
-        pitches,
-        events: items,
-    })
-}
-
-fn clip_bytes(base: &[u8], index: usize) -> Option<&[u8]> {
-    let at = 6 + 2 * index;
-    let start = word(base, at)?;
-    let end = if index + 1 == CLIPS {
-        base.len()
-    } else {
-        word(base, at + 2)?
-    };
-    base.get(start..end)
-}
-
 /// Validate before making any slice available to the renderer. An invalid bank
 /// is left untouched; a later firmware may understand it.
 fn split(bytes: &[u8]) -> Option<(&[u8], &[u8], Song)> {
@@ -81,27 +49,7 @@ fn split(bytes: &[u8]) -> Option<(&[u8], &[u8], Song)> {
         return None;
     }
     for index in 0..CLIPS {
-        let ClipData {
-            bars,
-            pitches,
-            events,
-        } = parse_clip(clip_bytes(base, index)?)?;
-        let mut last = 0;
-        if pitches.iter().any(|&p| p > 127) {
-            return None;
-        }
-        for &event in events {
-            let tick = Timed(event).tick();
-            if !matches!(event[0] & 15, 8 | 9 | 11)
-                || event[2] > 127
-                || event[3] > 127
-                || tick < last
-                || tick > u16::from(bars) * BAR
-            {
-                return None;
-            }
-            last = tick;
-        }
+        wavegraph_patterns::Clip::read(base, index)?;
     }
     let (song, steps) = split_song(tail)?;
     index_bars(steps, None)?;
@@ -163,19 +111,7 @@ fn decode_clip(index: usize) -> Clip {
             events: &[],
         };
     }
-    let ClipData {
-        bars,
-        pitches,
-        events,
-    } = parse_clip(clip_bytes(base(), index).expect("mounted clip")).expect("validated clip");
-    // SAFETY: Timed is transparent over [u8; 4] with identical size and alignment.
-    let events =
-        unsafe { core::slice::from_raw_parts(events.as_ptr().cast::<Timed>(), events.len()) };
-    Clip {
-        bars,
-        pitches,
-        events,
-    }
+    Clip::read(base(), index).expect("mounted clip")
 }
 
 /// Decode the instrument nibble in ascending order when writing or mounting a bank.
@@ -517,9 +453,8 @@ pub(crate) mod flash {
                 static __wavegraph_seed_xip: [u8; SECTORS * 8192 - 256];
             }
             let first = (&raw const __wavegraph_seed_xip).cast::<u8>();
-            const FACTORY_HASH: u32 = fingerprint(FACTORY_BYTES);
             for offset in [0, SECTORS * 4096] {
-                let dst = &mut initial[..FACTORY_BYTES.len()];
+                let dst = &mut initial[..factory::LEN];
                 // SAFETY: both linker-reserved copies are inside the 1 MiB XIP window.
                 // At boot no agent modifies them, and dst is disjoint initialized SRAM.
                 unsafe {
@@ -529,7 +464,7 @@ pub(crate) mod flash {
                         dst.len(),
                     );
                 }
-                if fingerprint(dst) == FACTORY_HASH && split(dst).is_some() {
+                if fingerprint(dst) == factory::FINGERPRINT && split(dst).is_some() {
                     MOUNTED.store(initial.as_mut_ptr(), Ordering::Release);
                     break;
                 }

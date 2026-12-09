@@ -118,7 +118,7 @@ fn transfer(
     else {
         return Err(native::invalid());
     };
-    if seed != bank::fingerprint(crate::patterns::DATA) {
+    if seed != wavegraph_patterns::fm1::FINGERPRINT {
         return Err(io::Error::other(
             "The FM-1 and WG-338 use different factory banks",
         ));
@@ -228,7 +228,7 @@ mod tests {
                 staged: Vec::new(),
                 reply: Vec::new(),
                 checksum: 0,
-                seed: bank::fingerprint(crate::patterns::DATA),
+                seed: wavegraph_patterns::fm1::FINGERPRINT,
                 corrupt: false,
                 fail_commit: false,
                 writes: 0,

@@ -43,6 +43,7 @@ wavegraph-fm.workspace = true
 wavegraph-fx.workspace = true
 wavegraph-monosynth.workspace = true
 wavegraph-organ.workspace = true
+wavegraph-patterns = { workspace = true, features = ["fm1"] }
 wavegraph-polysynth.workspace = true
 wavegraph-remote.workspace = true
 wavegraph-sample.workspace = true
@@ -70,7 +71,6 @@ wavegraph-remote = { workspace = true, features = ["std"] }
 [build-dependencies]
 fm1-assets = { workspace = true, features = ["encode"] }
 fm1-graphics.workspace = true
-midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }
 wavegraph-303.workspace = true
 wavegraph-909.workspace = true
 wavegraph-compiler.workspace = true
