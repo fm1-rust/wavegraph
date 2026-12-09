@@ -1,6 +1,7 @@
 //! Exercise FM spectra, note allocation and sample-timed patch changes.
-use wavegraph_core::{Event, Process, ProcessContext, sine_q15};
+use wavegraph_core::{Event, Process, ProcessContext};
 use wavegraph_fm::{Fm, Message, Patch, Ratio, Shape, Tuning, VoiceMode};
+use wavegraph_monosynth::sine_q15;
 use wavegraph_polysynth::Chord;
 use wavegraph_sample::{FromSample, I24, Sample};
 

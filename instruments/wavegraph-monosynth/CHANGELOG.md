@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Expose `sine_q15`, the interpolated oscillator waveform shared with the FM
+  synth and organ.
+
 - Expose the two-pole percussion band-pass used by the 808 and 909.
 
 - Add `percussion::DampedResonator` for pulse-excited tones and
