@@ -83,7 +83,7 @@ impl Panel {
             let mut first = String::<32>::new();
             let mut second = String::<40>::new();
             write!(
-                first,
+                first.as_mut_view(),
                 "{:02} {}    ROOT {}",
                 header.slot + 1,
                 ascii(labels.voice.sample_name()),
@@ -98,17 +98,17 @@ impl Panel {
                 if let Some(i) = header.pad {
                     let key = Voice::pitch_name(assets::PAD_NOTES[usize::from(i)]);
                     write!(
-                        second,
+                        second.as_mut_view(),
                         "C4 FULL    {} CHOP {}    REC",
                         ascii(&key).trim(),
                         i + 1
                     )
                 } else {
-                    write!(second, "C4 FULL    LIT KEYS CHOP")
+                    write!(second.as_mut_view(), "C4 FULL    LIT KEYS CHOP")
                 }
             } else {
                 write!(
-                    second,
+                    second.as_mut_view(),
                     "KEY {:3}  VEL {:3}  TRANS {:+}",
                     ascii(&header.key).trim(),
                     header.velocity,
@@ -209,9 +209,9 @@ fn sliders(program: Program, edit: bool, values: &mut [String<8>; 4]) -> [(&'sta
             PlaybackMode::Slice => "SLICE",
         };
         first.push_str(mode).expect("mode");
-        write!(second, "{}%", p.start).expect("start");
-        write!(third, "{}%", p.end).expect("end");
-        write!(fourth, "{}%", t.key_tracking).expect("key track");
+        write!(second.as_mut_view(), "{}%", p.start).expect("start");
+        write!(third.as_mut_view(), "{}%", p.end).expect("end");
+        write!(fourth.as_mut_view(), "{}%", t.key_tracking).expect("key track");
         [
             (
                 "1 MODE",
@@ -229,11 +229,11 @@ fn sliders(program: Program, edit: bool, values: &mut [String<8>; 4]) -> [(&'sta
         if t.cutoff_hz == Timbre::OPEN {
             first.push_str("OPEN").expect("cutoff");
         } else {
-            write!(first, "{}Hz", t.cutoff_hz).expect("cutoff");
+            write!(first.as_mut_view(), "{}Hz", t.cutoff_hz).expect("cutoff");
         }
-        write!(second, "{}", t.resonance).expect("resonance");
-        write!(third, "{:+}st", t.env_semitones).expect("envelope depth");
-        write!(fourth, "{}st", t.velocity_semitones).expect("velocity depth");
+        write!(second.as_mut_view(), "{}", t.resonance).expect("resonance");
+        write!(third.as_mut_view(), "{:+}st", t.env_semitones).expect("envelope depth");
+        write!(fourth.as_mut_view(), "{}st", t.velocity_semitones).expect("velocity depth");
         [
             (
                 "1 CUTOFF",
@@ -337,12 +337,12 @@ pub(super) async fn clipboard(
         State::Idle if tape && status.monitoring => rgb565(rack::LIVE),
         State::Idle => colors.ink,
     };
-    let source = heapless::format!(32; "{} / {}", labels.channel.label(), labels.focus.name())
+    let source = panel_format!(32; "{} / {}", labels.channel.label(), labels.focus.name())
         .expect("short source");
     let mut info = String::<40>::new();
     if let Some(take) = status.take {
         write!(
-            info,
+            info.as_mut_view(),
             "{} HZ   {} MS",
             take.hz,
             u32::from(take.frames) * 1000 / u32::from(take.hz)
@@ -377,8 +377,8 @@ pub(super) async fn clipboard(
     } else {
         ("1  LENGTH", "2  ROOT")
     };
-    let level = heapless::format!(4; "{}%", (u16::from(options.level) * 100 + 64) / 128)
-        .expect("percentage");
+    let level =
+        panel_format!(4; "{}%", (u16::from(options.level) * 100 + 64) / 128).expect("percentage");
     let rows = [
         (117, length_label, length),
         (133, root_label, ascii(&root)),

@@ -820,7 +820,7 @@ pub(super) async fn tempo(
             pointer: theme.accent,
         },
     };
-    let reading = heapless::format!(8; "{bpm} BPM").expect("tempo");
+    let reading = panel_format!(8; "{bpm} BPM").expect("tempo");
     for y in (80..152).step_by(super::BAND) {
         let mut band = Band::new(pixels, 32, y, 176, 8, theme.surface);
         dial.paint(&mut Embedded::new(&mut band))

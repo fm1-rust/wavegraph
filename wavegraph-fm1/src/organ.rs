@@ -21,6 +21,7 @@ pub(super) enum Knob {
     Release,
 }
 
+#[cfg(test)]
 impl Knob {
     const ALL: [Self; 4] = [Self::Tone, Self::Percussion, Self::Decay, Self::Release];
 }
@@ -52,30 +53,35 @@ impl Controls {
         ..Self::INITIAL
     };
 
+    #[cfg(test)]
+    pub(super) fn turn_knobs(&mut self, detents: [i8; 4]) {
+        for (knob, delta) in Knob::ALL.into_iter().zip(detents) {
+            self.adjust(knob, delta);
+        }
+    }
+
     #[allow(
         clippy::arithmetic_side_effects,
         reason = "An i8 delta times five fits i16"
     )]
-    pub(super) fn turn_knobs(&mut self, detents: [i8; 4]) {
-        for (knob, delta) in Knob::ALL.into_iter().zip(detents) {
-            if delta == 0 {
-                continue;
-            }
-            match knob {
-                Knob::Tone => self.tone = self.tone.saturating_add_signed(delta).min(127),
-                Knob::Percussion => {
-                    self.percussion = self.percussion.saturating_add_signed(delta).min(127)
-                }
-                Knob::Decay => {
-                    self.decay_ms = self
-                        .decay_ms
-                        .saturating_add_signed(i16::from(delta) * 5)
-                        .clamp(5, 500)
-                }
-                Knob::Release => self.envelope.turn_organ([0, 0, 0, delta]),
-            }
-            self.last = knob;
+    pub(super) fn adjust(&mut self, knob: Knob, delta: i8) {
+        if delta == 0 {
+            return;
         }
+        match knob {
+            Knob::Tone => self.tone = self.tone.saturating_add_signed(delta).min(127),
+            Knob::Percussion => {
+                self.percussion = self.percussion.saturating_add_signed(delta).min(127)
+            }
+            Knob::Decay => {
+                self.decay_ms = self
+                    .decay_ms
+                    .saturating_add_signed(i16::from(delta) * 5)
+                    .clamp(5, 500)
+            }
+            Knob::Release => self.envelope.turn_organ([0, 0, 0, delta]),
+        }
+        self.last = knob;
     }
 
     #[cfg(target_os = "none")]

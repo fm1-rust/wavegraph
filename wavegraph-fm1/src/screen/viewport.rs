@@ -271,42 +271,32 @@ impl<'a> PanelDisplay<'a> {
         let mut pieces = self.viewport.windows(source).peekable();
         while let Some(r) = pieces.next() {
             let stride = source.width;
-            let offset = (r.y - source.y) * stride + (r.x - source.x);
-            let length = r.width;
-            let (x, y, w, h) = (r.x as u16, r.y as u16, r.width as u16, r.height as u16);
-            if r.width == source.width {
+            let mut offset = (r.y - source.y) * stride + (r.x - source.x);
+            // Contiguous pieces need one DMA. Only the final piece can compact
+            // its rows in place without destroying pixels needed by another piece.
+            let rows = if r.width == stride {
+                r.height
+            } else if pieces.peek().is_none() {
+                for row in 0..r.height {
+                    let start = offset + row * stride;
+                    pixels.copy_within(start..start + r.width, row * r.width);
+                }
+                offset = 0;
+                r.height
+            } else {
+                1
+            };
+            for row in (0..r.height).step_by(rows) {
+                let start = offset + row * stride;
                 self.lcd
                     .write_rect_buffered(
-                        x,
-                        y,
-                        w,
-                        h,
-                        pixels[offset..offset + length * r.height].as_flattened(),
+                        r.x as u16,
+                        (r.y + row) as u16,
+                        r.width as u16,
+                        rows as u16,
+                        pixels[start..start + r.width * rows].as_flattened(),
                     )
                     .await?;
-            } else if pieces.peek().is_none() {
-                // Pack the final cropped rectangle in the existing strip. Only
-                // this last piece can reuse storage belonging to another one.
-                for row in 0..r.height {
-                    let start = offset + row * stride;
-                    pixels.copy_within(start..start + length, row * length);
-                }
-                self.lcd
-                    .write_rect_buffered(x, y, w, h, pixels[..length * r.height].as_flattened())
-                    .await?;
-            } else {
-                for row in 0..r.height {
-                    let start = offset + row * stride;
-                    self.lcd
-                        .write_rect_buffered(
-                            x,
-                            y + row as u16,
-                            w,
-                            1,
-                            pixels[start..start + length].as_flattened(),
-                        )
-                        .await?;
-                }
             }
         }
         Ok(())

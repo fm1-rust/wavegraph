@@ -329,7 +329,7 @@ impl Envelope {
                 let top = 48 + i32::try_from(row).expect("four rows") * 40;
                 let value = self.values[row];
                 let unit = if max == 127 { "/127" } else { "%" };
-                let readout = heapless::format!(8; "{value}{unit}").expect("short drum value");
+                let readout = panel_format!(8; "{value}{unit}").expect("short drum value");
                 band.rect(Point::new(6, top), Size::new(228, 36), theme.surface);
                 band.knob(
                     Point::new(22, top + 18),

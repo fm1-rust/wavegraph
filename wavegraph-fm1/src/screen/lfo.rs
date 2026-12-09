@@ -31,10 +31,15 @@ pub(super) async fn paint(
         rate.push_str(c.division_name()).expect("musical division");
     } else {
         let hz = c.tenths_hz();
-        write!(rate, "{}.{} Hz", hz / 10, hz % 10).expect("rate label");
+        write!(rate.as_mut_view(), "{}.{} Hz", hz / 10, hz % 10).expect("rate label");
     }
     let mut depth = String::<4>::new();
-    write!(depth, "{}%", (u16::from(c.depth) * 100 + 63) / 127).expect("depth percent");
+    write!(
+        depth.as_mut_view(),
+        "{}%",
+        (u16::from(c.depth) * 100 + 63) / 127
+    )
+    .expect("depth percent");
     let rows = [
         ("1  WAVE", shape),
         ("2  RATE", rate.as_str()),
@@ -76,7 +81,7 @@ pub(super) async fn paint(
         let mut band = Band::new(pixels, x, y, width, BAND as u16, theme.face)
             .with_panel_type(super::lettering::panel_type(labels.focus));
         if y < 40 {
-            let title = heapless::format!(20; "{} LFO", labels.focus.name()).expect("short title");
+            let title = panel_format!(20; "{} LFO", labels.focus.name()).expect("short title");
             band.title(&title, Point::new(10, 8), theme.ink);
             band.label(
                 labels.channel.label(),

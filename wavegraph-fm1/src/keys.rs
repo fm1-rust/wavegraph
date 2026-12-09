@@ -199,15 +199,14 @@ impl<const KEYS: usize> Piano<KEYS> {
             pads.strikes.push(drum, note.velocity);
         }
         self.serial = self.serial.wrapping_add(1);
-        self.held
-            .push(Press {
-                key,
-                channel,
-                generation: assignment.generation,
-                note,
-                strike: self.serial,
-            })
-            .expect("one press per physical key");
+        let press = Press {
+            key,
+            channel,
+            generation: assignment.generation,
+            note,
+            strike: self.serial,
+        };
+        assert!(self.held.push(press).is_ok(), "one press per physical key");
     }
 
     pub(super) fn release(&mut self, key: u8) {
@@ -315,8 +314,8 @@ impl<const PANEL: usize> ChannelKeys<PANEL> {
             strike: self.serial,
         };
         match key {
-            Key::Midi(_) => self.midi.push(held).expect("128 MIDI pitches"),
-            Key::Panel(_) => self.panel.push(held).expect("one press per panel key"),
+            Key::Midi(_) => assert!(self.midi.push(held).is_ok(), "128 MIDI pitches"),
+            Key::Panel(_) => assert!(self.panel.push(held).is_ok(), "one press per panel key"),
         }
     }
 

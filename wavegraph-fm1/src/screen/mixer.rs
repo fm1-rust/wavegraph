@@ -14,11 +14,10 @@ use fm1_graphics::embedded_graphics::{
     Drawable, Pixel,
     draw_target::DrawTarget,
     geometry::OriginDimensions,
-    mono_font::MonoTextStyle,
     pixelcolor::raw::ToBytes,
     prelude::{Point, Primitive, Size},
     primitives::{Circle, Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle},
-    text::{Alignment, Baseline, Text, TextStyleBuilder},
+    text::Alignment,
 };
 use fm1_rticx::bsp::display::{Error, SIZE};
 use micromath::F32Ext;
@@ -135,7 +134,7 @@ impl Surface {
         lcd: &mut super::PanelDisplay<'_>,
         pixels: &mut [[u8; 2]; BAND * WIDTH],
         selector: &mut Selector,
-        labels: Labels,
+        labels: &Labels,
         peaks: [u8; CHANNELS],
     ) -> Result<(), Error> {
         let editing = labels.view == View::Channel;
@@ -267,6 +266,13 @@ impl<'a> Band<'a> {
             width,
             height,
         }
+    }
+
+    fn bounds(&self) -> Rectangle {
+        Rectangle::new(
+            Point::new(i32::from(self.x), i32::from(self.y)),
+            Size::new(u32::from(self.width), u32::from(self.height)),
+        )
     }
 
     pub(super) fn with_panel_type(mut self, enabled: bool) -> Self {
@@ -523,14 +529,14 @@ impl<'a> Band<'a> {
                 super::lettering::HEADING,
             );
         }
-        Text::with_baseline(
+        FONT_7X13_BOLD.draw(
             name,
             point,
-            MonoTextStyle::new(&FONT_7X13_BOLD, color),
-            Baseline::Top,
-        )
-        .draw(self)
-        .expect("infallible strip");
+            Alignment::Left,
+            self.bounds(),
+            self.pixels,
+            color.to_be_bytes(),
+        );
     }
 
     // Keep one copy of the text renderer across the many panel label call sites.
@@ -539,17 +545,14 @@ impl<'a> Band<'a> {
         if self.panel_type {
             return self.panel_text(name, point, alignment, color, super::lettering::LEGEND);
         }
-        Text::with_text_style(
+        FONT_6X10.draw(
             name,
             point,
-            MonoTextStyle::new(&FONT_6X10, color),
-            TextStyleBuilder::new()
-                .baseline(Baseline::Top)
-                .alignment(alignment)
-                .build(),
-        )
-        .draw(self)
-        .expect("infallible strip");
+            alignment,
+            self.bounds(),
+            self.pixels,
+            color.to_be_bytes(),
+        );
     }
 
     /// Composite the picker over an already shaded cell drawn in local coordinates.
@@ -598,11 +601,7 @@ impl DrawTarget for Band<'_> {
     type Error = Infallible;
 
     fn fill_solid(&mut self, area: &Rectangle, color: Rgb565) -> Result<(), Infallible> {
-        let bounds = Rectangle::new(
-            Point::new(i32::from(self.x), i32::from(self.y)),
-            Size::new(u32::from(self.width), u32::from(self.height)),
-        );
-        let clipped = area.intersection(&bounds);
+        let clipped = area.intersection(&self.bounds());
         if clipped.size.width != 0 {
             let x = (clipped.top_left.x - i32::from(self.x)) as usize;
             let y = (clipped.top_left.y - i32::from(self.y)) as usize;

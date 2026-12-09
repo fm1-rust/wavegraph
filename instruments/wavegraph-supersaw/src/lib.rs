@@ -43,6 +43,19 @@ pub const DEFAULT_FILTER_ENVELOPE: Adsr = Adsr {
     release_us: 125_000,
 };
 
+/// Scalar parameter identities, independent of a host's control layout.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Parameter {
+    /// Base low-pass cutoff frequency.
+    Cutoff,
+    /// Low-pass resonance.
+    Resonance,
+    /// Pitch spread of the side saws.
+    Detune,
+    /// Level of the side saws.
+    Mix,
+}
+
 /// Notes and panel controls for the instrument's message inlet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Message {

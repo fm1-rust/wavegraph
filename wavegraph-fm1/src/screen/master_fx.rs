@@ -63,17 +63,18 @@ impl Dial {
 
     fn readout(self) -> String<12> {
         let mut text = String::new();
+        let writer = text.as_mut_view();
         let v = self.value;
         match self.unit {
-            Unit::Clock => write!(text, "{}", if v == 0 { "FREE" } else { "BEAT" }),
-            Unit::Raw => write!(text, "{v}"),
-            Unit::Ms => write!(text, "{v}ms"),
-            Unit::Wet => write!(text, "{}%", (v * 100 + 64) / 128),
-            Unit::Percent => write!(text, "{v}%"),
-            Unit::Db if v > 0 => write!(text, "+{v}dB"),
-            Unit::Db => write!(text, "{v}dB"),
-            Unit::Ratio if v % 2 == 0 => write!(text, "{}:1", v / 2),
-            Unit::Ratio => write!(text, "{}.5:1", v / 2),
+            Unit::Clock => write!(writer, "{}", if v == 0 { "FREE" } else { "BEAT" }),
+            Unit::Raw => write!(writer, "{v}"),
+            Unit::Ms => write!(writer, "{v}ms"),
+            Unit::Wet => write!(writer, "{}%", (v * 100 + 64) / 128),
+            Unit::Percent => write!(writer, "{v}%"),
+            Unit::Db if v > 0 => write!(writer, "+{v}dB"),
+            Unit::Db => write!(writer, "{v}dB"),
+            Unit::Ratio if v % 2 == 0 => write!(writer, "{}:1", v / 2),
+            Unit::Ratio => write!(writer, "{}.5:1", v / 2),
         }
         .expect("short control readout");
         text
@@ -152,7 +153,7 @@ impl Row {
         let point = Point::new(11, y.saturating_add(23));
         if self.on && self.device == Device::Dynamics {
             let mut text = String::<12>::new();
-            write!(text, "GR {reduction}dB").expect("short reduction readout");
+            write!(text.as_mut_view(), "GR {reduction}dB").expect("short reduction readout");
             band.label(&text, point, Alignment::Left, colors.accent);
         } else {
             band.label(

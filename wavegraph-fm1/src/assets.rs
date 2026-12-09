@@ -199,33 +199,8 @@ static PATTERN_NOTICE: [u8; wavegraph_patterns::NOTICE.len()] = *wavegraph_patte
     .first_chunk()
     .expect("complete pattern notice");
 
-#[cfg(target_os = "none")]
-pub(crate) mod fonts {
-    use fm1_graphics::embedded_graphics::{
-        image::ImageRaw,
-        mono_font::{MonoFont, ascii},
-    };
-
-    // The ASCII atlases have 16 glyphs per row. Reuse the upstream font metrics
-    // and glyph mapping with the bitmap stored in the FM-1 asset partition.
-    macro_rules! font {
-        ($name:ident) => {
-            pub(crate) const $name: MonoFont<'static> = MonoFont {
-                image: ImageRaw::new(
-                    super::flash_asset!(
-                        u8,
-                        include_bytes!(concat!(env!("OUT_DIR"), "/", stringify!($name), ".raw"))
-                    ),
-                    16 * ascii::$name.character_size.width,
-                ),
-                ..ascii::$name
-            };
-        };
-    }
-
-    font!(FONT_6X10);
-    font!(FONT_7X13_BOLD);
-}
+#[cfg(any(target_os = "none", test))]
+pub(crate) mod fonts;
 
 #[cfg(not(feature = "packed-cymbals"))]
 const CYMBALS: Samples<'static> = Samples {

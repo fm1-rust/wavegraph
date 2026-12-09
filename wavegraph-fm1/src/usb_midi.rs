@@ -70,7 +70,7 @@ fn copy_status() -> u32 {
 
 fn persist_copy_fault(status: u32) {
     let mut text = heapless::String::<55>::new();
-    if write!(text, "USB0 COPY FAULT CON {status:08X}").is_err() {
+    if write!(text.as_mut_view(), "USB0 COPY FAULT CON {status:08X}").is_err() {
         return;
     }
     let Some(bytes) = encode(&text) else { return };

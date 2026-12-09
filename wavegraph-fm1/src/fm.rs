@@ -4,6 +4,14 @@ use crate::envelope::{EnvelopeControls, EnvelopeTarget};
 use wavegraph_fm::{Patch, Ratio};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Parameter {
+    Ratio,
+    Index,
+    Decay,
+    Feedback,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Controls {
     pub(super) program: u8,
     pub(super) patch: Patch,
@@ -30,13 +38,19 @@ impl Controls {
         }
     }
 
-    pub(super) fn turn(&mut self, [ratio, index, decay, feedback]: [i8; 4]) {
+    pub(super) fn adjust(&mut self, parameter: Parameter, delta: i8) {
         let patch = &mut self.patch;
-        let index_of_ratio = (patch.ratio as usize).saturating_add_signed(isize::from(ratio));
-        patch.ratio = Ratio::ALL[index_of_ratio.min(Ratio::ALL.len().saturating_sub(1))];
-        patch.index = patch.index.saturating_add_signed(index).min(127);
-        patch.modulator.decay = patch.modulator.decay.turn(decay);
-        patch.feedback = patch.feedback.saturating_add_signed(feedback).min(127);
+        match parameter {
+            Parameter::Ratio => {
+                let i = (patch.ratio as usize).saturating_add_signed(isize::from(delta));
+                patch.ratio = Ratio::ALL[i.min(Ratio::ALL.len().saturating_sub(1))];
+            }
+            Parameter::Index => patch.index = patch.index.saturating_add_signed(delta).min(127),
+            Parameter::Decay => patch.modulator.decay = patch.modulator.decay.turn(delta),
+            Parameter::Feedback => {
+                patch.feedback = patch.feedback.saturating_add_signed(delta).min(127);
+            }
+        }
     }
 
     pub(super) fn envelope(&self, which: EnvelopeTarget) -> EnvelopeControls {

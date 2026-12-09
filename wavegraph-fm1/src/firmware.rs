@@ -88,7 +88,7 @@ impl Settings {
 
     fn labels(&self, half_gain: bool) -> Labels {
         let channel = self.nav.focus;
-        let track = self.tracks[channel.index()];
+        let track = &self.tracks[channel.index()];
         let synth = track.synth_controls();
         Labels {
             channel,
@@ -396,7 +396,6 @@ mod app {
         mailbox,
     };
     use wavegraph_fx::{ChannelMixer, Delay, REVERB_SAMPLES, Reverb};
-    use wavegraph_monosynth::Tuning;
     use wavegraph_organ::Organ;
     use wavegraph_sample::I24;
 
@@ -415,7 +414,6 @@ mod app {
         held: Vec<Press, PIANO_KEYS>,
     }
 
-    static TUNING: Tuning = Tuning::new(FRAME_RATE.0, FRAME_RATE.1).expect("FM-1 sample clock");
     const RATE_HZ: u32 = (FRAME_RATE.0 + FRAME_RATE.1 / 2) / FRAME_RATE.1;
     // Keep the native-rate dotted-eighth tap. Size the two companded rings
     // for the maximum supported delay (four beats at 30 BPM), rather than
@@ -517,7 +515,7 @@ mod app {
         let [one, two, three, four] = PLAYERS.each_ref().map(|cell| {
             cell.init_with(|| {
                 Node::new(
-                    &TUNING,
+                    ORGAN.tuning(),
                     &ORGAN,
                     drums,
                     FRAME_RATE.0 as f32 / FRAME_RATE.1 as f32,
@@ -2711,7 +2709,7 @@ mod app {
                     let severity = self.shared().overloads.lock(|log| log.severity(ticks()));
                     let motion = self.shared().motion.lock(|m| *m);
                     if screen
-                        .paint(&mut lcd, &mut self.clock, frame, severity, motion)
+                        .paint(&mut lcd, &mut self.clock, frame, severity, &motion)
                         .await
                         .is_err()
                     {

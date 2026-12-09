@@ -2035,9 +2035,9 @@ dependencies = [
 
 [[package]]
 name = "fm1"
-version = "0.2.4"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b268aa12e4942b18665f47c64bf1776afb471af59f7d138b46f2b09adc706124"
+checksum = "ec7c9311982b2c40109ef5bfd732ada295088209d400fb10a4f498e061fab4a6"
 dependencies = [
  "critical-section",
  "embedded-hal",
@@ -7464,6 +7464,7 @@ dependencies = [
  "wavegraph-909",
  "wavegraph-arp",
  "wavegraph-compiler",
+ "wavegraph-core",
  "wavegraph-dsp",
  "wavegraph-envelope",
  "wavegraph-fm",
