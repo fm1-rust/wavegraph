@@ -2,7 +2,7 @@
 
 use crate::bass::{self, CC_SLIDE};
 use crate::{
-    instrument::{Message, Part, Track},
+    instrument::{Message, Note, Part, Track},
     panel::{Assignment, CHANNELS, Channel, Navigation},
 };
 use pattern::{Automation, BAR, ChannelSlots, Clip, Slot};
@@ -156,9 +156,12 @@ impl Sequencer {
         clippy::arithmetic_side_effects,
         reason = "A bar index plus an i8 delta fits i16."
     )]
-    pub(super) fn turn_bar(&mut self, part: Part, detents: i8) {
+    pub(super) fn turn_bar(&mut self, part: Part, house_m7: bool, detents: i8) {
         if !self.transport.playing() || self.page == Some(SeqPage::Step) {
-            let bars = self.slot(self.channel, part).clip(part, self.channel).bars;
+            let bars = self
+                .slot(self.channel, part)
+                .factory_clip(part, self.channel, house_m7)
+                .bars;
             self.bar = u8::try_from(
                 (i16::from(self.bar) + i16::from(detents)).rem_euclid(i16::from(bars)),
             )
@@ -433,11 +436,17 @@ pub(crate) struct BankPosition {
 }
 
 #[derive(Clone, Copy)]
+struct ClipNote {
+    written: u8,
+    sounding: u8,
+}
+
+#[derive(Clone, Copy)]
 struct Lane {
     position: BankPosition,
     tick: u16,
     cursor: usize,
-    held: [Option<u8>; 4],
+    held: [Option<ClipNote>; 4],
     automation: Automation,
     slide: bool,
     waiting: bool,
@@ -491,8 +500,8 @@ impl Lane {
         let part = route.track.assignment.part;
         for held in &mut self.held {
             if let Some(n) = held.take() {
-                route.wire(MidiMessage::Off(n));
-                route.graph(part.note_off(n))?;
+                route.wire(MidiMessage::Off(n.written));
+                route.graph(part.note_off(n.sounding))?;
             }
         }
         Ok(())
@@ -567,24 +576,47 @@ impl Lane {
             MidiMessage::On(n) => {
                 let legato = self.edited.slide().unwrap_or(self.slide)
                     || self.held.iter().any(Option::is_some);
-                if part.is_polyphonic() {
-                    if !self.held.contains(&Some(n.number)) {
-                        let slot = self
-                            .held
-                            .iter_mut()
-                            .find(|slot| slot.is_none())
-                            .ok_or(Error::Capacity)?;
-                        *slot = Some(n.number);
-                    }
+                let slot = if part.is_polyphonic() {
+                    self.held
+                        .iter()
+                        .position(|s| s.is_some_and(|h| h.written == n.number))
+                        .or_else(|| self.held.iter().position(Option::is_none))
+                        .ok_or(Error::Capacity)?
                 } else {
-                    self.held[0] = Some(n.number);
+                    0
+                };
+                let sounding = if part == Part::Organ {
+                    n.number
+                        .saturating_add_signed(route.track.voice.transpose)
+                        .min(127)
+                } else {
+                    n.number
+                };
+                if let Some(old) = self.held[slot]
+                    && old.written == n.number
+                    && old.sounding != sounding
+                    && let Some(pitch) = self.release_pitch(slot)
+                {
+                    route.graph(part.note_off(pitch))?;
                 }
-                Some(part.note_on(n, legato))
+                self.held[slot] = Some(ClipNote {
+                    written: n.number,
+                    sounding,
+                });
+                Some(part.note_on(
+                    Note {
+                        number: sounding,
+                        ..n
+                    },
+                    legato,
+                ))
             }
-            MidiMessage::Off(n) => self.held.iter_mut().find(|v| **v == Some(n)).map(|slot| {
-                *slot = None;
-                part.note_off(n)
-            }),
+            MidiMessage::Off(n) => self
+                .held
+                .iter()
+                .position(|s| s.is_some_and(|h| h.written == n))
+                .and_then(|slot| self.release_pitch(slot))
+                .map(|pitch| part.note_off(pitch)),
             MidiMessage::Control(cc, v) if part == Part::Bass => {
                 bass::midi_parameter(cc, v).map(Message::Bass)
             }
@@ -594,6 +626,13 @@ impl Lane {
             route.graph(message)?;
         }
         Ok(())
+    }
+
+    // A note-off uses the register at the strike, even if SELECT moved while
+    // the key was held. Two written notes can meet at the MIDI pitch limit.
+    fn release_pitch(&mut self, slot: usize) -> Option<u8> {
+        let pitch = self.held[slot].take()?.sounding;
+        (!self.held.iter().flatten().any(|n| n.sounding == pitch)).then_some(pitch)
     }
 
     fn read(&mut self, clip: &Clip, enabled: bool, route: &mut Route<'_>) -> Result<(), Error> {
@@ -790,13 +829,7 @@ impl PatternPlayer {
                 }
             }
             if restart || changed || !transport.playing() {
-                *lane = Lane::start(
-                    requested[i],
-                    tracks[i]
-                        .assignment
-                        .part
-                        .uses_house_patterns(tracks[i].voice.waveform),
-                );
+                *lane = Lane::start(requested[i], tracks[i].uses_house_patterns());
                 lane.waiting = changed && !restart && transport.playing();
             } else if enabled[i] && !self.enabled[i] {
                 lane.chase(&mut route)?;
@@ -864,7 +897,7 @@ impl PatternPlayer {
                             .slot
                             .factory_clip(part, channel, lane.position.house_m7);
                     let wrap = lane.tick == clip.length();
-                    let house_m7 = part.uses_house_patterns(tracks[i].voice.waveform);
+                    let house_m7 = tracks[i].uses_house_patterns();
                     let switch = downbeat
                         && (lane.position.slot != requested[i]
                             || lane.position.house_m7 != house_m7);
@@ -920,16 +953,16 @@ impl PatternPlayer {
                         if enabled[i] && (lane.edited.edited() || tied) && !part.is_kit() {
                             if from_factory {
                                 for &n in lane.held.iter().flatten() {
-                                    lane.suppressed.cut(n);
+                                    lane.suppressed.cut(n.written);
                                 }
                             }
                             if tied
                                 && lane.edited.slide() == Some(true)
                                 && lane.held[0].is_some_and(|n| {
-                                    !lane.edited.notes().any(|next| next.number == n)
+                                    !lane.edited.notes().any(|next| next.number == n.written)
                                 })
                             {
-                                slide_from = lane.held[0].take();
+                                slide_from = lane.held[0].take().map(|n| n.written);
                             } else {
                                 lane.release_notes(&mut route)?;
                             }
@@ -1242,6 +1275,43 @@ mod tests {
     }
 
     #[test]
+    fn house_organ_releases_the_struck_root_after_a_transpose_edit() {
+        use wavegraph_organ::Message as Organ;
+        let channel = Channel::Two;
+        let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+        tracks[channel.index()].reassign(channel, Assignment::new(Part::Organ));
+        let mut player = PatternPlayer::new((3200, 1));
+        let mut notes = Vec::new();
+        for (detents, frames) in [(0, 1), (12, 1_200)] {
+            tracks[channel.index()].turn_select(detents);
+            player
+                .render(
+                    frames,
+                    playing(),
+                    &tracks,
+                    [false, true, false, false],
+                    |_, event| {
+                        if let Message::Organ(msg) = event.message {
+                            notes.push(msg);
+                        }
+                        Ok(())
+                    },
+                    |_, _| (),
+                )
+                .expect("unbounded host sink");
+        }
+        assert!(matches!(
+            notes.as_slice(),
+            [
+                Organ::NoteOn { note: 50, .. },
+                Organ::NoteOff(50),
+                Organ::NoteOn { note: 62, .. },
+                ..
+            ]
+        ));
+    }
+
+    #[test]
     fn selecting_the_stab_releases_the_break_and_starts_on_d_at_the_next_bar() {
         let channel = Channel::Three;
         let mut tracks = Track::rack(Navigation::INITIAL.assignments);
@@ -1521,7 +1591,7 @@ mod tests {
         assert_eq!(seq.channel, Channel::Four);
         seq.toggle_track();
         assert!(!seq.enabled[3]);
-        seq.turn_bar(Part::Bass, -1);
+        seq.turn_bar(Part::Bass, false, -1);
         assert_eq!(seq.bar, 3);
         seq.turn(1, 127);
         assert_eq!(seq.transport.bpm, 122);
@@ -1531,7 +1601,7 @@ mod tests {
         seq.turn(1, 2);
         assert_eq!(seq.transport.bpm, 124);
         seq.transport.toggle();
-        seq.turn_bar(Part::Bass, 1);
+        seq.turn_bar(Part::Bass, false, 1);
         assert_eq!(seq.bar, 3);
         seq.turn(0, -128);
         assert_eq!(seq.transport.bpm, 30);

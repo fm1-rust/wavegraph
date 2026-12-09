@@ -95,9 +95,15 @@ impl Panel {
         }
         if entering || self.status != Some(status) {
             let pitch = core::str::from_utf8(&status.pitch).expect("pitch");
-            let status_line =
+            let status_line = if organ
+                && status.voices == 0
+                && matches!(labels.mode, wavegraph_organ::VoiceMode::Chord(_))
+            {
+                heapless::format!(24; "{} TAP ONE KEY", labels.channel.label())
+            } else {
                 heapless::format!(24; "{} {}  V{}", labels.channel.label(), pitch, status.velocity)
-                    .expect("short status");
+            }
+            .expect("short status");
             lcd.paint_bands(pixels, selector, (118, 0, 110, 40), theme.face, &|band| {
                 band.label(&status_line, Point::new(120, 3), Alignment::Left, theme.ink);
                 band.label(
@@ -135,6 +141,8 @@ impl Panel {
             let units = core::str::from_utf8(units.trim_ascii_end()).expect("unit");
             let display =
                 heapless::format!(28; "{} {} {}", knob, value, units).expect("M1 display");
+            let mode = heapless::format!(16; "EDIT {}", Polyphony::label(labels.mode))
+                .expect("voice mode");
             lcd.paint_bands(pixels, selector, (0, 184, 240, 56), theme.face, &|band| {
                 band.label("VALUE", Point::new(22, 185), Alignment::Center, theme.ink);
                 band.fader(Point::new(22, 200), step, max, 31, theme);
@@ -151,7 +159,7 @@ impl Panel {
                     Rgb565::new(2, 7, 4),
                 );
                 band.label(
-                    Polyphony::label(labels.mode),
+                    &mode,
                     Point::new(229, 192),
                     Alignment::Right,
                     Rgb565::new(2, 7, 4),

@@ -60,7 +60,20 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                         ],
                     );
                 }
-                Part::Organ => "ALGO      Organ registration",
+                Part::Organ => {
+                    return (
+                        "M1 ORGAN / HOUSE STABS",
+                        &[
+                            "In CHORD, one key plays a chord",
+                            "Tap D between the kick drums",
+                            "Try G or A to move the stab",
+                            "K4 left   Shorter release",
+                            "EDIT      Voice mode / chord",
+                            "SELECT    Transpose on scope",
+                            "SEQ       Choose a groove",
+                        ],
+                    );
+                }
                 Part::Wavetable => "ALGO      Wavetable bank",
                 Part::Sampler => "ALGO      Sample or clipboard",
                 Part::Supersaw => "K3 / K4   Detune / saw mix",

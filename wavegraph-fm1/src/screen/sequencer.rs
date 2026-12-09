@@ -523,18 +523,15 @@ impl Grid {
         let seq = &labels.seq;
         let part = labels.focus;
         let slot = seq.slot(seq.channel, part);
-        let clip = slot.factory_clip(
-            part,
-            seq.channel,
-            part.uses_house_patterns(labels.voice.waveform),
-        );
+        let house_m7 = part.uses_house_patterns(labels.voice.waveform, labels.mode);
+        let clip = slot.factory_clip(part, seq.channel, house_m7);
         let mut lcd = lcd.as_async(clock)?;
         for bar in 0..4 {
             if bar < clip.bars {
                 self.roll.read(
                     &clip,
                     Address {
-                        house_m7: part.uses_house_patterns(labels.voice.waveform),
+                        house_m7,
                         channel: seq.channel,
                         part,
                         slot,
@@ -595,7 +592,7 @@ impl Grid {
         let follow = position.filter(|_| !editing);
         let slot = follow.map_or(next, |_| bank.slot);
         let house_m7 = follow.map_or_else(
-            || part.uses_house_patterns(labels.voice.waveform),
+            || part.uses_house_patterns(labels.voice.waveform, labels.mode),
             |_| bank.house_m7,
         );
         let clip = slot.factory_clip(part, seq.channel, house_m7);
@@ -726,7 +723,7 @@ pub(super) fn generator(text: &mut TextGrid, labels: &super::Labels, theme: &Ins
     let clip = slot.factory_clip(
         part,
         seq.channel,
-        part.uses_house_patterns(labels.voice.waveform),
+        part.uses_house_patterns(labels.voice.waveform, labels.mode),
     );
     let options = seq.generator;
     let ink = theme.ink;

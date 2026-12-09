@@ -482,6 +482,8 @@ mod app {
         for sample in &crate::clipboard::PCM {
             sample.store(0, core::sync::atomic::Ordering::Relaxed);
         }
+        // SAFETY: the organ template is immutable. Each player copies it into SRAM.
+        #[unsafe(link_section = ".fm1_assets")]
         static ORGAN: Organ = crate::organ::instrument(FRAME_RATE.0, FRAME_RATE.1);
         static DRUMS: StaticCell<DrumKits> = StaticCell::new();
         static PLAYERS: [StaticCell<Node<'static>>; CHANNELS] =
@@ -1401,8 +1403,11 @@ mod app {
             if self.seq.page == Some(SeqPage::Step) {
                 self.seq.turn_cursor(scan.encoder_delta(Encoder::Knob1));
             }
-            self.seq
-                .turn_bar(self.nav.part(), scan.encoder_delta(Encoder::Knob2));
+            self.seq.turn_bar(
+                self.nav.part(),
+                house_m7,
+                scan.encoder_delta(Encoder::Knob2),
+            );
             if scan.pressed(Button::Sel) && self.seq.page != Some(SeqPage::Step) {
                 self.seq.toggle_track();
             }
@@ -1845,12 +1850,7 @@ mod app {
             });
             let sel_lamp = settings.sel_lamp();
             let slices = settings.tracks.each_ref().map(Track::amen_slices);
-            let house = settings.tracks.each_ref().map(|track| {
-                track
-                    .assignment
-                    .part
-                    .uses_house_patterns(track.voice.waveform)
-            });
+            let house = settings.tracks.each_ref().map(Track::uses_house_patterns);
             self.shared().leds.lock(|(leds, keys, patterns)| {
                 *patterns = house;
                 *keys = slices;

@@ -155,6 +155,13 @@ impl Polyphony {
         chord: Chord::MAJOR,
     };
 
+    pub(super) const fn chord(chord: Chord) -> Self {
+        Self {
+            mode: VoiceMode::Chord(chord),
+            chord,
+        }
+    }
+
     pub(super) fn label(mode: VoiceMode) -> &'static str {
         match mode {
             VoiceMode::Poly => "POLY",
