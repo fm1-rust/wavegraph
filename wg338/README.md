@@ -180,7 +180,7 @@ requires compositor feedback or an external measurement.
 | Tab / Shift-Tab, Left / Right | Select an instrument and a step |
 | Up / Down | Transpose a bass step by a semitone, or select a drum lane. Shift transposes by an octave. |
 | Enter or Delete | Toggle or clear the selected note or hit |
-| A or Shift-click | Change accent on a 303 or 808 step |
+| A or Shift-click | Change accent on a 303 or 808 step. On the 808, a brighter amber LED marks an accented hit. |
 | S | Slide into the following 303 step when it has a note, including from step 16 to step 1 |
 
 Pattern and mixer edits last for the session. Relaunching loads the factory rack.
