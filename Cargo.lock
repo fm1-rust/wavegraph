@@ -7401,7 +7401,6 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-sample 0.1.2",
  "wavegraph-sampler",
- "wavegraph-ui",
 ]
 
 [[package]]

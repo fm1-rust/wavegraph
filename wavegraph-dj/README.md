@@ -34,15 +34,34 @@ the required ALSA, font and window-system development packages.
 4. Drag the crossfader to blend the decks. The system default audio output
    receives the stereo mix.
 
-The desktop app decodes a loaded track to PCM in memory on a background
-thread. The decoder caches both a full-track overview and a peak envelope
-for the scrolling display. Each detail peak covers 128 stereo frames on the
-playback clock, so both lanes use the same time scale across source sample rates.
-The display groups peaks at the screen’s physical pixel density. GPUI draws
-each waveform as a filled, antialiased path through those peaks.
-The audio worker runs two WaveGraph stereo samplers through the routing in
-[decks.wg](src/decks.wg), then sends the mix through
-`wavegraph::SystemOutput`.
+## Playback and analysis
+
+Dropping a track starts a decoder thread. The deck becomes playable when
+the first page of stereo PCM is ready. The decoder publishes 2,048 frames
+at a time on WaveGraph's 44.1 kHz clock and keeps the decoded pages in
+memory. Seeking into a decoded page is immediate. If you seek ahead of
+the decoder, the deck waits at the requested position and resumes when
+those frames arrive. The other deck continues playing.
+
+The audio worker borrows immutable pages for the two stereo samplers in
+[decks.wg](src/decks.wg) and sends their mix to `wavegraph::SystemOutput`.
+Instant doubles share the growing clip and its analysis, with an independent
+transport on each deck. Loading a replacement on one deck keeps the old
+decoder running for as long as the other deck still needs that track.
+
+A worker reserved for waveforms reads the same PCM pages and alternates
+between tracks. It records the low and high samples in each 128-frame bin
+and combines neighboring bins into coarser levels for the overview. GPUI
+reads the visible range at screen resolution and draws the analyzed prefix
+as an antialiased path. Unanalyzed time stays blank.
+
+To add a detector, implement `analysis::Analyzer` and register its factory
+with `AnalysisPool::with_background`. Each pass receives consecutive pages
+of interleaved stereo PCM16LE and an end-of-input notification. Keep its
+state and publish its component on the clip revision so both decks can use
+the result. Background passes share up to two additional workers. A slow
+pass can occupy its worker while playback, waveform drawing and decoding
+continue. The spike ships with waveform analysis enabled.
 
 The workspace pins GPUI to its upstream Git revision. That revision includes
 the [Core Foundation dependency fix](https://github.com/zed-industries/zed/pull/61089)

@@ -1,4 +1,4 @@
-use alloc::rc::Rc;
+use alloc::{rc::Rc, sync::Arc};
 use core::{cell::RefCell, time::Duration};
 use std::{path::PathBuf, time::Instant};
 
@@ -9,7 +9,9 @@ use gpui::{
 
 use super::{BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button, envelope::Envelope, stack};
 use crate::{
+    analysis::{Analysis, AnalysisPool},
     audio::Audio,
+    loader::Load,
     media::{self, Track},
 };
 
@@ -17,8 +19,9 @@ pub(super) const COLORS: [u32; 2] = [0x6edecb, 0xffaa66];
 
 #[derive(Default)]
 struct Trace {
-    peaks: Rc<[(i16, i16)]>,
-    geometry: Option<(Bounds<Pixels>, f32)>,
+    analysis: Option<Arc<Analysis>>,
+    bounds: Option<Bounds<Pixels>>,
+    geometry: Option<(Bounds<Pixels>, f32, usize, usize)>,
     path: Option<Path>,
 }
 
@@ -30,11 +33,32 @@ struct Trace {
     reason = "The overview has bounded peaks sampled at the canvas's physical pixel density."
 )]
 impl Trace {
-    fn paint(&mut self, bounds: Bounds<Pixels>, color: u32, progress: f32, window: &mut Window) {
+    fn paint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        color: u32,
+        frame: usize,
+        frames: usize,
+        window: &mut Window,
+    ) {
+        self.bounds = Some(bounds);
         let scale = window.scale_factor();
-        if self.geometry != Some((bounds, scale)) {
-            self.geometry = Some((bounds, scale));
-            self.path = self.envelope(bounds, scale);
+        if let Some(analysis) = &self.analysis
+            && frames > 0
+        {
+            let waveform = &analysis.waveform;
+            let key = (bounds, scale, frames, waveform.frames());
+            if self.geometry != Some(key) {
+                let columns = (f32::from(bounds.size.width) * scale).ceil() as usize;
+                if let Some(peaks) = waveform.read(0..frames, columns.max(1)) {
+                    self.path = Envelope::from_peaks(&peaks, frames, bounds, 0.43, 0.6, |at| {
+                        bounds.left() + bounds.size.width * (at as f32 / frames as f32)
+                    });
+                    self.geometry = Some(key);
+                } else {
+                    window.request_animation_frame();
+                }
+            }
         }
         window.paint_quad(fill(
             Bounds::new(
@@ -46,7 +70,8 @@ impl Trace {
         if let Some(path) = &self.path {
             window.paint_path(path.clone(), rgb(color));
         }
-        if !self.peaks.is_empty() {
+        if frames > 0 {
+            let progress = frame.min(frames) as f32 / frames as f32;
             let head = bounds.left() + (bounds.size.width - px(2.)).max(px(0.)) * progress;
             window.paint_quad(fill(
                 Bounds::new(point(head, bounds.top()), size(px(2.), bounds.size.height)),
@@ -54,114 +79,89 @@ impl Trace {
             ));
         }
     }
-
-    fn envelope(&self, bounds: Bounds<Pixels>, scale: f32) -> Option<Path> {
-        let width = f32::from(bounds.size.width);
-        let columns = ((width * scale).ceil() as usize).min(self.peaks.len());
-        if columns == 0 {
-            return None;
-        }
-        let center = bounds.center().y;
-        let amplitude = f32::from(bounds.size.height) * 0.43 / 32768.;
-        let mut envelope = Envelope::new();
-        for col in 0..columns {
-            let range = col * self.peaks.len() / columns..(col + 1) * self.peaks.len() / columns;
-            let (lo, hi) = self.peaks[range]
-                .iter()
-                .copied()
-                .fold((0, 0), |(a, b), (l, h)| (l.min(a), h.max(b)));
-            let x =
-                bounds.left() + px(width * col as f32 / columns.saturating_sub(1).max(1) as f32);
-            let top = center - px(f32::from(hi) * amplitude + 0.6);
-            let bottom = center - px(f32::from(lo) * amplitude - 0.6);
-            envelope.push(x, top, bottom);
-            if columns == 1 {
-                envelope.push(bounds.right(), top, bottom);
-            }
-        }
-        envelope.finish()
-    }
 }
 
 struct DeckDrag {
     source: WeakEntity<Deck>,
-    track: Rc<Track>,
+    load: Arc<Load>,
 }
 
 pub(super) struct Deck {
     index: usize,
     audio: Option<Rc<Audio>>,
-    track: Option<Rc<Track>>,
+    pool: Option<AnalysisPool>,
+    active: Option<Arc<Load>>,
+    pending: Option<Arc<Load>>,
     trace: Rc<RefCell<Trace>>,
-    detail_peaks: Rc<[(i16, i16)]>,
+    detail: Rc<RefCell<stack::Detail>>,
     position: (usize, bool),
     frames: usize,
-    rate: u32,
-    load_id: u64,
     status: String,
     settle_until: Instant,
 }
 
 impl Deck {
-    pub(super) fn new(index: usize, audio: Option<Rc<Audio>>) -> Self {
+    pub(super) fn new(index: usize, audio: Option<Rc<Audio>>, pool: Option<AnalysisPool>) -> Self {
         Self {
             index,
             audio,
-            track: None,
+            pool,
+            active: None,
+            pending: None,
             trace: Rc::default(),
-            detail_peaks: Rc::default(),
+            detail: Rc::default(),
             position: (0, false),
             frames: 0,
-            rate: 1,
-            load_id: 0,
             status: String::new(),
             settle_until: Instant::now(),
         }
     }
 
     pub(super) fn load(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.load_id = self.load_id.wrapping_add(1);
-        let request = self.load_id;
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        self.status = format!("Loading {name}…");
-        let decoded = cx
-            .background_executor()
-            .spawn(async move { media::load_track(&path) });
-        cx.spawn(async move |deck, cx| {
-            let result = decoded.await;
-            let _ = deck.update(cx, |deck, cx| {
-                if deck.load_id != request {
-                    return;
-                }
-                match result {
-                    Ok((track, decoded)) => {
-                        deck.rate = decoded.sample_rate;
-                        deck.frames = decoded.pcm.len() / 4;
-                        deck.detail_peaks = decoded.detail_peaks.into();
-                        *deck.trace.borrow_mut() = Trace {
-                            peaks: decoded.peaks.into(),
-                            ..Default::default()
-                        };
-                        if let Some(audio) = &deck.audio {
-                            audio.load(deck.index, decoded.pcm);
-                        }
-                        deck.track = Some(Rc::new(track));
-                        deck.status.clear();
-                        deck.changed(cx);
-                    }
-                    Err(error) => {
-                        deck.status = format!("Couldn’t load {name}: {error}");
-                        cx.notify();
-                    }
-                }
-            });
-        })
-        .detach();
+        self.pending = match Load::start(path, self.pool.as_ref()) {
+            Ok(load) => {
+                self.status = format!("Loading {name}…");
+                Some(load)
+            }
+            Err(error) => {
+                self.status = format!("Couldn’t load {name}: {error}");
+                None
+            }
+        };
         cx.notify();
+    }
+
+    fn adopt(&mut self, load: Arc<Load>) {
+        self.frames = load.frames();
+        self.trace = Rc::new(RefCell::new(Trace {
+            analysis: load.analysis.clone(),
+            ..Trace::default()
+        }));
+        self.detail = Rc::default();
+        self.active = Some(load);
+        self.status.clear();
+    }
+
+    fn poll_load(&mut self) {
+        let Some(load) = &self.pending else { return };
+        let error = load.error();
+        if load.ready().is_some() {
+            if let Some(audio) = &self.audio {
+                audio.load(self.index, load.clip.clone());
+            }
+            let load = load.clone();
+            self.pending = None;
+            self.adopt(load);
+            self.settle();
+        } else if let Some(error) = error {
+            self.status = format!("Couldn’t load track: {error}");
+            self.pending = None;
+        }
     }
 
     fn instant_double(&mut self, drag: &DeckDrag, cx: &mut Context<Self>) {
@@ -174,23 +174,15 @@ impl Deck {
         let source = source.read(cx);
         // A background load may have replaced the track since the drag began.
         if !source
-            .track
+            .active
             .as_ref()
-            .is_some_and(|track| Rc::ptr_eq(track, &drag.track))
+            .is_some_and(|load| Arc::ptr_eq(load, &drag.load))
         {
             return;
         }
         // An older decode on the destination must not overwrite this double.
-        self.load_id = self.load_id.wrapping_add(1);
-        self.track = Some(drag.track.clone());
-        self.frames = source.frames;
-        self.rate = source.rate;
-        self.detail_peaks = source.detail_peaks.clone();
-        *self.trace.borrow_mut() = Trace {
-            peaks: source.trace.borrow().peaks.clone(),
-            ..Default::default()
-        };
-        self.status.clear();
+        self.pending = None;
+        self.adopt(drag.load.clone());
         if let Some(audio) = &self.audio {
             audio.instant_double(source.index);
         }
@@ -198,27 +190,44 @@ impl Deck {
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        self.settle();
+        cx.notify();
+    }
+
+    fn settle(&mut self) {
         // Controls are consumed at an audio block boundary. Refresh through the handoff,
         // including the final seek or stop on an otherwise idle deck.
         let now = Instant::now();
         self.settle_until = now.checked_add(Duration::from_millis(150)).unwrap_or(now);
-        cx.notify();
     }
 
     /// Sample once per display frame. The detail lane, overview and clock then show
     /// the same position, including the audio engine's final frame at end-of-track.
     pub(super) fn snapshot(&mut self, online: bool) -> (stack::Lane, bool) {
+        self.poll_load();
+        // Read completion before duration so the last idle frame uses the final
+        // sample count even if EOF arrives during this snapshot.
+        let loading = self.pending.is_some()
+            || self.active.as_ref().is_some_and(|load| {
+                !load.clip.is_complete()
+                    || load
+                        .analysis
+                        .as_ref()
+                        .is_some_and(|a| a.waveform.frames() < load.clip.available_frames())
+            });
+        self.frames = self.active.as_ref().map_or(0, |load| load.frames());
         let (frame, playing) = self
             .audio
             .as_ref()
             .map_or((0, false), |audio| audio.position(self.index));
         self.position = (frame.min(self.frames), playing);
         let lane = stack::Lane {
-            peaks: self.detail_peaks.clone(),
+            analysis: self.active.as_ref().and_then(|load| load.analysis.clone()),
+            detail: self.detail.clone(),
             frame: self.position.0,
             frames: self.frames,
         };
-        let animate = (online && playing) || Instant::now() < self.settle_until;
+        let animate = loading || (online && playing) || Instant::now() < self.settle_until;
         (lane, animate)
     }
 
@@ -230,7 +239,7 @@ impl Deck {
         reason = "Click positions are clamped to this in-memory track's frame range."
     )]
     fn seek(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let Some((bounds, _)) = self.trace.borrow().geometry else {
+        let Some(bounds) = self.trace.borrow().bounds else {
             return;
         };
         if let Some(audio) = &self.audio
@@ -247,32 +256,55 @@ impl Deck {
     }
 }
 
-fn clock(frame: usize, rate: u32) -> String {
-    let seconds = frame.checked_div(rate as usize).unwrap_or(0);
+fn clock(frame: usize) -> String {
+    let seconds = frame
+        .checked_div(wavegraph::SAMPLE_RATE as usize)
+        .expect("nonzero playback rate");
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 impl Render for Deck {
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "Only the normalized on-screen playhead uses floating-point time."
-    )]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let color = COLORS[self.index];
         let (frame, playing) = self.position;
-        let progress = frame as f32 / self.frames.max(1) as f32;
+        let frames = self.frames;
         let output_error = self.audio.as_ref().and_then(|audio| audio.error());
-        let ready = self.frames > 0 && self.audio.is_some() && output_error.is_none();
-        let title = self
-            .track
-            .as_ref()
-            .map_or("Drop an MP3 here", |track| &track.title);
-        let artist = self.track.as_ref().map_or("", |track| &track.artist);
+        let ready = self.active.is_some() && self.audio.is_some() && output_error.is_none();
+        let track = self.active.as_ref().and_then(|load| load.ready());
+        let title = track.map_or("Drop an MP3 here", |track| track.title.as_str());
         let subtitle = if self.status.is_empty() {
-            artist
+            self.active
+                .as_ref()
+                .and_then(|load| load.error())
+                .unwrap_or_else(|| track.map_or("", |t| t.artist.as_str()))
         } else {
             &self.status
         };
+        let mut overview = "Overview".to_owned();
+        let mut duration = clock(frames);
+        if let Some(load) = &self.active {
+            let complete = load.clip.is_complete();
+            let unknown_duration = !complete && load.estimated_frames().is_none();
+            if unknown_duration {
+                duration = "…".into();
+            } else if !complete {
+                duration = format!("~{duration}");
+            }
+            match &load.analysis {
+                None => overview = "Waveform unavailable".into(),
+                Some(_) if unknown_duration => overview = "Buffered audio".into(),
+                Some(analysis) => {
+                    let analyzed = analysis.waveform.frames();
+                    if analyzed < frames {
+                        let percent = analyzed
+                            .saturating_mul(100)
+                            .checked_div(frames)
+                            .unwrap_or(0);
+                        overview = format!("Overview · {percent}%");
+                    }
+                }
+            }
+        }
         let trace = self.trace.clone();
         let name = if self.index == 0 { "A" } else { "B" };
         let drop_color = rgb(if self.index == 0 { 0x284b48 } else { 0x543c2d });
@@ -329,24 +361,27 @@ impl Render for Deck {
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(name),
                     )
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                        "{} / {}",
-                        clock(frame, self.rate),
-                        clock(self.frames, self.rate)
-                    ))),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(format!("{} / {duration}", clock(frame))),
+                    ),
             )
             .child(
                 div()
                     .id(("deck-track", self.index))
-                    .when_some(self.track.as_ref(), |el, track| {
+                    .when_some(self.active.as_ref(), |el, load| {
                         el.cursor_grab().on_drag(
                             DeckDrag {
                                 source: cx.weak_entity(),
-                                track: track.clone(),
+                                load: load.clone(),
                             },
                             |drag, offset, _, cx| {
                                 cx.new(|_| {
-                                    TrackDragPreview::new(drag.track.title.clone().into(), offset)
+                                    let track =
+                                        drag.load.ready().expect("active decks have metadata");
+                                    TrackDragPreview::new(track.title.clone().into(), offset)
                                 })
                             },
                         )
@@ -372,7 +407,7 @@ impl Render for Deck {
                     .mt_auto()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("Overview"),
+                    .child(overview),
             )
             .child(
                 div()
@@ -393,7 +428,9 @@ impl Render for Deck {
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
-                                trace.borrow_mut().paint(bounds, color, progress, window)
+                                trace
+                                    .borrow_mut()
+                                    .paint(bounds, color, frame, frames, window)
                             },
                         )
                         .size_full(),

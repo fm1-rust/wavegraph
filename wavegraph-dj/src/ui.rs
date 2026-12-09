@@ -15,6 +15,7 @@ use gpui::{
 };
 
 use crate::{
+    analysis::AnalysisPool,
     audio::Audio,
     media::{self, Track},
 };
@@ -134,7 +135,9 @@ impl DjApp {
             Ok(audio) => (Some(Rc::new(audio)), None),
             Err(error) => (None, Some(format!("Audio output unavailable: {error}"))),
         };
-        let decks = core::array::from_fn(|index| cx.new(|_| Deck::new(index, audio.clone())));
+        let pool = AnalysisPool::new().ok();
+        let decks =
+            core::array::from_fn(|index| cx.new(|_| Deck::new(index, audio.clone(), pool.clone())));
         let performance = cx.new(|cx| Performance::new(decks.clone(), audio.clone(), cx));
         let library = cx.new(|cx| Library::new(decks, initial_path, cx));
         let app = Self {

@@ -2,8 +2,14 @@
 
 extern crate alloc;
 
+#[path = "clip.rs"]
+mod clip;
+
 use self::alloc::sync::Arc;
+pub(crate) use clip::{CHUNK_FRAMES, Clip};
+use clip::{Extent, FRAME_BYTES};
 use core::{
+    cell::Cell,
     num::NonZeroU32,
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
@@ -25,72 +31,44 @@ use wavegraph_dsp::{bytecode::Program, dsp::Software};
 use wavegraph_sample::I24;
 use wavegraph_sampler::{Message, StereoSampler};
 
-/// On the decoding thread, normalize the file rate and pack stereo PCM16LE for
-/// the WaveGraph sampler. All UI and transport frame offsets use this clock.
-#[allow(
-    clippy::arithmetic_side_effects,
-    reason = "The phase fits the sum of two u32 rates; interpolating PCM16 by a fraction below one stays within PCM16."
-)]
-pub(crate) fn prepare_pcm(frames: Vec<[i16; 2]>, source_rate: u32) -> Vec<u8> {
-    if source_rate == 0 || frames.is_empty() {
-        return Vec::new();
-    }
-    if source_rate == SAMPLE_RATE {
-        return frames
-            .into_iter()
-            .flatten()
-            .flat_map(i16::to_le_bytes)
-            .collect();
-    }
-    let rate = i64::from(SAMPLE_RATE);
-    let mut phase = 0_i64;
-    let mut pcm = Vec::with_capacity(size_of_val(frames.as_slice()));
-    // Hold the last input frame during the final fractional source interval.
-    for (a, b) in frames
-        .iter()
-        .zip(frames.iter().skip(1).chain(frames.last()))
-    {
-        while phase < rate {
-            for (&first, &next) in a.iter().zip(b) {
-                let delta = i64::from(next) - i64::from(first);
-                let value = i64::from(first) + delta * phase / rate;
-                let sample = i16::try_from(value).expect("sample between two PCM16 endpoints");
-                pcm.extend_from_slice(&sample.to_le_bytes());
-            }
-            phase += i64::from(source_rate);
-        }
-        phase -= rate;
-    }
-    pcm
-}
+// A single render can span at most two neighboring PCM chunks.
+const _: () = assert!(FRAMES <= CHUNK_FRAMES);
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Deck {
-    // Keep the decoder's original allocation when two decks share a track.
-    pcm: Arc<Vec<u8>>,
+    pcm: Arc<Clip>,
     frame: usize,
     playing: bool,
 }
 
-impl Deck {
-    fn len(&self) -> usize {
-        self.pcm.len() / 4
+impl Default for Deck {
+    fn default() -> Self {
+        let pcm = Arc::<Clip>::default();
+        pcm.finish();
+        Self {
+            pcm,
+            frame: 0,
+            playing: false,
+        }
     }
+}
 
+impl Deck {
     fn apply(&mut self, action: Transport) {
+        let extent = self.pcm.extent();
         match action {
             Transport::Load(pcm) => {
                 *self = Self {
                     pcm,
                     frame: 0,
                     playing: false,
-                }
+                };
             }
             Transport::Play => {
-                if self.frame == self.len() {
+                if extent.complete && self.frame >= extent.frames {
                     self.frame = 0;
                 }
-                self.playing = !self.pcm.is_empty();
+                self.playing = !extent.complete || extent.frames != 0;
             }
             Transport::Pause => self.playing = false,
             Transport::Stop => {
@@ -98,38 +76,38 @@ impl Deck {
                 self.frame = 0;
             }
             Transport::Seek(frame) => {
-                self.frame = frame.min(self.len());
-                self.playing &= self.frame < self.len();
+                self.frame = if extent.complete {
+                    frame.min(extent.frames)
+                } else {
+                    frame
+                };
+                self.playing &= !extent.complete || self.frame < extent.frames;
             }
         }
     }
 
-    fn voice<'a>(&'a mut self, level: u8, snapshot: &'a AtomicU64) -> Voice<'a> {
-        let end = self.len();
-        let remaining = self.pcm.as_chunks::<4>().0[self.frame..].as_flattened();
-        let mut sampler = StereoSampler::from_pcm16le(remaining)
-            .expect("decoder produces complete PCM16LE stereo frames");
-        if self.playing {
-            sampler.trigger();
-        }
+    fn voice<'a>(
+        &'a mut self,
+        level: u8,
+        snapshot: &'a AtomicU64,
+        extent: &'a Cell<Extent>,
+    ) -> Voice<'a> {
         Voice {
-            sampler,
+            deck: self,
             level: i32::from(level),
-            frame: &mut self.frame,
-            playing: &mut self.playing,
-            end,
             snapshot,
+            extent,
+            scratch: [0; FRAMES * FRAME_BYTES],
         }
     }
 }
 
 struct Voice<'a> {
-    sampler: StereoSampler<'a>,
+    deck: &'a mut Deck,
     level: i32,
-    frame: &'a mut usize,
-    playing: &'a mut bool,
-    end: usize,
     snapshot: &'a AtomicU64,
+    extent: &'a Cell<Extent>,
+    scratch: [u8; FRAMES * FRAME_BYTES],
 }
 
 impl Process<Message, I24> for Voice<'_> {
@@ -142,21 +120,35 @@ impl Process<Message, I24> for Voice<'_> {
     }
 
     fn process(&mut self, cx: &mut ProcessContext<'_, '_, Message, I24>) {
-        self.sampler.process(cx);
-        if !*self.playing {
-            return;
-        }
-        if self.level != 128 {
+        let deck = &mut *self.deck;
+        let before = (deck.frame, deck.playing);
+        let extent = self.extent.get();
+        let count = if deck.playing {
+            extent.frames.saturating_sub(deck.frame).min(cx.frames)
+        } else {
+            0
+        };
+        let pcm = deck.pcm.window(deck.frame, count, &mut self.scratch);
+        let mut sampler = StereoSampler::from_pcm16le(pcm).expect("complete stereo PCM frames");
+        sampler.trigger();
+        sampler.process(cx); // The sampler zero-fills any unavailable suffix.
+        if count != 0 && self.level != 128 {
             for channel in &mut *cx.outputs {
-                for sample in &mut **channel {
+                for sample in &mut channel[..count] {
                     // Levels are 0..=128, so the scaled value stays in Q23.
                     *sample = I24::new_unchecked(sample.inner().saturating_mul(self.level) >> 7);
                 }
             }
         }
-        *self.frame = self.frame.saturating_add(cx.frames).min(self.end);
-        *self.playing = self.sampler.is_active();
-        publish(self.snapshot, *self.frame, *self.playing);
+        deck.frame = deck.frame.saturating_add(count);
+        // A streaming frontier can move. Only a confirmed EOF stops transport.
+        if extent.complete && deck.frame >= extent.frames {
+            deck.frame = extent.frames;
+            deck.playing = false;
+        }
+        if before != (deck.frame, deck.playing) {
+            publish(self.snapshot, deck.frame, deck.playing);
+        }
     }
 }
 
@@ -171,7 +163,7 @@ struct Shared {
 }
 
 enum Transport {
-    Load(Arc<Vec<u8>>),
+    Load(Arc<Clip>),
     Play,
     Pause,
     Stop,
@@ -206,7 +198,7 @@ impl Graph {
                 id
             }
             Command::InstantDouble(source) => {
-                if self.decks[source].pcm.is_empty() {
+                if self.decks[source].pcm.available_frames() == 0 {
                     return;
                 }
                 let target = source ^ 1;
@@ -222,8 +214,9 @@ impl Graph {
         publish(&shared.positions[changed], deck.frame, deck.playing);
     }
 
-    // Keep the samplers and their patch bound until a control changes. PCM
-    // ownership changes between these calls, away from the device callback.
+    // Bind the patch once per transport change. Take one availability snapshot
+    // per clip per block so doubles stay sample-aligned if new PCM arrives
+    // between the two sampler calls.
     fn with_renderer<R>(
         &mut self,
         shared: &Shared,
@@ -231,9 +224,16 @@ impl Graph {
         outputs: [u8; 2],
         run: impl FnOnce(&mut dyn FnMut(&mut Block)) -> R,
     ) -> R {
+        let clips = self.decks.each_ref().map(|deck| deck.pcm.clone());
+        let doubled = Arc::ptr_eq(&clips[0], &clips[1]);
+        let extents = clips.each_ref().map(|clip| Cell::new(clip.extent()));
         let [a, b] = &mut self.decks;
-        let mut a = a.voice(128_u8.saturating_sub(self.fade), &shared.positions[0]);
-        let mut b = b.voice(self.fade, &shared.positions[1]);
+        let mut a = a.voice(
+            128_u8.saturating_sub(self.fade),
+            &shared.positions[0],
+            &extents[0],
+        );
+        let mut b = b.voice(self.fade, &shared.positions[1], &extents[1]);
         let mut nodes = [&mut a, &mut b];
         let mut patch = program
             .bind_nodes(&mut nodes)
@@ -241,6 +241,9 @@ impl Graph {
         let mut buses = [[I24::default(); FRAMES]; 6];
         let [left, right] = outputs.map(usize::from);
         run(&mut |out| {
+            let first = clips[0].extent();
+            extents[0].set(first);
+            extents[1].set(if doubled { first } else { clips[1].extent() });
             patch
                 .render(&mut Software, &mut buses, &[], |_, e| Err(e))
                 .expect("fixed stereo graph has six buses");
@@ -294,8 +297,8 @@ impl Audio {
         }
     }
 
-    pub(crate) fn load(&self, deck: usize, pcm: Vec<u8>) {
-        self.send(Command::Deck(deck, Transport::Load(Arc::new(pcm))));
+    pub(crate) fn load(&self, deck: usize, clip: Arc<Clip>) {
+        self.send(Command::Deck(deck, Transport::Load(clip)));
     }
 
     /// Copy the source track and transport to the other deck at the next block
@@ -414,24 +417,100 @@ mod tests {
         block
     }
 
-    #[test]
-    fn rates_preserve_stereo_and_duration() {
-        for rate in [8_000, 22_050, 32_000, 44_100, 48_000] {
-            let len = usize::try_from(rate / 50).expect("fixture size fits usize");
-            let packed = prepare_pcm(vec![[12_345, -9_876]; len], rate);
-            assert_eq!(packed.len(), 882 * 4);
-            let frame = [0x39, 0x30, 0x6c, 0xd9];
-            assert!(
-                packed
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .all(|sample| *sample == frame)
-            );
+    fn pack(samples: &[[i16; 2]]) -> Vec<u8> {
+        samples
+            .as_flattened()
+            .iter()
+            .flat_map(|n| n.to_le_bytes())
+            .collect()
+    }
+
+    fn fixture(samples: &[[i16; 2]]) -> Arc<Clip> {
+        let clip = Arc::<Clip>::default();
+        for chunk in samples.chunks(CHUNK_FRAMES) {
+            clip.append(pack(chunk));
         }
-        let packed = prepare_pcm(vec![[0, 0], [100, -100]], 22_050);
-        assert_eq!(i16::from_le_bytes([packed[4], packed[5]]), 50);
-        assert_eq!(i16::from_le_bytes([packed[6], packed[7]]), -50);
+        clip.finish();
+        clip
+    }
+
+    #[test]
+    fn doubles_resume_together_after_starvation_without_rebinding() {
+        let clip = Arc::<Clip>::default();
+        clip.append(pack(&[[100, -40]; CHUNK_FRAMES]));
+        let state = Shared::default();
+        let mut graph = Graph::default();
+        for cmd in [
+            Command::Deck(0, Transport::Load(clip.clone())),
+            Command::Deck(0, Transport::Seek(CHUNK_FRAMES - 3)),
+            Command::Deck(0, Transport::Play),
+            Command::InstantDouble(0),
+        ] {
+            graph.apply(cmd, &state);
+        }
+        let patch = compile_decks().expect("compile decks");
+        let program = Program::decode(&patch.bytecode).expect("valid patch");
+        graph.with_renderer(&state, &program, patch.outputs, |render| {
+            let mut block = [[0; 2]; FRAMES];
+            render(&mut block);
+            assert_eq!(block[..3], [[100 << 8, -40 << 8]; 3]);
+            assert!(block[3..].iter().all(|s| *s == [0; 2]));
+            render(&mut block);
+            assert_eq!(block, [[0; 2]; FRAMES]);
+            assert!(
+                state
+                    .positions
+                    .iter()
+                    .all(|p| p.load(Ordering::Relaxed) == (CHUNK_FRAMES as u64) << 1 | 1)
+            );
+
+            clip.append(pack(&[[80, -20]; 7]));
+            clip.finish();
+            render(&mut block);
+            assert_eq!(block[..7], [[80 << 8, -20 << 8]; 7]);
+            assert!(block[7..].iter().all(|s| *s == [0; 2]));
+        });
+        assert!(
+            graph
+                .decks
+                .iter()
+                .all(|d| !d.playing && d.frame == CHUNK_FRAMES + 7)
+        );
+
+        graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES - 3)), &state);
+        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Fade(0), &state);
+        let joined = render_block(&mut graph, &state);
+        assert_eq!(joined[..3], [[100 << 8, -40 << 8]; 3]);
+        assert_eq!(joined[3..10], [[80 << 8, -20 << 8]; 7]);
+        assert!(joined[10..].iter().all(|s| *s == [0; 2]));
+    }
+
+    #[test]
+    fn unavailable_seek_preserves_intent_until_paused_or_finished() {
+        let state = Shared::default();
+        let mut graph = Graph::default();
+        let clip = Arc::<Clip>::default();
+        graph.apply(Command::Deck(0, Transport::Load(clip.clone())), &state);
+        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES + 4)), &state);
+        assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        assert!(graph.decks[0].playing);
+        assert_eq!(graph.decks[0].frame, CHUNK_FRAMES + 4);
+        graph.apply(Command::Deck(0, Transport::Pause), &state);
+        clip.append(pack(&[[10, -4]; CHUNK_FRAMES]));
+        clip.append(pack(&[[20, -8]; 10]));
+        assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Fade(0), &state);
+        let resumed = render_block(&mut graph, &state);
+        assert_eq!(resumed[..6], [[20 << 8, -8 << 8]; 6]);
+        assert!(resumed[6..].iter().all(|s| *s == [0; 2]));
+        graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES * 8)), &state);
+        clip.finish();
+        assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        assert_eq!(graph.decks[0].frame, CHUNK_FRAMES + 10);
+        assert!(!graph.decks[0].playing);
     }
 
     #[test]
@@ -442,10 +521,7 @@ mod tests {
         let samples_a = (0..256).map(|i| [i, -i]).collect();
         let samples_b = vec![[1000, 2000]; 400];
         for (id, pcm) in [samples_a, samples_b].into_iter().enumerate() {
-            graph.apply(
-                Command::Deck(id, Transport::Load(Arc::new(prepare_pcm(pcm, SAMPLE_RATE)))),
-                &state,
-            );
+            graph.apply(Command::Deck(id, Transport::Load(fixture(&pcm))), &state);
             graph.apply(Command::Deck(id, Transport::Play), &state);
         }
         let first = render(&mut graph);
@@ -478,9 +554,9 @@ mod tests {
     fn playing_double_shares_pcm_and_renders_the_same_next_sample() {
         let mut graph = Graph::default();
         let state = Shared::default();
-        let ramp = (0..1024).map(|n| [n, -n]).collect();
-        let source = Arc::new(prepare_pcm(ramp, SAMPLE_RATE));
-        let previous = Arc::new(prepare_pcm(vec![[5000, 3000]; 1024], SAMPLE_RATE));
+        let ramp: Vec<_> = (0..1024).map(|n| [n, -n]).collect();
+        let source = fixture(&ramp);
+        let previous = fixture(&[[5000, 3000]; 1024]);
         for command in [
             Command::Deck(0, Transport::Load(source.clone())),
             Command::Deck(1, Transport::Load(previous)),
@@ -525,7 +601,7 @@ mod tests {
     fn paused_double_in_either_direction_preserves_pause_and_zero() {
         let mut graph = Graph::default();
         let state = Shared::default();
-        let source = Arc::new(prepare_pcm(vec![[1, 2]; 800], SAMPLE_RATE));
+        let source = fixture(&[[1, 2]; 800]);
         for command in [
             Command::Deck(1, Transport::Load(source.clone())),
             Command::Deck(1, Transport::Play),
