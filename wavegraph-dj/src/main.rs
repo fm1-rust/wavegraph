@@ -8,6 +8,7 @@ mod artwork;
 mod audio;
 mod controller;
 mod fx;
+mod icon;
 mod loader;
 mod media;
 mod startup;
@@ -42,6 +43,8 @@ fn main() {
     }
     let initial_path = initial_path.map(PathBuf::from);
     gpui_platform::application().run(move |cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        icon::set_dock_icon();
         cx.on_action(|_: &Quit, cx| cx.quit());
         let quit_key = if cfg!(target_os = "macos") {
             "cmd-q"
@@ -60,6 +63,10 @@ fn main() {
         .detach();
         let bounds = Bounds::centered(None, size(px(1100.), px(740.)), cx);
         let options = WindowOptions {
+            #[cfg(target_os = "linux")]
+            app_id: Some("org.wavegraph.dj".into()),
+            #[cfg(target_os = "linux")]
+            icon: Some(icon::window_icon()),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(680.), px(480.))),
             #[cfg(target_os = "macos")]

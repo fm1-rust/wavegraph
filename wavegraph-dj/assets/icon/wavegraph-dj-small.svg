@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>WaveGraph DJ</title>
+  <!-- A wider trace and pixel-aligned letters keep the label legible at 16 px. -->
+  <clipPath id="disc"><circle cx="8" cy="8" r="7.5"/></clipPath>
+  <g clip-path="url(#disc)">
+    <circle cx="8" cy="8" r="7.5" fill="#101920" stroke="#58656c" stroke-width=".5"/>
+    <circle cx="8" cy="8" r="6.4" fill="none" stroke="#45545e" stroke-width=".4"/>
+    <path d="M.2 8.6c.9 0 1-1.9 1.7-1.9s.8 2.6 1.5 2.6 1-1.9 1.7-1.9
+             S11 8.5 12 8.5s1.1-2.1 1.8-2.1.8 2.8 1.5 2.8.7-1.2 1-1.2"
+          fill="none" stroke="#00ff3c" stroke-width=".85"/>
+    <circle cx="8" cy="8" r="4.8" fill="#a7f5ac"/>
+    <path fill="#07140e" fill-rule="evenodd"
+          d="M4 6h2.5C7.5 6 8 6.6 8 7.6v1.8c0 1-.5 1.6-1.5 1.6H4Z
+             M5.3 7.2v2.6h1c.3 0 .4-.2.4-.5V7.7c0-.3-.1-.5-.4-.5Z
+             M10.6 6H12v3.3c0 1.2-.7 1.8-1.9 1.8-1.2 0-1.8-.6-1.8-1.8V9h1.3v.3
+             c0 .4.2.6.5.6s.5-.2.5-.6Z"/>
+  </g>
+</svg>
