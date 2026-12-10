@@ -12,6 +12,7 @@ mod hot_cues;
 mod icon;
 mod loader;
 mod media;
+mod preferences;
 mod startup;
 mod ui;
 

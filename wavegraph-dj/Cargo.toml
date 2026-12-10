@@ -21,12 +21,15 @@ alac = ["wavegraph-media/alac"]
 
 [dependencies]
 async-channel = "2"
+confy = "2"
 futures-channel = "0.3"
 # The actions! macro expands to absolute ::gpui paths.
 gpui.workspace = true
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 midir = "0.11.2"
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
 tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
 tracing = "0.1"
 tracing-appender = "0.2"
@@ -47,9 +50,6 @@ wavegraph-ui = { workspace = true, features = ["gpui"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSControl", "NSDockTile", "NSImage", "NSImageView", "NSResponder", "NSView"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [build-dependencies]
 embed-resource = "3"

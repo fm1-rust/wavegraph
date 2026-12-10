@@ -1,6 +1,6 @@
 //! Keep the splash on screen while the decks and their workers start.
 
-use crate::{analysis::AnalysisPool, audio::Audio, ui::DjApp};
+use crate::{analysis::AnalysisPool, audio::Audio, preferences, ui::DjApp};
 use alloc::sync::Arc;
 use futures_channel::oneshot;
 use gpui::{
@@ -32,6 +32,7 @@ pub(super) fn open(path: Option<PathBuf>, deck_options: WindowOptions, cx: &mut 
             (
                 Audio::open().map_err(|e| e.to_string()),
                 AnalysisPool::new().ok(),
+                preferences::load(),
             )
         });
         let mut minimum = if let Some(splash) = splash {
@@ -42,8 +43,8 @@ pub(super) fn open(path: Option<PathBuf>, deck_options: WindowOptions, cx: &mut 
         } else {
             None
         };
-        let (audio, pool) = setup.await;
-        let decks = cx.new(|cx| DjApp::new(audio, pool, path, cx));
+        let (audio, pool, preferences) = setup.await;
+        let decks = cx.new(|cx| DjApp::new(audio, pool, path, preferences, cx));
 
         // GPUI can prepare a hidden native window on macOS and Windows.
         // X11 and Wayland map it on creation, so prepare the view and open it at reveal.

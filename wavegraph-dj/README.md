@@ -13,8 +13,18 @@ cargo run --locked -p wavegraph-dj -- ~/Music
 ```
 
 The path is optional. **Open folder** scans a directory and its subdirectories.
-You can also pass an individual audio file on the command line. The library
-shows title, artist, album, source **BPM**, and **Key** in Camelot notation.
+WaveGraph DJ remembers the last folder it opened successfully and reopens it
+on the next launch. An explicit folder takes precedence. An individual audio
+file on the command line opens for that session only.
+
+Click the gear beside **Master** to open **Preferences**. Choose a library
+folder there, or switch **Key notation** between **Camelot** (e.g. `8A`)
+and **Traditional** (e.g. `Am`). Changes take effect immediately and save
+automatically. Click **Done**, click the gear, or press Escape to return
+to the decks. WaveGraph DJ stores these settings in a per-user
+`preferences.toml` file managed by `confy`.
+
+The library shows title, artist, album, source **BPM**, and **Key**.
 The filename stem supplies a missing title. BPM and key can come from a
 rekordbox export, embedded tags (including ID3 `TBPM` and `TKEY`), or saved
 WaveGraph analysis. Loading an untagged track fills its row as the analysis

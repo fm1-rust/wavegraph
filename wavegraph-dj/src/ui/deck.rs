@@ -24,6 +24,7 @@ use crate::{
     hot_cues::CueStore,
     loader::Load,
     media::{self, LibraryTrack, RowId, TrackSource},
+    preferences::Settings,
 };
 
 pub(super) const COLORS: [u32; 2] = [0x6edecb, 0xffaa66];
@@ -175,6 +176,7 @@ struct DeckDrag {
 
 pub(super) struct Deck {
     index: usize,
+    settings: Entity<Settings>,
     audio: Option<Rc<Audio>>,
     effects: Entity<Effects>,
     pub(super) fader: Entity<Fader>,
@@ -211,6 +213,7 @@ impl Deck {
         pool: Option<AnalysisPool>,
         effects: Entity<Effects>,
         store: Option<Rc<CueStore>>,
+        settings: Entity<Settings>,
         cx: &mut Context<Self>,
     ) -> Self {
         let fader = cx.new(|_| Fader::new(index, audio.clone()));
@@ -218,6 +221,7 @@ impl Deck {
         let deck = cx.weak_entity();
         Self {
             index,
+            settings,
             pads: cx.new(|_| Pads {
                 deck,
                 mask: 0,
@@ -508,13 +512,32 @@ impl Deck {
         self.settle_until = now.checked_add(Duration::from_millis(150)).unwrap_or(now);
     }
 
+    /// Finish controller loads and update the audio cue even while the decks are hidden.
+    /// Request another poll only while waiting for the decoder.
+    pub(super) fn poll_media(&mut self, cx: &mut Context<Self>) -> bool {
+        self.poll_load(cx);
+        if self.first_transient.is_none()
+            && let Some(load) = &self.active
+            && let Some(frame) = load.tempo().and_then(|t| t.first_transient())
+        {
+            if frame >= load.media.clip().available_frames() {
+                return self.pending.is_some() || !load.media.clip().is_complete();
+            }
+            self.first_transient = Some(frame);
+            if let Some(audio) = &self.audio {
+                audio.refresh_cue(self.index);
+                self.settle();
+            }
+        }
+        self.pending.is_some()
+    }
+
     /// Sample once per display frame. The detail lane, overview and clock then show
     /// the same position, including the audio engine's final frame at end-of-track.
     pub(super) fn snapshot(&mut self, online: bool, cx: &mut Context<Self>) -> (stack::Lane, bool) {
-        self.poll_load(cx);
         // Read completion before duration so the last idle frame uses the final
         // sample count even if EOF arrives during this snapshot.
-        let loading = self.pending.is_some()
+        let loading = self.poll_media(cx)
             || self.active.as_ref().is_some_and(|load| {
                 !load.media.clip().is_complete()
                     || load
@@ -522,17 +545,6 @@ impl Deck {
                         .is_some_and(|w| w.frames() < load.media.clip().available_frames())
             });
         self.frames = self.active.as_ref().map_or(0, |load| load.media.frames());
-        if self.first_transient.is_none()
-            && let Some(load) = &self.active
-            && let Some(frame) = load.tempo().and_then(|t| t.first_transient())
-            && frame < load.media.clip().available_frames()
-        {
-            self.first_transient = Some(frame);
-            if let Some(audio) = &self.audio {
-                audio.refresh_cue(self.index);
-                self.settle();
-            }
-        }
         self.position = self
             .audio
             .as_ref()
@@ -861,7 +873,10 @@ impl Render for Deck {
                                             .text_color(rgb(MUTED))
                                             .child("KEY"),
                                     )
-                                    .child(super::key_badge(self.musical.key)),
+                                    .child(super::key_badge(
+                                        self.musical.key,
+                                        self.settings.read(cx).values.key_notation,
+                                    )),
                             ),
                     ),
             )
