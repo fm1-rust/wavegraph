@@ -9,41 +9,24 @@
 
 use wavegraph_core::midi::{MidiMessage, Note};
 
+pub use crate::Jog;
 use crate::{Control, Deck};
 
+const CUE: u8 = 0x06;
 const PLAY: u8 = 0x07;
 const LOAD: u8 = 0x0d;
-
-/// A physical jog-wheel gesture. Turns report signed relative ticks.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Jog {
-    /// Touch or release the top surface.
-    Touch(bool),
-    /// Turn the outer ring.
-    Ring(i8),
-    /// Turn the top surface.
-    Top(i8),
-}
 
 /// Decode the deck, Shift layer and physical gesture for a jog-wheel message.
 #[must_use]
 pub fn decode_jog(message: &[u8]) -> Option<(Deck, bool, Jog)> {
-    let bytes: [u8; 3] = message.try_into().ok()?;
-    let (deck, shifted) = match bytes[0] & 0x0f {
-        1 => (Deck::A, false),
-        2 => (Deck::B, false),
-        4 => (Deck::A, true),
-        5 => (Deck::B, true),
-        _ => return None,
-    };
-    let gesture = match MidiMessage::decode(bytes)? {
-        MidiMessage::On(Note { number: 0x08, .. }) => Jog::Touch(true),
-        MidiMessage::Off(0x08) => Jog::Touch(false),
-        MidiMessage::Control(0x09, value) => Jog::Ring(signed_ticks(value)),
-        MidiMessage::Control(0x0a, value) => Jog::Top(signed_ticks(value)),
-        _ => return None,
-    };
-    Some((deck, shifted, gesture))
+    match decode(message)? {
+        Control::Jog {
+            deck,
+            shifted,
+            gesture,
+        } => Some((deck, shifted, gesture)),
+        _ => None,
+    }
 }
 
 // Sign-extend a validated seven-bit relative encoder value.
@@ -53,32 +36,67 @@ fn signed_ticks(value: u8) -> i8 {
 
 /// Map one complete MIDI 1.0 message to a DJ control.
 ///
-/// Each Play or Load press produces one action. Button releases, unrelated
-/// controls, and malformed messages return `None`.
+/// Cue and platter touch report both edges. Play, Load and Rewind act on press.
 #[must_use]
 pub fn decode(message: &[u8]) -> Option<Control> {
     let bytes: [u8; 3] = message.try_into().ok()?;
-    let channel = bytes[0] & 0x0f;
-    match (channel, MidiMessage::decode(bytes)?) {
-        (0, MidiMessage::Control(0, position)) => Some(Control::Crossfader(position)),
-        (0, MidiMessage::Control(1, value @ 1..=127)) => Some(Control::Browse(signed_ticks(value))),
-        // Shifted Play (channels 4 and 5, zero-based) also toggles playback.
-        (1 | 4, MidiMessage::On(Note { number: PLAY, .. })) => Some(Control::PlayPause(Deck::A)),
-        (2 | 5, MidiMessage::On(Note { number: PLAY, .. })) => Some(Control::PlayPause(Deck::B)),
-        (1, MidiMessage::On(Note { number: LOAD, .. })) => Some(Control::Load(Deck::A)),
-        (2, MidiMessage::On(Note { number: LOAD, .. })) => Some(Control::Load(Deck::B)),
-        _ => None,
-    }
+    let message = MidiMessage::decode(bytes)?;
+    let (deck, shifted) = match bytes[0] & 0x0f {
+        0 => {
+            return match message {
+                MidiMessage::Control(0, position) => Some(Control::Crossfader(position)),
+                MidiMessage::Control(1, value @ 1..=127) => {
+                    Some(Control::Browse(signed_ticks(value)))
+                }
+                _ => None,
+            };
+        }
+        1 => (Deck::A, false),
+        2 => (Deck::B, false),
+        4 => (Deck::A, true),
+        5 => (Deck::B, true),
+        _ => return None,
+    };
+    let jog = |gesture| Control::Jog {
+        deck,
+        shifted,
+        gesture,
+    };
+    Some(match message {
+        MidiMessage::On(Note { number: PLAY, .. }) => Control::PlayPause(deck),
+        MidiMessage::On(Note { number: LOAD, .. }) if !shifted => Control::Load(deck),
+        MidiMessage::On(Note { number: CUE, .. }) if shifted => Control::Rewind(deck),
+        MidiMessage::On(Note { number: CUE, .. }) => Control::Cue(deck, true),
+        // Shift can change between a press and its release.
+        MidiMessage::Off(CUE) => Control::Cue(deck, false),
+        MidiMessage::On(Note { number: 0x08, .. }) => jog(Jog::Touch(true)),
+        MidiMessage::Off(0x08) => jog(Jog::Touch(false)),
+        MidiMessage::Control(0x09, value) => jog(Jog::Ring(signed_ticks(value))),
+        MidiMessage::Control(0x0a, value) => jog(Jog::Top(signed_ticks(value))),
+        MidiMessage::Control(0, value) if !shifted => Control::Volume(deck, value),
+        MidiMessage::Control(8, value) if !shifted => Control::Tempo(deck, value),
+        _ => return None,
+    })
 }
 
 /// Encode the on/off state of a deck's Play LED as one MIDI message.
 #[must_use]
 pub const fn play_led(deck: Deck, playing: bool) -> [u8; 3] {
+    led(deck, PLAY, playing)
+}
+
+/// Encode the on/off state of a deck's Cue LED.
+#[must_use]
+pub const fn cue_led(deck: Deck, cued: bool) -> [u8; 3] {
+    led(deck, CUE, cued)
+}
+
+const fn led(deck: Deck, note: u8, on: bool) -> [u8; 3] {
     let status = match deck {
         Deck::A => 0x91,
         Deck::B => 0x92,
     };
-    [status, PLAY, if playing { 127 } else { 0 }]
+    [status, note, if on { 127 } else { 0 }]
 }
 
 #[cfg(test)]
@@ -115,9 +133,54 @@ mod tests {
     }
 
     #[test]
+    fn both_decks_route_cue_edges_jogs_and_faders() {
+        for (deck, channel, shift) in [(Deck::A, 1, 4), (Deck::B, 2, 5)] {
+            for value in [0, 63, 64, 127] {
+                assert_eq!(
+                    decode(&[0xb0 | channel, 0, value]),
+                    Some(Control::Volume(deck, value))
+                );
+                assert_eq!(
+                    decode(&[0xb0 | channel, 8, value]),
+                    Some(Control::Tempo(deck, value))
+                );
+            }
+            assert_eq!(
+                decode(&[0x90 | channel, 6, 127]),
+                Some(Control::Cue(deck, true))
+            );
+            assert_eq!(decode(&[0x90 | shift, 6, 127]), Some(Control::Rewind(deck)));
+            for ch in [channel, shift] {
+                assert_eq!(decode(&[0x90 | ch, 6, 0]), Some(Control::Cue(deck, false)));
+                assert_eq!(decode(&[0x80 | ch, 6, 31]), Some(Control::Cue(deck, false)));
+                for (status, key, value, gesture) in [
+                    (0x90, 8, 127, Jog::Touch(true)),
+                    (0x80, 8, 64, Jog::Touch(false)),
+                    (0x90, 8, 0, Jog::Touch(false)),
+                    (0xb0, 9, 1, Jog::Ring(1)),
+                    (0xb0, 9, 127, Jog::Ring(-1)),
+                    (0xb0, 10, 2, Jog::Top(2)),
+                    (0xb0, 10, 64, Jog::Top(-64)),
+                ] {
+                    assert_eq!(
+                        decode(&[status | ch, key, value]),
+                        Some(Control::Jog {
+                            deck,
+                            shifted: ch == shift,
+                            gesture,
+                        })
+                    );
+                }
+            }
+            assert_eq!(cue_led(deck, true), [0x90 | channel, 6, 127]);
+            assert_eq!(cue_led(deck, false), [0x90 | channel, 6, 0]);
+        }
+    }
+
+    #[test]
     fn ignores_unmapped_and_malformed_messages() {
         for message in [
-            &[0xb1, 0, 64][..], // Deck A volume, same CC as the crossfader.
+            &[0xb3, 0, 64][..], // Unassigned channel with the same CC.
             &[0x90, 7, 127],    // Master channel.
             &[0x91, 7, 0x80],   // Invalid velocity.
             &[0x91, 7],         // Truncated.

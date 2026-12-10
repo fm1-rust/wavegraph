@@ -26,10 +26,12 @@ is one backward tick on the right deck's outer ring. Ctrl-C exits.
 
 ## Hercules DJControl Mix Ultra
 
-The player mapping covers the browser encoder, both Load and Play buttons,
-the crossfader and both Play LEDs. Crossfader values run from 0 (deck A) to
-127 (deck B). The encoder reports signed relative steps. Button releases
-produce no action.
+The player mapping covers the browser encoder, Load, Play, Cue, Shift+Cue,
+both jog wheels, both tempo and channel-volume faders, and the crossfader.
+The wheels report touch and release plus signed top and ring movement on
+each Shift layer. Cue reports both button edges for momentary auditioning.
+All five faders report absolute seven-bit positions. Crossfader 0 selects
+deck A and 127 selects deck B. Each deck has independent Play and Cue LEDs.
 
 A desktop or mobile MIDI callback can pass its message directly to
 `mix_ultra::decode`. A USB-MIDI 1.0 host first unwraps the four-byte event

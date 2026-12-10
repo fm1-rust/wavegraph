@@ -30,7 +30,12 @@ impl Volume {
         }
     }
 
-    fn set(&mut self, value: u8, cx: &mut Context<Self>) {
+    pub(super) fn from_midi(value: u8) -> u8 {
+        // Expand the seven-bit throw to include both silence and exact unity.
+        value.min(127).saturating_add(u8::from(value >= 64))
+    }
+
+    pub(super) fn set(&mut self, value: u8, cx: &mut Context<Self>) {
         if self.value != value {
             self.value = value;
             if let Some(audio) = &self.audio {
@@ -141,7 +146,7 @@ impl Fader {
         }
     }
 
-    fn set(&mut self, pitch: Pitch, cx: &mut Context<Self>) {
+    pub(super) fn set(&mut self, pitch: Pitch, cx: &mut Context<Self>) {
         if pitch != self.value {
             if let Some(audio) = &self.audio {
                 audio.set_pitch(self.deck, pitch);

@@ -33,12 +33,40 @@ impl Deck {
     }
 }
 
+/// A physical jog-wheel gesture. Turns report signed relative ticks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Jog {
+    /// Touch or release the top surface.
+    Touch(bool),
+    /// Turn the outer ring.
+    Ring(i8),
+    /// Turn the top surface.
+    Top(i8),
+}
+
 /// An input action in the two-deck player.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum Control {
     /// Toggle the deck transport on a button press.
     PlayPause(Deck),
+    /// Press or release the deck's main Cue button.
+    Cue(Deck, bool),
+    /// Return to the beginning of the track and pause.
+    Rewind(Deck),
+    /// Touch or turn the deck's platter.
+    Jog {
+        /// Deck under the wheel.
+        deck: Deck,
+        /// Shift selects fast search.
+        shifted: bool,
+        /// Contact or signed motion.
+        gesture: Jog,
+    },
+    /// Set deck tempo from a seven-bit fader position (64 is center).
+    Tempo(Deck, u8),
+    /// Set channel volume from silence (0) to unity (127).
+    Volume(Deck, u8),
     /// Load the selected track into the deck.
     Load(Deck),
     /// Set the crossfader, from fully left (0) to fully right (127).
