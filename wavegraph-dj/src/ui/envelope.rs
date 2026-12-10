@@ -1,6 +1,31 @@
-use gpui::{Bounds, Path, PathBuilder, Pixels, Point, point, px};
+use gpui::{Bounds, Path, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
 
 use wavegraph_media::waveform::{Peak, PeakWindow};
+
+/// A bottom flag stays visible where the onset, cue and playhead coincide.
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "The marker is clipped to the waveform bounds."
+)]
+pub(super) fn paint_first_transient(bounds: Bounds<Pixels>, x: Pixels, window: &mut Window) {
+    let ink = rgb(wavegraph_ui::palette::rack::HOT);
+    let width = bounds.size.width.min(px(2.));
+    let x = x.clamp(bounds.left(), bounds.right() - width);
+    let top = (bounds.top() + px(5.)).min(bounds.bottom());
+    window.paint_quad(fill(
+        Bounds::new(point(x, top), size(width, bounds.bottom() - top)),
+        ink,
+    ));
+    let flag = bounds.size.width.min(px(7.));
+    let height = bounds.size.height.min(px(3.));
+    window.paint_quad(fill(
+        Bounds::new(
+            point(x.min(bounds.right() - flag), bounds.bottom() - height),
+            size(flag, height),
+        ),
+        ink,
+    ));
+}
 
 /// Both views place peaks at bin midpoints and cap the trace at the real
 /// endpoints, including the short final bin of a partially analyzed track.

@@ -109,6 +109,11 @@ pub(crate) struct DetectedTempo {
 impl DetectedTempo {
     const FINAL: u16 = 1 << 15;
 
+    /// The first attack can be known even when the clip has no measurable BPM.
+    pub(crate) fn first_transient(&self) -> Option<usize> {
+        self.first_transient.get().copied()
+    }
+
     #[cfg(test)]
     pub(crate) fn fixed(bpm: NonZeroU16, first_transient: Option<usize>) -> Self {
         let result = Self::default();
@@ -128,7 +133,7 @@ impl DetectedTempo {
             .or_else(|| NonZeroU16::new(raw & !Self::FINAL))
             .map(|bpm| BeatTiming {
                 bpm,
-                first_transient: self.first_transient.get().copied(),
+                first_transient: self.first_transient(),
             });
         (timing, raw & Self::FINAL != 0)
     }
@@ -240,7 +245,7 @@ impl AnalysisPool {
     }
 
     #[cfg(test)]
-    fn track(&self, clip: Arc<Clip>) -> Arc<Analysis> {
+    pub(crate) fn track(&self, clip: Arc<Clip>) -> Arc<Analysis> {
         self.submit(clip, None)
     }
 

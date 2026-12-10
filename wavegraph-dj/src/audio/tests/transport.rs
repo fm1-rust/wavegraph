@@ -1,6 +1,123 @@
 use super::*;
 
 #[test]
+fn first_attack_cues_the_idle_deck_without_a_bpm_and_respects_a_doubles_manual_cue() {
+    use crate::analysis::AnalysisPool;
+    use wavegraph_core::component::ComponentStore;
+
+    let state = Shared::default();
+    let mut storage = Default::default();
+    let mut graph = Graph::new(&mut storage);
+    let (mut writer, clip) = Clip::channel();
+    writer
+        .append(pack(&[[0; 2]; CHUNK_FRAMES]))
+        .expect("silent intro");
+    let pool = AnalysisPool::new().expect("analysis workers");
+    let analysis = pool.track(clip.clone());
+    let tempo: &Arc<DetectedTempo> = analysis.get(clip.as_ref()).expect("tempo component");
+    graph.apply(
+        Command::Deck(0, Transport::Load(clip, Some(tempo.clone()))),
+        &state,
+    );
+    graph.apply(Command::InstantDouble(0), &state);
+    for command in [
+        Transport::Seek(120),
+        Transport::Cue(true),
+        Transport::Cue(false),
+    ] {
+        graph.apply(Command::Deck(1, command), &state);
+    }
+
+    let mut attack = [[0; 2]; 768];
+    attack[73..].fill([8192, -8192]);
+    writer.append(pack(&attack)).expect("first attack");
+    pool.wake();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while tempo.first_transient().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "first attack was never published"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    let onset = CHUNK_FRAMES + 73;
+    assert_eq!(tempo.first_transient(), Some(onset));
+    assert_eq!(tempo.snapshot(), (None, false));
+    for id in 0..2 {
+        graph.apply(Command::RefreshCue(id), &state);
+    }
+    assert_eq!(state.position(0).cue, Some(onset));
+    assert!(state.position(0).at_cue());
+    assert_eq!(state.position(1).cue, Some(120));
+    assert!(state.position(1).at_cue());
+    graph.apply(Command::Fade(0), &state);
+    graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
+    assert_eq!(render_block(&mut graph, &state)[0], [8192 << 8, -8192 << 8]);
+}
+
+#[test]
+fn cached_onset_waits_for_pcm_and_never_moves_a_playing_or_rewound_deck() {
+    use core::num::NonZeroU16;
+
+    let state = Shared::default();
+    let mut storage = Default::default();
+    let mut graph = Graph::new(&mut storage);
+    let (mut writer, clip) = Clip::channel();
+    writer
+        .append(pack(&[[0; 2]; CHUNK_FRAMES]))
+        .expect("first page");
+    let onset = CHUNK_FRAMES + 50;
+    let tempo = Arc::new(DetectedTempo::fixed(
+        NonZeroU16::new(1200).expect("tempo"),
+        Some(onset),
+    ));
+    graph.apply(
+        Command::Deck(0, Transport::Load(clip.clone(), Some(tempo.clone()))),
+        &state,
+    );
+    graph.apply(Command::InstantDouble(0), &state);
+    assert_eq!(state.position(0).cue, Some(0));
+    graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
+    render_block(&mut graph, &state);
+    graph.apply(Command::Deck(1, Transport::Rewind), &state);
+    graph.apply(Command::Deck(1, Transport::Cue(true)), &state);
+
+    writer
+        .append(pack(&[[4096; 2]; 512]))
+        .expect("cached onset is now playable");
+    graph.apply(Command::RefreshCue(0), &state);
+    graph.apply(Command::RefreshCue(1), &state);
+    assert_eq!(state.position(0).cue, Some(onset));
+    assert!(state.position(0).playing);
+    assert_eq!(state.position(0).frame, FRAMES);
+    // Releasing a held audition returns to where it began, even if the
+    // transient became playable under the finger.
+    assert_eq!(state.position(1).cue, Some(0));
+    graph.apply(Command::Deck(1, Transport::Cue(false)), &state);
+    assert_eq!(state.position(1).frame, 0);
+    assert_eq!(state.position(1).cue, Some(onset));
+    graph.apply(Command::Deck(1, Transport::Cue(true)), &state);
+    graph.apply(Command::RefreshCue(1), &state);
+    assert_eq!(state.position(1).cue, Some(0));
+    graph.apply(Command::Deck(0, Transport::Cue(true)), &state);
+    assert!(state.position(0).at_cue());
+
+    // The same cached attack is immediately playable on a fresh load.
+    graph.apply(Command::Deck(1, Transport::Load(clip, Some(tempo))), &state);
+    assert!(state.position(1).at_cue());
+    assert_eq!(state.position(1).frame, onset);
+    graph.apply(
+        Command::Deck(1, Transport::Load(fixture(&[[0; 2]; 128]), None)),
+        &state,
+    );
+    graph.apply(Command::RefreshCue(1), &state);
+    assert_eq!(
+        (state.position(1).frame, state.position(1).cue),
+        (0, Some(0))
+    );
+}
+
+#[test]
 fn main_cue_sets_auditions_latches_and_survives_rewind() {
     let state = Shared::default();
     let mut storage = Default::default();

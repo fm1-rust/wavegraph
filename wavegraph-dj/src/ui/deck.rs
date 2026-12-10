@@ -12,7 +12,7 @@ use wavegraph_media::{key::Key, waveform::Waveform};
 use super::{
     BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button,
     effects::Effects,
-    envelope::Envelope,
+    envelope::{Envelope, paint_first_transient},
     mixer::{Fader, Volume, meter},
     readouts::Readouts,
     stack,
@@ -118,7 +118,12 @@ impl Render for Trace {
     clippy::cast_precision_loss,
     reason = "The playhead is clamped to the overview width."
 )]
-fn playhead(frame: usize, frames: usize, cue: Option<usize>) -> impl IntoElement {
+fn playhead(
+    frame: usize,
+    frames: usize,
+    cue: Option<usize>,
+    first_transient: Option<usize>,
+) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
@@ -127,7 +132,8 @@ fn playhead(frame: usize, frames: usize, cue: Option<usize>) -> impl IntoElement
             }
             let x = |frame: usize| {
                 let progress = frame.min(frames) as f32 / frames as f32;
-                bounds.left() + (bounds.size.width - px(2.)).max(px(0.)) * progress
+                let offset = bounds.size.width * progress;
+                bounds.left() + offset.min((bounds.size.width - px(2.)).max(px(0.)))
             };
             window.paint_quad(fill(
                 Bounds::new(
@@ -136,6 +142,9 @@ fn playhead(frame: usize, frames: usize, cue: Option<usize>) -> impl IntoElement
                 ),
                 rgb(0xffffff),
             ));
+            if let Some(frame) = first_transient.filter(|&at| at < frames) {
+                paint_first_transient(bounds, x(frame), window);
+            }
             if let Some(cue) = cue {
                 let ink = rgb(wavegraph_ui::palette::rack::LEVEL);
                 let left = x(cue);
@@ -175,6 +184,7 @@ pub(super) struct Deck {
     trace: Option<Entity<Trace>>,
     detail: Rc<RefCell<stack::Detail>>,
     position: DeckPosition,
+    first_transient: Option<usize>,
     mouse_cue_down: bool,
     frames: usize,
     status: String,
@@ -208,6 +218,7 @@ impl Deck {
             trace: None,
             detail: Rc::default(),
             position: DeckPosition::default(),
+            first_transient: None,
             mouse_cue_down: false,
             frames: 0,
             status: String::new(),
@@ -244,6 +255,7 @@ impl Deck {
 
     fn adopt(&mut self, load: Arc<Load>, cx: &mut Context<Self>) {
         self.frames = load.media.frames();
+        self.first_transient = None;
         self.trace = None;
         self.detail = Rc::default();
         // Both readers can outlive the decoder, and finish in either order.
@@ -253,10 +265,11 @@ impl Deck {
         let snapshot = move || {
             (
                 tempo.as_ref().map_or((None, true), |t| t.snapshot()),
+                tempo.as_ref().and_then(|t| t.first_transient()),
                 key.as_ref().map_or((None, true), |k| k.snapshot()),
             )
         };
-        let (mut timing, mut tonality) = snapshot();
+        let (mut timing, mut onset, mut tonality) = snapshot();
         self.key = tonality.0;
         self.effects
             .update(cx, |rack, cx| rack.set_tempo(timing.0, timing.1, cx));
@@ -268,8 +281,8 @@ impl Deck {
                     cx.background_executor()
                         .timer(Duration::from_millis(200))
                         .await;
-                    let (new_timing, new_key) = snapshot();
-                    if (timing, tonality) != (new_timing, new_key) {
+                    let (new_timing, new_onset, new_key) = snapshot();
+                    if (timing, onset, tonality) != (new_timing, new_onset, new_key) {
                         if deck
                             .update(cx, |deck, cx| {
                                 if timing != new_timing {
@@ -284,7 +297,7 @@ impl Deck {
                         {
                             break;
                         }
-                        (timing, tonality) = (new_timing, new_key);
+                        (timing, onset, tonality) = (new_timing, new_onset, new_key);
                     }
                 }
             }))
@@ -414,6 +427,17 @@ impl Deck {
                         .is_some_and(|w| w.frames() < load.media.clip().available_frames())
             });
         self.frames = self.active.as_ref().map_or(0, |load| load.media.frames());
+        if self.first_transient.is_none()
+            && let Some(load) = &self.active
+            && let Some(frame) = load.tempo().and_then(|t| t.first_transient())
+            && frame < load.media.clip().available_frames()
+        {
+            self.first_transient = Some(frame);
+            if let Some(audio) = &self.audio {
+                audio.refresh_cue(self.index);
+                self.settle();
+            }
+        }
         self.position = self
             .audio
             .as_ref()
@@ -448,6 +472,7 @@ impl Deck {
             detail: self.detail.clone(),
             frame,
             frames: self.frames,
+            first_transient: self.first_transient,
             pitch,
         };
         let animate = loading
@@ -750,7 +775,7 @@ impl Render for Deck {
                         )
                     })
                     .child(trace)
-                    .child(playhead(frame, frames, cue_point)),
+                    .child(playhead(frame, frames, cue_point, self.first_transient)),
             )
             .child(
                 div()

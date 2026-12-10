@@ -45,7 +45,9 @@ install -Dm644 wavegraph-dj/assets/icon/org.wavegraph.dj.desktop "$data_dir/appl
 
 1. Drag an audio file from your file manager or a track from the library onto the
    left deck (A) or right deck (B). You can also select a row and click
-   **Load A** or **Load B**. The track loads at the beginning, ready to play.
+   **Load A** or **Load B**. The deck loads paused and cues to the first
+   detected transient. An amber line marks that attack on both the overview
+   and the scrolling waveform. Until an attack is found, the cue is at zero.
    An embedded cover fills the deck behind its controls. Without
    a readable cover the deck uses its charcoal background.
    The other deck keeps its position and transport state.
@@ -56,8 +58,10 @@ install -Dm644 wavegraph-dj/assets/icon/org.wavegraph.dj.desktop "$data_dir/appl
    A flag marks it on the overview. During playback, **CUE** returns to that
    point and pauses. Hold **CUE** at the marker to audition, then release to
    return. Press **Play** during the audition to keep playing. **Shift+Cue**
-   rewinds to the beginning and pauses, keeping the marker. The cue starts
-   at zero on each load. An instant double gets its own copy.
+   rewinds to the beginning and pauses, keeping the cue. If analysis finds
+   the attack after you start playing or move the playhead, it updates only
+   the default cue. A cue you set takes precedence, and the amber line stays
+   at the original attack. An instant double gets its own copy of the cue.
 3. For **instant doubles**, drag the title of a loaded track onto the opposite
    deck. A playing track continues on both decks from the same audio frame.
    A stopped track copies its playhead position. You can then seek or play
