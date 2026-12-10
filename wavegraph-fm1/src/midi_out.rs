@@ -333,7 +333,7 @@ mod tests {
         use fm1_audio::{FRAME_RATE, OUTPUT_FRAMES};
 
         let mut player = PatternPlayer::new(FRAME_RATE);
-        let tracks = Track::rack(Navigation::INITIAL.assignments);
+        let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         let mut transport = Transport::INITIAL;
         transport.toggle();
         let mut out = OutputQueue::default();

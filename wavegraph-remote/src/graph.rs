@@ -18,7 +18,7 @@ pub struct Node {
     pub id: u8,
     /// Assignment generation within this running engine session.
     pub generation: u32,
-    /// Unique alphanumeric alias in this snapshot.
+    /// Unique ASCII identifier in this snapshot, such as `tb303_1`.
     pub alias: String,
     /// Type name supplied by the running endpoint.
     pub kind: String,

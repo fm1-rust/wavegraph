@@ -18,6 +18,33 @@ options. Run `wavegraph bass.wg` to hear it. In Rust, pass the source to
 aliases, named connections, gains, mixes and output selection. Each host
 supplies its own node catalog.
 
+# Musical track bindings
+
+The 3389 rack declares a track on each instrument node. Its first bass line
+has the following host options:
+
+```text
+node acid tb303 track=1 instance=tb303_1 strip=strip1 mix=mixer.a
+```
+
+`track` is the musical track's one-based project ID. `instance` names the
+instrument assigned to it. The number after the underscore belongs to that
+instrument kind. Both IDs survive reordering WGL statements or renaming a
+node alias. `strip` names the strip that receives clip insert automation, and
+`mix` names the mixer's input for this track's fader and sends. Use ordinary
+WGL connections to wire the audio. For example, inserting a gain between
+`acid.out` and `strip1.in` preserves the clip's CC20 route to the Saturator.
+
+Supply all four options for a bound track. Each bound track in this rack
+has its own instrument instance, strip, and mixer input. Plain instrument
+nodes and existing alias-based bank APIs are also supported. Use
+[`Editor::track_binding`](crate::Editor::track_binding) to resolve a saved
+track ID for the current graph, or
+[`Editor::instrument_binding`](crate::Editor::instrument_binding) to look
+up an instrument such as `tb303_1`. Pass a track ID to
+[`Editor::load_track_303_preset`](crate::Editor::load_track_303_preset)
+to recall the voice, strip settings, and mixer sends together.
+
 # Instruments
 
 | Node | Signal outputs | Constructor options |
@@ -35,7 +62,7 @@ can combine hits, such as `36+42` for kick and closed hat. Both kits accept
 
 Set `ch=1` through `ch=16` to receive live MIDI. All nodes assigned to the
 same channel receive its commands. For discovery with `wr`, use an alias of
-up to 32 ASCII letters and digits beginning with a letter.
+up to 32 ASCII letters, digits, and underscores, beginning with a letter.
 
 | Instrument | MIDI CCs |
 | --- | --- |

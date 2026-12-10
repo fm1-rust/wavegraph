@@ -97,10 +97,23 @@ impl<T: Transport> Client<T> {
             })?;
         self.request = self.request.wrapping_add(1);
         let request = self.request;
+        self.transport.send(&protocol::query_instances(request))?;
+        match self.read_graph(deadline, request) {
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => (),
+            result => return result,
+        }
+        // Older endpoints reject the extension explicitly. Correlate the retry
+        // separately and keep the deadline shared by both exchanges.
+        self.request = self.request.wrapping_add(1);
+        let request = self.request;
         let mut frame = [0; protocol::MAX_FRAME];
         let length =
             protocol::encode(request, Message::Query, &mut frame).map_err(invalid_protocol)?;
         self.transport.send(&frame[..length])?;
+        self.read_graph(deadline, request)
+    }
+
+    fn read_graph(&mut self, deadline: Instant, request: u32) -> io::Result<Graph> {
         let mut scratch = [0; protocol::MAX_PAYLOAD];
         let mut snapshot: Option<Snapshot> = None;
         loop {

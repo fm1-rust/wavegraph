@@ -8,7 +8,7 @@ use core::time::Duration;
 use std::io;
 use wavegraph_remote::{
     Channel, Client, Graph, MidiCommand, Node, PortKind, Transport,
-    protocol::{self, ErrorCode, MAX_FRAME, MAX_PAYLOAD, Message, NodeRef, SnapshotMeta},
+    protocol::{self, ErrorCode, MAX_FRAME, Message, NodeRef, SnapshotMeta},
 };
 
 const PROGRAM: [u8; 8] = [1, 1, 0, 0, 1, 2, 0, 64];
@@ -25,6 +25,7 @@ enum Fault {
     Unsupported,
     Busy,
     ForeignInvalid,
+    LegacyEndpoint,
 }
 
 #[derive(Debug, Default)]
@@ -46,11 +47,19 @@ impl Transport for Peer {
         if !protocol::is_remote(bytes) {
             return Ok(());
         }
-        let (request, Message::Query) =
-            protocol::decode(bytes, &mut [0; MAX_PAYLOAD]).map_err(io::Error::other)?
+        let Some((
+            request,
+            mode @ (protocol::GraphRequest::Instances | protocol::GraphRequest::Aliases),
+        )) = protocol::snapshot_request(bytes)
         else {
             return Err(io::Error::other("unexpected request"));
         };
+        if matches!(self.fault, Fault::LegacyEndpoint) && mode == protocol::GraphRequest::Instances
+        {
+            self.replies
+                .push_back(frame(request, Message::Error(ErrorCode::Unsupported)));
+            return Ok(());
+        }
         let mut code = PROGRAM;
         if matches!(self.fault, Fault::InvalidGraph) {
             code[6] = 255;
@@ -93,7 +102,11 @@ impl Transport for Peer {
         let node = Message::Node(NodeRef {
             id: 0,
             generation: 8,
-            alias: "tb303",
+            alias: if mode == protocol::GraphRequest::Instances {
+                "tb303_1"
+            } else {
+                "tb303"
+            },
             kind: "wavegraph-303",
             midi_channel: Some(2),
             inlets: &[1],
@@ -149,19 +162,38 @@ fn coherent_snapshot_ignores_unrelated_midi_and_preserves_real_gain_route() {
     assert_eq!(graph.program, PROGRAM);
     assert_eq!(
         graph
-            .node("tb303")
+            .node("tb303_1")
             .expect("alias")
             .midi_channel
             .expect("channel")
             .number(),
         3
     );
-    assert_eq!(graph.node("tb303").expect("alias").generation, 8);
+    assert_eq!(graph.node("tb303_1").expect("alias").generation, 8);
     let edges = graph.connections().expect("validated program");
     assert_eq!(edges.len(), 2);
-    assert_eq!(edges[0].source, "tb303.out0");
+    assert_eq!(edges[0].source, "tb303_1.out0");
     assert!(edges[0].destination.starts_with("@gain1"));
     assert_eq!(edges[1].destination, "output0");
+}
+
+#[test]
+fn legacy_endpoint_retries_original_query_and_receives_alphanumeric_names() {
+    let mut client = Client::new(Peer {
+        fault: Fault::LegacyEndpoint,
+        ..Peer::default()
+    });
+    let graph = client
+        .graph(Duration::from_secs(1))
+        .expect("legacy snapshot");
+    assert!(graph.node("tb303").is_some());
+    let mut sent = client.into_transport().sent.into_iter();
+    let extension = sent.next().expect("extended query");
+    let fallback = sent.next().expect("legacy retry");
+    let first = protocol::request_id(&extension).expect("framed extension");
+    assert_eq!(extension, protocol::query_instances(first));
+    assert_eq!(fallback, frame(first.wrapping_add(1), Message::Query));
+    assert!(sent.next().is_none());
 }
 
 #[test]

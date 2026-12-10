@@ -28,7 +28,7 @@ fn records_round_trip_all_field_widths_without_midi_status_bytes() {
         Message::Node(NodeRef {
             id: 255,
             generation: u32::MAX,
-            alias: "tb303",
+            alias: "tb303_1",
             kind: "wavegraph-303",
             midi_channel: Some(15),
             inlets: &[1, 0],
@@ -134,7 +134,7 @@ fn capacity_and_field_limits_are_checked_before_use() {
         inlets: &[1],
         outlets: &[0],
     };
-    for alias in ["", "303", "two words", "tb/303", "é"] {
+    for alias in ["", "303", "_tb303", "two words", "tb/303", "tb303:1", "é"] {
         node.alias = alias;
         assert_eq!(
             protocol::encode(1, Message::Node(node), &mut frame),
@@ -164,6 +164,35 @@ fn capacity_and_field_limits_are_checked_before_use() {
         protocol::decode(&bytes, &mut [0; 1]),
         Err(ProtocolError::Capacity)
     );
+}
+
+#[test]
+fn snapshot_name_mode_is_an_opt_in_with_a_legacy_rejection() {
+    use protocol::GraphRequest::{Aliases, Instances, Unsupported};
+    let id = u32::MAX;
+    let query = encoded(id, Message::Query);
+    let instances = protocol::query_instances(id);
+    assert_eq!(protocol::snapshot_request(&query), Some((id, Aliases)));
+    assert_eq!(
+        protocol::snapshot_request(&instances),
+        Some((id, Instances))
+    );
+    // The older firmware classifies this exact envelope as an unsupported request.
+    assert_eq!(protocol::graph_request(&instances), Some((id, false)));
+    // The older desktop RPC attempts to decode it as a response; an empty
+    // Begin has no header and is rejected in the same way.
+    assert!(protocol::decode(&instances, &mut [0; MAX_PAYLOAD]).is_err());
+    assert_eq!(
+        protocol::snapshot_request(&encoded(id, Message::End)),
+        Some((id, Unsupported))
+    );
+    assert_eq!(
+        protocol::snapshot_request(&instances[..instances.len().saturating_sub(1)]),
+        None
+    );
+    let mut wrong_version = instances;
+    wrong_version[4] = 2;
+    assert_eq!(protocol::snapshot_request(&wrong_version), None);
 }
 
 #[test]

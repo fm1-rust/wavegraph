@@ -634,16 +634,11 @@ impl RackRenderer {
         let mut fresh = editor
             .waveform_at(SignalTap::Main)
             .is_some_and(|w| self.scope.update(&w, scale));
-        let mixer = editor.control().graph().node("mixer").map(|n| n.id);
-        for (input, trace) in self.channels.iter_mut().enumerate() {
-            if !layout.collapsed(input)
-                && let Some(node) = mixer
-                && let Some(waveform) = editor.waveform_at(SignalTap::Inlet {
-                    node,
-                    port: u8::try_from(input).expect("four rack channels"),
-                })
+        for (track, trace) in self.channels.iter_mut().enumerate() {
+            if !layout.collapsed(track)
+                && let Some(waveform) = editor.waveform_at(panel.track_meter(track))
             {
-                fresh |= trace.update(&waveform, channel_scales[input]);
+                fresh |= trace.update(&waveform, channel_scales[track]);
             }
         }
         if playback.step.is_none() {
@@ -753,7 +748,7 @@ mod tests {
     use wavegraph_ui::vello_gpu::kurbo::Point;
 
     fn headless_rack() -> Result<(Host, Editor, Panel), Box<dyn Error>> {
-        let (host, editor) = Host::start_with_pattern_banks(
+        let (host, editor) = Host::start_with_track_banks(
             RACK_3389,
             122,
             OutputMode::Headless,

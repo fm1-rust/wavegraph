@@ -1,7 +1,7 @@
 //! Live pattern editing and output monitoring for an in-process instrument.
 use crate::{
-    Arrangement, ArrangementPlayback, Control, MidiCommand, Note, Pattern, Scene, Step, Waveform,
-    scope,
+    Arrangement, ArrangementPlayback, Control, MidiCommand, Note, Pattern, Scene, Step,
+    TrackBinding, TrackId, Waveform, scope,
     telemetry::{Measurements, SignalTap, TapBlock},
 };
 use std::io;
@@ -94,6 +94,17 @@ pub struct SceneLane {
     pub enabled: bool,
 }
 
+/// A scene selection that survives rebinding the project's audio graph.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TrackSceneLane {
+    /// Stable musical track in the project.
+    pub track: TrackId,
+    /// Zero-based slot in the track's pattern bank.
+    pub slot: u8,
+    /// Whether the sequencer plays the track.
+    pub enabled: bool,
+}
+
 #[derive(Debug, PartialEq)]
 #[allow(
     clippy::large_enum_variant,
@@ -104,6 +115,7 @@ pub(crate) enum Command {
     PlayMedia(u8, crate::media_player::Recording),
     Effect(u8, crate::rack::Edit),
     BassParameter(u8, wavegraph_303::Message),
+    TrackControl(u8, u8, u8),
     BassPreset {
         nodes: [u8; 3],
         input: u8,
@@ -169,6 +181,7 @@ pub(crate) struct EditorBank {
 
 /// Initial observations and editable patterns captured when binding the graph.
 pub(crate) struct EditorSetup {
+    pub tracks: Vec<TrackBinding>,
     pub patterns: Vec<Pattern>,
     pub taps: Vec<SignalTap>,
     pub bass: Vec<(u8, BassPerformance)>,
@@ -197,6 +210,7 @@ pub(crate) struct EditorSetup {
 /// ```
 #[derive(Debug)]
 pub struct Editor {
+    tracks: Vec<TrackBinding>,
     control: Control,
     playback: watch::Receiver<Playback>,
     waveform: scope::Latest,
@@ -221,6 +235,7 @@ impl Editor {
         mut banks: Vec<EditorBank>,
     ) -> (Self, Monitor) {
         let EditorSetup {
+            tracks,
             mut patterns,
             taps,
             bass,
@@ -242,6 +257,7 @@ impl Editor {
         let captures = waveforms.captures();
         (
             Self {
+                tracks,
                 control,
                 playback,
                 waveform,
@@ -270,6 +286,83 @@ impl Editor {
         &self.control
     }
 
+    /// All declared musical tracks in ascending track-ID order. IDs may have gaps.
+    #[must_use]
+    pub fn track_bindings(&self) -> &[TrackBinding] {
+        &self.tracks
+    }
+
+    /// Resolve a musical track to its current instrument, strip, and mixer input.
+    #[must_use]
+    pub fn track_binding(&self, track: TrackId) -> Option<TrackBinding> {
+        self.tracks.iter().find(|b| b.id == track).copied()
+    }
+
+    /// Look up the track currently assigned a project instrument, such as
+    /// `InstrumentId::parse("tb303_2")`. Patch aliases can change between binds.
+    #[must_use]
+    pub fn instrument_binding(
+        &self,
+        instrument: crate::InstrumentId<&str>,
+    ) -> Option<TrackBinding> {
+        self.tracks
+            .iter()
+            .find(|b| b.instrument == instrument)
+            .copied()
+    }
+
+    /// Patch alias for a native node in this editor's graph.
+    #[must_use]
+    pub fn node_alias(&self, node: u8) -> Option<&str> {
+        self.nodes.get(usize::from(node)).map(|n| n.alias.as_str())
+    }
+
+    fn require_track(&self, track: TrackId) -> io::Result<TrackBinding> {
+        self.track_binding(track)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown musical track"))
+    }
+
+    /// Send a seven-bit controller edit directly to this track's assigned instrument.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown track or invalid MIDI data. Queue errors
+    /// are reported as for [`Self::set_303_parameter`].
+    pub fn set_track_control(&self, track: TrackId, controller: u8, value: u8) -> io::Result<()> {
+        let binding = self.require_track(track)?;
+        if controller > 127 || value > 127 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid controller data",
+            ));
+        }
+        self.control
+            .enqueue(Command::TrackControl(binding.voice, controller, value))
+    }
+
+    /// Recall a 303 preset on the track's assigned voice, strip, and mixer input.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown track or a non-303 instrument.
+    /// Queue errors are reported as for [`Self::load_303_preset`].
+    pub fn load_track_303_preset(
+        &self,
+        track: TrackId,
+        preset: wavegraph_303::FactoryPreset,
+    ) -> io::Result<()> {
+        let binding = self.require_track(track)?;
+        if self.nodes[usize::from(binding.voice)].kind != "tb303" {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "track has no 303",
+            ));
+        }
+        self.control.enqueue(Command::BassPreset {
+            nodes: [binding.voice, binding.strip, binding.mixer],
+            input: binding.input,
+            preset,
+        })
+    }
+
     /// Set one absolute 303 control in its native units at the next block boundary.
     /// Moving the control takes it over through the current clip's repeats.
     /// Selecting its sounding value again preserves the current owner.
@@ -283,20 +376,36 @@ impl Editor {
         alias: &str,
         message: wavegraph_303::Message,
     ) -> io::Result<()> {
-        let node = self
-            .control
-            .graph()
-            .node(alias)
-            .filter(|node| node.kind == "tb303")
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown 303 instrument"))?;
-        if wavegraph_303::Parameter::from_message(message).is_none() {
+        let node =
+            self.control.graph().node(alias).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "unknown 303 instrument")
+            })?;
+        self.set_bass_parameter(node.id, message)
+    }
+
+    /// Set one absolute control on the track's assigned 303.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown track. Parameter and queue errors follow
+    /// [`Self::set_303_parameter`].
+    pub fn set_track_303_parameter(
+        &self,
+        track: TrackId,
+        message: wavegraph_303::Message,
+    ) -> io::Result<()> {
+        self.set_bass_parameter(self.require_track(track)?.voice, message)
+    }
+
+    fn set_bass_parameter(&self, node: u8, message: wavegraph_303::Message) -> io::Result<()> {
+        if self.nodes[usize::from(node)].kind != "tb303"
+            || wavegraph_303::Parameter::from_message(message).is_none()
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid 303 parameter setting",
             ));
         }
-        self.control
-            .enqueue(Command::BassParameter(node.id, message))
+        self.control.enqueue(Command::BassParameter(node, message))
     }
 
     /// Recall a factory 303 sound on a voice, its strip, and one mixer input.
@@ -349,17 +458,29 @@ impl Editor {
     /// Returns InvalidInput for an unknown alias or incompatible edit, WouldBlock
     /// for a full queue and BrokenPipe after shutdown.
     pub fn edit_effect(&self, alias: &str, edit: crate::rack::Edit) -> io::Result<()> {
-        let node = self
-            .nodes
-            .iter()
-            .position(|n| n.alias == alias && edit.accepts(&n.kind))
-            .and_then(|i| u8::try_from(i).ok())
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "effect edit does not match node",
-                )
+        let node =
+            self.control.graph().node(alias).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "unknown effect alias")
             })?;
+        self.edit_effect_at(node.id, edit)
+    }
+
+    /// Queue a native effect edit for a node resolved in this editor's graph.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown node or incompatible edit. Queue
+    /// errors follow [`Self::edit_effect`].
+    pub fn edit_effect_at(&self, node: u8, edit: crate::rack::Edit) -> io::Result<()> {
+        if !self
+            .nodes
+            .get(usize::from(node))
+            .is_some_and(|n| edit.accepts(&n.kind))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "effect edit does not match node",
+            ));
+        }
         self.control.enqueue(Command::Effect(node, edit))
     }
 
@@ -491,6 +612,15 @@ impl Editor {
         Ok(())
     }
 
+    /// Select a clip in a musical track's pattern bank.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown track. Slot validation and queue errors
+    /// follow [`Self::select_slot`].
+    pub fn select_track_slot(&mut self, track: TrackId, slot: u8) -> io::Result<()> {
+        self.select_slot(self.require_track(track)?.voice, slot)
+    }
+
     fn check_bank(&self, node: u8, slot: u8) -> io::Result<()> {
         self.banks
             .iter()
@@ -583,6 +713,40 @@ impl Editor {
         for lane in scene.lanes() {
             self.check_bank(lane.node, lane.slot)?;
         }
+        self.enqueue_scene(scene)
+    }
+
+    /// Bind project track selections for a launch or an [`Arrangement`] in this session.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown or repeated track or an absent slot.
+    pub fn resolve_track_scene(
+        &self,
+        lanes: impl IntoIterator<Item = TrackSceneLane>,
+    ) -> io::Result<Scene> {
+        Scene::try_new(lanes.into_iter().map(|lane| {
+            let node = self.require_track(lane.track)?.voice;
+            self.check_bank(node, lane.slot)?;
+            Ok(SceneLane {
+                node,
+                slot: lane.slot,
+                enabled: lane.enabled,
+            })
+        }))
+    }
+
+    /// Launch the selected tracks together at the next bar, or immediately while stopped.
+    ///
+    /// # Errors
+    /// Rejects unknown tracks, invalid slots, duplicate lanes, and a full control queue atomically.
+    pub fn launch_track_scene(
+        &mut self,
+        lanes: impl IntoIterator<Item = TrackSceneLane>,
+    ) -> io::Result<()> {
+        self.enqueue_scene(self.resolve_track_scene(lanes)?)
+    }
+
+    fn enqueue_scene(&mut self, scene: Scene) -> io::Result<()> {
         let intent = self.selection_intent.wrapping_add(1);
         self.control.enqueue(Command::Scene(scene, intent))?;
         self.selection_intent = intent;

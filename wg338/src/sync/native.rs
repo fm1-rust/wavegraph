@@ -515,20 +515,33 @@ mod tests {
 
     #[test]
     fn edit_receive_send_keeps_take_ties_other_parts_and_untouched_drum_voices() -> io::Result<()> {
-        let (host, mut editor) = Host::start_with_pattern_banks(
-            RACK_3389,
+        // Move the lead 303 to the last object-table entry and rename its WGL
+        // alias. The saved FM-1 lane and its edited pattern still belong to track 1.
+        let lead = RACK_3389
+            .lines()
+            .find(|l| l.starts_with("node acid "))
+            .expect("rack lead");
+        let source = format!("{}\n{lead}", RACK_3389.replace(lead, "")).replace("acid", "lead");
+        let (host, mut editor) = Host::start_with_track_banks(
+            &source,
             122,
             OutputMode::Headless,
             crate::patterns::banks(),
         )?;
-        let nodes = ["acid", "harmony", "drums808", "drums909"].map(|a| {
-            editor
-                .patterns()
-                .iter()
-                .find(|p| p.alias == a)
-                .expect("rack instrument")
-                .node
-        });
+        let nodes = crate::patterns::TRACKS
+            .map(|id| editor.track_binding(id).expect("bound rack track").voice);
+        assert!(nodes[0] > nodes[1]);
+        let bindings = editor.track_bindings();
+        assert!(bindings.iter().map(|b| b.id).eq(crate::patterns::TRACKS));
+        for (binding, id) in bindings
+            .iter()
+            .zip(["tb303_1", "tb303_2", "tr808_1", "tr909_1"])
+        {
+            let instance = wavegraph::InstrumentId::parse(id).expect("canonical ID");
+            assert_eq!(editor.instrument_binding(instance), Some(*binding));
+            assert_eq!(binding.instrument.to_string(), id);
+        }
+        assert_eq!(editor.node_alias(nodes[0]), Some("lead"));
         let mut original = Bank::default();
         original.song.scenes[2] =
             NativeScene::new([15, 8, 13, 0], [true, false, true, false]).expect("valid scene");

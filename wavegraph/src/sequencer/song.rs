@@ -35,8 +35,15 @@ impl Scene {
     /// Returns InvalidInput for duplicate instruments or more than 256 lanes.
     /// The editor validates the node and slot addresses when the scene is queued.
     pub fn new(lanes: impl IntoIterator<Item = SceneLane>) -> io::Result<Self> {
+        Self::try_new(lanes.into_iter().map(Ok))
+    }
+
+    pub(crate) fn try_new(
+        lanes: impl IntoIterator<Item = io::Result<SceneLane>>,
+    ) -> io::Result<Self> {
         let mut scene = Self::EMPTY;
         for lane in lanes {
+            let lane = lane?;
             if scene.lanes().iter().any(|old| old.node == lane.node) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,

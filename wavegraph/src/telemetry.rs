@@ -282,7 +282,8 @@ mod tests {
             connect silent.out second.d\n\
             output left first.dry\n\
             output right second.dry";
-        engine::with_renderer_observed(compile(source)?, 122, true, |renderer, graph| {
+        let patch = engine::PreparedPatch::new(compile(source)?)?;
+        engine::with_renderer_observed(patch, 122, true, |renderer, graph| {
             let kick = graph.node("kick").expect("kick node").id;
             let first = graph.node("first").expect("first mixer").id;
             let second = graph.node("second").expect("second mixer").id;

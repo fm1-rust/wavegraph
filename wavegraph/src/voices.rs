@@ -12,16 +12,20 @@ use wavegraph_sample::I24;
 use crate::nodes::Message;
 use crate::rack::DRUM_GAIN_CCS;
 
-pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
-    let outputs: &'static [&'static str] = match kind {
-        "tb303" => &["out"],
-        "tr808" | "tr909" => &["out", "kick"],
-        _ => return None,
-    };
-    Some(NodeSpec {
-        inputs: &[],
-        outputs,
-    })
+pub(crate) fn spec(kind: &str) -> Option<(&'static str, NodeSpec)> {
+    const VOICES: [(&str, &[&str]); 3] = [
+        ("tb303", &["out"]),
+        ("tr808", &["out", "kick"]),
+        ("tr909", &["out", "kick"]),
+    ];
+    let (name, outputs) = VOICES.into_iter().find(|(name, _)| *name == kind)?;
+    Some((
+        name,
+        NodeSpec {
+            inputs: &[],
+            outputs,
+        },
+    ))
 }
 
 pub(crate) enum Voice {

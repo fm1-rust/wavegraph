@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn edits_invalidate_only_the_artwork_that_displays_the_value()
     -> Result<(), Box<dyn core::error::Error>> {
-        let (host, mut editor) = Host::start_with_pattern_banks(
+        let (host, mut editor) = Host::start_with_track_banks(
             RACK_3389,
             122,
             OutputMode::Headless,

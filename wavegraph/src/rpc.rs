@@ -192,10 +192,24 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, rpc: &Rpc)
                 continue;
             }
             let request = protocol::request_id(bytes).map_err(io::Error::other)?;
-            let mut scratch = [0; MAX_PAYLOAD];
             response.clear();
-            match protocol::decode(bytes, &mut scratch) {
-                Ok((_, Message::Query)) => {
+            let mode = protocol::snapshot_request(bytes).map(|(_, mode)| mode);
+            match mode {
+                Some(protocol::GraphRequest::Aliases)
+                    if control
+                        .graph()
+                        .nodes
+                        .iter()
+                        .any(|node| node.alias.contains('_')) =>
+                {
+                    // An older decoder cannot read this patch's authored aliases.
+                    append(
+                        &mut response,
+                        request,
+                        Message::Error(ErrorCode::Unsupported),
+                    )?;
+                }
+                Some(protocol::GraphRequest::Aliases | protocol::GraphRequest::Instances) => {
                     let first_frame = *control.accepted.borrow();
                     tracing::info!(
                         request,
@@ -268,7 +282,7 @@ fn snapshot(
             midi_channel: node.midi_channel.map(|channel| channel.index()),
             inlets: &ports(&node.inlets),
             outlets: &ports(&node.outlets),
-        })).map_err(|e| invalid(format!("cannot publish node '{}': {e} (remote aliases allow up to 32 ASCII alphanumeric characters)", node.alias)))?;
+        })).map_err(|e| invalid(format!("cannot publish node '{}': {e} (aliases allow up to 32 ASCII letters, digits, and underscores, starting with a letter)", node.alias)))?;
     }
     let mut offset = 0u16;
     for bytes in graph.program.chunks(MAX_PAYLOAD - 2) {
@@ -319,6 +333,46 @@ mod tests {
             shutdown: Arc::default(),
         };
         Ok((control.rpc()?, received))
+    }
+
+    #[tokio::test]
+    async fn underscore_aliases_are_published_only_to_clients_that_requested_them() -> io::Result<()>
+    {
+        let mut graph = graph();
+        graph.nodes[0].alias = "tb303_1".into();
+        let mut expected = Vec::new();
+        append(&mut expected, 1, Message::Error(ErrorCode::Unsupported))?;
+        snapshot(&graph, 128, 2, &mut expected)?;
+        let (commands, _received) = mpsc::channel(2);
+        let (_, accepted) = watch::channel(Some(128));
+        let rpc = Control {
+            graph: Arc::new(graph),
+            commands,
+            accepted,
+            shutdown: Arc::default(),
+        }
+        .rpc()?;
+        let (mut client, server) = tokio::io::duplex(512);
+        let client = async move {
+            let mut query = Vec::new();
+            append(&mut query, 1, Message::Query)?;
+            client.write_all(&query).await?;
+            let extension = protocol::query_instances(2);
+            client
+                .write_u8(u8::try_from(extension.len()).map_err(io::Error::other)?)
+                .await?;
+            client.write_all(&extension).await?;
+
+            let mut replies = vec![0; expected.len()];
+            client.read_exact(&mut replies).await?;
+            assert_eq!(replies, expected);
+            client.shutdown().await
+        };
+        tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::try_join!(rpc.serve(server), client)
+        })
+        .await??;
+        Ok(())
     }
 
     #[cfg(unix)]

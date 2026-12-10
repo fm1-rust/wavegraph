@@ -76,7 +76,7 @@ impl Startup {
             .spawn(move || {
                 let result = thread::scope(|scope| -> Result<Prepared> {
                     let audio = scope.spawn(move || {
-                        Host::start_with_pattern_banks(RACK_3389, 122, output, patterns::banks())
+                        Host::start_with_track_banks(RACK_3389, 122, output, patterns::banks())
                     });
                     let display = Display::from_surface(
                         window,

@@ -40,6 +40,15 @@ pub struct PatternBank {
     pub clips: Vec<PatternClip>,
 }
 
+/// Launchable clips attached to a musical track. Slot zero is initially selected.
+#[derive(Clone, Debug)]
+pub struct TrackBank {
+    /// Stable track identity in the rack.
+    pub track: crate::TrackId,
+    /// Up to 256 slots, in button order.
+    pub clips: Vec<PatternClip>,
+}
+
 impl PatternClip {
     pub(crate) fn validate(&self, kind: &str) -> io::Result<()> {
         let n = self.steps.len();

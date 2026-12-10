@@ -122,7 +122,7 @@ impl Renderer {
             next_frame: 0,
             applied_revision: None,
             meter: Meter::default(),
-            assignments: Navigation::INITIAL.assignments,
+            assignments: Navigation::INITIAL.rack.assignments,
         }
     }
 
@@ -190,11 +190,11 @@ impl Renderer {
         };
         if settings_changed {
             for i in 0..CHANNELS {
-                if self.assignments[i] != nav.assignments[i] {
+                if self.assignments[i] != nav.rack.assignments[i] {
                     self.meter.clear(i);
                 }
             }
-            self.assignments = nav.assignments;
+            self.assignments = nav.rack.assignments;
         }
         let peaks = if nav.view.is_mixer() {
             self.meter
@@ -239,11 +239,11 @@ impl Renderer {
         graph.recording_request = nav.clip_request;
         graph.sequences = settings.seq.enabled;
         graph.set_jam(settings.seq.jam);
-        graph.select_patterns(Channel::ALL.map(|c| {
-            settings
-                .seq
-                .slot(c, settings.tracks[c.index()].assignment.part)
-        }));
+        graph.select_patterns(
+            nav.rack
+                .tracks()
+                .map(|track| settings.seq.slot(track.strip, track.instrument.kind)),
+        );
     }
 }
 

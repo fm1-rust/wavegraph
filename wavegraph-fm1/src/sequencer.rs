@@ -713,7 +713,7 @@ impl PatternPlayer {
             edits: &EDITS,
             clock: StepClock::new(rate.0, rate.1),
             transport: Transport::INITIAL,
-            assignments: Navigation::INITIAL.assignments,
+            assignments: Navigation::INITIAL.rack.assignments,
             enabled: [false; CHANNELS],
             lanes: [Lane::EMPTY; CHANNELS],
             requested: [Slot::FIRST; CHANNELS],
@@ -1177,7 +1177,7 @@ mod tests {
         use wavegraph_sampler::PitchedMessage;
 
         let channel = Channel::Three;
-        let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+        let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         let track = &mut tracks[channel.index()];
         assert_eq!(track.assignment.part, Part::Tr808);
         *track = Track::factory(channel, Assignment::new(Part::Sampler));
@@ -1252,7 +1252,7 @@ mod tests {
     fn house_organ_releases_the_struck_root_after_a_transpose_edit() {
         use wavegraph_organ::Message as Organ;
         let channel = Channel::Two;
-        let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+        let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         tracks[channel.index()].reassign(channel, Assignment::new(Part::Organ));
         let mut player = PatternPlayer::new((3200, 1));
         let mut notes = Vec::new();
@@ -1288,7 +1288,7 @@ mod tests {
     #[test]
     fn selecting_the_stab_releases_the_break_and_starts_on_d_at_the_next_bar() {
         let channel = Channel::Three;
-        let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+        let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         tracks[channel.index()] = Track::factory(channel, Assignment::new(Part::Sampler));
         let mut player = PatternPlayer::new((3200, 1));
         let transport = Transport {
@@ -1333,7 +1333,7 @@ mod tests {
             .render(
                 frames,
                 transport,
-                &Track::rack(Navigation::SYNTH_RACK.assignments),
+                &Track::rack(Navigation::SYNTH_RACK.rack.assignments),
                 enabled,
                 |track, event| {
                     events.push((track, event));
@@ -1400,7 +1400,7 @@ mod tests {
         use wavegraph_dsp::midi::Note;
 
         let channel = Channel::Four;
-        let track = &mut Track::rack(Navigation::INITIAL.assignments)[channel.index()];
+        let track = &mut Track::rack(Navigation::INITIAL.rack.assignments)[channel.index()];
         let edits = Edits::new();
         let at = Address {
             house_m7: false,
@@ -1498,7 +1498,7 @@ mod tests {
         transport.bpm = 150; // 40 frames/tick, 5120 frames/bar
         let mut wire = Vec::new();
         let mut graph = Vec::new();
-        let tracks = Track::rack(Navigation::INITIAL.assignments);
+        let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         let mut block = |player: &mut PatternPlayer, frames, start| {
             player
                 .render(
@@ -1780,7 +1780,7 @@ mod tests {
                     bpm: 120,
                     ..playing()
                 },
-                &Track::rack(Navigation::INITIAL.assignments),
+                &Track::rack(Navigation::INITIAL.rack.assignments),
                 [true; CHANNELS],
                 |channel, event| {
                     if let Message::Bass(BassMessage::NoteOn {
@@ -1917,7 +1917,7 @@ mod tests {
 
     #[test]
     fn bass_lane_chases_external_delay_controls_after_skipped_frames() -> Result<(), Error> {
-        let tracks = Track::rack(Navigation::INITIAL.assignments);
+        let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         let mut lane = Lane::EMPTY;
         let mut wire = Vec::new();
         let mut route = Route {
@@ -2022,7 +2022,7 @@ mod tests {
     #[test]
     fn queue_commits_at_the_same_audio_frame_across_tracks_and_other_phrases_continue() {
         let mut player = PatternPlayer::new((1000, 1));
-        let tracks = Track::rack(Navigation::INITIAL.assignments);
+        let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         let play = Transport {
             bpm: 120,
             ..playing()
@@ -2070,7 +2070,7 @@ mod tests {
             player.render(
                 128,
                 playing(),
-                &Track::rack(Navigation::SYNTH_RACK.assignments),
+                &Track::rack(Navigation::SYNTH_RACK.rack.assignments),
                 [true; 4],
                 |_, _| Err(Error::Capacity),
                 |_, _| ()

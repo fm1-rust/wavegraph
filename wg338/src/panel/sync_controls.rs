@@ -41,7 +41,7 @@ impl Default for SyncControls {
 impl Panel {
     fn ensure_arrangement(&self, editor: &mut Editor) -> io::Result<()> {
         if editor.arrangement().is_none() {
-            editor.set_arrangement(self.sync.bank.arrangement(self.nodes(editor))?)?;
+            editor.set_arrangement(self.sync.bank.arrangement(self.voice_nodes())?)?;
         }
         Ok(())
     }
@@ -59,7 +59,7 @@ impl Panel {
         self.sync.performance = state;
         if let Some(state) = state {
             if let Some(scene) = followed {
-                for (i, node) in self.nodes(editor).into_iter().enumerate() {
+                for (i, node) in self.voice_nodes().into_iter().enumerate() {
                     if let Some(lane) = scene.lanes().iter().find(|lane| lane.node == node) {
                         self.sync.enabled[i] = lane.enabled;
                     }
@@ -71,26 +71,25 @@ impl Panel {
         }
         changed
     }
-    fn nodes(&self, editor: &Editor) -> [u8; 4] {
-        core::array::from_fn(|i| editor.patterns()[self.tracks[i].pattern].node)
+    fn voice_nodes(&self) -> [u8; 4] {
+        self.tracks.each_ref().map(|t| t.binding.voice)
     }
     pub(super) fn current_scene(&self, editor: &Editor) -> Scene {
         let slots = self
-            .nodes(editor)
+            .voice_nodes()
             .map(|n| editor.selected_slot(n).unwrap_or(0));
         Scene::new(slots, self.sync.enabled).expect("factory slot")
     }
 
     fn recall(&mut self, editor: &mut Editor, scene: Scene) -> io::Result<()> {
-        let nodes = self.nodes(editor);
         let slots = scene.slots();
         let enabled = scene.enabled();
-        let lanes = core::array::from_fn::<_, 4, _>(|i| wavegraph::SceneLane {
-            node: nodes[i],
+        let lanes = core::array::from_fn::<_, 4, _>(|i| wavegraph::TrackSceneLane {
+            track: self.tracks[i].binding.id,
             slot: slots[i],
             enabled: enabled[i],
         });
-        editor.launch_scene(lanes)?;
+        editor.launch_track_scene(lanes)?;
         self.sync.enabled = enabled;
         if !self.playing {
             for (i, lane) in lanes.into_iter().enumerate() {
@@ -109,7 +108,7 @@ impl Panel {
                     let packed = self.current_scene(editor);
                     editor.store_arrangement_scene(
                         i as u8,
-                        host_scene(self.nodes(editor), packed)?,
+                        host_scene(self.voice_nodes(), packed)?,
                     )?;
                     self.sync.bank.song.scenes[i] = packed;
                 } else {
@@ -174,7 +173,7 @@ impl Panel {
         }
         let job = match direction {
             Direction::Receive => Job::Receive,
-            Direction::Send => match self.sync.bank.capture(editor, self.nodes(editor)) {
+            Direction::Send => match self.sync.bank.capture(editor, self.voice_nodes()) {
                 Ok(bank) => Job::Send(bank, self.sync.received_take),
                 Err(e) => {
                     self.sync.status = e.to_string();
@@ -203,7 +202,7 @@ impl Panel {
             Ok(Outcome::Unchanged) => "The saved FM-1 bank already matches".into(),
             Ok(Outcome::Sent) => "Saved on FM-1".into(),
             Ok(Outcome::Received(bank)) => {
-                if let Err(e) = bank.apply(editor, self.nodes(editor)) {
+                if let Err(e) = bank.apply(editor, self.voice_nodes()) {
                     e.to_string()
                 } else {
                     self.sync.bank = bank;
@@ -223,7 +222,7 @@ mod tests {
 
     #[test]
     fn store_and_recall_four_distinct_slots_with_lane_mutes() -> io::Result<()> {
-        let (host, mut editor) = Host::start_with_pattern_banks(
+        let (host, mut editor) = Host::start_with_track_banks(
             RACK_3389,
             122,
             OutputMode::Headless,
@@ -232,6 +231,30 @@ mod tests {
         let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
         let master = panel.layout().master_fx();
         assert!(panel.press(master.x + 1., master.y + 1., false, &mut editor));
+        // An invalid lane must not launch the valid prefix of the scene.
+        let before = panel.current_scene(&editor);
+        let lane = wavegraph::TrackSceneLane {
+            track: crate::patterns::TRACKS[0],
+            slot: 7,
+            enabled: true,
+        };
+        let unknown = wavegraph::TrackId::new(5).expect("one-based track");
+        for invalid in [
+            lane,
+            wavegraph::TrackSceneLane {
+                track: unknown,
+                ..lane
+            },
+        ] {
+            assert_eq!(
+                editor
+                    .launch_track_scene([lane, invalid])
+                    .expect_err("invalid scene")
+                    .kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert_eq!(panel.current_scene(&editor), before);
+        }
         let scene = Scene::new([15, 8, 11, 7], [false, true, false, true]).expect("valid scene");
         panel.recall(&mut editor, scene)?;
         let key = scene_key(3);

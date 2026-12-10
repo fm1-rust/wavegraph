@@ -23,10 +23,8 @@ impl Transport for MockTransport {
             ));
         }
         if protocol::is_remote(bytes) {
-            let mut scratch = [0; protocol::MAX_PAYLOAD];
-            let (request, message) =
-                protocol::decode(bytes, &mut scratch).map_err(io::Error::other)?;
-            assert_eq!(message, Message::Query);
+            let (request, mode) = protocol::snapshot_request(bytes).expect("graph query");
+            assert_eq!(mode, protocol::GraphRequest::Instances);
             let channel = self.graph_channels.pop_front().ok_or_else(|| {
                 io::Error::new(io::ErrorKind::UnexpectedEof, "no test graph left")
             })?;
@@ -44,7 +42,7 @@ impl Transport for MockTransport {
                 Message::Node(NodeRef {
                     id: 0,
                     generation: 1,
-                    alias: "bass",
+                    alias: "tb303_1",
                     kind: "wavegraph-303",
                     midi_channel: Some(channel),
                     inlets: &[1],
@@ -171,7 +169,7 @@ fn alias_selection_queries_the_live_channel_each_time() -> io::Result<()> {
         graph_channels: VecDeque::from([2, 1]),
         ..MockTransport::default()
     })?;
-    let input = &b"select bass\non 60\nselect bass\non 64\nquit\n"[..];
+    let input = &b"select tb303_1\non 60\nselect tb303_1\non 64\nquit\n"[..];
     session.repl_stream(input, &mut Vec::new())?;
     session.release_notes()?;
     let transport = session.client.into_transport();

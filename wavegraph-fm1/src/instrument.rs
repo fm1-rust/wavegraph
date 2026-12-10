@@ -555,7 +555,7 @@ impl Track {
 
     #[cfg(test)]
     pub(super) const TEST_TRACKS: [Self; CHANNELS] = {
-        let a = Navigation::SYNTH_RACK.assignments;
+        let a = Navigation::SYNTH_RACK.rack.assignments;
         [
             Self::new(a[0]),
             Self::new(a[1]),
@@ -2985,8 +2985,8 @@ mod tests {
             Part::Hoover,
         ] {
             let mut nav = Navigation::INITIAL;
-            nav.assignments[0] = Assignment::new(part);
-            let mut track = Track::new(nav.assignments[0]);
+            nav.rack.assignments[0] = Assignment::new(part);
+            let mut track = Track::new(nav.rack.assignments[0]);
             nav.press(PageButton::Edit);
             assert_eq!(nav.view, View::VoiceMode);
             let old = track;
@@ -3041,7 +3041,7 @@ mod tests {
         assert_eq!((nav.view, nav.focus), (View::Scope, Channel::Three));
 
         with_instrument(8192, |rack| {
-            let mut tracks = Track::rack(nav.assignments);
+            let mut tracks = Track::rack(nav.rack.assignments);
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             let mut keys = Keys::<1>::new();
             // Square -> cutoff on bass 2; the wheel must also work off-page.
@@ -3065,7 +3065,7 @@ mod tests {
     #[test]
     fn synced_lfo_counts_missed_frames_and_restarts_on_play() -> Result<(), Error> {
         with_instrument(8192, |rack| {
-            let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+            let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
             tracks[0].lfo.edit(Part::Bass, 1, [2, 0, 127, 0], true);
             rack.transport.bpm = 120;
             rack.sequences = [false; CHANNELS];
@@ -3105,7 +3105,7 @@ mod tests {
 
         for gap in [false, true] {
             with_instrument(44_118, |engine| {
-                let tracks = Track::rack(Navigation::INITIAL.assignments);
+                let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
                 let mut buses = [[I24::default(); OUTPUT_FRAMES]; BUS_COUNT];
                 let mut out = OutputQueue::default();
                 out.connect(true);
@@ -3197,7 +3197,7 @@ mod tests {
             let mut attacks = TestVec::new();
             let mut positions = TestVec::new();
             with_instrument(44_118, |engine| {
-                let tracks = Track::rack(Navigation::INITIAL.assignments);
+                let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
                 let mut buses = [[I24::default(); 128]; BUS_COUNT];
                 engine.transport.toggle();
                 engine.render(tracks, &mut buses)?;
@@ -3291,7 +3291,7 @@ mod tests {
             let before = self.piano.held.clone();
             self.piano.event(
                 self.nav.focus,
-                self.nav.assignments[self.nav.focus.index()],
+                self.nav.rack.assignments[self.nav.focus.index()],
                 MidiAction::On(note),
             );
             self.keys.panel(&before, &self.piano.held, &self.tracks);
@@ -3811,7 +3811,7 @@ mod tests {
     fn live_bass_takeover_preserves_both_sends_and_stop_preserves_the_live_key() -> Result<(), Error>
     {
         with_instrument(44_100, |instrument| {
-            let mut parts = Track::rack(Navigation::SYNTH_RACK.assignments);
+            let mut parts = Track::rack(Navigation::SYNTH_RACK.rack.assignments);
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             let mut mixer = Mixer::DRY;
             mixer.0[2].level = 64;
@@ -3903,7 +3903,7 @@ mod tests {
     fn muting_the_bass_restores_edited_panel_values_without_stopping_other_tracks()
     -> Result<(), Error> {
         with_instrument(44_100, |instrument| {
-            let mut parts = Track::rack(Navigation::SYNTH_RACK.assignments);
+            let mut parts = Track::rack(Navigation::SYNTH_RACK.rack.assignments);
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             instrument.transport.toggle();
             instrument.render(parts, &mut buses)?;
@@ -4064,7 +4064,7 @@ mod tests {
     #[test]
     fn algorithm_edits_each_303_control_then_home_returns_to_presets() -> Result<(), Error> {
         let mut nav = Navigation::INITIAL;
-        let mut track = Track::new(nav.assignments[0]);
+        let mut track = Track::new(nav.rack.assignments[0]);
         track.voice.gate.note = Some(note(53, 100));
         for (control, message) in [
             (
@@ -4245,7 +4245,7 @@ mod tests {
             (3, Mono, Channel::One.source_bus()),
         ] {
             with_instrument(44_118, |instrument| {
-                let mut parts = Track::rack(Navigation::SYNTH_RACK.assignments);
+                let mut parts = Track::rack(Navigation::SYNTH_RACK.rack.assignments);
                 parts[2].inserts = [Insert::Compressor(BassFx::INITIAL), Insert::None];
                 parts[2].bass_fx().edit([turn, 25, 4, 0], false);
                 let fx = *parts[2].bass_fx();
@@ -4376,7 +4376,7 @@ mod tests {
     {
         use wavegraph_fx::Saturator;
         with_instrument(44_118, |instrument| {
-            let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+            let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
             assert_eq!(tracks[2].inserts, [Insert::None; 2]);
             assert_eq!(tracks[3].inserts, [Insert::None; 2]);
             tracks[1].inserts[0].edit([0, 0, 0, 12], false);
@@ -4438,7 +4438,7 @@ mod tests {
     fn each_303_keeps_its_own_key_depth_and_bypass() -> Result<(), Error> {
         use crate::fx::KeySource;
         with_instrument(44_118, |instrument| {
-            let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+            let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
             tracks[0].inserts = [Insert::Compressor(BassFx::INITIAL), Insert::None];
             tracks[1].inserts = [Insert::Compressor(BassFx::INITIAL), Insert::None];
             tracks[0].bass_fx().edit([0, 25, 0, 0], true);
@@ -4567,7 +4567,7 @@ mod tests {
     #[test]
     fn factory_rack_leaves_headroom_with_both_acid_sends_ringing() -> Result<(), Error> {
         with_instrument(44_118, |instrument| {
-            let tracks = Track::rack(Navigation::INITIAL.assignments);
+            let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
             instrument.set_mixer(Mixer::INITIAL);
             instrument.transport.toggle();
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
@@ -5195,10 +5195,10 @@ mod tests {
         with_instrument(44_118, |instrument| {
             let nav = Navigation::INITIAL;
             assert_eq!(
-                nav.assignments.map(|a| a.part),
+                nav.rack.assignments.map(|a| a.part),
                 [Part::Bass, Part::Bass, Part::Tr808, Part::Tr909]
             );
-            let mut tracks = Track::rack(nav.assignments);
+            let mut tracks = Track::rack(nav.rack.assignments);
             assert_eq!(instrument.sequences, [true; 4]);
             tracks[1].inserts = [Insert::Compressor(BassFx::INITIAL), Insert::None];
             tracks[1].voice.gate.note = Some(note(65, 100));
@@ -5337,7 +5337,7 @@ mod tests {
             assert_eq!(keys.nav.part(), Part::Fm);
             let channel = keys.nav.focus;
             let i = channel.index();
-            keys.tracks[i] = Track::factory(channel, keys.nav.assignments[i]);
+            keys.tracks[i] = Track::factory(channel, keys.nav.rack.assignments[i]);
             keys.nav.press(PageButton::Glo);
             let tuning = Tuning::new(44_100, 1).expect("audio clock");
             let mut reference = Fm::new(&tuning);
@@ -5435,7 +5435,7 @@ mod tests {
         use crate::panel::{PageButton, View};
         with_instrument(44_118, |instrument| {
             let mut nav = Navigation::INITIAL;
-            let mut tracks = Track::rack(nav.assignments);
+            let mut tracks = Track::rack(nav.rack.assignments);
             let mut keys = Keys::<2>::new();
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             instrument.render(tracks, &mut buses)?;
@@ -5448,7 +5448,7 @@ mod tests {
                 assert_eq!((nav.view, nav.focus), (View::Channel, channel));
                 select_instrument(&mut nav, Part::Supersaw);
                 assert_eq!(nav.part(), Part::Supersaw);
-                tracks[i] = Track::factory(channel, nav.assignments[i]);
+                tracks[i] = Track::factory(channel, nav.rack.assignments[i]);
                 assert!(tracks[i].voice_tap);
                 let knobs = [[-12, 50, 8, -20], [127; 4], [-128; 4], [6, 20, -32, 16]][i];
                 tracks[i].turn_knobs(knobs);
@@ -5509,7 +5509,7 @@ mod tests {
                     select_instrument(&mut nav, Part::Mono);
                     assert_eq!(nav.part(), Part::Mono);
                     keys.clear(Channel::Four);
-                    tracks[3] = Track::factory(Channel::Four, nav.assignments[3]);
+                    tracks[3] = Track::factory(Channel::Four, nav.rack.assignments[3]);
                 }
                 instrument.render(tracks, &mut buses)?;
                 for (i, reference) in voices.iter_mut().enumerate() {
@@ -5547,8 +5547,8 @@ mod tests {
     #[test]
     fn supersaw_select_edits_only_the_visible_envelope() -> Result<(), Error> {
         let mut nav = Navigation::INITIAL;
-        nav.assignments[0] = Assignment::new(Part::Supersaw);
-        let mut track = Track::new(nav.assignments[0]);
+        nav.rack.assignments[0] = Assignment::new(Part::Supersaw);
+        let mut track = Track::new(nav.rack.assignments[0]);
         let initial = track;
         nav.press(crate::panel::PageButton::Env);
         assert_eq!(nav.view, View::Envelope);
@@ -5651,7 +5651,7 @@ mod tests {
         use wavegraph_wavetable::{Mode, Scan};
         with_instrument(44_100, |instrument| {
             let mut nav = Navigation::INITIAL;
-            let mut tracks = Track::rack(nav.assignments);
+            let mut tracks = Track::rack(nav.rack.assignments);
             let mut keys = Keys::<2>::new();
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             nav.press(PageButton::Glo);
@@ -5661,7 +5661,7 @@ mod tests {
                 select_instrument(&mut nav, Part::Wavetable);
                 assert_eq!((nav.focus, nav.part()), (channel, Part::Wavetable));
                 let track = &mut tracks[i];
-                *track = Track::factory(channel, nav.assignments[i]);
+                *track = Track::factory(channel, nav.rack.assignments[i]);
                 track.turn_knobs([5, -10, -2, 1]);
                 assert_eq!(
                     track.wave_program().scan,
@@ -5732,8 +5732,8 @@ mod tests {
     {
         with_instrument(44_118, |instrument| {
             let mut nav = Navigation::INITIAL;
-            nav.assignments[0] = Assignment::new(Part::Supersaw);
-            let mut tracks = Track::rack(nav.assignments);
+            nav.rack.assignments[0] = Assignment::new(Part::Supersaw);
+            let mut tracks = Track::rack(nav.rack.assignments);
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             let mut keys = Keys::<1>::new();
             let mut piano = Piano::<1>::new();
@@ -5744,7 +5744,7 @@ mod tests {
                 velocity: 100
             })));
             let note = note(69, 123); // Same pitch as the first sequenced note.
-            piano.press(nav.focus, nav.assignments[0], note);
+            piano.press(nav.focus, nav.rack.assignments[0], note);
             keys.panel(&[], &piano.held, &tracks);
             keys.snapshot(nav.focus, &mut tracks[0]);
             instrument.render(tracks, &mut buses)?;
@@ -5776,7 +5776,7 @@ mod tests {
     #[test]
     fn overlapping_303_assignments_take_over_and_reassign_independently() -> Result<(), Error> {
         with_instrument(44_100, |instrument| {
-            let mut tracks = Track::rack(Navigation::SYNTH_RACK.assignments);
+            let mut tracks = Track::rack(Navigation::SYNTH_RACK.rack.assignments);
             tracks[0] = Track::factory(Channel::One, Assignment::new(Part::Bass));
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             instrument.sequences = [true, false, true, false];
@@ -5837,7 +5837,7 @@ mod tests {
     fn panel_and_usb_controls_share_a_channel_with_independent_pattern_selection()
     -> Result<(), Error> {
         with_instrument(44_118, |instrument| {
-            let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+            let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
             let mut piano = Piano::<2>::new();
             let mut keys = Keys::<2>::new();
             piano.event(

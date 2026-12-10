@@ -96,7 +96,7 @@ impl Panel {
         self.playing = playing;
         let held_track = self.held_bank();
         for track in 0..self.tracks.len() {
-            let node = editor.patterns()[self.tracks[track].pattern].node;
+            let node = self.tracks[track].binding.voice;
             if playing {
                 if let Some(lane) = playback.slot(node) {
                     changed |= self.banks[track].sounding != lane.slot;
@@ -123,8 +123,10 @@ impl Panel {
     }
 
     pub(super) fn select_bank_slot(&mut self, editor: &mut Editor, track: usize, slot: u8) {
-        let node = editor.patterns()[self.tracks[track].pattern].node;
-        self.error = editor.select_slot(node, slot).err().map(|e| e.to_string());
+        self.error = editor
+            .select_track_slot(self.tracks[track].binding.id, slot)
+            .err()
+            .map(|e| e.to_string());
         if self.error.is_none() {
             if !self.playing && self.held_bank() != Some(track) {
                 self.show_bank(editor, track, slot, 0);
@@ -186,12 +188,8 @@ mod tests {
     fn physical_rows_choose_both_halves_of_each_bank() -> Result<(), Box<dyn core::error::Error>> {
         use KeyCode::{Comma, Digit8, KeyG, KeyQ, KeyS};
 
-        let (host, mut editor) = Host::start_with_pattern_banks(
-            RACK_3389,
-            122,
-            OutputMode::Headless,
-            patterns::banks(),
-        )?;
+        let (host, mut editor) =
+            Host::start_with_track_banks(RACK_3389, 122, OutputMode::Headless, patterns::banks())?;
         let mut panel = Panel::new(&editor)?;
         let plain = ModifiersState::empty();
         let before = panel.chrome_state();
@@ -245,12 +243,8 @@ mod tests {
         use core::time::Duration;
         use std::time::Instant;
 
-        let (host, mut editor) = Host::start_with_pattern_banks(
-            RACK_3389,
-            122,
-            OutputMode::Headless,
-            patterns::banks(),
-        )?;
+        let (host, mut editor) =
+            Host::start_with_track_banks(RACK_3389, 122, OutputMode::Headless, patterns::banks())?;
         let mut panel = Panel::new(&editor)?;
         let layout = panel.layout();
         let low = panel.pattern(&editor, 0).node;
@@ -293,12 +287,8 @@ mod tests {
     #[test]
     fn stopped_bank_keys_browse_and_edit_only_their_own_lane()
     -> Result<(), Box<dyn core::error::Error>> {
-        let (host, mut editor) = Host::start_with_pattern_banks(
-            RACK_3389,
-            122,
-            OutputMode::Headless,
-            patterns::banks(),
-        )?;
+        let (host, mut editor) =
+            Host::start_with_track_banks(RACK_3389, 122, OutputMode::Headless, patterns::banks())?;
         let mut panel = Panel::new(&editor)?;
         let layout = panel.layout();
         let low = panel.pattern(&editor, 0).node;

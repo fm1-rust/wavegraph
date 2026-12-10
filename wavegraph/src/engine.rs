@@ -1,6 +1,7 @@
 //! Synchronous rendering of a compiled patch. The host supplies the audio clock.
 
 use crate::{
+    TrackBinding,
     editor::Command,
     effects::{Effect, EffectStorage},
     nodes::{self, Message, Transport},
@@ -38,6 +39,19 @@ pub(crate) fn compile(source: &str) -> io::Result<CompiledPatch> {
     wavegraph_compiler::compile(source, nodes::spec).map_err(invalid)
 }
 
+/// Resolved musical roles and the native patch options remaining after binding them.
+pub(crate) struct PreparedPatch {
+    pub(crate) compiled: CompiledPatch,
+    pub(crate) tracks: Vec<TrackBinding>,
+}
+
+impl PreparedPatch {
+    pub(crate) fn new(mut compiled: CompiledPatch) -> io::Result<Self> {
+        let tracks = crate::bindings::resolve(&mut compiled.nodes)?;
+        Ok(Self { compiled, tracks })
+    }
+}
+
 /// Construct and bind the graph once for the lifetime of this DSP session.
 /// Native effects borrow their delay lines and the decoded schedule borrows its
 /// bytecode. Keeping the render loop inside this callback preserves those borrows.
@@ -46,15 +60,19 @@ pub(crate) fn with_renderer<R>(
     bpm: u16,
     run: impl FnOnce(&mut Renderer<'_, '_>, Graph) -> io::Result<R>,
 ) -> io::Result<R> {
-    with_renderer_observed(compiled, bpm, false, run)
+    with_renderer_observed(PreparedPatch::new(compiled)?, bpm, false, run)
 }
 
 pub(crate) fn with_renderer_observed<R>(
-    compiled: CompiledPatch,
+    prepared: PreparedPatch,
     bpm: u16,
     observed: bool,
     run: impl FnOnce(&mut Renderer<'_, '_>, Graph) -> io::Result<R>,
 ) -> io::Result<R> {
+    let PreparedPatch {
+        compiled,
+        tracks: bindings,
+    } = prepared;
     if !(30..=300).contains(&bpm) {
         return Err(invalid("tempo must be between 30 and 300 BPM"));
     }
@@ -180,6 +198,7 @@ pub(crate) fn with_renderer_observed<R>(
             outputs: compiled.outputs.map(usize::from),
             reductions,
             bass,
+            bindings,
             clip_strips: Vec::new(),
             bank_nodes: Vec::new(),
             clock: Clock::new(RATE, bpm),
@@ -193,7 +212,7 @@ pub(crate) fn with_renderer_observed<R>(
 
 /// Follow the actual bass output into a strip's audio inlet. The sidechain
 /// inlet and unrelated strips must never receive a clip's local FX control.
-fn clip_strips(graph: &Graph) -> io::Result<Vec<(usize, usize)>> {
+fn legacy_clip_strips(graph: &Graph) -> io::Result<Vec<(usize, usize)>> {
     let mut bass_buses = Vec::new();
     let mut routes = Vec::new();
     let (_, mut code) = graph
@@ -313,6 +332,7 @@ pub(crate) struct Renderer<'run, 'node> {
     outputs: [usize; 2],
     reductions: Vec<ReductionProbe>,
     bass: Vec<(u8, alloc::rc::Rc<core::cell::Cell<BassPerformance>>)>,
+    pub(crate) bindings: Vec<TrackBinding>,
     clip_strips: Vec<(usize, usize)>,
     bank_nodes: Vec<u8>,
     clock: Clock,
@@ -372,9 +392,30 @@ impl Renderer<'_, '_> {
         if banks.is_empty() {
             return Ok(());
         }
-        self.clip_strips = clip_strips(graph)?;
-        self.clip_strips
-            .retain(|(source, _)| banks.iter().any(|(node, _)| usize::from(*node) == *source));
+        let mut legacy = Vec::new();
+        self.clip_strips.clear();
+        for &(node, _) in &banks {
+            if graph.nodes[usize::from(node)].kind != "tb303" {
+                continue;
+            }
+            if let Some(binding) = self.bindings.iter().find(|t| t.voice == node) {
+                self.clip_strips
+                    .push((usize::from(node), usize::from(binding.strip)));
+            } else {
+                legacy.push(usize::from(node));
+            }
+        }
+        if !legacy.is_empty() {
+            self.clip_strips
+                .extend(
+                    legacy_clip_strips(graph)?
+                        .into_iter()
+                        .filter(|(source, strip)| {
+                            legacy.contains(source)
+                                && !self.bindings.iter().any(|t| usize::from(t.strip) == *strip)
+                        }),
+                );
+        }
         // At 300 BPM a 32-PPQN tick is still longer than a 128-frame block.
         // Budget the old end tick plus the new first tick, generated edited
         // notes, and releases on transport changes or a bank switch.
@@ -622,6 +663,11 @@ impl Renderer<'_, '_> {
                 }
                 Command::Effect(node, edit) => {
                     self.tracks[usize::from(node)].command(Message::Effect(edit))?;
+                    continue;
+                }
+                Command::TrackControl(node, cc, value) => {
+                    self.tracks[usize::from(node)]
+                        .command(Message::Midi(MidiMessage::Control(cc, value)))?;
                     continue;
                 }
                 Command::Tempo(bpm) => {
@@ -1215,19 +1261,119 @@ output right desk.dry";
     }
 
     #[test]
-    fn factory_clip_shape_reaches_only_its_own_channel_insert() -> io::Result<()> {
-        let graph = crate::check(compile(crate::RACK_3389)?, 122)?;
-        let names: Vec<_> = clip_strips(&graph)?
-            .into_iter()
-            .map(|(src, dest)| {
-                (
-                    graph.nodes[src].alias.as_str(),
-                    graph.nodes[dest].alias.as_str(),
-                )
-            })
-            .collect();
-        assert_eq!(names, [("acid", "strip1"), ("harmony", "strip2")]);
-        Ok(())
+    fn legacy_bank_routes_to_its_direct_strip_and_respects_claimed_strips() -> io::Result<()> {
+        // Old patches can fan a 303 out to multiple strips. In a mixed rack
+        // the track declaration reserves its strip for its own automation.
+        let source = "node old tb303
+node lead tb303 track=1 instance=tb303_1 strip=reserved mix=desk.c
+node direct strip
+node reserved strip
+connect old.out direct.in
+connect lead.out direct.key
+connect old.out reserved.in
+connect lead.out reserved.key
+node desk mixer4
+connect direct.out desk.a
+connect direct.out desk.b
+connect reserved.out desk.c
+connect direct.out desk.d
+output left desk.dry
+output right desk.dry";
+        with_renderer(compile(source)?, 122, |renderer, graph| {
+            let old = graph.node("old").expect("legacy voice").id;
+            let direct = graph.node("direct").expect("legacy strip").id;
+            let clip = PatternClip {
+                steps: vec![Step::new(); 16],
+                slide: vec![false; 16],
+                events: Vec::new(),
+            };
+            renderer.install_banks(vec![(old, vec![clip])], &graph)?;
+            assert_eq!(
+                renderer.clip_strips,
+                [(usize::from(old), usize::from(direct))]
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn gain_before_strip_preserves_clip_cc20_and_release_on_the_bound_strip() -> io::Result<()> {
+        // Both Saturators hear identical samples. Only the track's own strip
+        // gets the clip's CC20, even when a different strip is wired directly.
+        let source = "node bass tb303 track=1 instance=tb303_1 strip=own mix=desk.c
+gain pad bass.out 128
+node other strip slot1=saturator
+node own strip slot1=saturator
+connect pad.out own.in
+connect bass.out own.key
+connect bass.out other.in
+connect bass.out other.key
+node desk mixer4
+connect other.out desk.a
+connect other.out desk.b
+connect own.out desk.c
+connect other.out desk.d
+output left own.out
+output right other.out";
+        with_renderer(compile(source)?, 300, |renderer, graph| {
+            let clip = PatternClip {
+                steps: vec![Step::new(); 16],
+                slide: vec![false; 16],
+                events: vec![
+                    crate::ClipEvent {
+                        tick: 0,
+                        message: MidiMessage::On(Note {
+                            number: 48,
+                            velocity: 127,
+                        }),
+                    },
+                    crate::ClipEvent {
+                        tick: 1,
+                        message: MidiMessage::Control(20, 127),
+                    },
+                ],
+            };
+            let bass = graph.node("bass").unwrap().id;
+            let own = usize::from(graph.node("own").unwrap().id);
+            let other = usize::from(graph.node("other").unwrap().id);
+            renderer.install_banks(vec![(bass, vec![clip])], &graph)?;
+            let mut block = [[0; 2]; FRAMES];
+            renderer.render(&[MidiCommand::Play], &mut block)?;
+            renderer.render(&[], &mut block)?;
+            assert!(block.iter().all(|[l, r]| l == r));
+            renderer.render(&[], &mut block)?;
+            let shape = Message::ClipControl(20, 127);
+            let event = renderer.tracks[own]
+                .events
+                .iter()
+                .find(|e| e.message == shape)
+                .expect("the musical track delivers clip CC20 through the gain to its strip");
+            assert_eq!(event.frame, 20);
+            assert!(
+                !renderer.tracks[other]
+                    .events
+                    .iter()
+                    .any(|e| e.message == shape)
+            );
+            assert!(block[..20].iter().all(|[l, r]| l == r));
+            assert!(block[20..].iter().any(|[l, r]| l != r));
+            renderer.render(&[MidiCommand::Stop], &mut block)?;
+            assert!(
+                renderer.tracks[own]
+                    .events
+                    .iter()
+                    .any(|e| e.message == Message::EndClip)
+            );
+            assert!(
+                !renderer.tracks[other]
+                    .events
+                    .iter()
+                    .any(|e| e.message == Message::EndClip)
+            );
+            renderer.render(&[], &mut block)?;
+            assert!(block.iter().all(|[l, r]| l == r));
+            Ok(())
+        })
     }
 
     #[test]

@@ -204,6 +204,14 @@ fn transport_key(c: &mut impl Canvas, b: Bounds, lit: bool) {
 }
 
 impl Panel {
+    pub(crate) fn track_meter(&self, track: usize) -> SignalTap {
+        let binding = &self.tracks[track].binding;
+        SignalTap::Inlet {
+            node: binding.mixer,
+            port: binding.input,
+        }
+    }
+
     pub(crate) fn draw_chrome(&self, c: &mut impl Canvas, editor: &Editor) {
         let layout = self.layout;
         let header = layout.header;
@@ -806,10 +814,10 @@ impl Panel {
                 );
             }
         }
-        let mixer = editor.control().graph().node("mixer").map(|n| n.id);
-        let peaks = [0, 1, 2, 3].map(|port| {
-            mixer
-                .and_then(|node| playback.measurements.peak(SignalTap::Inlet { node, port }))
+        let peaks = core::array::from_fn(|track| {
+            playback
+                .measurements
+                .peak(self.track_meter(track))
                 .map_or(0., PeakLevel::maximum)
         });
         for (t, peak) in peaks.into_iter().enumerate() {

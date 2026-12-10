@@ -77,7 +77,7 @@ impl Settings {
     }
 
     const INITIAL: Self = Self {
-        tracks: Track::rack(Navigation::INITIAL.assignments),
+        tracks: Track::rack(Navigation::INITIAL.rack.assignments),
         nav: Navigation::INITIAL,
         quick_mix: false,
         mixer: Mixer::INITIAL,
@@ -99,7 +99,7 @@ impl Settings {
             } else {
                 self.nav.beat_steps[channel.index()]
             },
-            assignments: self.nav.assignments.map(|assignment| assignment.part),
+            assignments: self.nav.rack.assignments.map(|assignment| assignment.part),
             voice: track.voice,
             lfo: track.lfo,
             arp: track.arp,
@@ -829,7 +829,7 @@ mod app {
             let (base, slice_keys, house_patterns) = self.shared().leds.lock(|leds| *leds);
             self.leds = base;
             let song = self.shared().motion.lock(|m| m.song);
-            self.seq.follow_song(song, self.nav.assignments);
+            self.seq.follow_song(song, &self.nav.rack);
             self.save_sequence(&scan, song);
             // This task owns the sequencer. Publishing through its ordinary
             // snapshot keeps remote transport changes across every later scan.
@@ -1049,7 +1049,7 @@ mod app {
             self.leds.set(Button::OctaveDown, octave < 0 && lit);
             self.leds.set(Button::OctaveUp, octave > 0 && lit);
             let channel = self.nav.focus;
-            let assignment = self.nav.assignments[channel.index()];
+            let assignment = self.nav.rack.assignments[channel.index()];
             // Releases always reach their original owners, including across page changes.
             for key in PianoKey::all().filter(|&key| scan.released(key)) {
                 self.piano
@@ -1246,8 +1246,8 @@ mod app {
             }
             if self.seq.save != SaveStatus::Saving {
                 match action {
-                    SceneKey::Launch(id) => self.seq.launch_scene(id, self.nav.assignments),
-                    SceneKey::Store(id) => self.seq.store_scene(id, self.nav.assignments),
+                    SceneKey::Launch(id) => self.seq.launch_scene(id, &self.nav.rack),
+                    SceneKey::Store(id) => self.seq.store_scene(id, &self.nav.rack),
                 }
             }
         }
@@ -1270,7 +1270,7 @@ mod app {
         #[inline(never)]
         fn pattern_keys(&mut self, scan: &Scan, channel_changed: bool, now: u32) {
             let channel = self.nav.focus;
-            let assignment = self.nav.assignments[channel.index()];
+            let assignment = self.nav.rack.assignments[channel.index()];
             let tick = ticks();
             if channel_changed {
                 self.pattern_pressed_at = None;
@@ -1341,7 +1341,7 @@ mod app {
                     let source = self.nav.focus;
                     self.nav
                         .clip_request
-                        .press(source, self.nav.assignments[source.index()]);
+                        .press(source, self.nav.rack.assignments[source.index()]);
                 }
             }
             capture_rec
@@ -1752,7 +1752,7 @@ mod app {
                     self.settings.mixer.0[i].level,
                 ) = faders[i];
                 self.settings.fx.filters[i].pick = nav.filter_picks[i];
-                let assignment = nav.assignments[i];
+                let assignment = nav.rack.assignments[i];
                 if tracks[i].assignment != assignment {
                     self.keys.clear(channel);
                     tracks[i].reassign(channel, assignment);
@@ -2197,11 +2197,7 @@ mod app {
                     }
                     let settings = &block.settings;
                     shared.remote_snapshot.lock(|snapshot| {
-                        snapshot.publish(
-                            settings.tracks.each_ref().map(|track| track.assignment),
-                            block.half_gain,
-                            job.first_frame(),
-                        );
+                        snapshot.publish(&settings.nav.rack, block.half_gain, job.first_frame());
                     });
                     let motion_changed = shared.motion.lock(|old| {
                         let changed = block.motion.display_changed(old, settings.nav);
@@ -2598,7 +2594,10 @@ mod app {
                     }
                 }
                 if !packets.is_empty() {
-                    let assignments = self.shared().settings.lock(|s| s.settings.nav.assignments);
+                    let assignments = self
+                        .shared()
+                        .settings
+                        .lock(|s| s.settings.nav.rack.assignments);
                     for (channel, action) in packets.iter().copied().filter_map(decode_midi) {
                         let generation = assignments[channel.index()].generation;
                         if self

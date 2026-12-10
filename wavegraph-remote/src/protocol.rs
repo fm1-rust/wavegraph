@@ -80,7 +80,7 @@ pub struct NodeRef<'a> {
     pub id: u8,
     /// Assignment generation; replacing an instrument changes this value.
     pub generation: u32,
-    /// Unique ASCII alphanumeric alias, beginning with a letter, within this snapshot.
+    /// Unique ASCII identifier starting with a letter. Instance queries also allow underscores.
     pub alias: &'a str,
     /// Printable ASCII type name, for example `wavegraph-303`.
     pub kind: &'a str,
@@ -190,6 +190,42 @@ pub fn graph_request(bytes: &[u8]) -> Option<(u32, bool)> {
         2..=6 => Some((id, false)),
         _ => None,
     }
+}
+
+/// The two snapshot requests and records sent in the wrong direction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GraphRequest {
+    /// Original query. Return aliases accepted by the original v1 decoder.
+    Aliases,
+    /// Opt in to instrument instance names and underscore-containing aliases.
+    Instances,
+    /// A graph response sent to an endpoint as a request.
+    Unsupported,
+}
+
+/// Request a snapshot with instance names. An empty Begin record is reserved
+/// for this client-to-endpoint operation. Original v1 endpoints explicitly
+/// reply Unsupported to this record, allowing a fallback without a timeout.
+#[must_use]
+pub fn query_instances(request: u32) -> [u8; HEADER + 1] {
+    let mut frame = [0; HEADER + 1];
+    frame[..HEADER].copy_from_slice(&header(request, 2));
+    frame[HEADER] = 0xf7;
+    frame
+}
+
+/// Classify both snapshot queries using the validated v1 request envelope.
+#[must_use]
+pub fn snapshot_request(bytes: &[u8]) -> Option<(u32, GraphRequest)> {
+    let (id, query) = graph_request(bytes)?;
+    let request = if query {
+        GraphRequest::Aliases
+    } else if bytes[5] == 2 && bytes.len() == HEADER + 1 {
+        GraphRequest::Instances
+    } else {
+        GraphRequest::Unsupported
+    };
+    Some((id, request))
 }
 
 /// Encode one complete SysEx record into caller-owned storage.
@@ -399,7 +435,10 @@ fn validate_node(node: NodeRef<'_>) -> Result<(), ProtocolError> {
             .as_bytes()
             .first()
             .is_some_and(u8::is_ascii_alphabetic)
-        || !node.alias.bytes().all(|b| b.is_ascii_alphanumeric())
+        || !node
+            .alias
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
         || node.kind.is_empty()
         || node.kind.len() > 32
         || !node.kind.bytes().all(|b| (0x20..=0x7e).contains(&b))

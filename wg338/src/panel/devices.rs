@@ -4,11 +4,14 @@ mod model;
 mod tests;
 mod view;
 
-use super::{Bounds, Drag, Editor, Knob, MIXER, RackLayout, midi};
+use super::{Bounds, Drag, Editor, Knob, RackLayout, midi};
 pub(super) use model::Group;
-use model::{Device, Field, Rack, STRIPS, TYPES, Unit};
+use model::{Device, Field, Rack, TYPES, Unit};
 use view::Widgets;
-use wavegraph::rack::{Edit, FILTER_PATTERNS, Insert};
+use wavegraph::{
+    TrackBinding,
+    rack::{Edit, FILTER_PATTERNS, Insert},
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Page {
@@ -33,7 +36,7 @@ enum Action {
     Field(Group, usize),
     Type(usize, usize),
     ClockMode,
-    Input,
+    Input(usize),
     Step(usize, Beat, u8),
     FilterPreset(usize),
 }
@@ -47,9 +50,9 @@ pub(super) struct Devices {
 }
 
 impl Devices {
-    pub fn new(editor: &Editor, layout: RackLayout) -> Self {
+    pub fn new(editor: &Editor, layout: RackLayout, bindings: [TrackBinding; 4]) -> Self {
         let mut devices = Self {
-            rack: Rack::new(editor),
+            rack: Rack::new(editor, bindings),
             page: Some(Page::Master),
             widgets: Widgets::default(),
             readout_revision: 0,
@@ -96,13 +99,7 @@ impl Devices {
         editor: &Editor,
         layout: RackLayout,
     ) -> std::io::Result<()> {
-        editor.load_303_preset(
-            super::ALIASES[track],
-            STRIPS[track],
-            "mixer",
-            track as u8,
-            preset,
-        )?;
+        editor.load_track_303_preset(super::TRACKS[track], preset)?;
         let rack = preset.rack();
         let ch = &mut self.rack.channels[track];
         ch.slots = Insert::bass_preset(preset).map(Device::Slot);
@@ -127,8 +124,7 @@ impl Devices {
         };
         core::array::from_fn(|i| Knob {
             name: ["Reverb", "Delay"][i],
-            channel: MIXER,
-            cc: 20 + (4 * i + t) as u8,
+            cc: 20 + 4 * i as u8 + self.rack.bindings[t].input,
             value: midi(f32::from(levels[i]) / 128.),
         })
     }
@@ -151,7 +147,10 @@ impl Devices {
         field: Option<usize>,
         editor: &Editor,
     ) -> std::io::Result<()> {
-        editor.edit_effect(group.alias(), next.edit(group, field))?;
+        let node = group.node(editor, &self.rack).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "missing rack effect")
+        })?;
+        editor.edit_effect_at(node, next.edit(group, field, &self.rack))?;
         *self.rack.device(group) = next;
         Ok(())
     }
@@ -248,21 +247,27 @@ impl Devices {
                 }
                 self.change(group, next, Some(0), editor)?;
             }
-            Action::Input => {
-                let open = !self.rack.echo_open;
-                editor.edit_effect("mixer", Edit::EchoInput(open))?;
-                self.rack.echo_open = open;
+            Action::Input(t) => {
+                let open = !self.rack.channels[t].echo_open;
+                let mixer = self.rack.bindings[t].mixer;
+                editor.edit_effect_at(mixer, Edit::EchoInput(open))?;
+                for (channel, binding) in self.rack.channels.iter_mut().zip(&self.rack.bindings) {
+                    if binding.mixer == mixer {
+                        channel.echo_open = open;
+                    }
+                }
             }
             Action::Step(t, Beat::Echo, step) => {
                 let mut p = self.rack.channels[t].echo;
                 p.toggle(step);
-                editor.edit_effect("mixer", Edit::EchoPattern(t as u8, p))?;
+                let binding = self.rack.bindings[t];
+                editor.edit_effect_at(binding.mixer, Edit::EchoPattern(binding.input, p))?;
                 self.rack.channels[t].echo = p;
             }
             Action::Step(t, Beat::Slicer, step) => {
                 let mut p = self.rack.channels[t].slice;
                 p.toggle(step);
-                editor.edit_effect(STRIPS[t], Edit::SlicePattern(p))?;
+                editor.edit_effect_at(self.rack.bindings[t].strip, Edit::SlicePattern(p))?;
                 self.rack.channels[t].slice = p;
             }
             Action::Step(t, Beat::Filter, step) => {
@@ -276,7 +281,7 @@ impl Devices {
                     (0, velocity) => velocity,
                     _ => 0,
                 };
-                editor.edit_effect(STRIPS[t], Edit::FilterPattern(accents))?;
+                editor.edit_effect_at(self.rack.bindings[t].strip, Edit::FilterPattern(accents))?;
                 self.rack.channels[t].filter = accents;
             }
             Action::Step(_, Beat::Flanger, _) => unreachable!(),
@@ -286,7 +291,7 @@ impl Devices {
                     (i + if shift { 7 } else { 1 }) % 8
                 });
                 let accents = FILTER_PATTERNS[n].accents;
-                editor.edit_effect(STRIPS[t], Edit::FilterPattern(accents))?;
+                editor.edit_effect_at(self.rack.bindings[t].strip, Edit::FilterPattern(accents))?;
                 self.rack.channels[t].filter = accents;
                 self.rack.channels[t].preset = Some(n);
             }

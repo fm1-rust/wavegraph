@@ -2,7 +2,7 @@
 
 use crate::{
     instrument::{AudioProcess, Part, routing},
-    panel::{Assignment, CHANNELS},
+    panel::{CHANNELS, RackBindings, TrackBinding},
     sequencer::{SeqPage, Sequencer, save::SaveStatus},
 };
 use core::fmt::Write as _;
@@ -11,7 +11,8 @@ use wavegraph_dsp::Port;
 #[cfg(test)]
 use wavegraph_remote::protocol::decode;
 use wavegraph_remote::protocol::{
-    ErrorCode, MAX_FRAME, MAX_PAYLOAD, Message, NodeRef, SnapshotMeta, encode, graph_request,
+    ErrorCode, GraphRequest, MAX_FRAME, MAX_PAYLOAD, Message, NodeRef, SnapshotMeta, encode,
+    snapshot_request,
 };
 
 const NODES: usize = 9;
@@ -46,7 +47,7 @@ pub(super) fn catalog(nodes: &[&mut AudioProcess<'_>; NODES]) -> [Ports; NODES] 
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Applied {
-    assignments: [Assignment; CHANNELS],
+    tracks: [TrackBinding; CHANNELS],
     half_gain: bool,
 }
 
@@ -59,14 +60,9 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn publish(
-        &mut self,
-        assignments: [Assignment; CHANNELS],
-        half_gain: bool,
-        first_frame: u64,
-    ) {
+    pub(super) fn publish(&mut self, rack: &RackBindings, half_gain: bool, first_frame: u64) {
         let next = Applied {
-            assignments,
+            tracks: rack.tracks(),
             half_gain,
         };
         if self.applied != Some(next) {
@@ -92,6 +88,7 @@ struct Reply {
     snapshot: Snapshot,
     applied: Applied,
     stage: Stage,
+    instance_names: bool,
 }
 
 /// One captured snapshot and one bounded SysEx record in each direction.
@@ -200,12 +197,12 @@ impl Responder {
             }
             return;
         }
-        let Some((request, query)) = graph_request(frame) else {
+        let Some((request, query)) = snapshot_request(frame) else {
             return;
         };
         if self.pending() {
             self.error.get_or_insert((request, ErrorCode::Busy));
-        } else if !query {
+        } else if query == GraphRequest::Unsupported {
             self.error = Some((request, ErrorCode::Unsupported));
         } else if let Some(applied) = snapshot.applied {
             self.reply = Some(Reply {
@@ -214,6 +211,7 @@ impl Responder {
                 snapshot,
                 applied,
                 stage: Stage::Begin,
+                instance_names: query == GraphRequest::Instances,
             });
         } else {
             self.error = Some((request, ErrorCode::NotReady));
@@ -286,7 +284,13 @@ impl Responder {
                 } else {
                     Stage::Node(id.saturating_add(1))
                 };
-                Message::Node(node(id, reply.applied, &self.ports, &mut alias))
+                Message::Node(node(
+                    id,
+                    &reply.applied,
+                    reply.instance_names,
+                    &self.ports,
+                    &mut alias,
+                ))
             }
             Stage::Code(offset) => {
                 let end = offset.saturating_add(CODE_CHUNK).min(code.len());
@@ -312,46 +316,51 @@ impl Responder {
 
 fn node<'a>(
     id: u8,
-    applied: Applied,
+    applied: &Applied,
+    instance_names: bool,
     ports: &'a [Ports; NODES],
     alias: &'a mut String<32>,
 ) -> NodeRef<'a> {
     let i = usize::from(id);
-    let (name, kind, generation, midi_channel) =
-        if let Some(assignment) = applied.assignments.get(i) {
-            let (name, kind) = match assignment.part {
-                Part::Mono => ("mono", "wavegraph-monosynth"),
-                Part::Organ => ("organ", "wavegraph-organ"),
-                Part::Bass => ("tb303", "wavegraph-303"),
-                Part::Tr909 => ("tr909", "wavegraph-909"),
-                Part::Tr808 => ("tr808", "wavegraph-808"),
-                Part::Supersaw => ("supersaw", "wavegraph-supersaw"),
-                Part::Wavetable => ("wavetable", "wavegraph-wavetable"),
-                Part::Fm => ("fm", "wavegraph-fm"),
-                Part::Sampler => ("sampler", "wavegraph-sampler"),
-                Part::Hoover => ("hoover", "wavegraph-hoover"),
-                Part::Polysynth => ("polysynth", "wavegraph-polysynth"),
-            };
-            (name, kind, assignment.generation, Some(id))
-        } else {
-            let name = ["mixer", "reverb", "delay", "inserts", "master"]
-                [i.checked_sub(CHANNELS).expect("effect object ID")];
-            let kind = if id == 7 {
-                "wavegraph-fm1"
-            } else {
-                "wavegraph-fx"
-            };
-            (name, kind, 0, None)
+    let (name, kind, generation, midi_channel) = if let Some(track) = applied.tracks.get(i) {
+        let (name, kind) = match track.instrument.kind {
+            Part::Mono => ("mono", "wavegraph-monosynth"),
+            Part::Organ => ("organ", "wavegraph-organ"),
+            Part::Bass => ("tb303", "wavegraph-303"),
+            Part::Tr909 => ("tr909", "wavegraph-909"),
+            Part::Tr808 => ("tr808", "wavegraph-808"),
+            Part::Supersaw => ("supersaw", "wavegraph-supersaw"),
+            Part::Wavetable => ("wavetable", "wavegraph-wavetable"),
+            Part::Fm => ("fm", "wavegraph-fm"),
+            Part::Sampler => ("sampler", "wavegraph-sampler"),
+            Part::Hoover => ("hoover", "wavegraph-hoover"),
+            Part::Polysynth => ("polysynth", "wavegraph-polysynth"),
         };
+        (name, kind, track.generation, Some(track.strip as u8))
+    } else {
+        let name = ["mixer", "reverb", "delay", "inserts", "master"]
+            [i.checked_sub(CHANNELS).expect("effect object ID")];
+        let kind = if id == 7 {
+            "wavegraph-fm1"
+        } else {
+            "wavegraph-fx"
+        };
+        (name, kind, 0, None)
+    };
     alias.push_str(name).expect("short built-in alias");
-    if let Some(assignment) = applied.assignments.get(i) {
-        let duplicate = applied.assignments[..i]
-            .iter()
-            .filter(|old| old.part == assignment.part)
-            .count();
-        if duplicate != 0 {
-            write!(alias.as_mut_view(), "{}", duplicate.saturating_add(1))
-                .expect("four possible instances");
+    if let Some(track) = applied.tracks.get(i) {
+        if instance_names {
+            write!(alias.as_mut_view(), "_{}", track.instrument.number())
+                .expect("bounded kind and ten decimal digits");
+        } else {
+            let duplicate = applied.tracks[..i]
+                .iter()
+                .filter(|old| old.instrument.kind == track.instrument.kind)
+                .count();
+            if duplicate != 0 {
+                write!(alias.as_mut_view(), "{}", duplicate.saturating_add(1))
+                    .expect("four possible instances");
+            }
         }
     }
     let ports = &ports[i];
@@ -437,12 +446,12 @@ impl TransportCommand {
 )]
 mod tests {
     use super::*;
-    use crate::panel::Navigation;
+    use crate::panel::{Channel, Navigation};
     use std::vec::Vec;
 
     fn snapshot() -> Snapshot {
         let mut snapshot = Snapshot::default();
-        snapshot.publish(Navigation::INITIAL.assignments, false, 256);
+        snapshot.publish(&Navigation::INITIAL.rack, false, 256);
         snapshot
     }
 
@@ -573,9 +582,9 @@ mod tests {
         let mut target = Responder::new([Ports::default(); NODES]);
         let mut current = snapshot();
         query(&mut target, current, 42);
-        let mut changed = Navigation::INITIAL.assignments;
-        changed[0] = Assignment::new(Part::Hoover);
-        current.publish(changed, true, 512);
+        let mut changed = Navigation::INITIAL.rack;
+        assert!(changed.replace(Channel::One, Part::Hoover));
+        current.publish(&changed, true, 512);
         let mut code = Vec::new();
         let mut nodes = Vec::new();
         let records = drain(&mut target);
@@ -702,7 +711,7 @@ mod tests {
         let mut applied = Snapshot::default();
         for (half_gain, first_frame) in [(false, 256), (true, 512)] {
             instrument.set_half_gain(half_gain).expect("apply route");
-            applied.publish(Navigation::INITIAL.assignments, half_gain, first_frame);
+            applied.publish(&Navigation::INITIAL.rack, half_gain, first_frame);
             let mut client = Client::new(Loopback {
                 responder: Responder::new(ports),
                 snapshot: applied,
@@ -719,8 +728,8 @@ mod tests {
                     .map(|node| node.alias.as_str())
                     .collect::<Vec<_>>(),
                 [
-                    "tb303", "tb3032", "tr808", "tr909", "mixer", "reverb", "delay", "inserts",
-                    "master"
+                    "tb303_1", "tb303_2", "tr808_1", "tr909_1", "mixer", "reverb", "delay",
+                    "inserts", "master"
                 ]
             );
             for (i, node) in graph.nodes.iter().take(CHANNELS).enumerate() {
@@ -742,9 +751,9 @@ mod tests {
                     .any(|edge| edge.source == source && edge.destination == destination)
             };
             for (source, destination) in [
-                ("tb303.out0", "inserts.in0"),
-                ("tb303.out1", "master.in3"),
-                ("tb3032.out0", "inserts.in2"),
+                ("tb303_1.out0", "inserts.in0"),
+                ("tb303_1.out1", "master.in3"),
+                ("tb303_2.out0", "inserts.in2"),
                 ("inserts.out0", "mixer.in0"),
                 ("mixer.out1", "reverb.in0"),
                 ("mixer.out2", "delay.in0"),
@@ -770,13 +779,13 @@ mod tests {
     #[test]
     fn revisions_track_assignments_and_routing_not_repeated_audio_blocks() {
         let mut current = snapshot();
-        current.publish(Navigation::INITIAL.assignments, false, 384);
+        current.publish(&Navigation::INITIAL.rack, false, 384);
         assert_eq!((current.revision, current.first_frame), (1, 256));
-        current.publish(Navigation::INITIAL.assignments, true, 512);
+        current.publish(&Navigation::INITIAL.rack, true, 512);
         assert_eq!((current.revision, current.first_frame), (2, 512));
-        let mut assignments = Navigation::INITIAL.assignments;
-        assignments[0].generation += 1;
-        current.publish(assignments, true, 640);
+        let mut rack = Navigation::INITIAL.rack;
+        assert!(rack.replace(Channel::One, Part::Tr909));
+        current.publish(&rack, true, 640);
         assert_eq!((current.revision, current.first_frame), (3, 640));
     }
 
@@ -820,18 +829,27 @@ mod tests {
     }
 
     #[test]
-    fn repeated_instrument_assignments_get_unique_aliases() {
+    fn replacing_the_first_bass_keeps_the_second_bass_address_and_legacy_queries() {
+        let mut rack = Navigation::INITIAL.rack;
+        assert!(rack.replace(Channel::One, Part::Organ));
+        assert!(rack.replace(Channel::One, Part::Bass));
+        assert!(!rack.replace(Channel::One, Part::Bass));
         let applied = Applied {
-            assignments: [Assignment::new(Part::Bass); CHANNELS],
+            tracks: rack.tracks(),
             half_gain: false,
         };
         let ports = [Ports::default(); NODES];
-        for (id, expected) in ["tb303", "tb3032", "tb3033", "tb3034"].iter().enumerate() {
-            let mut alias = String::new();
-            let id = u8::try_from(id).expect("four channels");
-            let actual = node(id, applied, &ports, &mut alias);
-            assert_eq!(actual.alias, *expected);
-            assert_eq!(actual.midi_channel, Some(id));
+        for (instance_names, expected) in [
+            (true, ["tb303_3", "tb303_2", "tr808_1", "tr909_1"]),
+            (false, ["tb303", "tb3032", "tr808", "tr909"]),
+        ] {
+            for (id, expected) in expected.into_iter().enumerate() {
+                let mut alias = String::new();
+                let id = u8::try_from(id).expect("four channels");
+                let actual = node(id, &applied, instance_names, &ports, &mut alias);
+                assert_eq!(actual.alias, expected);
+                assert_eq!(actual.midi_channel, Some(id));
+            }
         }
     }
 

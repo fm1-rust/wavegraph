@@ -1,7 +1,6 @@
 //! The values displayed by the device panel are also the values sent to the graph.
-use wavegraph::{Editor, rack::*};
+use wavegraph::{Editor, TrackBinding, rack::*};
 
-pub(super) const STRIPS: [&str; 4] = ["strip1", "strip2", "strip3", "strip4"];
 pub(super) const TYPES: [(&str, &str); 7] = [
     ("none", "Empty"),
     ("compressor", "Sidechain"),
@@ -259,7 +258,7 @@ impl Device {
         }
     }
 
-    pub fn edit(self, group: Group, field: Option<usize>) -> Edit {
+    pub fn edit(self, group: Group, field: Option<usize>, rack: &Rack) -> Edit {
         match self {
             Self::Verb { decay, wet, on } => match field {
                 Some(0) => Edit::Decay(decay),
@@ -291,9 +290,9 @@ impl Device {
                     unreachable!()
                 };
                 if field.is_some() {
-                    Edit::Level(t as u8, gain)
+                    Edit::Level(rack.bindings[t].input, gain)
                 } else {
-                    Edit::ChannelOn(t as u8, on)
+                    Edit::ChannelOn(rack.bindings[t].input, on)
                 }
             }
             Self::Slot(c) => {
@@ -308,7 +307,7 @@ impl Device {
                     unreachable!()
                 };
                 Edit::Send {
-                    track: track as u8,
+                    track: rack.bindings[track].input,
                     delay: index == 1,
                     level: levels[index],
                 }
@@ -332,13 +331,18 @@ pub(in crate::panel) enum Group {
 }
 
 impl Group {
-    pub fn alias(self) -> &'static str {
+    pub(super) fn node(self, editor: &Editor, rack: &Rack) -> Option<u8> {
         match self {
-            Self::Master(0) => "verb",
-            Self::Master(1) => "echo",
-            Self::Master(_) => "master",
-            Self::Sends(_) | Self::Level(_) => "mixer",
-            Self::Insert(t, _) | Self::Beat(t, _) | Self::Clock(t) => STRIPS[t],
+            Self::Master(i) => {
+                let alias = match i {
+                    0 => "verb",
+                    1 => "echo",
+                    _ => "master",
+                };
+                editor.control().graph().node(alias).map(|n| n.id)
+            }
+            Self::Sends(t) | Self::Level(t) => Some(rack.bindings[t].mixer),
+            Self::Insert(t, _) | Self::Beat(t, _) | Self::Clock(t) => Some(rack.bindings[t].strip),
         }
     }
 }
@@ -350,18 +354,19 @@ pub(super) struct Channel {
     pub clock: Device,
     pub beat: [Device; 3],
     pub echo: StepPattern,
+    pub echo_open: bool,
     pub slice: StepPattern,
     pub filter: [u8; 16],
     pub preset: Option<usize>,
 }
 pub(super) struct Rack {
+    pub bindings: [TrackBinding; 4],
     pub master: [Device; 5],
     pub channels: [Channel; 4],
-    pub echo_open: bool,
 }
 
 impl Rack {
-    pub fn new(e: &Editor) -> Self {
+    pub fn new(e: &Editor, bindings: [TrackBinding; 4]) -> Self {
         let pattern = |alias, key: &str, default| {
             e.option(alias, key).map_or(default, |s| {
                 StepPattern::from_bits(
@@ -372,14 +377,16 @@ impl Rack {
             })
         };
         let on = |alias, name, default| e.option(alias, name).map_or(default, |v| v == "on");
-        let channels = core::array::from_fn(|t| {
-            let a = STRIPS[t];
+        let channels = bindings.map(|binding| {
+            let a = e.node_alias(binding.strip).expect("bound strip");
+            let mixer = e.node_alias(binding.mixer).expect("bound mixer");
+            let input = usize::from(binding.input);
             let active = pattern(a, "filter-pattern", StepPattern::from_bits(0x1111));
             Channel {
                 level: Device::Level {
                     gain: e
-                        .option("mixer", "levels")
-                        .and_then(|s| s.split(',').nth(t)?.parse().ok())
+                        .option(mixer, "levels")
+                        .and_then(|s| s.split(',').nth(input)?.parse().ok())
                         .unwrap_or(128),
                     on: true,
                 },
@@ -390,8 +397,8 @@ impl Rack {
                     )
                 }),
                 sends: Device::Sends(["reverb", "delay"].map(|s| {
-                    e.option("mixer", s)
-                        .and_then(|v| v.split(',').nth(t)?.parse().ok())
+                    e.option(mixer, s)
+                        .and_then(|v| v.split(',').nth(input)?.parse().ok())
                         .unwrap_or(0)
                 })),
                 clock: Device::Clock(patch_beats(e, a)),
@@ -410,18 +417,19 @@ impl Rack {
                     }),
                 ],
                 echo: pattern(
-                    "mixer",
-                    ["echo1", "echo2", "echo3", "echo4"][t],
+                    mixer,
+                    ["echo1", "echo2", "echo3", "echo4"][input],
                     StepPattern::ALL,
                 ),
+                echo_open: on(mixer, "echo", true),
                 slice: pattern(a, "slice-pattern", StepPattern::FIRST_HALF),
                 filter: core::array::from_fn(|i| if active.active(i as u8) { 127 } else { 0 }),
                 preset: None,
             }
         });
         Self {
+            bindings,
             channels,
-            echo_open: on("mixer", "echo", true),
             master: [
                 Device::Verb {
                     decay: number(e, "verb", "decay", 90),
