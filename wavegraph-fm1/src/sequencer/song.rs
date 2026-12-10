@@ -1,13 +1,18 @@
-//! Four rack scenes and one bar-quantized performance take.
+//! FM-1 scene snapshots and persistence for the shared arrangement player.
 #![allow(
     clippy::arithmetic_side_effects,
-    reason = "Bit offsets are bounded by four channels and 32 bars; replay uses a nonempty take."
+    reason = "Bit offsets are bounded by four channels and 32 bars."
 )]
 use super::{Sequencer, Transport, pattern::Slot};
 use crate::panel::{Assignment, CHANNELS, Channel};
+use core::ops::{Deref, DerefMut};
+use wavegraph_sequencer::song as shared;
 
-const SCENES: usize = 4;
-pub(crate) const MAX_BARS: u8 = 32;
+pub(crate) use shared::MAX_BARS;
+pub(crate) type Song = shared::Song<Scene>;
+pub(crate) type Jam = shared::Jam<Scene>;
+pub(crate) type Progress = shared::Progress<Scene>;
+type Take = shared::Take<Scene>;
 
 /// Four three-bit clip indices and the four sequencer lane enables.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -33,65 +38,19 @@ impl Scene {
     }
 }
 
-/// Each nibble is a launch (0..=3) or a held bar (15). The opening snapshot
-/// also allows recording to start from an arbitrary combination of clips.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Take {
-    pub(crate) initial: Scene,
-    pub(crate) bars: u8,
-    launches: [u8; 16],
+impl shared::Scene for Scene {
+    const INITIAL: [Self; shared::SCENES] =
+        [Self(0xf000), Self(0xf249), Self(0xf492), Self(0xf6db)];
 }
 
-impl Take {
-    const EMPTY: Self = Self {
-        initial: Scene(0xf000),
-        bars: 0,
-        launches: [0xff; 16],
-    };
-
-    pub(crate) fn launch(&self, bar: u8) -> Option<u8> {
-        if bar >= self.bars {
-            return None;
-        }
-        let scene = (self.launches[usize::from(bar / 2)] >> ((bar & 1) * 4)) & 15;
-        (scene < 4).then_some(scene)
-    }
-
-    pub(crate) fn set_launch(&mut self, bar: u8, scene: Option<u8>) {
-        if bar >= self.bars || scene.is_some_and(|id| id >= 4) {
-            return;
-        }
-        let shift = (bar & 1) * 4;
-        let pair = &mut self.launches[usize::from(bar / 2)];
-        *pair = (*pair & !(15 << shift)) | (scene.unwrap_or(15) << shift);
-    }
-
-    pub(crate) fn resize(&mut self, bars: u8) {
-        if self.bars == 0 {
-            return;
-        }
-        let next = bars.clamp(1, MAX_BARS);
-        for bar in next..self.bars {
-            self.set_launch(bar, None);
-        }
-        self.bars = next;
-    }
+/// The FM-1 bank retains its existing packed scene and take representation.
+pub(super) trait SongCodec: Sized {
+    fn encode(&self, out: &mut [u8]) -> Option<usize>;
+    fn decode(bytes: &[u8]) -> Option<Self>;
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Song {
-    pub(crate) scenes: [Scene; SCENES],
-    pub(crate) take: Take,
-}
-
-impl Song {
-    // Each key initially selects one factory variation on all four strips.
-    pub(crate) const INITIAL: Self = Self {
-        scenes: [Scene(0xf000), Scene(0xf249), Scene(0xf492), Scene(0xf6db)],
-        take: Take::EMPTY,
-    };
-
-    pub(crate) fn encode(&self, out: &mut [u8]) -> Option<usize> {
+impl SongCodec for Song {
+    fn encode(&self, out: &mut [u8]) -> Option<usize> {
         let bars = self.take.bars;
         if bars > MAX_BARS {
             return None;
@@ -103,88 +62,20 @@ impl Song {
         }
         out[8..10].copy_from_slice(&self.take.initial.0.to_le_bytes());
         out[10] = bars;
-        out[11..].copy_from_slice(&self.take.launches[..size - 11]);
+        self.take.encode_launches(&mut out[11..])?;
         Some(size)
     }
 
-    pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
+    fn decode(bytes: &[u8]) -> Option<Self> {
         let bars = *bytes.get(10)?;
-        if bars > MAX_BARS || bytes.len() != 11 + usize::from(bars.div_ceil(2)) {
-            return None;
-        }
         let mut song = Self::INITIAL;
         for (scene, &pair) in song.scenes.iter_mut().zip(bytes[..8].as_chunks::<2>().0) {
             *scene = Scene(u16::from_le_bytes(pair));
         }
-        song.take.initial = Scene(u16::from_le_bytes([bytes[8], bytes[9]]));
-        song.take.bars = bars;
-        let events = &bytes[11..];
-        song.take.launches[..events.len()].copy_from_slice(events);
-        for (i, byte) in events.iter().enumerate() {
-            for (half, id) in [byte & 15, byte >> 4].into_iter().enumerate() {
-                if id != 15 && (id >= 4 || i * 2 + half >= usize::from(bars)) {
-                    return None;
-                }
-            }
-        }
+        let initial = Scene(u16::from_le_bytes([bytes[8], bytes[9]]));
+        song.take = Take::from_launches(initial, bars, &bytes[11..])?;
         Some(song)
     }
-}
-
-/// Input published with the ordinary panel settings.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Jam {
-    pub(crate) song: Song,
-    pub(crate) locked: bool,
-    pub(crate) recording: bool,
-    request: u16,
-    scene: u8,
-    request_run: u32,
-    request_locked: bool,
-    record_id: u16,
-    record_run: u32,
-    awaiting_take: bool,
-    applied: u16,
-    saved_take: u16,
-}
-
-impl Jam {
-    pub(crate) const INITIAL: Self = Self {
-        song: Song::INITIAL,
-        locked: false,
-        recording: false,
-        request: 0,
-        scene: 0,
-        request_run: 0,
-        request_locked: false,
-        record_id: 0,
-        record_run: 0,
-        awaiting_take: false,
-        applied: 0,
-        saved_take: 0,
-    };
-
-    pub(crate) fn pending(&self, progress: Progress) -> Option<u8> {
-        (self.request != progress.request).then_some(self.scene)
-    }
-}
-
-/// Cumulative feedback travels with accepted PCM. A missed block cannot lose a
-/// launch, a completed take, or the rack state to resume upon leaving JAM.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Progress {
-    pub(crate) active: Option<u8>,
-    pub(crate) take_bar: u8,
-    pub(crate) playing_take: bool,
-    pub(crate) recording: bool,
-    pub(crate) full: bool,
-    request: u16,
-    revision: u16,
-    scene: Scene,
-    record_id: u16,
-    finished: bool,
-    take_revision: u16,
-    take: Option<Take>,
 }
 
 impl Sequencer {
@@ -205,13 +96,9 @@ impl Sequencer {
     }
 
     pub(crate) fn launch_scene(&mut self, id: u8, assignments: [Assignment; CHANNELS]) {
-        let Some(&scene) = self.jam.song.scenes.get(usize::from(id)) else {
+        let Some(scene) = self.jam.launch(id, self.transport.generation) else {
             return;
         };
-        self.jam.scene = id;
-        self.jam.request = self.jam.request.wrapping_add(1);
-        self.jam.request_run = self.transport.generation;
-        self.jam.request_locked = self.jam.locked;
         if !self.transport.playing() {
             self.apply_scene(scene, assignments);
         }
@@ -231,95 +118,53 @@ impl Sequencer {
         if self.jam.locked {
             return;
         }
-        self.jam.recording = !self.jam.recording;
-        if self.jam.recording && !self.transport.playing() {
+        if !self.jam.recording && !self.transport.playing() {
             self.transport.toggle();
         }
-        self.jam.record_id = self.jam.record_id.wrapping_add(1);
-        self.jam.record_run = self.transport.generation;
-        self.jam.awaiting_take = true;
+        self.jam.record(self.transport.generation);
     }
 
     pub(crate) fn lock_take(&mut self, locked: bool) {
-        self.jam.locked = locked && self.jam.song.take.bars != 0 && !self.jam.awaiting_take;
+        self.jam.lock(locked);
     }
 
-    pub(crate) fn follow_song(&mut self, p: Progress, assignments: [Assignment; CHANNELS]) {
-        if self.jam.applied != p.revision {
-            self.jam.applied = p.revision;
-            self.apply_scene(p.scene, assignments);
+    pub(crate) fn follow_song(&mut self, progress: Progress, assignments: [Assignment; CHANNELS]) {
+        let feedback = self.jam.follow(progress);
+        if let Some(scene) = feedback.scene {
+            self.apply_scene(scene, assignments);
         }
-        if self.jam.saved_take != p.take_revision {
-            self.jam.saved_take = p.take_revision;
-            if let Some(take) = p.take
-                && take != self.jam.song.take
-            {
-                self.take_bar = self.take_bar.min(take.bars.saturating_sub(1));
-                self.jam.song.take = take;
-                self.save.changed();
-            }
-        }
-        if p.finished && p.record_id == self.jam.record_id {
-            self.jam.recording = false;
-            self.jam.awaiting_take = false;
+        if feedback.take_changed {
+            self.take_bar = self.take_bar.min(self.jam.song.take.bars.saturating_sub(1));
+            self.save.changed();
         }
     }
 
-    pub(crate) fn can_save(&self, p: Progress) -> bool {
-        !self.jam.awaiting_take
-            || (p.finished
-                && p.record_id == self.jam.record_id
-                && self.jam.saved_take == p.take_revision)
+    pub(crate) fn can_save(&self, progress: Progress) -> bool {
+        self.jam.can_save(progress)
     }
 }
 
-/// The player applies selections and records their audible downbeat on CPU1.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Player {
-    pub(super) progress: Progress,
-    armed: bool,
+/// Adapts panel channel selections and transport to the shared player.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Player(shared::Player<Scene>);
+
+impl Deref for Player {
+    type Target = shared::Player<Scene>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Player {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
 }
 
 impl Player {
     pub(super) fn setup(&mut self, jam: &Jam, transport: Transport, restart: bool) {
-        let p = &mut self.progress;
-        if restart || !jam.locked {
-            p.playing_take = false;
-        }
-        if restart && (p.recording || self.armed) {
-            p.recording = false;
-            self.armed = false;
-            p.finished = true;
-        }
-        if p.record_id != jam.record_id {
-            p.record_id = jam.record_id;
-            self.armed =
-                jam.recording && transport.playing() && jam.record_run == transport.generation;
-            p.recording = false;
-            p.finished = !self.armed;
-            p.full = false;
-        }
-        // A pending launch from a stopped transport may be followed by PLAY in
-        // the same panel scan. A launch queued in an earlier run is cancelled.
-        if p.request != jam.request
-            && jam.request_run != transport.generation
-            && !(jam.request_run & 1 == 0
-                && jam.request_run.wrapping_add(1) == transport.generation)
-        {
-            p.request = jam.request;
-        }
-        if jam.request_locked != jam.locked {
-            p.request = jam.request;
-        }
-        if !transport.playing() && p.request != jam.request {
-            self.launch(jam, jam.scene);
-            self.progress.request = jam.request;
-        }
-    }
-
-    pub(super) fn override_scene(&self, jam: &Jam) -> Option<Scene> {
-        (self.progress.revision != jam.applied || self.progress.playing_take)
-            .then_some(self.progress.scene)
+        self.0.setup(jam, transport.generation, restart);
     }
 
     pub(super) fn verify_active(
@@ -328,78 +173,7 @@ impl Player {
         slots: [Slot; CHANNELS],
         enabled: [bool; CHANNELS],
     ) {
-        if let Some(id) = self.progress.active
-            && jam.song.scenes[usize::from(id)] != Scene::new(slots, enabled)
-        {
-            self.progress.active = None;
-        }
-    }
-
-    fn apply(&mut self, scene: Scene, active: Option<u8>) {
-        self.progress.scene = scene;
-        self.progress.active = active;
-        self.progress.revision = self.progress.revision.wrapping_add(1);
-    }
-
-    fn launch(&mut self, jam: &Jam, id: u8) {
-        self.apply(jam.song.scenes[usize::from(id)], Some(id));
-    }
-
-    pub(super) fn downbeat(&mut self, jam: &Jam, panel: impl FnOnce() -> Scene) -> Option<Scene> {
-        let manual = (self.progress.request != jam.request).then_some(jam.scene);
-        self.progress.request = jam.request;
-        let mut launch = manual;
-        let mut opening = None;
-        if jam.locked && jam.song.take.bars != 0 {
-            let take = &jam.song.take;
-            let bar = if self.progress.playing_take {
-                self.progress.take_bar.saturating_add(1) % take.bars
-            } else {
-                0
-            };
-            self.progress.take_bar = bar;
-            self.progress.playing_take = true;
-            launch = manual.or_else(|| take.launch(bar));
-            if bar == 0 && launch.is_none() {
-                let active = jam
-                    .song
-                    .scenes
-                    .iter()
-                    .position(|s| s == &take.initial)
-                    .and_then(|i| u8::try_from(i).ok());
-                opening = Some((take.initial, active));
-            }
-        }
-        let change = launch
-            .map(|id| (jam.song.scenes[usize::from(id)], Some(id)))
-            .or(opening);
-        if let Some((scene, active)) = change {
-            self.apply(scene, active);
-        }
-        if self.armed {
-            self.armed = false;
-            self.progress.recording = true;
-            self.progress.take = Some(Take {
-                initial: self.override_scene(jam).unwrap_or_else(panel),
-                ..Take::EMPTY
-            });
-        }
-        let p = &mut self.progress;
-        if p.recording
-            && let Some(take) = &mut p.take
-        {
-            if take.bars == MAX_BARS {
-                p.full = true;
-                p.finished = true;
-                p.recording = false;
-                return change.map(|(scene, _)| scene);
-            }
-            p.take_bar = take.bars;
-            take.bars = take.bars.saturating_add(1);
-            take.set_launch(p.take_bar, manual);
-            p.take_revision = p.take_revision.wrapping_add(1);
-        }
-        change.map(|(scene, _)| scene)
+        self.0.verify_active(jam, Scene::new(slots, enabled));
     }
 }
 
@@ -494,7 +268,7 @@ mod tests {
         player.setup(&seq.jam, seq.transport, true);
         for scene in [opening, opening, seq.jam.song.scenes[3], opening] {
             player.downbeat(&seq.jam, || opening);
-            assert_eq!(player.progress.scene, scene);
+            assert_eq!(player.progress.scene(), scene);
             assert!(player.progress.playing_take);
         }
         assert_eq!(player.progress.take_bar, 0);
@@ -506,16 +280,17 @@ mod tests {
         seq.jam.song.take.bars = 16;
         seq.take_bar = 12;
         seq.transport.toggle();
-        let take = Take {
-            bars: 3,
-            ..Take::EMPTY
-        };
-        let progress = Progress {
-            take_revision: 1,
-            take: Some(take),
-            ..Progress::default()
-        };
-        seq.follow_song(progress, Navigation::INITIAL.assignments);
+        let mut player = Player::default();
+        seq.record_take();
+        player.setup(&seq.jam, seq.transport, false);
+        let scene = seq.scene(Navigation::INITIAL.assignments);
+        for _ in 0..3 {
+            player.downbeat(&seq.jam, || scene);
+        }
+        seq.record_take();
+        player.setup(&seq.jam, seq.transport, false);
+        let take = player.progress.take().expect("recorded take");
+        seq.follow_song(player.progress, Navigation::INITIAL.assignments);
         assert!(seq.transport.playing());
         assert_eq!(seq.take_bar, 2);
         assert_eq!(seq.jam.song.take, take);
@@ -553,11 +328,8 @@ mod tests {
         let mut seq = Sequencer::INITIAL;
         let assignments = Navigation::INITIAL.assignments;
         let opening = seq.jam.song.scenes[0];
-        seq.jam.song.take = Take {
-            initial: opening,
-            bars: 4,
-            ..Take::EMPTY
-        };
+        seq.jam.song.take = Take::new(opening);
+        seq.jam.song.take.bars = 4;
         seq.jam.song.take.set_launch(1, Some(1));
         seq.jam.song.take.set_launch(3, Some(2));
         seq.transport.toggle();
@@ -584,11 +356,31 @@ mod tests {
     #[test]
     fn song_encoding_checks_every_nibble_and_byte_count() {
         let mut song = Song::INITIAL;
+        // Existing WGS1 song payload: four little-endian packed scenes,
+        // opening snapshot, bar count, then two launch nibbles per byte.
+        let mut empty = [0; 11];
+        assert_eq!(song.encode(&mut empty), Some(11));
+        assert_eq!(
+            empty,
+            [
+                0x00, 0xf0, 0x49, 0xf2, 0x92, 0xf4, 0xdb, 0xf6, 0x00, 0xf0, 0
+            ]
+        );
+        song.scenes[2] = Scene::new(
+            [Slot::KEYS[5].1, Slot::FIRST, Slot::KEYS[7].1, Slot::FIRST],
+            [true, false, true, true],
+        );
+        song.take.initial = Scene(0x8421);
         song.take.bars = 3;
         song.take.set_launch(0, Some(1));
         song.take.set_launch(2, Some(3));
         let mut bytes = [0; 27];
         let n = song.encode(&mut bytes).expect("song buffer");
+        let legacy = [
+            0x00, 0xf0, 0x49, 0xf2, 0xc5, 0xd1, 0xdb, 0xf6, 0x21, 0x84, 3, 0xf1, 0xf3,
+        ];
+        assert_eq!(&bytes[..n], &legacy);
+        assert_eq!(Song::decode(&legacy), Some(song));
         assert_eq!(Song::decode(&bytes[..n]), Some(song));
         assert_eq!(Song::decode(&bytes[..n - 1]), None);
         bytes[n - 1] = 0x03; // contains an event past the final bar

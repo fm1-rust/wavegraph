@@ -1,6 +1,7 @@
 //! Live pattern editing and output monitoring for an in-process instrument.
 use crate::{
-    Control, MidiCommand, Note, Pattern, Step, Waveform, scope,
+    Arrangement, ArrangementPlayback, Control, MidiCommand, Note, Pattern, Scene, Step, Waveform,
+    scope,
     telemetry::{Measurements, SignalTap, TapBlock},
 };
 use std::io;
@@ -33,7 +34,9 @@ pub struct Playback {
     pub master_reduction: f32,
     /// Entity-keyed observations of the same submitted block.
     pub measurements: Measurements,
-    pub(crate) slots: [Option<(u8, SlotPlayback)>; 4],
+    /// Latest bar-quantized scene and performance recording feedback.
+    pub arrangement: Option<ArrangementPlayback>,
+    pub(crate) slots: heapless::Vec<(u8, SlotPlayback), 256>,
 }
 
 impl Playback {
@@ -42,7 +45,6 @@ impl Playback {
     pub fn slot(&self, node: u8) -> Option<SlotPlayback> {
         self.slots
             .iter()
-            .flatten()
             .find(|(id, _)| *id == node)
             .map(|&(_, pos)| pos)
     }
@@ -75,10 +77,20 @@ pub struct SceneLane {
 }
 
 #[derive(Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Bounded scene snapshots stay inline so consuming a command never frees scene storage on the audio thread."
+)]
 pub(crate) enum Command {
     Effect(u8, crate::rack::Edit),
-    BankSteps(Vec<BankStep>),
-    Scene([SceneLane; 4]),
+    BankSteps(Vec<BankStep>, Option<(u32, Arrangement)>),
+    Scene(Scene, u64),
+    Arrangement(u32, Arrangement),
+    StoreScene(u8, Scene),
+    LaunchScene(u8, u64),
+    RecordTake(u64),
+    LockTake(bool),
+    ToggleTake,
     Midi(MidiCommand),
     Pause(bool),
     ToggleTransport,
@@ -98,6 +110,7 @@ pub(crate) enum Command {
     Select {
         node: u8,
         slot: u8,
+        intent: u64,
     },
 }
 
@@ -159,6 +172,11 @@ pub struct Editor {
     banks: Vec<EditorBank>,
     tempo: u16,
     nodes: Vec<Node>,
+    arrangement: Option<Arrangement>,
+    arrangement_generation: u32,
+    followed_scene: Option<u16>,
+    selection_intent: u64,
+    recording_intent: u64,
 }
 
 impl Editor {
@@ -192,6 +210,11 @@ impl Editor {
                 banks,
                 tempo,
                 nodes,
+                arrangement: None,
+                arrangement_generation: 0,
+                followed_scene: None,
+                selection_intent: 0,
+                recording_intent: 0,
             },
             Monitor {
                 state,
@@ -346,7 +369,10 @@ impl Editor {
     pub fn select_slot(&mut self, node: u8, slot: u8) -> io::Result<()> {
         self.check_bank(node, slot)?;
         if self.selected_slot(node) != Some(slot) {
-            self.control.enqueue(Command::Select { node, slot })?;
+            let intent = self.selection_intent.wrapping_add(1);
+            self.control
+                .enqueue(Command::Select { node, slot, intent })?;
+            self.selection_intent = intent;
             self.show_slot(node, slot);
         }
         Ok(())
@@ -383,6 +409,24 @@ impl Editor {
     /// # Errors
     /// Invalid slots, steps, pitches, slides or a full queue leave every lane intact.
     pub fn apply_bank_steps(&mut self, edits: Vec<BankStep>) -> io::Result<()> {
+        self.apply_bank(edits, None)
+    }
+
+    /// Import bank edits and their scene memories as one audio-side transaction.
+    ///
+    /// # Errors
+    /// Invalid edits, incomplete scenes, or a full queue leave the previous
+    /// bank and arrangement intact. Returns the same errors as
+    /// [`Self::apply_bank_steps`] and [`Self::set_arrangement`].
+    pub fn apply_bank_steps_and_arrangement(
+        &mut self,
+        edits: Vec<BankStep>,
+        song: Arrangement,
+    ) -> io::Result<()> {
+        self.apply_bank(edits, Some(song))
+    }
+
+    fn apply_bank(&mut self, edits: Vec<BankStep>, song: Option<Arrangement>) -> io::Result<()> {
         for edit in &edits {
             self.check_bank(edit.node, edit.slot)?;
             let pattern = self
@@ -393,33 +437,224 @@ impl Editor {
                 return Err(unknown_slot());
             }
         }
-        if !edits.is_empty() {
-            self.control.enqueue(Command::BankSteps(edits.clone()))?;
+        if let Some(song) = &song {
+            self.validate_arrangement(song)?;
+        }
+        let generation = self.arrangement_generation.wrapping_add(1);
+        if !edits.is_empty() || song.is_some() {
+            self.control.enqueue(Command::BankSteps(
+                edits.clone(),
+                song.map(|song| (generation, song)),
+            ))?;
             for edit in edits {
                 let pattern = self.slot_pattern_mut(edit.node, edit.slot);
                 pattern.steps[edit.index] = edit.notes;
                 pattern.slide[edit.index] = edit.slide;
             }
+            if let Some(song) = song {
+                self.arrangement = Some(song);
+                self.arrangement_generation = generation;
+                self.followed_scene = None;
+                self.recording_intent = 0;
+            }
         }
         Ok(())
     }
 
-    /// Launch all four scene lanes together at the next bar, or immediately when stopped.
+    /// Launch the supplied scene lanes together at the next bar, or immediately when stopped.
     ///
     /// # Errors
     /// Rejects unknown slots, duplicate instruments and a full control queue atomically.
-    pub fn launch_scene(&mut self, lanes: [SceneLane; 4]) -> io::Result<()> {
-        for (i, lane) in lanes.iter().enumerate() {
+    pub fn launch_scene(&mut self, lanes: impl IntoIterator<Item = SceneLane>) -> io::Result<()> {
+        let scene = Scene::new(lanes)?;
+        for lane in scene.lanes() {
             self.check_bank(lane.node, lane.slot)?;
-            if lanes[..i].iter().any(|other| other.node == lane.node) {
-                return Err(unknown_slot());
-            }
         }
-        self.control.enqueue(Command::Scene(lanes))?;
-        for lane in lanes {
+        let intent = self.selection_intent.wrapping_add(1);
+        self.control.enqueue(Command::Scene(scene, intent))?;
+        self.selection_intent = intent;
+        for lane in scene.lanes() {
             self.show_slot(lane.node, lane.slot);
         }
         Ok(())
+    }
+
+    /// Install four scene memories and an optional recorded performance.
+    /// The current clips keep playing; launching or recording is a separate action.
+    /// Each memory and the take's opening snapshot must contain every bank once.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an incomplete scene, absent bank/slot, or a take longer than 32 bars,
+    /// WouldBlock for a full queue, or BrokenPipe after shutdown.
+    pub fn set_arrangement(&mut self, song: Arrangement) -> io::Result<()> {
+        self.validate_arrangement(&song)?;
+        let generation = self.arrangement_generation.wrapping_add(1);
+        self.control
+            .enqueue(Command::Arrangement(generation, song))?;
+        self.arrangement = Some(song);
+        self.arrangement_generation = generation;
+        self.followed_scene = None;
+        self.recording_intent = 0;
+        Ok(())
+    }
+
+    fn validate_arrangement(&self, song: &Arrangement) -> io::Result<()> {
+        for scene in song
+            .scenes
+            .iter()
+            .chain(core::iter::once(&song.take.initial))
+        {
+            self.validate_scene(scene)?;
+        }
+        if song.take.bars > wavegraph_sequencer::song::MAX_BARS {
+            return Err(unknown_slot());
+        }
+        Ok(())
+    }
+
+    fn validate_scene(&self, scene: &Scene) -> io::Result<()> {
+        if scene.lanes().len() != self.banks.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "an arrangement scene must select every bank",
+            ));
+        }
+        for lane in scene.lanes() {
+            self.check_bank(lane.node, lane.slot)?;
+        }
+        Ok(())
+    }
+
+    /// Current scene memories, including the latest take published with audio.
+    #[must_use]
+    pub fn arrangement(&self) -> Option<Arrangement> {
+        let mut song = self.arrangement?;
+        if let Some(state) = self.arrangement_playback()
+            && let Some(take) = state.progress.take()
+        {
+            song.take = take;
+        }
+        Some(song)
+    }
+
+    /// Latest arrangement feedback for this configuration.
+    #[must_use]
+    pub fn arrangement_playback(&self) -> Option<ArrangementPlayback> {
+        self.playback
+            .borrow()
+            .arrangement
+            .filter(|state| state.generation == self.arrangement_generation)
+    }
+
+    /// Generation of the currently installed arrangement, if present.
+    /// Match this against asynchronous [`ArrangementPlayback`] before displaying it.
+    #[must_use]
+    pub fn arrangement_generation(&self) -> Option<u32> {
+        self.arrangement
+            .as_ref()
+            .map(|_| self.arrangement_generation)
+    }
+
+    /// Replace a scene memory while preserving the running take and transport.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an absent arrangement, scene, bank, or slot,
+    /// WouldBlock for a full queue, or BrokenPipe after shutdown.
+    pub fn store_arrangement_scene(&mut self, id: u8, scene: Scene) -> io::Result<()> {
+        self.validate_scene(&scene)?;
+        let mut song = self.arrangement().ok_or_else(unknown_slot)?;
+        let old = song
+            .scenes
+            .get_mut(usize::from(id))
+            .ok_or_else(unknown_slot)?;
+        *old = scene;
+        self.control.enqueue(Command::StoreScene(id, scene))?;
+        self.arrangement = Some(song);
+        Ok(())
+    }
+
+    /// Launch one scene memory at the next downbeat. The last request wins.
+    /// Recorded takes store the launch that actually reaches the downbeat.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an absent arrangement or scene, WouldBlock for
+    /// a full queue, or BrokenPipe after shutdown.
+    pub fn launch_arrangement_scene(&mut self, id: u8) -> io::Result<()> {
+        let song = self.arrangement.as_ref().ok_or_else(unknown_slot)?;
+        let scene = *song.scenes.get(usize::from(id)).ok_or_else(unknown_slot)?;
+        let intent = self.selection_intent.wrapping_add(1);
+        self.control.enqueue(Command::LaunchScene(id, intent))?;
+        self.selection_intent = intent;
+        for lane in scene.lanes() {
+            self.show_slot(lane.node, lane.slot);
+        }
+        Ok(())
+    }
+
+    /// Toggle performance recording. Starts or resumes transport when arming.
+    /// Recording begins on the next downbeat and holds up to 32 bars.
+    ///
+    /// # Errors
+    /// Returns InvalidInput without an arrangement, WouldBlock for a full queue,
+    /// or BrokenPipe after shutdown.
+    pub fn record_take(&mut self) -> io::Result<()> {
+        self.arrangement.as_ref().ok_or_else(unknown_slot)?;
+        let intent = self.recording_intent.wrapping_add(1);
+        self.control.enqueue(Command::RecordTake(intent))?;
+        self.recording_intent = intent;
+        Ok(())
+    }
+
+    /// Whether a save can include the latest completed recording.
+    /// A REC command awaiting submitted audio prevents saving an older take.
+    #[must_use]
+    pub fn can_save_arrangement(&self) -> bool {
+        self.arrangement_playback()
+            .map_or(self.recording_intent == 0, |state| {
+                state.recording_intent == self.recording_intent && !state.recording
+            })
+    }
+
+    /// Loop the recorded take, or return to manual scene launching.
+    /// An empty or still-recording take cannot be locked.
+    ///
+    /// # Errors
+    /// Returns InvalidInput without an arrangement, WouldBlock for a full queue,
+    /// or BrokenPipe after shutdown.
+    pub fn lock_take(&self, locked: bool) -> io::Result<()> {
+        self.arrangement.as_ref().ok_or_else(unknown_slot)?;
+        self.control.enqueue(Command::LockTake(locked))
+    }
+
+    /// Toggle arrangement looping in audio command order, including rapid clicks.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::lock_take`].
+    pub fn toggle_take(&self) -> io::Result<()> {
+        self.arrangement.as_ref().ok_or_else(unknown_slot)?;
+        self.control.enqueue(Command::ToggleTake)
+    }
+
+    /// Follow a submitted block's arrangement launches in the editable bank selection.
+    /// Call from the UI update when using arrangement playback.
+    /// Returns a newly applied scene, or `None` for repeated or superseded feedback.
+    pub fn follow_arrangement(&mut self, playback: &Playback) -> Option<Scene> {
+        let state = playback
+            .arrangement
+            .filter(|s| s.generation == self.arrangement_generation)?;
+        if state.selection_intent != self.selection_intent {
+            return None;
+        }
+        let scene = state.progress.scene();
+        let revision = state.progress.scene_revision();
+        if self.followed_scene != Some(revision) {
+            self.followed_scene = Some(revision);
+            for lane in scene.lanes() {
+                self.show_slot(lane.node, lane.slot);
+            }
+            return Some(scene);
+        }
+        None
     }
 
     /// The most recently requested slot, including a launch waiting for the downbeat.
@@ -553,7 +788,8 @@ impl Monitor {
             }
             previous.step = playback.step;
             previous.paused_step = playback.paused_step;
-            previous.slots = playback.slots;
+            previous.slots.clone_from(&playback.slots);
+            previous.arrangement = playback.arrangement;
             previous.peaks = playback.peaks;
             previous.mixer_peaks = playback.mixer_peaks;
             previous.master_reduction = playback.master_reduction;
@@ -568,6 +804,193 @@ mod tests {
     use super::*;
     use crate::{OutputMode, PatternBank, PatternClip, Session};
     use tokio::sync::mpsc;
+
+    #[test]
+    fn arrangement_feedback_preserves_newer_intentions_and_follows_repeated_launches()
+    -> io::Result<()> {
+        use wavegraph_sequencer::song::{Jam, Player};
+        let bank = PatternBank {
+            alias: "bass".into(),
+            clips: (0..2)
+                .map(|_| PatternClip {
+                    steps: vec![Step::new(); 16],
+                    slide: vec![false; 16],
+                    events: Vec::new(),
+                })
+                .collect(),
+        };
+        let (_session, mut editor) = Session::with_pattern_banks(
+            crate::compile("node bass tb303\noutput left bass.out\noutput right bass.out")?,
+            122,
+            OutputMode::Headless,
+            vec![bank],
+        )?;
+        let a = Scene::new([SceneLane {
+            node: 0,
+            slot: 0,
+            enabled: true,
+        }])?;
+        let b = Scene::new([SceneLane {
+            node: 0,
+            slot: 1,
+            enabled: false,
+        }])?;
+        let song = Arrangement::new([a, b, a, b], a);
+        let (tx, mut rx) = mpsc::channel(4);
+        editor.control.commands = tx;
+        editor.set_arrangement(song)?;
+        rx.try_recv().map_err(io::Error::other)?;
+        let mut jam = Jam::new(song);
+        let mut player = Player::default();
+        jam.launch(0, 1);
+        player.setup(&jam, 1, false);
+        player.downbeat(&jam, || a);
+        let old = Playback {
+            arrangement: Some(ArrangementPlayback {
+                generation: 1,
+                selection_intent: 0,
+                progress: player.progress,
+                recording_intent: 0,
+                recording: false,
+                locked: false,
+            }),
+            ..Playback::default()
+        };
+        assert_eq!(editor.follow_arrangement(&old), Some(a));
+        editor.select_slot(0, 1)?;
+        assert_eq!(editor.follow_arrangement(&old), None);
+        assert_eq!(editor.selected_slot(0), Some(1));
+        jam.follow(player.progress);
+        jam.launch(0, 1);
+        player.setup(&jam, 1, false);
+        player.downbeat(&jam, || b);
+        let repeated = Playback {
+            arrangement: Some(ArrangementPlayback {
+                generation: 1,
+                selection_intent: 1,
+                progress: player.progress,
+                recording_intent: 0,
+                recording: false,
+                locked: false,
+            }),
+            ..Playback::default()
+        };
+        assert_eq!(editor.follow_arrangement(&repeated), Some(a));
+        assert_eq!(editor.selected_slot(0), Some(0));
+        editor.launch_arrangement_scene(1)?;
+        assert_eq!(editor.follow_arrangement(&repeated), None);
+        assert_eq!(editor.selected_slot(0), Some(1));
+        let mut stale = repeated;
+        stale.arrangement.as_mut().expect("fixture").generation = 0;
+        assert_eq!(editor.follow_arrangement(&stale), None);
+        let (state, receiver) = watch::channel(old);
+        editor.playback = receiver;
+        editor.record_take()?;
+        assert!(!editor.can_save_arrangement());
+        editor.record_take()?;
+        let mut completed = editor.playback();
+        completed
+            .arrangement
+            .as_mut()
+            .expect("fixture")
+            .recording_intent = 1;
+        state.send(completed.clone()).map_err(io::Error::other)?;
+        assert!(!editor.can_save_arrangement());
+        completed
+            .arrangement
+            .as_mut()
+            .expect("fixture")
+            .recording_intent = 2;
+        state.send(completed).map_err(io::Error::other)?;
+        assert!(editor.can_save_arrangement());
+        Ok(())
+    }
+
+    #[test]
+    fn whole_bank_import_is_atomic_and_supports_more_than_four_instruments() -> io::Result<()> {
+        let mut source = String::new();
+        let banks = (0..5)
+            .map(|i| {
+                source.push_str(&format!("node bass{i} tb303\n"));
+                PatternBank {
+                    alias: format!("bass{i}"),
+                    clips: (0..2)
+                        .map(|_| PatternClip {
+                            steps: vec![Step::new(); 16],
+                            slide: vec![false; 16],
+                            events: Vec::new(),
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+        source.push_str("output left bass0.out\noutput right bass4.out");
+        let (_session, mut editor) = Session::with_pattern_banks(
+            crate::compile(&source)?,
+            122,
+            OutputMode::Headless,
+            banks,
+        )?;
+        let scene = Scene::new((0..5).map(|node| SceneLane {
+            node,
+            slot: 0,
+            enabled: true,
+        }))?;
+        let song = Arrangement::new([scene; 4], scene);
+        let (tx, mut rx) = mpsc::channel(1);
+        editor.control.commands = tx;
+        editor.set_arrangement(song)?;
+        rx.try_recv().map_err(io::Error::other)?;
+        let incomplete = Scene::new([SceneLane {
+            node: 0,
+            slot: 0,
+            enabled: true,
+        }])?;
+        assert!(
+            editor
+                .set_arrangement(Arrangement::new([incomplete; 4], scene))
+                .is_err()
+        );
+        let replacement = Scene::new((0..5).map(|node| SceneLane {
+            node,
+            slot: 1,
+            enabled: true,
+        }))?;
+        let next = Arrangement::new([replacement; 4], replacement);
+        let edits = vec![BankStep {
+            node: 4,
+            slot: 0,
+            index: 0,
+            notes: Step::from_slice(&[Note {
+                number: 60,
+                velocity: 100,
+            }])
+            .map_err(|_| io::Error::other("one-note fixture exceeds a step"))?,
+            slide: false,
+        }];
+        editor.set_tempo(123)?;
+        assert_eq!(
+            editor
+                .apply_bank_steps_and_arrangement(edits.clone(), next)
+                .expect_err("queue full")
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert!(editor.slot_pattern(4, 0).expect("fifth bank").steps[0].is_empty());
+        assert_eq!(editor.arrangement(), Some(song));
+        rx.try_recv().map_err(io::Error::other)?;
+        editor.apply_bank_steps_and_arrangement(edits, next)?;
+        assert_eq!(
+            editor.slot_pattern(4, 0).expect("fifth bank").steps[0][0].number,
+            60
+        );
+        assert_eq!(editor.arrangement(), Some(next));
+        assert!(matches!(
+            rx.try_recv().map_err(io::Error::other)?,
+            Command::BankSteps(_, Some(_))
+        ));
+        Ok(())
+    }
 
     #[test]
     fn bank_edits_follow_their_slots_and_a_full_queue_preserves_selection() -> io::Result<()> {

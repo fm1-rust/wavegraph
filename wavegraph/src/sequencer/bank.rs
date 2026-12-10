@@ -2,7 +2,9 @@
 
 use super::{PatternClip, Step};
 use crate::nodes::Message;
+use core::convert::Infallible;
 use wavegraph_core::midi::{MidiMessage, Note};
+use wavegraph_sequencer::clip::{self, Cursor, HeldNote, Notes, Playback, Source, Suppressed};
 
 const STEP_TICKS: u16 = 8;
 const BAR_TICKS: u64 = 128;
@@ -33,31 +35,33 @@ struct Slot {
     edits: Vec<Edit>,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Held {
-    number: u8,
-    edited: bool,
-}
-
-#[derive(Debug, Default)]
-struct Cursor {
-    tick: u16,
-    event: usize,
-    step: u8,
-    held: Option<Held>,
+#[derive(Debug)]
+struct Articulation {
+    held: Notes<bool, 1>,
     // A released factory onset can fall in a later step, even on the same
     // pitch as the edited note now sounding.
-    suppressed: u128,
-    edit: Edit,
+    suppressed: Suppressed,
     source_slide: bool,
     sent_slide: bool,
     incoming_slide: Option<bool>,
 }
 
-impl Cursor {
+impl Default for Articulation {
+    fn default() -> Self {
+        Self {
+            held: Notes::EMPTY,
+            suppressed: Suppressed::EMPTY,
+            source_slide: false,
+            sent_slide: false,
+            incoming_slide: None,
+        }
+    }
+}
+
+impl Articulation {
     fn release(&mut self, emit: &mut impl FnMut(Message)) {
-        if let Some(held) = self.held.take() {
-            emit(Message::Midi(MidiMessage::Off(held.number)));
+        if let Some(held) = self.held.take(0) {
+            emit(Message::Midi(MidiMessage::Off(held.written)));
         }
     }
 
@@ -72,107 +76,149 @@ impl Cursor {
     fn strike(&mut self, note: Note, edited: bool, emit: &mut impl FnMut(Message)) {
         let legato = self
             .incoming_slide
-            .unwrap_or(self.source_slide || self.held.is_some());
-        self.held = Some(Held {
-            number: note.number,
-            edited,
-        });
+            .unwrap_or(self.source_slide || self.held.get(0).is_some());
+        self.held.set(
+            0,
+            HeldNote {
+                written: note.number,
+                sounding: note.number,
+                tag: edited,
+            },
+        );
         emit(if legato {
             Message::Slide(note)
         } else {
             Message::Midi(MidiMessage::On(note))
         });
     }
+}
 
-    fn read(&mut self, slot: &Slot, bass: bool, emit: &mut impl FnMut(Message)) {
-        let factory = &slot.clip.steps[usize::from(self.step)];
-        while let Some(event) = slot.clip.events.get(self.event) {
-            if event.tick != self.tick {
-                break;
-            }
-            self.event = self.event.saturating_add(1);
-            match event.message {
-                MidiMessage::On(n) if self.edit.replaces(factory, n.number, bass) => {
-                    self.suppressed |= 1u128 << n.number;
-                }
-                MidiMessage::On(n) if bass => self.strike(n, false, emit),
-                MidiMessage::Off(n) => {
-                    let bit = 1u128 << n;
-                    if self.suppressed & bit != 0 {
-                        self.suppressed &= !bit;
-                    } else if !bass {
-                        emit(Message::Midi(event.message));
-                    } else if self.held.is_some_and(|h| h.number == n && !h.edited) {
-                        self.release(emit);
-                    }
-                }
-                MidiMessage::Control(SLIDE, value) if bass => {
-                    self.source_slide = value >= 64;
-                    if self.incoming_slide.is_none() {
-                        self.sent_slide = self.source_slide;
-                        emit(Message::ClipControl(SLIDE, value));
-                    }
-                }
-                MidiMessage::Control(cc, value) => emit(Message::ClipControl(cc, value)),
-                MidiMessage::On(_) => emit(Message::Midi(event.message)),
-            }
-        }
+impl Source for Slot {
+    type Edit = Edit;
+
+    fn event(&self, index: usize) -> Option<clip::Event> {
+        self.clip.events.get(index).map(|event| clip::Event {
+            tick: event.tick,
+            message: event.message,
+        })
     }
 
-    fn advance(&mut self, slot: &Slot, bass: bool, emit: &mut impl FnMut(Message)) {
-        let i = usize::from(self.tick / STEP_TICKS);
-        let phase = self.tick % STEP_TICKS;
-        if phase == 0 {
-            // Snapshot once: editing an already sounding step must still
-            // release its original note, at the gate it started with.
-            let replacement = &slot.edits[i];
-            let replaces_bass = replacement.notes.is_some() || replacement.slide.is_some();
-            let previous_slide = slot.clip.slide[usize::from(self.step)];
-            self.incoming_slide = if self.tick == 0 && self.held.is_none() {
-                None
-            } else if self.edit.notes.is_some() || self.edit.slide.is_some() {
-                Some(self.held.is_some() && self.edit.slide.unwrap_or(previous_slide))
-            } else {
-                replaces_bass.then_some(previous_slide)
-            };
-            self.step = u8::try_from(i).expect("validated clip length");
-            self.edit = replacement.clone();
-            if bass {
-                self.sync_slide(emit);
-                let notes = self.edit.notes.as_ref().unwrap_or(&slot.clip.steps[i]);
-                if self.incoming_slide == Some(false)
-                    || notes.is_empty() && (replaces_bass || self.held.is_some_and(|h| h.edited))
-                {
-                    self.release(emit);
-                }
+    fn edit(&self, step: u16) -> Edit {
+        self.edits[usize::from(step)].clone()
+    }
+}
+
+struct HostPlayback<'a, F> {
+    slot: &'a Slot,
+    voice: &'a mut Articulation,
+    bass: bool,
+    emit: &'a mut F,
+}
+
+impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
+    type Error = Infallible;
+
+    fn begin_step(
+        &mut self,
+        at: clip::Position,
+        previous: &Edit,
+        next: &Edit,
+    ) -> Result<(), Infallible> {
+        let replaces_bass = next.notes.is_some() || next.slide.is_some();
+        let previous_slide = self.slot.clip.slide[usize::from(at.previous_step)];
+        self.voice.incoming_slide = if at.tick == 0 && self.voice.held.get(0).is_none() {
+            None
+        } else if previous.notes.is_some() || previous.slide.is_some() {
+            Some(self.voice.held.get(0).is_some() && previous.slide.unwrap_or(previous_slide))
+        } else {
+            replaces_bass.then_some(previous_slide)
+        };
+        if self.bass {
+            self.voice.sync_slide(self.emit);
+            let notes = next
+                .notes
+                .as_ref()
+                .unwrap_or(&self.slot.clip.steps[usize::from(at.step)]);
+            if self.voice.incoming_slide == Some(false)
+                || notes.is_empty()
+                    && (replaces_bass || self.voice.held.get(0).is_some_and(|h| h.tag))
+            {
+                self.voice.release(self.emit);
             }
         }
-        self.read(slot, bass, emit);
-        let factory = &slot.clip.steps[i];
-        let notes = self.edit.notes.as_ref().unwrap_or(factory);
-        if bass && (self.edit.notes.is_some() || self.edit.slide.is_some()) {
-            if phase == 0 {
-                if let Some(&note) = notes.first() {
-                    self.strike(note, true, emit);
+        Ok(())
+    }
+
+    fn original(
+        &mut self,
+        at: clip::Position,
+        edit: &Edit,
+        message: MidiMessage,
+    ) -> Result<(), Infallible> {
+        let factory = &self.slot.clip.steps[usize::from(at.previous_step)];
+        let replace_on =
+            matches!(message, MidiMessage::On(n) if edit.replaces(factory, n.number, self.bass));
+        if !self.voice.suppressed.permits(message, replace_on, false) {
+            return Ok(());
+        }
+        match message {
+            MidiMessage::On(note) if self.bass => self.voice.strike(note, false, self.emit),
+            MidiMessage::Off(note) => {
+                if !self.bass {
+                    (self.emit)(Message::Midi(message));
+                } else if self
+                    .voice
+                    .held
+                    .get(0)
+                    .is_some_and(|held| held.written == note && !held.tag)
+                {
+                    self.voice.release(self.emit);
                 }
-            } else if phase == STEP_TICKS / 2 {
-                let next = if i + 1 < slot.edits.len() { i + 1 } else { 0 };
-                let next_notes = slot.edits[next]
+            }
+            MidiMessage::Control(SLIDE, value) if self.bass => {
+                self.voice.source_slide = value >= 64;
+                if self.voice.incoming_slide.is_none() {
+                    self.voice.sent_slide = self.voice.source_slide;
+                    (self.emit)(Message::ClipControl(SLIDE, value));
+                }
+            }
+            MidiMessage::Control(cc, value) => (self.emit)(Message::ClipControl(cc, value)),
+            MidiMessage::On(_) => (self.emit)(Message::Midi(message)),
+        }
+        Ok(())
+    }
+
+    fn edited(&mut self, at: clip::Position, edit: &Edit) -> Result<(), Infallible> {
+        let i = usize::from(at.step);
+        let factory = &self.slot.clip.steps[i];
+        let notes = edit.notes.as_ref().unwrap_or(factory);
+        if self.bass && (edit.notes.is_some() || edit.slide.is_some()) {
+            if at.phase == 0 {
+                if let Some(&note) = notes.first() {
+                    self.voice.strike(note, true, self.emit);
+                }
+            } else if at.phase == STEP_TICKS / 2 {
+                let next = if i + 1 < self.slot.edits.len() {
+                    i + 1
+                } else {
+                    0
+                };
+                let next_notes = self.slot.edits[next]
                     .notes
                     .as_ref()
-                    .unwrap_or(&slot.clip.steps[next]);
-                if !self.edit.slide.unwrap_or(slot.clip.slide[i]) || next_notes.is_empty() {
-                    self.release(emit);
+                    .unwrap_or(&self.slot.clip.steps[next]);
+                if !edit.slide.unwrap_or(self.slot.clip.slide[i]) || next_notes.is_empty() {
+                    self.voice.release(self.emit);
                 }
             }
-        } else if phase == 0 && self.edit.notes.is_some() {
+        } else if at.phase == 0 && edit.notes.is_some() {
             for &note in notes {
-                if self.edit.replaces(factory, note.number, false) {
-                    emit(Message::Midi(MidiMessage::On(note)));
+                if edit.replaces(factory, note.number, false) {
+                    (self.emit)(Message::Midi(MidiMessage::On(note)));
                 }
             }
         }
-        self.tick = self.tick.saturating_add(1);
+        Ok(())
     }
 }
 
@@ -184,7 +230,8 @@ pub(crate) struct Bank {
     enabled: bool,
     requested_enable: bool,
     bass: bool,
-    cursor: Cursor,
+    cursor: Cursor<Edit>,
+    voice: Articulation,
 }
 
 impl Bank {
@@ -203,7 +250,8 @@ impl Bank {
             enabled: true,
             requested_enable: true,
             bass: is_bass,
-            cursor: Cursor::default(),
+            cursor: Cursor::new(Edit::default()),
+            voice: Articulation::default(),
         }
     }
 
@@ -216,20 +264,27 @@ impl Bank {
     }
 
     pub(crate) fn position(&self) -> (u8, u8) {
-        (self.active, self.cursor.step)
+        (
+            self.active,
+            u8::try_from(self.cursor.step()).expect("validated clip length"),
+        )
+    }
+
+    pub(crate) fn selection(&self) -> (u8, bool) {
+        (self.requested, self.requested_enable)
     }
 
     pub(crate) fn all_notes_off(&mut self) {
-        self.cursor.held = None;
-        self.cursor.incoming_slide = None;
-        self.cursor.source_slide = false;
-        self.cursor.sent_slide = false;
-        self.cursor.suppressed = 0;
+        self.voice.held.clear();
+        self.voice.incoming_slide = None;
+        self.voice.source_slide = false;
+        self.voice.sent_slide = false;
+        self.voice.suppressed = Suppressed::EMPTY;
     }
 
     pub(crate) fn pause(&mut self) -> Option<u8> {
-        self.cursor.incoming_slide = None;
-        self.cursor.held.take().map(|held| held.number)
+        self.voice.incoming_slide = None;
+        self.voice.held.take(0).map(|held| held.written)
     }
 
     pub(crate) fn set_step(&mut self, slot: u8, index: usize, notes: Step) {
@@ -243,19 +298,28 @@ impl Bank {
     }
 
     pub(crate) fn reset(&mut self, mut emit: impl FnMut(Message)) {
-        self.cursor.release(&mut emit);
+        self.voice.release(&mut emit);
         emit(Message::EndClip);
-        self.cursor = Cursor::default();
+        self.cursor = Cursor::new(Edit::default());
+        self.voice = Articulation::default();
         self.active = self.requested;
         self.enabled = self.requested_enable;
     }
 
     pub(crate) fn tick(&mut self, global_tick: u64, mut emit: impl FnMut(Message)) {
         let slot = &self.slots[usize::from(self.active)];
-        let wrap = usize::from(self.cursor.tick / STEP_TICKS) == slot.clip.steps.len();
+        let wrap = usize::from(self.cursor.tick() / STEP_TICKS) == slot.clip.steps.len();
         if wrap && self.enabled {
             // MIDI clips may end with a note-off exactly on the loop boundary.
-            self.cursor.read(slot, self.bass, &mut emit);
+            let Ok(()) = self.cursor.read(
+                slot,
+                &mut HostPlayback {
+                    slot,
+                    voice: &mut self.voice,
+                    bass: self.bass,
+                    emit: &mut emit,
+                },
+            );
         }
         if global_tick.is_multiple_of(BAR_TICKS)
             && (self.requested != self.active || self.enabled != self.requested_enable)
@@ -264,20 +328,27 @@ impl Bank {
         } else if wrap {
             // Retain ordinary controller values across a repeat. Only an
             // explicitly edited slide can carry its gate across the boundary.
-            if !self.cursor.held.is_some_and(|h| h.edited) {
-                self.cursor.release(&mut emit);
+            if !self.voice.held.get(0).is_some_and(|h| h.tag) {
+                self.voice.release(&mut emit);
             }
-            self.cursor.source_slide = false;
-            self.cursor.suppressed = 0;
-            self.cursor.event = 0;
-            self.cursor.tick = 0;
+            self.voice.source_slide = false;
+            self.voice.suppressed = Suppressed::EMPTY;
+            self.cursor.rewind();
         }
         if self.enabled {
-            self.cursor
-                .advance(&self.slots[usize::from(self.active)], self.bass, &mut emit);
+            let slot = &self.slots[usize::from(self.active)];
+            let Ok(()) = self.cursor.advance(
+                slot,
+                &mut HostPlayback {
+                    slot,
+                    voice: &mut self.voice,
+                    bass: self.bass,
+                    emit: &mut emit,
+                },
+            );
         } else {
-            self.cursor.step = u8::try_from(self.cursor.tick / STEP_TICKS).expect("four-bar clip");
-            self.cursor.tick = self.cursor.tick.saturating_add(1);
+            self.cursor
+                .advance_silent(&self.slots[usize::from(self.active)]);
         }
     }
 }

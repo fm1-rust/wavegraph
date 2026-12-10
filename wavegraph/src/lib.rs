@@ -93,6 +93,7 @@ pub use rpc::Rpc;
 pub use rpc::UnixServer;
 #[cfg(any(unix, windows))]
 pub use scope::Waveform;
+pub use sequencer::song::{Arrangement, ArrangementPlayback, Scene};
 pub use sequencer::{ClipEvent, Pattern, PatternBank, PatternClip, Step};
 use std::io;
 pub use wavegraph_compiler::CompiledPatch;

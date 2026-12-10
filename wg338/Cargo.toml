@@ -23,6 +23,7 @@ wavegraph-808.workspace = true
 wavegraph-909.workspace = true
 wavegraph-patterns = { workspace = true, features = ["wg338", "fm1-sync"] }
 wavegraph-remote = { workspace = true, features = ["usb"] }
+wavegraph-sequencer.workspace = true
 wavegraph-ui.workspace = true
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan"] }
 winit = "0.30"

@@ -4,7 +4,7 @@ use crate::{
     editor::Command,
     effects::{Effect, EffectStorage},
     nodes::{self, Message, Transport},
-    sequencer::{Pattern, PatternClip, Sequence, Step, bank::Bank},
+    sequencer::{Pattern, PatternClip, Sequence, Step, bank::Bank, song::Performance},
     telemetry::{Frame, Plan, ReductionProbe},
     voices::{self, Voice},
 };
@@ -163,6 +163,8 @@ pub(crate) fn with_renderer_observed<R>(
             bank_nodes: Vec::new(),
             clock: Clock::new(RATE, bpm),
             tempo_change: None,
+            performance: None,
+            selection_intent: 0,
         },
         graph,
     )
@@ -291,15 +293,13 @@ pub(crate) struct Renderer<'run, 'node> {
     bank_nodes: Vec<u8>,
     clock: Clock,
     tempo_change: Option<u16>,
+    performance: Option<Performance>,
+    selection_intent: u64,
 }
 
 impl Renderer<'_, '_> {
     pub(crate) fn set_tempo(&mut self, bpm: u16) {
-        self.clock.increment = if self.clock.clip_ticks {
-            32 * u64::from(bpm)
-        } else {
-            8 * u64::from(bpm)
-        };
+        self.clock.source.set_tempo(bpm);
         self.tempo_change = Some(bpm);
     }
 
@@ -387,7 +387,6 @@ impl Renderer<'_, '_> {
                 .map_err(io::Error::other)?;
         }
         self.clock.clip_ticks = true;
-        self.clock.increment = self.clock.increment.saturating_mul(4);
         Ok(())
     }
 
@@ -404,18 +403,39 @@ impl Renderer<'_, '_> {
     }
 
     #[cfg(any(unix, windows))]
-    pub(crate) fn slot_positions(&self) -> [Option<(u8, crate::SlotPlayback)>; 4] {
-        let mut positions = [None; 4];
-        for (&node, out) in self.bank_nodes.iter().zip(&mut positions) {
+    pub(crate) fn slot_positions(&self) -> heapless::Vec<(u8, crate::SlotPlayback), 256> {
+        let mut positions = heapless::Vec::new();
+        for &node in &self.bank_nodes {
             let bank = self.tracks[usize::from(node)]
                 .sequence
                 .as_ref()
                 .and_then(|s| s.bank.as_ref())
                 .expect("bound bank");
             let (slot, step) = bank.position();
-            *out = Some((node, crate::SlotPlayback { slot, step }));
+            let _ = positions.push((node, crate::SlotPlayback { slot, step }));
         }
         positions
+    }
+
+    pub(crate) fn arrangement_playback(&self) -> Option<crate::ArrangementPlayback> {
+        self.performance.as_ref().map(Performance::playback)
+    }
+
+    fn sync_arrangement(&mut self, restart: bool) {
+        let Some(performance) = &mut self.performance else {
+            return;
+        };
+        performance
+            .player
+            .setup(&performance.jam, self.clock.run, restart);
+        if let Some(scene) = performance.jam.follow(performance.player.progress).scene {
+            performance.selection_intent = self.selection_intent;
+            apply_scene(
+                &mut self.tracks,
+                scene,
+                self.clock.transport == Transport::Stopped,
+            );
+        }
     }
 
     /// Last sixteenth reached by the rendered block, counting from the last Start.
@@ -470,23 +490,80 @@ impl Renderer<'_, '_> {
                     (None, Message::Resume)
                 }
                 Command::Pause(_) => continue,
-                Command::BankSteps(edits) => {
+                Command::BankSteps(edits, arrangement) => {
                     for edit in edits {
                         self.set_step(edit.node, edit.slot, edit.index, edit.notes);
                         self.set_slide(edit.node, edit.slot, edit.index, edit.slide);
                     }
+                    if let Some((generation, song)) = arrangement {
+                        self.performance = Some(Performance::new(song, generation));
+                    }
                     continue;
                 }
-                Command::Scene(lanes) => {
-                    for lane in lanes {
-                        let bank = self.tracks[usize::from(lane.node)]
-                            .sequence
-                            .as_mut()
-                            .and_then(|s| s.bank.as_mut())
-                            .expect("validated rack scene");
-                        bank.enable(lane.enabled);
-                        self.select_slot(lane.node, lane.slot);
+                Command::Scene(lanes, intent) => {
+                    self.selection_intent = intent;
+                    apply_scene(
+                        &mut self.tracks,
+                        lanes,
+                        self.clock.transport == Transport::Stopped,
+                    );
+                    continue;
+                }
+                Command::Arrangement(generation, song) => {
+                    self.performance = Some(Performance::new(song, generation));
+                    continue;
+                }
+                Command::StoreScene(id, scene) => {
+                    if let Some(performance) = &mut self.performance {
+                        performance.jam.song.scenes[usize::from(id)] = scene;
                     }
+                    continue;
+                }
+                Command::LaunchScene(id, intent) => {
+                    self.selection_intent = intent;
+                    if let Some(performance) = &mut self.performance {
+                        performance.jam.launch(id, self.clock.run);
+                    }
+                    self.sync_arrangement(false);
+                    continue;
+                }
+                Command::LockTake(locked) => {
+                    if let Some(performance) = &mut self.performance {
+                        performance.jam.lock(locked);
+                    }
+                    self.sync_arrangement(false);
+                    continue;
+                }
+                Command::ToggleTake => {
+                    if let Some(performance) = &mut self.performance {
+                        performance.jam.lock(!performance.jam.locked);
+                    }
+                    self.sync_arrangement(false);
+                    continue;
+                }
+                Command::RecordTake(intent) => {
+                    let arm = self
+                        .performance
+                        .as_ref()
+                        .is_some_and(|p| !p.jam.locked && !p.jam.recording);
+                    if arm && self.clock.transport != Transport::Playing {
+                        let message = if self.clock.transport == Transport::Paused {
+                            self.clock.transport = Transport::Playing;
+                            Message::Resume
+                        } else {
+                            self.clock.restart();
+                            Message::Start
+                        };
+                        self.sync_arrangement(message == Message::Start);
+                        for track in &mut self.tracks {
+                            track.command(message)?;
+                        }
+                    }
+                    if let Some(performance) = &mut self.performance {
+                        performance.recording_intent = intent;
+                        performance.jam.record(self.clock.run);
+                    }
+                    self.sync_arrangement(false);
                     continue;
                 }
                 Command::Effect(node, edit) => {
@@ -515,7 +592,8 @@ impl Renderer<'_, '_> {
                     self.set_slide(node, slot, index, slide);
                     continue;
                 }
-                Command::Select { node, slot } => {
+                Command::Select { node, slot, intent } => {
+                    self.selection_intent = intent;
                     self.select_slot(node, slot);
                     continue;
                 }
@@ -524,7 +602,7 @@ impl Renderer<'_, '_> {
                     (None, Message::Start)
                 }
                 Command::Midi(MidiCommand::Stop) => {
-                    self.clock.transport = Transport::Stopped;
+                    self.clock.stop();
                     (None, Message::Stop)
                 }
                 Command::Midi(MidiCommand::NoteOn {
@@ -558,6 +636,7 @@ impl Renderer<'_, '_> {
                     track.command(message)?;
                 }
             }
+            self.sync_arrangement(matches!(message, Message::Start | Message::Stop));
         }
         if let Some(bpm) = self.tempo_change.take() {
             for track in &mut self.tracks {
@@ -569,6 +648,17 @@ impl Renderer<'_, '_> {
         let tick_scale = if self.clock.clip_ticks { 1 } else { 4 };
         self.clock.advance(FRAMES, |frame, tick| {
             let tick = tick.wrapping_mul(tick_scale);
+            if tick.is_multiple_of(128)
+                && let Some(performance) = &mut self.performance
+            {
+                let current = requested_scene(&self.tracks, &self.bank_nodes);
+                performance.player.verify_active(&performance.jam, current);
+                if let Some(scene) = performance.player.downbeat(&performance.jam, || current) {
+                    performance.selection_intent = self.selection_intent;
+                    apply_scene(&mut self.tracks, scene, false);
+                }
+                performance.jam.follow(performance.player.progress);
+            }
             for track in &mut self.tracks {
                 let Some(sequence) = &mut track.sequence else {
                     continue;
@@ -627,33 +717,74 @@ impl Renderer<'_, '_> {
     }
 }
 
+fn requested_scene(tracks: &[Track], nodes: &[u8]) -> crate::Scene {
+    crate::Scene::new(nodes.iter().map(|&node| {
+        let bank = tracks[usize::from(node)]
+            .sequence
+            .as_ref()
+            .and_then(|s| s.bank.as_ref())
+            .expect("bound bank");
+        let (slot, enabled) = bank.selection();
+        crate::SceneLane {
+            node,
+            slot,
+            enabled,
+        }
+    }))
+    .expect("unique bound banks fit the graph")
+}
+
+fn apply_scene(tracks: &mut [Track], scene: crate::Scene, stopped: bool) {
+    for lane in scene.lanes() {
+        let bank = tracks[usize::from(lane.node)]
+            .sequence
+            .as_mut()
+            .and_then(|s| s.bank.as_mut())
+            .expect("validated scene lane");
+        bank.enable(lane.enabled);
+        bank.select(lane.slot);
+        if stopped {
+            bank.reset(|_| {});
+        }
+    }
+}
+
 /// Integer phase for steps and their halfway gate releases. Keep the fractional
 /// sample across both block and pattern boundaries.
 struct Clock {
-    threshold: u64,
-    increment: u64,
-    phase: u64,
+    source: wavegraph_sequencer::Clock,
     tick: u64,
+    subdivision: u8,
     clip_ticks: bool,
     transport: Transport,
+    run: u32,
 }
 
 impl Clock {
     fn new(rate: u32, bpm: u16) -> Self {
+        let mut source = wavegraph_sequencer::Clock::new(rate, 1);
+        source.set_tempo(bpm);
         Self {
-            threshold: 60 * u64::from(rate),
-            increment: 8 * u64::from(bpm),
-            phase: 0,
+            source,
             tick: 0,
+            subdivision: 0,
             clip_ticks: false,
             transport: Transport::Stopped,
+            run: 0,
         }
     }
 
     fn restart(&mut self) {
         self.transport = Transport::Playing;
-        self.phase = self.threshold;
+        self.run = self.run.wrapping_add(if self.run & 1 == 0 { 1 } else { 2 });
+        self.source.restart();
         self.tick = 0;
+        self.subdivision = 0;
+    }
+
+    fn stop(&mut self) {
+        self.transport = Transport::Stopped;
+        self.run = self.run.wrapping_add(if self.run & 1 == 0 { 2 } else { 1 });
     }
 
     fn step(&self) -> u64 {
@@ -661,23 +792,22 @@ impl Clock {
         if self.clip_ticks { last / 8 } else { last / 2 }
     }
 
-    #[allow(
-        clippy::arithmetic_side_effects,
-        reason = "Phase is reduced below 60 * rate (u32) before adding at most 32 * 300."
-    )]
     fn advance(
         &mut self,
         frames: usize,
         mut edge: impl FnMut(usize, u64) -> io::Result<()>,
     ) -> io::Result<()> {
         if self.transport == Transport::Playing {
-            for frame in 0..frames {
-                if self.phase >= self.threshold {
-                    self.phase -= self.threshold;
-                    edge(frame, self.tick)?;
-                    self.tick = self.tick.wrapping_add(1);
+            let mut frame = 0;
+            while frame < frames {
+                if self.source.take_tick() {
+                    if self.clip_ticks || self.subdivision == 0 {
+                        edge(frame, self.tick)?;
+                        self.tick = self.tick.wrapping_add(1);
+                    }
+                    self.subdivision = self.subdivision.wrapping_add(1) & 3;
                 }
-                self.phase += self.increment;
+                frame = frame.saturating_add(self.source.advance(frames.saturating_sub(frame)));
             }
         }
         Ok(())
@@ -809,13 +939,16 @@ output right desk.dry";
                 renderer.render(&[], &mut block)?;
             }
             assert_eq!(renderer.playhead(), Some(4));
-            let position = (renderer.clock.tick, renderer.clock.phase);
+            let position = (renderer.clock.tick, renderer.clock.source.phase());
             renderer.render_commands(
                 [ToggleTransport, ToggleTransport, ToggleTransport].into_iter(),
                 &mut block,
             )?;
             assert_eq!(renderer.paused_step(), Some(4));
-            assert_eq!((renderer.clock.tick, renderer.clock.phase), position);
+            assert_eq!(
+                (renderer.clock.tick, renderer.clock.source.phase()),
+                position
+            );
             renderer.render_commands([ToggleTransport].into_iter(), &mut block)?;
             assert_eq!(renderer.playhead(), Some(4));
             Ok(())
@@ -854,7 +987,7 @@ output right desk.dry";
             }
             let before_pause = (
                 renderer.clock.tick,
-                renderer.clock.phase,
+                renderer.clock.source.phase(),
                 renderer.slot_positions(),
             );
             renderer.render_commands([Command::Pause(true)].into_iter(), &mut block)?;
@@ -866,7 +999,7 @@ output right desk.dry";
             assert_eq!(
                 (
                     renderer.clock.tick,
-                    renderer.clock.phase,
+                    renderer.clock.source.phase(),
                     renderer.slot_positions()
                 ),
                 before_pause
@@ -958,14 +1091,22 @@ output right desk.dry";
             }
             assert_eq!(renderer.playhead(), Some(4));
             renderer.render_commands(
-                [Command::Pause(true), Command::Select { node: 0, slot: 1 }].into_iter(),
+                [
+                    Command::Pause(true),
+                    Command::Select {
+                        node: 0,
+                        slot: 1,
+                        intent: 1,
+                    },
+                ]
+                .into_iter(),
                 &mut block,
             )?;
             for _ in 0..80 {
                 renderer.render(&[], &mut block)?;
             }
             assert_eq!(renderer.paused_step(), Some(4));
-            let position = |renderer: &Renderer<'_, '_>| renderer.slot_positions()[0].unwrap().1;
+            let position = |renderer: &Renderer<'_, '_>| renderer.slot_positions()[0].1;
             assert_eq!(position(renderer), crate::SlotPlayback { slot: 0, step: 4 });
             renderer.render_commands([Command::Pause(false)].into_iter(), &mut block)?;
             for _ in 0..220 {
@@ -1084,6 +1225,137 @@ output right desk.dry";
         for (half, actual) in (0u64..).zip(edges) {
             assert_eq!(actual, (half * 44_100 * 60).div_ceil(122 * 8));
         }
+    }
+
+    #[test]
+    fn arrangement_records_audible_launches_and_replays_on_the_same_clock() -> io::Result<()> {
+        use crate::{Arrangement, ClipEvent, Scene, SceneLane};
+        let clip = |number| {
+            let note = Note {
+                number,
+                velocity: 100,
+            };
+            let mut steps = vec![Step::new(); 16];
+            steps[0].push(note).unwrap();
+            PatternClip {
+                steps,
+                slide: vec![false; 16],
+                events: vec![
+                    ClipEvent {
+                        tick: 0,
+                        message: MidiMessage::On(note),
+                    },
+                    ClipEvent {
+                        tick: 4,
+                        message: MidiMessage::Off(number),
+                    },
+                ],
+            }
+        };
+        with_renderer(
+            compile("node acid tb303\noutput left acid.out\noutput right acid.out")?,
+            300,
+            |renderer, graph| {
+                renderer.install_banks(vec![(0, (36..40).map(clip).collect())], &graph)?;
+                let scenes = core::array::from_fn(|slot| {
+                    Scene::new([SceneLane {
+                        node: 0,
+                        slot: u8::try_from(slot).unwrap(),
+                        enabled: true,
+                    }])
+                    .unwrap()
+                });
+                let song = Arrangement::new(scenes, scenes[0]);
+                let mut samples = [[0; 2]; FRAMES];
+                renderer.render_commands(
+                    [Command::Arrangement(1, song), Command::RecordTake(1)].into_iter(),
+                    &mut samples,
+                )?;
+                assert_eq!(renderer.playhead(), Some(0));
+                assert!(renderer.arrangement_playback().unwrap().progress.recording);
+                renderer.render_commands(
+                    [Command::LaunchScene(1, 1), Command::LaunchScene(3, 2)].into_iter(),
+                    &mut samples,
+                )?;
+                while renderer.clock.tick <= 128 {
+                    renderer.render(&[], &mut samples)?;
+                }
+                renderer.render_commands([Command::RecordTake(2)].into_iter(), &mut samples)?;
+                let state = renderer.arrangement_playback().unwrap();
+                let take = state.progress.take().unwrap();
+                assert_eq!(take.initial, scenes[0]);
+                assert_eq!(take.bars, 2);
+                assert_eq!((take.launch(0), take.launch(1)), (None, Some(3)));
+                assert!(!state.recording);
+                renderer.render_commands(
+                    [Command::ToggleTake, Command::ToggleTake].into_iter(),
+                    &mut samples,
+                )?;
+                assert!(!renderer.arrangement_playback().unwrap().locked);
+                renderer.render_commands(
+                    [
+                        Command::LockTake(true),
+                        Command::Midi(MidiCommand::Stop),
+                        Command::Midi(MidiCommand::Play),
+                    ]
+                    .into_iter(),
+                    &mut samples,
+                )?;
+                assert_eq!(renderer.slot_positions()[0].1.slot, 0);
+                assert!(
+                    renderer
+                        .arrangement_playback()
+                        .unwrap()
+                        .progress
+                        .playing_take
+                );
+                let paused = renderer.arrangement_playback();
+                renderer.render_commands([Command::Pause(true)].into_iter(), &mut samples)?;
+                for _ in 0..4 {
+                    renderer.render(&[], &mut samples)?;
+                }
+                assert_eq!(renderer.arrangement_playback(), paused);
+                renderer.render_commands([Command::Pause(false)].into_iter(), &mut samples)?;
+                while renderer.clock.tick <= 128 {
+                    renderer.render(&[], &mut samples)?;
+                }
+                assert_eq!(renderer.slot_positions()[0].1.slot, 3);
+                while renderer.clock.tick <= 256 {
+                    renderer.render(&[], &mut samples)?;
+                }
+                assert_eq!(renderer.slot_positions()[0].1.slot, 0);
+                Ok(())
+            },
+        )
+    }
+
+    #[test]
+    fn clip_observations_include_every_bank_after_four() -> io::Result<()> {
+        let mut source = String::new();
+        for id in 0..6 {
+            source.push_str(&format!("node bass{id} tb303\n"));
+        }
+        source.push_str("output left bass0.out\noutput right bass5.out");
+        with_renderer(compile(&source)?, 122, |renderer, graph| {
+            let banks = (0..6)
+                .map(|node| {
+                    (
+                        node,
+                        vec![PatternClip {
+                            steps: vec![Step::new(); 16],
+                            slide: vec![false; 16],
+                            events: Vec::new(),
+                        }],
+                    )
+                })
+                .collect();
+            renderer.install_banks(banks, &graph)?;
+            renderer.render(&[MidiCommand::Play], &mut [[0; 2]; FRAMES])?;
+            let positions = renderer.slot_positions();
+            assert_eq!(positions.len(), 6);
+            assert_eq!(positions[5], (5, crate::SlotPlayback { slot: 0, step: 0 }));
+            Ok(())
+        })
     }
 
     #[test]

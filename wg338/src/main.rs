@@ -300,6 +300,7 @@ impl App {
         // Clone the read position used to draw this frame. A block submitted
         // between presentation and parking the task is already visible to it.
         let mut updates = self.playback.clone();
+        let arrangement = self.editor.arrangement_playback();
         let proxy = self.proxy.clone();
         self.host.runtime().spawn(async move {
             let event = loop {
@@ -308,6 +309,7 @@ impl App {
                 };
                 if next.step.is_some()
                     || next.paused_step != paused_step
+                    || next.arrangement != arrangement
                     || graphics::above_meter_floor(&next)
                 {
                     break AppEvent::AudioChanged;
@@ -581,7 +583,7 @@ impl ApplicationHandler<AppEvent> for App {
                 let view = texture.texture.create_view(&Default::default());
                 let playback = self.playback.current();
                 let paused_step = playback.paused_step;
-                if self.panel.sync_playback(&self.editor, &playback) {
+                if self.panel.sync_playback(&mut self.editor, &playback) {
                     display.renderer.invalidate();
                 }
                 if let Err(error) = display.renderer.draw(

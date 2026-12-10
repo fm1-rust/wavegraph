@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Record and loop scene-launch takes with the same `wavegraph-sequencer`
+  arrangement engine used by the FM-1.
 - Keep unchanged instrument faceplates, control positions, and transport
   readouts on the GPU across rack edits and playback frames.
 - Scale cached instrument faceplates on the GPU during window and divider

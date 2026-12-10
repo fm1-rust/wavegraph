@@ -7332,6 +7332,7 @@ dependencies = [
  "wavegraph-media",
  "wavegraph-remote",
  "wavegraph-sample 0.1.2",
+ "wavegraph-sequencer",
  "wavegraph-ui",
 ]
 
@@ -7482,6 +7483,7 @@ dependencies = [
  "wavegraph-remote",
  "wavegraph-sample 0.1.2",
  "wavegraph-sampler",
+ "wavegraph-sequencer",
  "wavegraph-supersaw",
  "wavegraph-ui",
  "wavegraph-wavetable",
@@ -7610,6 +7612,13 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-envelope",
  "wavegraph-sample 0.1.2",
+]
+
+[[package]]
+name = "wavegraph-sequencer"
+version = "0.1.0"
+dependencies = [
+ "wavegraph-core",
 ]
 
 [[package]]
@@ -7833,6 +7842,7 @@ dependencies = [
  "wavegraph-909",
  "wavegraph-patterns",
  "wavegraph-remote",
+ "wavegraph-sequencer",
  "wavegraph-ui",
  "wgpu 30.0.2",
  "winit",

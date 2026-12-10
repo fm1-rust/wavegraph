@@ -48,6 +48,7 @@ wavegraph-patterns = { workspace = true, features = ["fm1"] }
 wavegraph-polysynth.workspace = true
 wavegraph-remote.workspace = true
 wavegraph-sample.workspace = true
+wavegraph-sequencer.workspace = true
 wavegraph-sampler = { workspace = true, features = ["ima-adpcm", "packed-pcm", "recording"] }
 wavegraph-supersaw.workspace = true
 wavegraph-ui = { workspace = true, features = ["embedded-graphics"] }

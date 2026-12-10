@@ -5,6 +5,7 @@ on:
     paths: &ruby-paths
       - 'wavegraph-ruby/**'
       - 'wavegraph/**'
+      - 'wavegraph-sequencer/**'
       - 'wavegraph-remote/**'
       - Cargo.toml
       - Cargo.lock

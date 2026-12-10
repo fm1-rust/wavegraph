@@ -1,0 +1,16 @@
+[package]
+name = "wavegraph-sequencer"
+description = "Allocation-free clip playback, transport and arrangements for WaveGraph"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+categories = ["embedded", "multimedia::audio", "no-std"]
+keywords = ["audio", "midi", "sequencer", "sequencing"]
+
+[dependencies]
+wavegraph-core.workspace = true
+
+[lints]
+workspace = true

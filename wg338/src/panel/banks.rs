@@ -58,11 +58,12 @@ impl Panel {
     /// Update the lamp, bank keys and edit page from the block used for this frame.
     pub(crate) fn sync_playback(
         &mut self,
-        editor: &Editor,
+        editor: &mut Editor,
         playback: &wavegraph::Playback,
     ) -> bool {
         let playing = playback.step.is_some();
         let mut changed = self.playing != playing;
+        changed |= self.sync_arrangement(editor, playback);
         self.playing = playing;
         let held_track = match self.drag {
             Some(Drag::Grid(at, _)) => Some(at.track),
@@ -172,7 +173,7 @@ mod tests {
         click(&mut panel, &mut editor, layout.bank_key(0, 4));
         let stopped = editor.playback();
         panel.transport(&editor, false);
-        panel.sync_playback(&editor, &stopped);
+        panel.sync_playback(&mut editor, &stopped);
         assert!(!panel.is_playing());
         assert_eq!(panel.visible_slot(0), 4);
 
@@ -185,12 +186,12 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(5), "no playing block");
             std::thread::sleep(Duration::from_millis(1));
         };
-        assert!(panel.sync_playback(&editor, &playing));
+        assert!(panel.sync_playback(&mut editor, &playing));
         assert!(panel.is_playing());
         assert_eq!(playing.slot(low).expect("playing bass clip").slot, 4);
         click(&mut panel, &mut editor, layout.bank_key(0, 6));
         assert_eq!(editor.selected_slot(low), Some(6));
-        panel.sync_playback(&editor, &playing);
+        panel.sync_playback(&mut editor, &playing);
         assert_eq!(panel.sounding_slot(0), 4);
         assert_eq!(panel.visible_slot(0), 4);
         host.shutdown()?;
