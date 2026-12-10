@@ -155,6 +155,18 @@ impl Lights {
                 self.connection
                     .send(&mix_ultra::cue_led(deck, state.at_cue()))?;
             }
+            let changed = self
+                .last
+                .map_or(u8::MAX, |last| last[i].hot_cues ^ state.hot_cues);
+            for slot in 0..8 {
+                let bit = 1 << slot;
+                if changed & bit != 0 {
+                    self.connection.send(
+                        &mix_ultra::hot_cue_led(deck, slot, state.hot_cues & bit != 0)
+                            .expect("valid pad"),
+                    )?;
+                }
+            }
         }
         self.last = Some(states);
         Ok(())

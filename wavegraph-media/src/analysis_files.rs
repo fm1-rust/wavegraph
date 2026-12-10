@@ -1,4 +1,5 @@
 //! Analysis files associated with one recording.
+mod cues;
 mod rekordbox;
 use crate::{
     SAMPLE_RATE, TrackSource,
@@ -7,6 +8,7 @@ use crate::{
 };
 use alloc::sync::Arc;
 use core::num::{NonZeroU16, NonZeroUsize};
+pub use cues::{HotCueFile, HotCues};
 pub(crate) use rekordbox::associate;
 pub use rekordbox::{AnalysisKind, RekordboxAnalysis};
 use std::{

@@ -20,6 +20,7 @@ const HALF_WINDOW: usize = wavegraph::SAMPLE_RATE as usize * 2;
 pub(super) struct Lane {
     pub(super) waveform: Option<Arc<Waveform>>,
     pub(super) detail: Rc<RefCell<Detail>>,
+    pub(super) hot_cues: [Option<usize>; 8],
     pub(super) frame: usize,
     pub(super) frames: usize,
     pub(super) first_transient: Option<usize>,
@@ -158,13 +159,22 @@ pub(super) fn waveforms(lanes: [Lane; 2]) -> impl IntoElement {
                                     rgb(0x465058),
                                 ));
                                 lane.paint(lane_bounds, COLORS[i], window);
+                                let visible = lane.visible();
+                                let x = |frame| {
+                                    lane_bounds.left()
+                                        + lane_bounds.size.width * lane.fraction(frame)
+                                };
                                 if let Some(frame) = lane.first_transient
-                                    && lane.visible().contains(&frame)
+                                    && visible.contains(&frame)
                                 {
-                                    let x =
-                                        bounds.left() + bounds.size.width * lane.fraction(frame);
-                                    paint_first_transient(lane_bounds, x, window);
+                                    paint_first_transient(lane_bounds, x(frame), window);
                                 }
+                                super::pads::paint_markers(
+                                    lane_bounds,
+                                    lane.hot_cues,
+                                    |frame| visible.contains(&frame).then(|| x(frame)),
+                                    window,
+                                );
                             }
                             window.paint_quad(fill(
                                 Bounds::new(
@@ -201,6 +211,7 @@ mod tests {
         Lane {
             waveform: None,
             detail: Rc::default(),
+            hot_cues: [None; 8],
             frame,
             frames,
             first_transient: None,

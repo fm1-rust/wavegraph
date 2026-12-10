@@ -119,6 +119,15 @@ transport. **Cue** and **Shift+Cue** match the onscreen buttons. The Cue LED
 lights when the deck is paused at its cue and the Play LED follows playback.
 Audio plays through the selected system output.
 
+Each track has **eight hot cues, A–H**. Select **HOT CUE** on the Mix Ultra.
+Press an empty pad to mark the current playhead. Press a lit pad to start
+playing there, including from pause. **Shift+pad** clears that slot. The
+eight pads under each deck overview support the same click and Shift-click
+gestures. Their colors match the markers along the bottom of the overview
+and scrolling waveform.
+The main **Cue** button keeps its own cue point. Both decks share edits when
+they load the same recording from the same library.
+
 - Touch the **platter top** to hold the track. Turn it to hear the audio
   scrub forward or backward. Release to resume if the deck was playing.
 - Turn the **rim** during playback to push or drag the track into time.
@@ -233,3 +242,16 @@ beat grid supplies the deck's tempo. The deck falls back to the catalog BPM
 then the native detector. Variable-tempo grids remain available beat by beat
 through the media API. The first transient remains the onset measured from
 the audio.
+
+Open the **root of a rekordbox USB export** to import and edit its hot cues.
+OneLibrary selects the track’s ANLZ companions. The extended cue list in
+`.EXT` holds A–H, and the legacy `.DAT` carries A–C. Edits update the
+applicable lists on the volume. A saved hot loop can be triggered at its
+start. Its loop boundaries, color, and comment survive edits to other pads.
+The desktop rekordbox collection is separate from the USB export.
+
+For an ordinary audio file, edits travel with `track.mp3.wg-cues` beside the
+recording. With a legacy `.DAT` alone, this sidecar supplies D–H. Cue positions
+use milliseconds in the source track at its original speed. Cue saves run
+independently of the waveform cache and audio output. If an edit cannot be
+saved, the deck displays the error and restores the previously saved pad.

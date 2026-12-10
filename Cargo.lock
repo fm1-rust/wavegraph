@@ -7872,6 +7872,7 @@ dependencies = [
  "crc32fast",
  "libc",
  "rusqlite",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "symphonia",

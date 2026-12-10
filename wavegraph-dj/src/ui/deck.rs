@@ -14,12 +14,14 @@ use super::{
     effects::Effects,
     envelope::{Envelope, paint_first_transient},
     mixer::{Fader, Volume, meter},
+    pads::{Pads, paint_markers},
     readouts::Readouts,
     stack,
 };
 use crate::{
     analysis::AnalysisPool,
     audio::{Audio, Bus, DeckPosition, Transport},
+    hot_cues::CueStore,
     loader::Load,
     media::{self, LibraryEntry, TrackSource},
 };
@@ -123,6 +125,7 @@ fn playhead(
     frames: usize,
     cue: Option<usize>,
     first_transient: Option<usize>,
+    hot_cues: [Option<usize>; 8],
 ) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -145,6 +148,7 @@ fn playhead(
             if let Some(frame) = first_transient.filter(|&at| at < frames) {
                 paint_first_transient(bounds, x(frame), window);
             }
+            paint_markers(bounds, hot_cues, |at| (at < frames).then(|| x(at)), window);
             if let Some(cue) = cue {
                 let ink = rgb(wavegraph_ui::palette::rack::LEVEL);
                 let left = x(cue);
@@ -179,6 +183,10 @@ pub(super) struct Deck {
     levels: [u16; 2],
     _pitch_changes: Subscription,
     pool: Option<AnalysisPool>,
+    store: Option<Rc<CueStore>>,
+    pads: Entity<Pads>,
+    hot_cues: [Option<usize>; 8],
+    cue_error: Option<String>,
     active: Option<Arc<Load>>,
     pending: Option<Arc<Load>>,
     trace: Option<Entity<Trace>>,
@@ -199,12 +207,22 @@ impl Deck {
         audio: Option<Rc<Audio>>,
         pool: Option<AnalysisPool>,
         effects: Entity<Effects>,
+        store: Option<Rc<CueStore>>,
         cx: &mut Context<Self>,
     ) -> Self {
         let fader = cx.new(|_| Fader::new(index, audio.clone()));
         let pitch_changes = cx.observe(&fader, |_, _, cx| cx.notify());
+        let deck = cx.weak_entity();
         Self {
             index,
+            pads: cx.new(|_| Pads {
+                deck,
+                mask: 0,
+                ready: false,
+            }),
+            hot_cues: [None; 8],
+            cue_error: None,
+            store,
             fader,
             _pitch_changes: pitch_changes,
             volume: cx.new(|_| Volume::new(Bus::Deck(index), audio.clone())),
@@ -240,16 +258,17 @@ impl Deck {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        self.pending = match Load::start(source, files, self.pool.as_ref(), cx) {
-            Ok(load) => {
-                self.status = format!("Loading {name}…");
-                Some(load)
-            }
-            Err(error) => {
-                self.status = format!("Couldn’t load {name}: {error}");
-                None
-            }
-        };
+        self.pending =
+            match Load::start(source, files, self.store.as_deref(), self.pool.as_ref(), cx) {
+                Ok(load) => {
+                    self.status = format!("Loading {name}…");
+                    Some(load)
+                }
+                Err(error) => {
+                    self.status = format!("Couldn’t load {name}: {error}");
+                    None
+                }
+            };
         cx.notify();
     }
 
@@ -304,6 +323,46 @@ impl Deck {
         };
         self.active = Some(load);
         self.status.clear();
+        self.refresh_cues(cx);
+    }
+
+    pub(super) fn refresh_cues(&mut self, cx: &mut Context<Self>) {
+        let loaded = self.active.as_ref().and_then(|l| l.cues.as_ref()?.get());
+        let bank = loaded.and_then(|result| result.as_ref().ok());
+        self.cue_error = loaded
+            .and_then(|result| result.as_ref().err().cloned())
+            .or_else(|| bank.and_then(|bank| bank.error()));
+        self.hot_cues = bank.map_or([None; 8], |bank| bank.frames());
+        let mask = self
+            .hot_cues
+            .iter()
+            .enumerate()
+            .fold(0u8, |mask, (i, f)| mask | (u8::from(f.is_some()) << i));
+        let ready = bank.is_some() && self.audio.is_some();
+        if let Some(audio) = &self.audio {
+            audio.set_pad_lights(self.index, mask);
+        }
+        if (self.pads.read(cx).mask, self.pads.read(cx).ready) != (mask, ready) {
+            self.pads.update(cx, |pads, cx| {
+                pads.mask = mask;
+                pads.ready = ready;
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn hot_cue(&mut self, slot: u8, clear: bool, cx: &mut Context<Self>) {
+        if let Some(Ok(bank)) = self.active.as_ref().and_then(|l| l.cues.as_ref()?.get()) {
+            self.transport(
+                Transport::HotCue {
+                    bank: bank.clone(),
+                    slot,
+                    clear,
+                },
+                cx,
+            );
+        }
     }
 
     fn overview_trace(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -470,6 +529,7 @@ impl Deck {
                 .as_ref()
                 .and_then(|load| load.waveform().cloned()),
             detail: self.detail.clone(),
+            hot_cues: self.hot_cues,
             frame,
             frames: self.frames,
             first_transient: self.first_transient,
@@ -514,6 +574,7 @@ impl Render for Deck {
             frame,
             playing,
             cue: cue_point,
+            ..
         } = self.position;
         let frames = self.frames;
         let ready = self.playable_audio().is_some();
@@ -596,7 +657,11 @@ impl Render for Deck {
         };
         let track = self.active.as_ref().and_then(|load| load.media.ready());
         let title = track.map_or("Drop a track here", |track| track.title.as_str());
-        let subtitle = if self.status.is_empty() {
+        let subtitle = if let Some(error) = &self.cue_error
+            && self.status.is_empty()
+        {
+            error.as_str()
+        } else if self.status.is_empty() {
             self.active
                 .as_ref()
                 .and_then(|load| load.media.error())
@@ -775,7 +840,21 @@ impl Render for Deck {
                         )
                     })
                     .child(trace)
-                    .child(playhead(frame, frames, cue_point, self.first_transient)),
+                    .child(playhead(
+                        frame,
+                        frames,
+                        cue_point,
+                        self.first_transient,
+                        self.hot_cues,
+                    )),
+            )
+            .child(
+                self.pads.clone().cached(
+                    StyleRefinement::default()
+                        .w_full()
+                        .h(px(21.))
+                        .flex_shrink_0(),
+                ),
             )
             .child(
                 div()

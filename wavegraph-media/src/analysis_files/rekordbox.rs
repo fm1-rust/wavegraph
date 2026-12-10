@@ -20,10 +20,10 @@ pub enum AnalysisKind {
     TwoEx,
 }
 
-/// Read-only vendor files matched to one recording by their embedded path.
+/// Vendor analysis files matched to one recording by their embedded path.
 #[derive(Debug)]
 pub struct RekordboxAnalysis {
-    files: [Option<TrackSource>; 3],
+    pub(super) files: [Option<TrackSource>; 3],
     bpm: Option<NonZeroU16>,
 }
 impl RekordboxAnalysis {
@@ -69,6 +69,10 @@ fn inspect(source: &TrackSource) -> Option<(PathBuf, Option<NonZeroU16>)> {
     if file.metadata().ok()?.len() > 64 * 1024 * 1024 {
         return None;
     }
+    path_and_tempo(file)
+}
+
+pub(super) fn path_and_tempo(file: impl io::Read) -> Option<(PathBuf, Option<NonZeroU16>)> {
     let mut path = Vec::new();
     let mut ended = false;
     let mut valid = true;

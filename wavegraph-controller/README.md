@@ -32,6 +32,9 @@ The wheels report touch and release plus signed top and ring movement on
 each Shift layer. Cue reports both button edges for momentary auditioning.
 All five faders report absolute seven-bit positions. Crossfader 0 selects
 deck A and 127 selects deck B. Each deck has independent Play and Cue LEDs.
+In HOT CUE mode, the eight pad presses select slots A–H and Shift+pad clears
+the corresponding slot. `mix_ultra::hot_cue_led` lights an occupied pad on
+its deck’s performance-pad channel. The other pad modes have separate addresses.
 
 A desktop or mobile MIDI callback can pass its message directly to
 `mix_ultra::decode`. A USB-MIDI 1.0 host first unwraps the four-byte event

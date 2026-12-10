@@ -33,6 +33,12 @@ the tag-specific headers for cues and color waveforms. It generates canonical
 headers for the four typed tags. Hardware-specific export databases and
 companion files are outside this crate.
 
+`cues::hot_cues` reads the eight pad positions from an ANLZ byte slice
+without allocating. It prefers the `PCO2` extended hot cue list over `PCOB`.
+Memory cues use a separate list. With `std`, `cues::edit_hot_cue` updates one
+slot while preserving the other entries, comments, loop details and unknown
+sections. The caller publishes the edited bytes to storage.
+
 ## RTICX and desktop files
 
 A low-priority RTICX task supplies a sector buffer and awaits its SD file
