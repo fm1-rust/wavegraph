@@ -26,12 +26,12 @@ the required ALSA, font and window-system development packages.
    An embedded cover fills the deck behind its controls. Without
    a readable cover the deck uses its charcoal background.
    The other deck keeps its position and transport state.
-2. Click **Play** to start and **Pause** to hold the current position.
-   Click the small full-track overview on either deck to seek, including while paused.
-   **Stop** returns that deck to the beginning.
+2. Click **▶** to play. The button lights in the deck’s color during playback.
+   Click it again to stop at the current playhead. The next click resumes from
+   that position. Click the full-track overview to seek, even while stopped.
 3. For **instant doubles**, drag the title of a loaded track onto the opposite
    deck. A playing track continues on both decks from the same audio frame.
-   A paused track copies its cue position. You can then seek, pause, or stop
+   A stopped track copies its playhead position. You can then seek or play
    either deck independently.
 4. Move either deck’s outer **Tempo** fader down to speed up or up to slow
    down. Its ±8% range changes pitch and tempo together by default. Click
