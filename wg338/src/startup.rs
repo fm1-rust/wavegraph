@@ -150,7 +150,7 @@ impl Prepared {
             cursor: None,
             modifiers: ModifiersState::empty(),
             pressed: false,
-            waiting_for_audio: false,
+            audio_wait: None,
             occluded: false,
             generation,
             presented: false,

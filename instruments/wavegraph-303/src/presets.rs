@@ -1,6 +1,6 @@
 //! Factory sounds in the FM-1's original program order.
 
-use crate::{Message, Muffler, Tb303, Waveform};
+use crate::{Muffler, Parameter, Program, Tb303, Waveform};
 use wavegraph_core::{Preset, PresetBank};
 
 #[cfg(feature = "rack-presets")]
@@ -173,20 +173,9 @@ impl PresetBank for Tb303 {
     }
 
     fn load_preset(&mut self, preset: Self::Preset) {
-        let p = preset.patch();
-        for message in [
-            Message::Waveform(p.waveform),
-            Message::Muffler(p.muffler),
-            Message::CutoffHz(f32::from(p.cutoff_hz)),
-            Message::Resonance(f32::from(p.resonance) / 100.0),
-            Message::EnvOctaves(f32::from(p.env_semitones) / 12.0),
-            Message::DecaySeconds(f32::from(p.decay) / 100.0),
-            Message::TuningSemitones(0.0),
-            Message::AttackSeconds(f32::from(p.attack_us) / 1_000_000.0),
-            Message::Accent(f32::from(p.accent) / 100.0),
-            Message::Overdrive(f32::from(p.overdrive) / 36.0),
-        ] {
-            self.apply(message);
+        let program = Program::from(preset);
+        for parameter in Parameter::ALL {
+            self.apply(program.message(parameter));
         }
     }
 }
@@ -194,6 +183,7 @@ impl PresetBank for Tb303 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Message;
 
     #[test]
     fn recall_keeps_a_held_note_and_restores_edited_controls() {

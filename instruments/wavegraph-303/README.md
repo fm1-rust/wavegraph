@@ -24,6 +24,24 @@ bass.render(&mut audio[64..]);
 # assert!(audio.iter().any(|&sample| sample != 0.0));
 ```
 
+## Editable programs and automation
+
+A `Program` stores the ten editable bass controls in voice units. A
+`Performance` adds the clip and manual owners for one instrument. Send the
+messages it returns to the voice at the original event frame. A controller can
+read `base()` to show a retained panel edit or `effective_program()` to show
+the sounding settings before LFO modulation.
+
+Use `edit` for changes in voice units and `manual` for seven-bit controller
+positions. `recall_program` accepts a user-edited program and `recall`
+accepts a factory preset.
+
+The host chooses its manual policy. `ManualPolicy::TakeOver` lets a performer
+ride a knob across repeats. `ManualPolicy::RetainBase` stores the edit while
+an active clip continues to sound. Preset recall replaces the underlying
+program. On a clip change, `release_clip` returns control to the edited or
+recalled program at its original precision.
+
 ## Factory sounds
 
 The FM-1's seven factory bass sounds are available through `PresetBank`.

@@ -1,7 +1,7 @@
 //! The open menu browses sounds. A selected, closed picker auditions them directly.
 
-use super::{Bounds, Canvas, Editor, Panel, RackLayout, midi};
-use wavegraph_303::{FactoryPreset, Waveform};
+use super::{Bounds, Canvas, Editor, Panel, RackLayout};
+use wavegraph_303::FactoryPreset;
 use wavegraph_core::Preset;
 use wavegraph_ui::palette::rack;
 use winit::keyboard::KeyCode;
@@ -244,22 +244,6 @@ impl Panel {
             self.error = Some(err.to_string());
             return;
         }
-        let p = preset.patch();
-        let track = &mut self.tracks[t];
-        track.square = p.waveform == Waveform::Square;
-        track.muffler = p.muffler as u8;
-        let values = [
-            64,
-            midi((f32::from(p.cutoff_hz) / 62.5).log2() / 7.),
-            midi(f32::from(p.resonance) / 100.),
-            midi(f32::from(p.env_semitones) / 72.),
-            midi((f32::from(p.decay) / 100. - 0.05) / 1.95),
-            midi(f32::from(p.accent) / 100.),
-            midi(f32::from(p.overdrive) / 36.),
-        ];
-        for (knob, value) in track.knobs.iter_mut().zip(values) {
-            knob.value = value;
-        }
         self.bass[t].preset = Some(preset);
         self.preset_picker = PresetPicker::Selected(t);
         self.error = None;
@@ -269,8 +253,65 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wavegraph::{Host, OutputMode, RACK_3389};
+    use wavegraph::{ClipEvent, Host, MidiCommand, MidiMessage, OutputMode, RACK_3389};
+    use wavegraph_303::{Message, Parameter, Program, Waveform};
+    use wavegraph_core::parameter::ParameterOwner;
     use winit::keyboard::ModifiersState;
+
+    #[test]
+    fn preset_display_follows_the_sounding_clip_then_the_recalled_program()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let mut banks = crate::patterns::banks();
+        banks[0].clips[0].events = [
+            MidiMessage::Control(Parameter::Cutoff.cc(), 119),
+            MidiMessage::Control(Parameter::Waveform.cc(), 127),
+        ]
+        .map(|message| ClipEvent { tick: 0, message })
+        .into();
+        let (host, editor) =
+            Host::start_with_pattern_banks(RACK_3389, 122, OutputMode::Headless, banks)?;
+        let mut panel = Panel::new(&editor)?;
+        for (alias, event) in [
+            ("drums808", Message::Accent(0.25)),
+            ("acid", Message::Reset),
+            ("acid", Message::CutoffHz(f32::NAN)),
+        ] {
+            assert_eq!(
+                editor
+                    .set_303_parameter(alias, event)
+                    .expect_err("invalid setting")
+                    .kind(),
+                std::io::ErrorKind::InvalidInput
+            );
+        }
+        editor.control().send(MidiCommand::Play)?;
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value == 119);
+        editor.set_303_parameter("acid", Message::Waveform(Waveform::Square))?;
+        editor.set_303_parameter("acid", Message::Accent(0.12345))?;
+        panel.wait_for_controls(&editor, |p| p.bass[0].performance.base().accent == 0.12345);
+        assert_eq!(
+            panel.bass[0].performance.owner(Parameter::Waveform),
+            ParameterOwner::Clip
+        );
+
+        // A change and return can both arrive before the next displayed frame.
+        for shape in [Waveform::Sawtooth, Waveform::Square] {
+            editor.set_303_parameter("acid", Message::Waveform(shape))?;
+        }
+        panel.wait_for_controls(&editor, |p| {
+            p.tracks[0].square
+                && p.bass[0].performance.owner(Parameter::Waveform) == ParameterOwner::Manual
+        });
+
+        panel.recall_preset(0, FactoryPreset::DevilDrive, &editor);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].muffler == 2);
+        assert_eq!(panel.tracks[0].knobs[1].value, 119);
+        editor.control().send(MidiCommand::Stop)?;
+        let base = Program::from(FactoryPreset::DevilDrive).midi_value(Parameter::Cutoff);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value == base);
+        host.shutdown()?;
+        Ok(())
+    }
 
     #[test]
     fn picker_targets_the_clicked_face_after_resize_and_consumes_modal_input()
@@ -298,9 +339,12 @@ mod tests {
         panel.press(b.x + 8., b.y + ROW * (row as f32 + 0.5), false, &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
         assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
-        assert_eq!(panel.tracks[1].muffler, 2);
+        panel.wait_for_controls(&editor, |p| p.tracks[1].muffler == 2);
         assert!(!panel.tracks[1].square);
-        assert_eq!(panel.tracks[1].knobs[6].value, midi(28. / 36.));
+        assert_eq!(
+            panel.tracks[1].knobs[6].value,
+            crate::panel::midi(28. / 36.)
+        );
         assert_eq!(panel.bass[0].preset, None);
         assert_eq!(panel.tracks[0].knobs[1].value, untouched);
 
@@ -308,7 +352,7 @@ mod tests {
         panel.key(KeyCode::ArrowUp, ModifiersState::SHIFT, &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::AcidPluck));
         assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
-        assert!(panel.tracks[1].square);
+        panel.wait_for_controls(&editor, |p| p.tracks[1].square);
         panel.key(KeyCode::ArrowDown, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
         assert_eq!(panel.tracks[0].knobs[1].value, untouched);
@@ -327,7 +371,7 @@ mod tests {
         panel.key(KeyCode::ArrowUp, ModifiersState::empty(), &mut editor);
         panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::AcidPluck));
-        assert!(panel.tracks[1].square);
+        panel.wait_for_controls(&editor, |p| p.tracks[1].square);
         assert_eq!(editor.patterns(), before);
         panel.open_preset_menu(0);
         panel.press(3., 3., false, &mut editor);

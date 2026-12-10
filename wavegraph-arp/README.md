@@ -24,6 +24,13 @@ Off and All Notes Off also clear the chord and release the generated note.
 The separate `Chord` and `Clock` types support panel or MIDI input collected on
 a different task from the audio clock.
 
+`NoteLane` coordinates an arpeggiator with direct keys and a clip player. At
+the start of a block, supply the arpeggio destination and whether a direct gate
+would take over the clip. `select` returns the active note source and releases
+the old gate on its original instrument and pitch after a bypass, reassignment
+or transpose. Advance the clip with the returned ownership, then call `render`
+for the frame-timed arpeggio. Across a missed block, `skip` returns the release
+and advances to the next scheduled step.
 
 For example, a host can route channel 2 into a patch and serialize its output
 back onto the same channel. Frame offsets stay available to the host.

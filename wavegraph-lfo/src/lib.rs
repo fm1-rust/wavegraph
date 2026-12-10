@@ -5,7 +5,41 @@
 mod phase;
 pub use phase::{Phase, PhaseControl};
 
+use wavegraph_core::parameter::ParameterRef;
 use wavegraph_core::{Event, Port, Process, ProcessContext};
+
+/// An LFO offset for a parameter edited in discrete steps. Keep the offset
+/// alongside the program and apply it to a copy when deriving DSP events.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ParameterOffset<E, P> {
+    target: ParameterRef<E, P>,
+    steps: i8,
+}
+
+impl<E: PartialEq, P> ParameterOffset<E, P> {
+    /// Round a bipolar LFO output to the nearest step, saturating at the
+    /// signed byte limits. A zero offset needs no adjusted program.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "The saturating float-to-integer cast bounds the rounded offset."
+    )]
+    pub fn new(entity: E, parameter: P, span: u8, amount: f32) -> Option<Self> {
+        let steps = (amount * f32::from(span) + 0.5_f32.copysign(amount)) as i8;
+        (steps != 0).then_some(Self {
+            target: ParameterRef { entity, parameter },
+            steps,
+        })
+    }
+
+    /// Apply the offset only to its original entity. Include the assignment
+    /// generation in the identity when a track can replace its instrument.
+    pub fn apply(self, entity: E, adjust: impl FnOnce(P, i8)) {
+        if self.target.entity == entity {
+            adjust(self.target.parameter, self.steps);
+        }
+    }
+}
 
 /// Shape of the bipolar control signal.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

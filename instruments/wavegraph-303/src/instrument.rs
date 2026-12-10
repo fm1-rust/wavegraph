@@ -116,6 +116,21 @@ pub enum Message {
     Reset,
 }
 
+impl Message {
+    pub(crate) fn is_valid(self) -> bool {
+        match self {
+            Self::NoteOn { note, .. } | Self::NoteOff(note) => note <= 127,
+            Self::CutoffHz(hz) => hz.is_finite() && hz > 0.0,
+            Self::Resonance(v) | Self::Accent(v) | Self::Overdrive(v) => (0.0..=1.0).contains(&v),
+            Self::EnvOctaves(v) | Self::TuningSemitones(v) => v.is_finite(),
+            Self::DecaySeconds(s) | Self::AttackSeconds(s) => s.is_finite() && s >= 0.0,
+            Self::FilterDriveDb(db) => (0.0..=36.0).contains(&db),
+            Self::Modulate(_, v) => (-1.0..=1.0).contains(&v),
+            Self::Waveform(_) | Self::Muffler(_) | Self::Reset => true,
+        }
+    }
+}
+
 /// A monophonic 303 instrument with one message inlet and one signal outlet.
 /// The outlet supports native `f32` and signed 24-bit PCM ([`I24`]).
 #[derive(Debug)]
@@ -154,12 +169,15 @@ impl Tb303 {
 
     /// Apply a note or control change at the current frame, without advancing time.
     pub fn apply(&mut self, message: Message) {
+        if !message.is_valid() {
+            return;
+        }
         match message {
             Message::NoteOn {
                 note,
                 accent,
                 slide,
-            } if note <= 127 => {
+            } => {
                 self.voice.note_on(note, accent, slide);
                 self.held_note = Some(note);
             }
@@ -167,31 +185,17 @@ impl Tb303 {
                 self.voice.note_off();
                 self.held_note = None;
             }
-            Message::CutoffHz(hz) if hz > 0.0 && hz.is_finite() => self.params.cutoff_hz = hz,
-            Message::Resonance(value) if (0.0..=1.0).contains(&value) => {
-                self.params.resonance = value
-            }
-            Message::EnvOctaves(octaves) if octaves.is_finite() => self.params.env_oct = octaves,
-            Message::DecaySeconds(seconds) if seconds >= 0.0 && seconds.is_finite() => {
-                self.params.decay_s = seconds
-            }
-            Message::AttackSeconds(seconds) if seconds >= 0.0 && seconds.is_finite() => {
-                self.params.attack_s = seconds
-            }
-            Message::FilterDriveDb(db) if (0.0..=36.0).contains(&db) => {
-                self.params.filter_drive_db = db
-            }
+            Message::CutoffHz(hz) => self.params.cutoff_hz = hz,
+            Message::Resonance(value) => self.params.resonance = value,
+            Message::EnvOctaves(octaves) => self.params.env_oct = octaves,
+            Message::DecaySeconds(seconds) => self.params.decay_s = seconds,
+            Message::AttackSeconds(seconds) => self.params.attack_s = seconds,
+            Message::FilterDriveDb(db) => self.params.filter_drive_db = db,
             Message::Muffler(mode) => self.muffler.select(mode),
-            Message::Overdrive(amount) if (0.0..=1.0).contains(&amount) => {
-                self.overdrive_amount = amount;
-            }
-            Message::Accent(value) if (0.0..=1.0).contains(&value) => self.params.accent = value,
-            Message::TuningSemitones(semitones) if semitones.is_finite() => {
-                self.params.tuning_st = semitones
-            }
-            Message::Modulate(target, value) if (-1.0..=1.0).contains(&value) => {
-                self.modulation = (target, value);
-            }
+            Message::Overdrive(amount) => self.overdrive_amount = amount,
+            Message::Accent(value) => self.params.accent = value,
+            Message::TuningSemitones(semitones) => self.params.tuning_st = semitones,
+            Message::Modulate(target, value) => self.modulation = (target, value),
             Message::Waveform(shape) => self.params.waveform = shape,
             Message::Reset => {
                 self.voice.reset();

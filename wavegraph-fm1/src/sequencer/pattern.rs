@@ -1,6 +1,8 @@
 //! FM-1 strip assignments and automation for the shared factory clips.
 
 use crate::{bass, instrument::Part, panel::Channel};
+use wavegraph_303::{Message, Parameter};
+use wavegraph_core::parameter::{ManualPolicy, ParameterOwnership};
 use wavegraph_patterns::Bank;
 pub(crate) use wavegraph_patterns::{SLOTS, TICKS_PER_BAR as BAR};
 pub(crate) type Clip = wavegraph_patterns::Clip<'static>;
@@ -81,37 +83,70 @@ impl Slot {
     }
 }
 
-/// Last value actually written by each 303 automation lane (255 means untouched).
+/// Clip ownership on this strip, including delay CCs forwarded to an external TB-03.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Automation {
-    cc: [u8; bass::AUTOMATION_COUNT],
+    cc: ParameterOwnership<{ bass::AUTOMATION_COUNT }>,
     /// Local clip contribution to the slot-one Saturator (Q7).
     pub(crate) shape_offset: u8,
 }
 
 impl Automation {
     pub(crate) const EMPTY: Self = Self {
-        cc: [255; bass::AUTOMATION_COUNT],
+        cc: ParameterOwnership::new(),
         shape_offset: 0,
     };
 
     pub(crate) fn set(&mut self, cc: u8, value: u8) {
         if cc == 121 {
             // Reset All Controllers also retires the receiver's external delay state.
-            self.cc[bass::CONTROLLERS.len()..].fill(255);
+            for index in bass::VOICE_COUNT..bass::AUTOMATION_COUNT {
+                self.cc.release(index);
+            }
         } else if let Some(i) = bass::automation_ccs().position(|n| n == cc) {
-            self.cc[i] = value;
+            self.cc.automate(i, value);
         }
     }
 
     pub(crate) fn get(self, cc: u8) -> Option<u8> {
         let i = bass::automation_ccs().position(|n| n == cc)?;
-        (self.cc[i] < 128).then_some(self.cc[i])
+        self.cc.automated(i)
+    }
+
+    /// The panel always retains the new value. The voice hears it when the clip
+    /// releases that parameter. Notes, LFO offsets and the Muffler remain live.
+    pub(crate) fn permits_panel(&self, message: Message) -> bool {
+        let Some(parameter) = Parameter::from_message(message) else {
+            return true;
+        };
+        parameter == Parameter::Muffler
+            || ManualPolicy::RetainBase.permits_edit(self.cc.owner(parameter as usize))
     }
 
     pub(crate) fn values(self) -> impl Iterator<Item = (u8, u8)> {
         bass::automation_ccs()
-            .zip(self.cc)
-            .filter(|&(_, v)| v < 128)
+            .enumerate()
+            .filter_map(move |(i, cc)| self.cc.automated(i).map(|v| (cc, v)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wavegraph_303::{Destination, Muffler};
+
+    #[test]
+    fn external_delay_ownership_leaves_the_internal_muffler_editable() {
+        let mut clip = Automation::EMPTY;
+        clip.set(18, 42);
+        clip.set(19, 59);
+        clip.set(74, 64);
+        assert!(clip.permits_panel(Message::Muffler(Muffler::Two)));
+        assert!(!clip.permits_panel(Message::CutoffHz(500.0)));
+        assert!(clip.permits_panel(Message::Modulate(Destination::Cutoff, 0.5)));
+
+        clip.set(121, 0);
+        assert_eq!((clip.get(18), clip.get(19)), (None, None));
+        assert_eq!(clip.get(74), Some(64));
     }
 }

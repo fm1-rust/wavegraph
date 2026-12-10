@@ -3,13 +3,13 @@ use crate::{
     fm::Parameter as FmParameter,
     instrument::{Part, Track},
     organ::Knob as OrganKnob,
-    panel::{CHANNELS, Channel},
+    panel::CHANNELS,
     parameter::{InstrumentId, Parameter},
     sampler::Parameter as SampleParameter,
     wavetable::Parameter as WaveParameter,
 };
 use wavegraph_303::Destination;
-use wavegraph_core::{component::ComponentStore, parameter::ParameterRef};
+use wavegraph_core::component::ComponentStore;
 use wavegraph_lfo::{Lfo, Shape};
 use wavegraph_supersaw::Parameter as SawParameter;
 
@@ -257,35 +257,4 @@ impl ComponentStore<InstrumentId, ModulationRoute> for Routes<'_> {
     }
 }
 
-/// A resolved parameter adjustment cached for event differencing. Zero has
-/// no offset, and the base program remains unchanged.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ParameterOffset {
-    destination: ParameterRef<InstrumentId, Parameter>,
-    detents: i8,
-}
-
-impl ParameterOffset {
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "Bipolar signal times a bounded parameter span fits i8."
-    )]
-    pub(super) fn new(
-        entity: InstrumentId,
-        parameter: Parameter,
-        span: u8,
-        amount: f32,
-    ) -> Option<Self> {
-        let detents = (amount * f32::from(span) + 0.5_f32.copysign(amount)) as i8;
-        (detents != 0).then_some(Self {
-            destination: ParameterRef { entity, parameter },
-            detents,
-        })
-    }
-
-    pub(super) fn apply(self, channel: Channel, track: &mut Track) {
-        if self.destination.entity == (channel, track.assignment) {
-            track.adjust_parameter(self.destination.parameter, self.detents);
-        }
-    }
-}
+pub(super) type ParameterOffset = wavegraph_lfo::ParameterOffset<InstrumentId, Parameter>;

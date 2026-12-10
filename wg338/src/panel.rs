@@ -26,7 +26,7 @@ pub(crate) use presentation::RackView;
 pub(crate) use retained::{ChromeState, Control, ControlValues, FaceState};
 
 use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
-use wavegraph_303::Tb303;
+use wavegraph_303::{Parameter, Performance, Program, Tb303};
 use wavegraph_808::{Tr808, Voice as Drum808};
 use wavegraph_909::{Tr909, Voice as Drum909};
 use wavegraph_ui::{ColorScheme, Colorable};
@@ -149,6 +149,31 @@ struct Track {
     muffler: u8,
 }
 
+/// The panel owns the order and labels. The 303 defines the CCs and their scales.
+const BASS_DIALS: [(&str, Parameter); 7] = [
+    ("Tune", Parameter::Tuning),
+    ("Cutoff", Parameter::Cutoff),
+    ("Resonance", Parameter::Resonance),
+    ("Env Mod", Parameter::EnvMod),
+    ("Decay", Parameter::Decay),
+    ("Accent", Parameter::Accent),
+    ("OVERDRIVE", Parameter::Overdrive),
+];
+
+impl Track {
+    fn show_bass(&mut self, channel: u8, program: Program) {
+        self.square = program.waveform == wavegraph_303::Waveform::Square;
+        self.muffler = program.muffler as u8;
+        self.knobs.clear();
+        self.knobs.extend(BASS_DIALS.map(|(name, parameter)| Knob {
+            name,
+            channel,
+            cc: parameter.cc(),
+            value: program.midi_value(parameter),
+        }));
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Selection {
     track: usize,
@@ -175,6 +200,7 @@ enum Drag {
         knob: usize,
         y: f32,
         value: f32,
+        sent: u8,
     },
     Volume(usize),
     DrumGain {
@@ -215,6 +241,12 @@ pub(crate) struct Panel {
 
 impl Panel {
     pub(crate) fn new(editor: &Editor) -> Result<Self, String> {
+        let performance = |t: usize| {
+            editor
+                .bass_performance(ALIASES[t])
+                .ok_or_else(|| format!("WG-338 requires a TB-303 named {}", ALIASES[t]))
+        };
+        let bass_controls = [performance(0)?, performance(1)?];
         let mut tracks = Vec::new();
         for (t, alias) in ALIASES.into_iter().enumerate() {
             let index = editor
@@ -238,19 +270,7 @@ impl Panel {
                 value,
             };
             let knobs = match t {
-                0 | 1 => vec![
-                    knob("Tune", 104, 64),
-                    knob(
-                        "Cutoff",
-                        74,
-                        midi((option("cutoff", 500.) / 62.5).log2() / 7.),
-                    ),
-                    knob("Resonance", 71, midi(option("resonance", 0.5))),
-                    knob("Env Mod", 12, midi(option("env", 2.) / 6.)),
-                    knob("Decay", 75, midi((option("decay", 0.6) - 0.05) / 1.95)),
-                    knob("Accent", 16, midi(option("accent", 0.5))),
-                    knob("OVERDRIVE", 17, midi(option("overdrive", 0.))),
-                ],
+                0 | 1 => Vec::with_capacity(BASS_DIALS.len()),
                 2 => vec![
                     knob("BD tone", 74, option("kick_tone", 78.) as u8),
                     knob("Decay", 75, option("kick_decay", 57.) as u8),
@@ -259,21 +279,25 @@ impl Panel {
                 ],
                 _ => vec![knob("Decay", 75, midi(option("decay", 55.) / 100.))],
             };
-            tracks.push(Track {
+            let mut track = Track {
                 pattern: index,
                 knobs,
-                square: editor.option(alias, "wave") == Some("square"),
-                muffler: match editor.option(alias, "muffler") {
-                    Some("1") => 1,
-                    Some("2") => 2,
-                    _ => 0,
-                },
-            });
+                square: false,
+                muffler: 0,
+            };
+            if let Some(controls) = bass_controls.get(t) {
+                track.show_bass(channel, controls.effective_program());
+            }
+            tracks.push(track);
         }
         let bass = core::array::from_fn(|track| {
             let pattern = &editor.patterns()[tracks[track].pattern];
             let initial = pattern.steps.iter().find_map(|s| s.first());
-            BassEdit::new(initial.map_or(48, |n| n.number))
+            BassEdit::new(
+                initial.map_or(48, |n| n.number),
+                pattern.node,
+                bass_controls[track],
+            )
         });
         let layout = RackLayout::for_view(RackView::FULL, RackSizing::default());
         Ok(Self {
@@ -296,6 +320,28 @@ impl Panel {
             sync: Default::default(),
             devices: devices::Devices::new(editor, layout),
         })
+    }
+
+    /// State represented by the last frame, for waking the idle window on a control edit.
+    pub(crate) fn observed_bass(&self) -> [(u8, Performance); 2] {
+        self.bass.each_ref().map(|b| (b.node, b.performance))
+    }
+
+    fn sync_bass_controls(&mut self, playback: &wavegraph::Playback) -> bool {
+        let mut face_changed = false;
+        for (t, bass) in self.bass.iter_mut().enumerate() {
+            let Some(performance) = playback.bass_performance(bass.node) else {
+                continue;
+            };
+            if bass.performance != performance {
+                bass.performance = performance;
+                let track = &mut self.tracks[t];
+                let switches = (track.square, track.muffler);
+                track.show_bass(t as u8 + 1, performance.effective_program());
+                face_changed |= switches != (track.square, track.muffler);
+            }
+        }
+        face_changed
     }
 
     pub(crate) fn layout(&self) -> RackLayout {
@@ -652,20 +698,28 @@ impl Panel {
             && !self.artwork.collapsed(t)
             && let Some(detent) = (0..3).find(|&d| self.artwork.muffler_switch(t, d).contains(x, y))
         {
-            if self.tracks[t].muffler != detent
-                && self.cc(editor, t as u8 + 1, 18, [0, 64, 127][usize::from(detent)])
-            {
-                self.tracks[t].muffler = detent;
-            }
+            let mode = [
+                wavegraph_303::Muffler::Off,
+                wavegraph_303::Muffler::One,
+                wavegraph_303::Muffler::Two,
+            ][usize::from(detent)];
+            self.error = editor
+                .set_303_parameter(ALIASES[t], wavegraph_303::Message::Muffler(mode))
+                .err()
+                .map(|err| err.to_string());
             return true;
         }
         if !self.artwork.collapsed(t) && t < 2 && switch.contains(x, y) {
             let square = x >= switch.x + switch.width * 0.5;
-            if square != self.tracks[t].square
-                && self.cc(editor, t as u8 + 1, 70, if square { 127 } else { 0 })
-            {
-                self.tracks[t].square = square;
-            }
+            let waveform = if square {
+                wavegraph_303::Waveform::Square
+            } else {
+                wavegraph_303::Waveform::Sawtooth
+            };
+            self.error = editor
+                .set_303_parameter(ALIASES[t], wavegraph_303::Message::Waveform(waveform))
+                .err()
+                .map(|err| err.to_string());
             return true;
         }
         if self.artwork.fader(t).contains(x, y) {
@@ -689,6 +743,7 @@ impl Panel {
                 knob: index,
                 y,
                 value: f32::from(knob.value),
+                sent: knob.value,
             });
             return false;
         }
@@ -764,20 +819,26 @@ impl Panel {
                 knob,
                 y: previous,
                 value,
+                mut sent,
             }) => {
                 let value =
                     (value + (previous - y) * if shift { 0.12 } else { 1. }).clamp(0., 127.);
                 let next = value.round() as u8;
                 let control = self.track_knobs(track).nth(knob).expect("held knob");
-                if next != control.value {
+                if next != sent {
                     if knob >= self.tracks[track].knobs.len() {
                         self.error = self
                             .devices
                             .set_send(track, knob - self.tracks[track].knobs.len(), next, editor)
                             .err()
                             .map(|e| e.to_string());
-                    } else if self.cc(editor, control.channel, control.cc, next) {
+                    } else if self.cc(editor, control.channel, control.cc, next) && track >= 2 {
                         self.tracks[track].knobs[knob].value = next;
+                    }
+                    // The pointer can reverse before the next block reaches the display.
+                    // A full queue leaves this value eligible for retry on the next event.
+                    if self.error.is_none() {
+                        sent = next;
                     }
                 }
                 self.drag = Some(Drag::Knob {
@@ -785,6 +846,7 @@ impl Panel {
                     knob,
                     y,
                     value,
+                    sent,
                 });
             }
             Some(Drag::Grid(start, mode)) => {
@@ -896,6 +958,26 @@ impl Panel {
             _ => return false,
         }
         key != KeyCode::Space
+    }
+}
+
+#[cfg(test)]
+impl Panel {
+    fn wait_for_controls(&mut self, editor: &Editor, ready: impl Fn(&Self) -> bool) {
+        use core::time::Duration;
+        use std::time::Instant;
+        let start = Instant::now();
+        loop {
+            self.sync_bass_controls(&editor.playback());
+            if ready(self) {
+                return;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(3),
+                "control edit was not submitted"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 }
 
@@ -1022,7 +1104,7 @@ mod tests {
         let (x, y) = folded.knob_center(0, 1);
         panel.press(x, y, false, &mut editor);
         panel.drag(x, y - 2., false, &mut editor);
-        assert_eq!(panel.tracks[0].knobs[1].value, cutoff + 2);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value == cutoff + 2);
         panel.set_view(RackView::STRIPS);
         assert!(panel.drag.is_none());
         assert!((0..4).all(|i| panel.layout().collapsed(i)));
@@ -1102,17 +1184,17 @@ mod tests {
                 &mut editor,
                 layout.muffler_switch(track, detent),
             );
-            assert_eq!(panel.tracks[track].muffler, detent);
+            panel.wait_for_controls(&editor, |p| p.tracks[track].muffler == detent);
             assert_eq!(panel.tracks[other].muffler, previous);
         }
 
         let wave = layout.waveform(0);
         assert!(panel.press(wave.x + wave.width - 2., wave.y + 2., false, &mut editor));
-        assert!(panel.tracks[0].square);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].square);
         assert!(panel.press(wave.x + wave.width - 2., wave.y + 2., false, &mut editor));
         assert!(panel.tracks[0].square);
         assert!(panel.press(wave.x + 2., wave.y + 2., false, &mut editor));
-        assert!(!panel.tracks[0].square);
+        panel.wait_for_controls(&editor, |p| !p.tracks[0].square);
 
         // Selecting an empty step leaves it silent. Choose its upper C, then
         // select a lower note and come back: the right-hand C must stay visible.
@@ -1269,7 +1351,7 @@ mod tests {
         let (x, y) = layout.knob_center(0, 1);
         assert!(!panel.press(x, y, false, &mut editor));
         assert!(!panel.drag(x, y - 12., false, &mut editor));
-        assert_eq!(panel.tracks[0].knobs[1].value, cutoff + 12);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value == cutoff + 12);
         panel.release();
 
         // A single pointer event can cross several drum cells. The 808 snare

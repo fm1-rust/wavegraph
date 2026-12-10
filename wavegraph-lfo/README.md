@@ -11,6 +11,11 @@ block. The host sets the frequency in Hz, chooses the shape and maps the float
 to a destination and depth. Phase is continuous across rate and shape edits.
 Choose a block rate well above the highest modulation frequency.
 
+For controls edited in discrete steps, `ParameterOffset` rounds the bipolar
+output to a signed offset on one instrument parameter. FM-1 applies it to a
+copy of the current panel settings and includes the assignment generation in
+the target, so replacing a voice also retires its modulation route.
+
 The control-rate LFO and the audio-rate Flanger share the Q0.32 `Phase`
 accumulator. A `PhaseControl` supplies the increment per audio frame and
 an optional transport position. Audio processors can read its integer

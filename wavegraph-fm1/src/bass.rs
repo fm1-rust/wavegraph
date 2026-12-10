@@ -1,7 +1,7 @@
 //! TB-303 panel values and their corresponding WaveGraph messages.
 
 use crate::instrument::{EventBatch, Voice, push_control};
-use wavegraph_303::{Destination, FactoryPreset, Message, Muffler, VoiceParams, Waveform};
+use wavegraph_303::{Destination, FactoryPreset, Message, Muffler, Parameter, Program, Waveform};
 
 pub(super) mod envelope;
 pub(super) mod presets;
@@ -57,28 +57,25 @@ impl PresetSelection {
 }
 
 pub(super) const CC_SLIDE: u8 = 102;
-pub(super) const CC_WAVE: u8 = 70;
-/// In Knob order, followed by the waveform switch. Attack and waveform are WaveGraph extensions.
-pub(super) const CONTROLLERS: [u8; 9] = [74, 71, 12, 75, 104, 73, 16, 17, CC_WAVE];
+pub(super) const CC_WAVE: u8 = Parameter::Waveform.cc();
 // TB-03 delay time and feedback are sent only to the external instrument.
 const DELAY_CCS: [u8; 2] = [18, 19];
-pub(super) const AUTOMATION_COUNT: usize = CONTROLLERS.len() + DELAY_CCS.len();
+// Each local control uses its instrument-defined slot. The remaining two
+// slots latch CC18 and CC19 for the external delay.
+pub(super) const VOICE_COUNT: usize = Parameter::Muffler as usize;
+const _: () = assert!(VOICE_COUNT + 1 == Parameter::ALL.len());
+pub(super) const AUTOMATION_COUNT: usize = VOICE_COUNT + DELAY_CCS.len();
 
-pub(super) fn automation_ccs() -> impl Iterator<Item = u8> {
-    CONTROLLERS.into_iter().chain(DELAY_CCS)
+pub(super) fn voice_ccs() -> impl Iterator<Item = u8> {
+    Parameter::ALL[..VOICE_COUNT]
+        .iter()
+        .copied()
+        .map(Parameter::cc)
 }
 
-/// MIDI cutoff follows the same seven octaves as the panel, at seven-bit resolution.
-const MIDI_CUTOFF: [u16; 128] = [
-    62, 65, 67, 70, 73, 76, 79, 82, 85, 88, 92, 95, 99, 103, 107, 111, 115, 120, 124, 129, 134,
-    139, 145, 150, 156, 162, 169, 175, 182, 189, 197, 204, 212, 221, 229, 238, 247, 257, 267, 277,
-    288, 299, 311, 323, 336, 349, 362, 376, 391, 406, 422, 439, 456, 473, 492, 511, 531, 552, 573,
-    595, 619, 643, 668, 694, 721, 749, 778, 808, 840, 872, 906, 942, 978, 1017, 1056, 1097, 1140,
-    1184, 1230, 1278, 1328, 1380, 1434, 1489, 1547, 1608, 1670, 1735, 1803, 1873, 1946, 2022, 2101,
-    2183, 2267, 2356, 2448, 2543, 2642, 2745, 2852, 2963, 3078, 3198, 3323, 3452, 3586, 3726, 3871,
-    4022, 4179, 4341, 4510, 4686, 4868, 5058, 5255, 5460, 5672, 5893, 6123, 6361, 6609, 6866, 7134,
-    7411, 7700, 8000,
-];
+pub(super) fn automation_ccs() -> impl Iterator<Item = u8> {
+    voice_ccs().chain(DELAY_CCS)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Knob {
@@ -93,6 +90,31 @@ pub(super) enum Knob {
 }
 
 impl Knob {
+    /// Storage order of the retained panel detents.
+    const ALL: [Self; 8] = [
+        Self::Cutoff,
+        Self::Resonance,
+        Self::EnvMod,
+        Self::Decay,
+        Self::Tuning,
+        Self::Attack,
+        Self::Accent,
+        Self::Overdrive,
+    ];
+
+    pub(super) const fn parameter(self) -> Parameter {
+        match self {
+            Self::Cutoff => Parameter::Cutoff,
+            Self::Resonance => Parameter::Resonance,
+            Self::EnvMod => Parameter::EnvMod,
+            Self::Decay => Parameter::Decay,
+            Self::Tuning => Parameter::Tuning,
+            Self::Attack => Parameter::Attack,
+            Self::Accent => Parameter::Accent,
+            Self::Overdrive => Parameter::Overdrive,
+        }
+    }
+
     /// The six original dials, then Attack and Overdrive on the row below.
     pub(super) const PANEL: [Self; 8] = [
         Self::Tuning,
@@ -150,38 +172,13 @@ impl Knob {
     }
 
     pub(super) fn from_cc(cc: u8) -> Option<Self> {
-        Some(match cc {
-            74 => Self::Cutoff,
-            71 => Self::Resonance,
-            12 => Self::EnvMod,
-            75 => Self::Decay,
-            104 => Self::Tuning,
-            73 => Self::Attack,
-            16 => Self::Accent,
-            17 => Self::Overdrive,
-            _ => return None,
-        })
-    }
-
-    pub(super) fn from_message(message: Message) -> Option<u8> {
-        Some(match message {
-            Message::CutoffHz(_) => 74,
-            Message::Resonance(_) => 71,
-            Message::EnvOctaves(_) => 12,
-            Message::DecaySeconds(_) => 75,
-            Message::TuningSemitones(_) => 104,
-            Message::AttackSeconds(_) => 73,
-            Message::Accent(_) => 16,
-            Message::Overdrive(_) => 17,
-            Message::Waveform(_) => CC_WAVE,
-            _ => return None,
-        })
+        Self::ALL.into_iter().find(|k| k.parameter().cc() == cc)
     }
 
     fn message(self, controls: &Controls) -> Message {
         let i = self as usize;
         if let Some(value) = controls.midi[i] {
-            return midi_parameter(CONTROLLERS[i], value).expect("each panel knob has a MIDI CC");
+            return midi_voice_value(self.parameter(), value);
         }
         let value = f32::from(controls.values[i]);
         match self {
@@ -268,15 +265,6 @@ pub(super) struct Controls {
 }
 
 impl Controls {
-    const VOICE_KNOBS: [Knob; 7] = [
-        Knob::Cutoff,
-        Knob::Resonance,
-        Knob::EnvMod,
-        Knob::Decay,
-        Knob::Tuning,
-        Knob::Attack,
-        Knob::Accent,
-    ];
     pub(super) const INITIAL: Self = Self {
         // 500 Hz, 50% resonance, 24 semitones, 600 ms, concert pitch, 1.5 ms, 50% accent, OD off.
         values: [18, 50, 24, 60, 120, 5, 50, 0],
@@ -322,7 +310,7 @@ impl Controls {
         } else if let Some(knob) = Knob::from_cc(cc) {
             let (lo, hi) = knob.limits();
             self.values[knob as usize] = match knob {
-                Knob::Cutoff => cutoff_detent(MIDI_CUTOFF[usize::from(value)]),
+                Knob::Cutoff => cutoff_detent(Parameter::MIDI_CUTOFF[usize::from(value)]),
                 Knob::Attack => nearest(
                     &ATTACK_US,
                     u16::try_from(u32::from(value) * 60_000 / 127).expect("attack range"),
@@ -352,7 +340,7 @@ impl Controls {
         let detent = self.detent(knob);
         let (lo, hi) = knob.limits();
         Some(match knob {
-            Knob::Cutoff => nearest(&MIDI_CUTOFF, self.cutoff_hz()),
+            Knob::Cutoff => nearest(&Parameter::MIDI_CUTOFF, self.cutoff_hz()),
             Knob::Attack => u8::try_from((u32::from(self.attack_us()) * 127 + 30_000) / 60_000)
                 .expect("7-bit attack"),
             Knob::Tuning if detent <= 120 => {
@@ -372,11 +360,7 @@ impl Controls {
 
     pub(super) fn restore(self, cc: u8, voice: Voice) -> Option<Message> {
         if cc == CC_WAVE {
-            return Some(Message::Waveform(if voice.waveform == 0 {
-                Waveform::Sawtooth
-            } else {
-                Waveform::Square
-            }));
+            return Some(Message::Waveform(voice.bass_waveform()));
         }
         Some(Knob::from_cc(cc)?.message(&self))
     }
@@ -454,27 +438,23 @@ impl Controls {
         (knob.name(), number, units)
     }
 
-    fn voice_params(self) -> VoiceParams {
-        let mut params = VoiceParams::default();
-        for knob in Self::VOICE_KNOBS {
-            match knob.message(&self) {
-                Message::CutoffHz(v) => params.cutoff_hz = v,
-                Message::Resonance(v) => params.resonance = v,
-                Message::EnvOctaves(v) => params.env_oct = v,
-                Message::DecaySeconds(v) => params.decay_s = v,
-                Message::TuningSemitones(v) => params.tuning_st = v,
-                Message::AttackSeconds(v) => params.attack_s = v,
-                Message::Accent(v) => params.accent = v,
-                _ => unreachable!("voice calibration knob"),
-            }
+    /// Expand the compact encoder and MIDI values at their original precision.
+    pub(super) fn program(self, voice: Voice) -> Program {
+        let mut program = Program {
+            waveform: voice.bass_waveform(),
+            muffler: self.muffler,
+            ..Program::default()
+        };
+        for knob in Knob::ALL {
+            program.set(knob.message(&self));
         }
-        params
+        program
     }
 
     pub(super) fn events(self, previous: Self, voice: Voice, old_voice: Voice) -> EventBatch {
         let mut batch = EventBatch::new();
         if self.values != previous.values || self.midi != previous.midi {
-            for knob in CONTROLLERS.into_iter().filter_map(Knob::from_cc) {
+            for knob in Knob::ALL {
                 let i = knob as usize;
                 if self.values[i] == previous.values[i] && self.midi[i] == previous.midi[i] {
                     continue;
@@ -487,12 +467,7 @@ impl Controls {
             push_control(&mut batch, Message::Muffler(self.muffler));
         }
         if voice.waveform != old_voice.waveform {
-            let shape = if voice.waveform == 0 {
-                Waveform::Sawtooth
-            } else {
-                Waveform::Square
-            };
-            push_control(&mut batch, Message::Waveform(shape));
+            push_control(&mut batch, Message::Waveform(voice.bass_waveform()));
         }
         let before = old_voice.sounding();
         let next = voice.sounding();
@@ -513,27 +488,31 @@ impl Controls {
     }
 }
 
-/// Translate the TB-03 voice controls at the graph boundary.
-pub(super) fn midi_parameter(cc: u8, value: u8) -> Option<Message> {
-    let unit = f32::from(value) / 127.0;
-    Some(match cc {
-        74 => Message::CutoffHz(f32::from(MIDI_CUTOFF[usize::from(value)])),
-        71 => Message::Resonance(unit),
-        12 => Message::EnvOctaves(unit * 6.0),
-        75 => Message::DecaySeconds(0.05 + unit * 1.95),
-        104 => Message::TuningSemitones(
-            (f32::from(value) - 64.0) * (12.0 / if value < 64 { 64.0 } else { 63.0 }),
-        ),
-        73 => Message::AttackSeconds(unit * 0.060),
-        16 => Message::Accent(unit),
-        17 => Message::Overdrive(unit),
-        CC_WAVE => Message::Waveform(if value < 64 {
+impl Voice {
+    fn bass_waveform(self) -> Waveform {
+        if self.waveform == 0 {
             Waveform::Sawtooth
         } else {
             Waveform::Square
-        }),
-        _ => return None,
-    })
+        }
+    }
+}
+
+/// Translate the TB-03 voice controls at the graph boundary.
+pub(super) fn midi_parameter(cc: u8, value: u8) -> Option<Message> {
+    let parameter = Parameter::from_cc(cc)?;
+    // CC18 controls delay time on the external TB-03.
+    (parameter != Parameter::Muffler).then(|| midi_voice_value(parameter, value))
+}
+
+fn midi_voice_value(parameter: Parameter, value: u8) -> Message {
+    match parameter {
+        // Preserve the FM-1's original rounded semitone multiplier.
+        Parameter::Tuning => Message::TuningSemitones(
+            (f32::from(value) - 64.0) * (12.0 / if value < 64 { 64.0 } else { 63.0 }),
+        ),
+        _ => parameter.message(value),
+    }
 }
 
 #[cfg(test)]

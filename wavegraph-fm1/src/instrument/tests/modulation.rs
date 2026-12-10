@@ -48,10 +48,10 @@ fn a_resolved_offset_cannot_edit_another_channel_or_a_replacement() {
         .expect("nonzero offset");
 
     let mut other = tracks[1];
-    offset.apply(Channel::Two, &mut other);
+    other.apply_direct(Channel::Two, Some(offset));
     assert_eq!(other, tracks[1]);
     let mut effective = tracks[0];
-    offset.apply(Channel::One, &mut effective);
+    effective.apply_direct(Channel::One, Some(offset));
     assert_eq!(
         effective.saw.detune,
         tracks[0].saw.detune.saturating_add(16).min(127)
@@ -65,7 +65,7 @@ fn a_resolved_offset_cannot_edit_another_channel_or_a_replacement() {
     assert!(Routes(&tracks).get(entity).is_none());
     assert!(Routes(&tracks).get((Channel::One, replacement)).is_some());
     let before = tracks[0];
-    offset.apply(Channel::One, &mut tracks[0]);
+    tracks[0].apply_direct(Channel::One, Some(offset));
     assert_eq!(tracks[0], before);
 }
 

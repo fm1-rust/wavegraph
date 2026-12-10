@@ -1,7 +1,9 @@
 //! A silent reference phrase for comparing the filter, accent sweep and VCA.
 
-use super::Controls;
-use wavegraph_303::envelopes::{EnvelopeLevels, Envelopes};
+use wavegraph_303::{
+    Program, VoiceParams,
+    envelopes::{EnvelopeLevels, Envelopes},
+};
 
 pub(crate) const WIDTH: usize = 192;
 pub(crate) const HEIGHT: u8 = 40;
@@ -9,8 +11,9 @@ pub(crate) const HEIGHT: u8 = 40;
 pub(crate) const STRIKES: [usize; 4] = [12, 84, 108, 132];
 const GATE_ENDS: [usize; 4] = [54, 98, 122, 146];
 
-pub(crate) fn traces(controls: Controls) -> [[u8; WIDTH]; 3] {
-    let params = controls.voice_params();
+pub(crate) fn traces(program: Program) -> [[u8; WIDTH]; 3] {
+    let mut params = VoiceParams::default();
+    program.apply_to_voice(&mut params);
     // Sixteen envelope samples per column resolve the 12 ms charging transient.
     let mut envelopes = Envelopes::new(4000.0);
     let mut levels = envelopes.advance(&params, 0);
@@ -48,7 +51,10 @@ fn rows(levels: EnvelopeLevels) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bass::Knob;
+    use crate::{
+        bass::{Controls, Knob},
+        instrument::Voice,
+    };
 
     #[test]
     fn preview_is_within_one_pixel_of_the_fm1_audio_rate() {
@@ -58,8 +64,10 @@ mod tests {
             for knob in [Knob::Decay, Knob::Resonance, Knob::Accent, Knob::Attack] {
                 controls.turn(knob, delta);
             }
-            let preview = traces(controls);
-            let params = controls.voice_params();
+            let program = controls.program(Voice::INITIAL);
+            let preview = traces(program);
+            let mut params = VoiceParams::default();
+            program.apply_to_voice(&mut params);
             let mut audio = Envelopes::new(24_000_000.0 / 544.0);
             let mut level = audio.advance(&params, 0);
             let mut phase = 0;
@@ -83,11 +91,11 @@ mod tests {
     #[test]
     fn panel_edits_change_their_own_signals() {
         let base = Controls::INITIAL;
-        let [filter, accent, amp] = traces(base);
+        let [filter, accent, amp] = traces(base.program(Voice::INITIAL));
         let edit = |knob, delta| {
             let mut controls = base;
             controls.turn(knob, delta);
-            traces(controls)
+            traces(controls.program(Voice::INITIAL))
         };
         let [long, _, _] = edit(Knob::Decay, 80);
         assert_ne!(filter[..STRIKES[1]], long[..STRIKES[1]]);

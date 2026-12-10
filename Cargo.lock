@@ -8189,6 +8189,7 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "pollster",
  "softbuffer",
+ "tokio",
  "ttf-parser",
  "vello_gpu",
  "wavegraph",

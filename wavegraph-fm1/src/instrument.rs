@@ -3,7 +3,7 @@
 use crate::sampler::Program as SampleProgram;
 use crate::wavetable::Program as WaveProgram;
 use crate::{
-    arp::{self, ChannelArp},
+    arp,
     bass::{Control, Controls, Knob, PresetSelection, presets::PRESETS},
     bumper::Cue,
     envelope::{EnvelopeControls, EnvelopeTarget},
@@ -26,6 +26,7 @@ use crate::{fx::BassFx, panel::Navigation};
 use heapless::Vec;
 use wavegraph_303::{Message as BassMessage, Tb303};
 use wavegraph_909::Voice as Drum;
+use wavegraph_arp::{Destination as ArpDestination, NoteLane, NoteSource};
 use wavegraph_core::component::ComponentStore;
 use wavegraph_dsp::{
     Event, Port, Process, ProcessContext,
@@ -1039,7 +1040,9 @@ impl Track {
     // The direct path releases its gates when the arpeggiator takes ownership.
     fn apply_direct(&mut self, channel: Channel, offset: Option<ParameterOffset>) {
         if let Some(offset) = offset {
-            offset.apply(channel, self);
+            offset.apply((channel, self.assignment), |parameter, steps| {
+                self.adjust_parameter(parameter, steps);
+            });
         }
         if self.arp.enabled {
             self.voice.gate = Gate::default();
@@ -2193,7 +2196,9 @@ impl Programs {
             transport: Transport::INITIAL,
             sequences: Sequencer::INITIAL.enabled,
             player: PatternPlayer::new(rate),
-            arps: core::array::from_fn(|_| ChannelArp::new(rate)),
+            arps: core::array::from_fn(|_| {
+                NoteLane::new(rate.0, rate.1).expect("FM-1 audio clock")
+            }),
             events,
             position: None,
             drums: [[DrumLamp::Off; 6]; CHANNELS],
@@ -2234,7 +2239,7 @@ pub(super) struct Instrument<'a> {
     player: PatternPlayer,
     lfos: [wavegraph_lfo::Lfo; CHANNELS],
     offsets: [Option<ParameterOffset>; CHANNELS],
-    arps: [ChannelArp; CHANNELS],
+    arps: [NoteLane<Assignment>; CHANNELS],
     events: &'a mut [RoutedEvents; CHANNELS],
     pub(super) position: Option<Position>,
     pub(super) drums: [[DrumLamp; 6]; CHANNELS],
@@ -2259,11 +2264,7 @@ impl Instrument<'_> {
     }
 
     pub(super) fn arp_note(&self, channel: Channel) -> Option<u8> {
-        let track = &self.previous.as_ref()?[channel.index()];
-        self.arps[channel.index()]
-            .clock
-            .sounding()
-            .map(|n| n.saturating_add_signed(track.key_transpose()).min(127))
+        self.arps[channel.index()].sounding()
     }
 
     /// Last rendered sixteenth of the shared Beat FX cycle, even with transport stopped.
@@ -2366,22 +2367,10 @@ impl Instrument<'_> {
             if track.lfo.enabled {
                 self.lfos[i].advance(frames);
             }
-            if track.arp.enabled
-                && !arp.chord.is_empty()
-                && let Some(note) =
-                    arp.clock
-                        .skip(&arp.chord, track.arp.config, self.transport.bpm, frames)
+            if let Some((assignment, event)) =
+                arp.skip(track.arp.config, self.transport.bpm, frames)
             {
-                arp::route(
-                    track,
-                    Event {
-                        frame: 0,
-                        port: 0,
-                        message: MidiMessage::Off(note),
-                    },
-                    &mut self.events[i],
-                    |_| {},
-                )?;
+                arp::route(assignment.part, event, &mut self.events[i], |_| {})?;
             }
         }
         self.gap_events = true;
@@ -2522,12 +2511,19 @@ impl Instrument<'_> {
                     .push(at(Message::Insert(Channel::ALL[i], part)))
                     .map_err(|_| Error::Capacity)?;
             }
-            // Each synth's live gate takes over its own sequencer lane.
-            available[i] = if track.arp.enabled {
-                self.arps[i].chord.is_empty()
-            } else {
-                part.is_kit() || track.voice.gate.note.is_none()
-            };
+            if !recovering || old.is_none() {
+                events.clear();
+            }
+            let arp = track.arp.enabled.then(|| ArpDestination {
+                target: track.assignment,
+                transpose: track.key_transpose(),
+            });
+            // Direct drum hits layer over the clip. A held synth gate takes over.
+            available[i] = self.arps[i].select(
+                arp,
+                !part.is_kit() && track.voice.gate.note.is_some(),
+                |assignment, e| arp::route(assignment.part, e, events, |e| wire(channel, e)),
+            )? == NoteSource::Clip;
             let c = track.lfo;
             let was_enabled = old.is_some_and(|t| t.lfo.enabled);
             let amount = c.tick(
@@ -2577,14 +2573,9 @@ impl Instrument<'_> {
                 && let Some(owned) = self.player.automation(Channel::ALL[i])
             {
                 panel.retain(|event| match event.message {
-                    Message::Bass(message) => {
-                        Knob::from_message(message).is_none_or(|cc| owned.get(cc).is_none())
-                    }
+                    Message::Bass(message) => owned.permits_panel(message),
                     _ => true,
                 });
-            }
-            if !recovering || old.is_none() {
-                events.clear();
             }
             events
                 .extend_from_slice(&panel)
@@ -2598,25 +2589,6 @@ impl Instrument<'_> {
             }
             if let Some(message) = bass_mod {
                 events.push(at(message)).map_err(|_| Error::Capacity)?;
-            }
-            if let Some(last) = previous.filter(|t| t.arp.enabled)
-                && (!track.arp.enabled
-                    || old.is_none()
-                    || self.arps[i].chord.is_empty()
-                    || last.key_transpose() != track.key_transpose())
-            {
-                self.arps[i].clock.stop(|n| {
-                    arp::route(
-                        last,
-                        Event {
-                            frame: 0,
-                            port: 0,
-                            message: MidiMessage::Off(n),
-                        },
-                        events,
-                        |e| wire(Channel::ALL[i], e),
-                    )
-                })?;
             }
             if let Bank::Kit(hits, _) = &track.bank
                 && !track.arp.enabled
@@ -2721,15 +2693,11 @@ impl Instrument<'_> {
         for (i, (events, live)) in self.events.iter_mut().zip(live_counts).enumerate() {
             merge_live_events(events, live);
             let track = &tracks[i];
-            let arp = &mut self.arps[i];
             // A held or latched chord owns this lane, so the only clip events
             // in this buffer are its frame-zero release and controller restore.
-            if track.arp.enabled && !arp.chord.is_empty() {
-                arp.clock
-                    .render(&arp.chord, track.arp.config, self.transport.bpm, N, |e| {
-                        arp::route(track, e, events, |e| wire(Channel::ALL[i], e))
-                    })?;
-            }
+            self.arps[i].render(track.arp.config, self.transport.bpm, N, |assignment, e| {
+                arp::route(assignment.part, e, events, |e| wire(Channel::ALL[i], e))
+            })?;
         }
         let (reverb, delay, mut master, acid_levels) =
             if settings_changed || self.previous_bpm != self.transport.bpm {
@@ -5895,12 +5863,12 @@ mod tests {
             instrument.render(tracks, &mut buses)?;
             assert_eq!(instrument.banks().map(|p| p.slot.number()), [4, 1, 2, 1]);
             let original = tracks[0];
-            for cc in crate::bass::CONTROLLERS {
+            for cc in crate::bass::voice_ccs() {
                 let (c, m) = decode_midi([11, 0xb1, cc, 93]).expect("channel two CC");
                 keys.midi(c, m, &mut tracks[c.index()]);
             }
             instrument.render(tracks, &mut buses)?;
-            for cc in crate::bass::CONTROLLERS {
+            for cc in crate::bass::voice_ccs() {
                 let parameter = crate::bass::midi_parameter(cc, 93).expect("panel-mapped CC");
                 assert!(
                     instrument.events[1].contains(&at(parameter)) || cc == crate::bass::CC_WAVE

@@ -142,7 +142,7 @@ impl Snapshot {
     fn dial(self, knob: Knob) -> DialState {
         let (min, max) = knob.limits();
         let marker = self.automation.and_then(|a| {
-            let cc = crate::bass::CONTROLLERS[knob as usize];
+            let cc = knob.parameter().cc();
             let midi = a.get(cc)?;
             let value = if knob == Knob::Cutoff {
                 let wavegraph_303::Message::CutoffHz(hz) = crate::bass::midi_parameter(cc, midi)?

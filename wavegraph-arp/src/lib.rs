@@ -4,9 +4,11 @@
 
 mod chord;
 mod clock;
+mod lane;
 
 pub use chord::Chord;
 pub use clock::Clock;
+pub use lane::{Destination, NoteLane, NoteSource};
 use wavegraph_core::{Event, Port, Process, ProcessContext, midi::MidiMessage};
 
 /// Pitch traversal within an arpeggio.

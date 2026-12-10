@@ -4,6 +4,8 @@ use super::layout::{KEY_HEIGHT, KEYBOARD_MARGIN, KEYBOARD_TOP};
 use super::{Bounds, Drag, Editor, Note, PaintMode, Panel, RackLayout, STEPS, Selection};
 
 pub(super) struct BassEdit {
+    pub(super) node: u8,
+    pub(super) performance: wavegraph_303::Performance,
     pub(super) preset: Option<wavegraph_303::FactoryPreset>,
     pub(super) step: usize,
     octave: u8,
@@ -11,8 +13,10 @@ pub(super) struct BassEdit {
 }
 
 impl BassEdit {
-    pub(super) fn new(pitch: u8) -> Self {
+    pub(super) fn new(pitch: u8, node: u8, performance: wavegraph_303::Performance) -> Self {
         Self {
+            node,
+            performance,
             step: 0,
             preset: None,
             octave: pitch / 12 * 12,

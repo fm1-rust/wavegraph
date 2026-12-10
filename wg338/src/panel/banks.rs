@@ -91,6 +91,7 @@ impl Panel {
     ) -> bool {
         let playing = playback.step.is_some();
         let mut changed = self.playing != playing;
+        changed |= self.sync_bass_controls(playback);
         changed |= self.sync_arrangement(editor, playback);
         self.playing = playing;
         let held_track = self.held_bank();
