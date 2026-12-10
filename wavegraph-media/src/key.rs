@@ -134,6 +134,21 @@ impl Key {
         ];
         LABELS[self.camelot_index()]
     }
+
+    /// Traditional pitch name with an `m` suffix for minor, e.g. `Am` or `Eb`.
+    #[must_use]
+    pub const fn traditional(self) -> &'static str {
+        const MAJOR: [&str; 12] = [
+            "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
+        ];
+        const MINOR: [&str; 12] = [
+            "Cm", "C#m", "Dm", "D#m", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm",
+        ];
+        match self.mode {
+            Mode::Major => MAJOR[self.tonic as usize],
+            Mode::Minor => MINOR[self.tonic as usize],
+        }
+    }
 }
 
 // Three bins per semitone allow a recording slightly sharp or flat of A440

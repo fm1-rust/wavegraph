@@ -3,9 +3,11 @@
 mod deck;
 mod effects;
 mod envelope;
+mod header;
 mod library_order;
 mod mixer;
 mod pads;
+mod preferences;
 mod readouts;
 mod stack;
 
@@ -28,12 +30,14 @@ use crate::{
     controller,
     hot_cues::CueStore,
     media::{LibraryEntry, LibraryTrack, RowId, SongLibrary},
+    preferences::{Change, KeyNotation, Preferences, Settings},
 };
 use deck::{COLORS, Deck, TrackUpdate};
 use effects::Effects;
+use header::Header;
 use library_order::{Column, LibraryRows};
 use mixer::Volume;
-use wavegraph_ui::palette::{self, rack};
+use wavegraph_ui::palette::rack;
 
 const BACKGROUND: u32 = rack::INK;
 const PANEL: u32 = rack::PLATE;
@@ -104,7 +108,7 @@ const KEY_COLORS: [u32; 24] = [
     0x64cfbe, 0xafe6db, 0x70c8e4, 0xafe4f3, 0x89aff7, 0xbdd3ff,
 ];
 
-fn key_badge(key: Option<Key>) -> Div {
+fn key_badge(key: Option<Key>, notation: KeyNotation) -> Div {
     let badge = div()
         .w(px(31.))
         .flex_shrink_0()
@@ -116,7 +120,7 @@ fn key_badge(key: Option<Key>) -> Div {
         Some(key) => badge
             .bg(rgb(KEY_COLORS[key.camelot_index()]))
             .text_color(rgb(BACKGROUND))
-            .child(key.camelot()),
+            .child(notation.label(key)),
         None => badge.text_color(rgb(MUTED)).child("—"),
     }
 }
@@ -186,19 +190,37 @@ impl Render for Performance {
 
 struct Library {
     decks: [Entity<Deck>; 2],
+    settings: Entity<Settings>,
     tracks: SongLibrary,
     rows: LibraryRows,
     _analysis: [Subscription; 2],
     scroll: UniformListScrollHandle,
     scan_id: u64,
-    library_status: String,
+    library_status: LibraryStatus,
+}
+
+enum LibraryStatus {
+    Empty,
+    Reading(String),
+    Ready(String),
+    Failed(String),
+}
+
+impl LibraryStatus {
+    fn text(&self) -> &str {
+        match self {
+            Self::Empty => "Choose a music folder",
+            Self::Reading(text) | Self::Ready(text) | Self::Failed(text) => text,
+        }
+    }
 }
 
 pub(crate) struct DjApp {
     performance: Entity<Performance>,
-    master: Entity<Volume>,
+    header: Entity<Header>,
     effects: [Entity<Effects>; 2],
     library: Entity<Library>,
+    settings: Entity<Settings>,
     audio: Option<Rc<Audio>>,
     audio_error: Option<String>,
     _controller: Option<Task<()>>,
@@ -210,6 +232,7 @@ impl DjApp {
         audio: Result<Audio, String>,
         pool: Option<AnalysisPool>,
         initial_path: Option<PathBuf>,
+        preferences: Result<Preferences, confy::ConfyError>,
         cx: &mut Context<Self>,
     ) -> Self {
         let (audio, audio_error) = match audio {
@@ -220,6 +243,8 @@ impl DjApp {
             }
         };
         let master = cx.new(|_| Volume::new(crate::audio::Bus::Master, audio.clone()));
+        let header = cx.new(|cx| Header::new(master, cx));
+        cx.observe(&header, |_, _, cx| cx.notify()).detach();
         let effects: [_; 2] =
             core::array::from_fn(|index| cx.new(|_| Effects::new(index, audio.clone())));
         let (store, updates) = match CueStore::new() {
@@ -241,6 +266,7 @@ impl DjApp {
             })
             .detach();
         }
+        let settings = cx.new(|cx| Settings::new(preferences, cx));
         let decks = core::array::from_fn(|index| {
             cx.new(|cx| {
                 Deck::new(
@@ -249,6 +275,7 @@ impl DjApp {
                     pool.clone(),
                     effects[index].clone(),
                     store.clone(),
+                    settings.clone(),
                     cx,
                 )
             })
@@ -264,7 +291,14 @@ impl DjApp {
                 }
             })
         });
-        let library = cx.new(|cx| Library::new(decks, initial_path, cx));
+        let initial_path = initial_path.or_else(|| {
+            settings
+                .read(cx)
+                .values
+                .library_folder()
+                .map(ToOwned::to_owned)
+        });
+        let library = cx.new(|cx| Library::new(decks, settings.clone(), initial_path, cx));
         let positions = audio.as_ref().map(|audio| audio.positions_snapshot());
         let snapshot = move || {
             positions
@@ -296,9 +330,10 @@ impl DjApp {
         };
         let app = Self {
             performance,
-            master,
+            header,
             effects,
             library,
+            settings,
             audio,
             audio_error,
             _controller: controller,
@@ -395,6 +430,7 @@ impl DjApp {
 impl Library {
     fn new(
         decks: [Entity<Deck>; 2],
+        settings: Entity<Settings>,
         initial_path: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -409,12 +445,13 @@ impl Library {
         });
         let mut library = Self {
             decks,
+            settings,
             tracks: SongLibrary::default(),
             rows: LibraryRows::default(),
             _analysis: analysis,
             scroll: UniformListScrollHandle::new(),
             scan_id: 0,
-            library_status: "Choose a music folder".into(),
+            library_status: LibraryStatus::Empty,
         };
         if let Some(path) = initial_path {
             library.scan(path, cx);
@@ -439,7 +476,8 @@ impl Library {
                 }
                 Ok(Ok(None)) | Err(_) => {}
                 Ok(Err(error)) => {
-                    app.library_status = format!("Couldn’t open folder picker: {error}");
+                    app.library_status =
+                        LibraryStatus::Failed(format!("Couldn’t open folder picker: {error}"));
                     cx.notify();
                 }
             });
@@ -451,8 +489,10 @@ impl Library {
         self.scan_id = self.scan_id.wrapping_add(1);
         let request = self.scan_id;
         let folder = path.display().to_string();
-        self.library_status = format!("Reading {folder}…");
+        self.library_status = LibraryStatus::Reading(format!("Reading {folder}…"));
         let entries = cx.background_executor().spawn(async move {
+            let path = std::path::absolute(path)?;
+            let directory = path.is_dir();
             #[cfg(feature = "onelibrary")]
             let selection = SongLibrary::from_selection_with_key(
                 &path,
@@ -469,7 +509,7 @@ impl Library {
                     .collect();
                 let rows =
                     LibraryRows::new(tracks.entries().iter().map(LibraryEntry::track), music);
-                (tracks, rows)
+                (tracks, rows, directory.then_some(path))
             })
         });
         cx.spawn(async move |app, cx| {
@@ -479,17 +519,26 @@ impl Library {
                     return;
                 }
                 match result {
-                    Ok((tracks, mut rows)) => {
+                    Ok((tracks, mut rows, directory)) => {
                         rows.sort = app.rows.sort;
                         app.tracks = tracks;
                         app.rows = rows;
-                        app.library_status =
+                        let mut status =
                             format!("{} tracks · {folder}", app.tracks.entries().len());
                         if let Some(notice) = app.tracks.notice() {
-                            app.library_status.push_str(&format!(" · {notice}"));
+                            status.push_str(&format!(" · {notice}"));
+                        }
+                        app.library_status = LibraryStatus::Ready(status);
+                        if let Some(directory) = directory {
+                            app.settings.update(cx, |settings, cx| {
+                                settings.change(Change::LibraryFolder(directory), cx)
+                            });
                         }
                     }
-                    Err(error) => app.library_status = format!("Couldn’t read {folder}: {error}"),
+                    Err(error) => {
+                        app.library_status =
+                            LibraryStatus::Failed(format!("Couldn’t read {folder}: {error}"))
+                    }
                 }
                 cx.notify();
             });
@@ -673,10 +722,11 @@ impl Render for TrackDragPreview {
 impl Render for Library {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.rows.selected.is_some();
+        let notation = self.settings.read(cx).values.key_notation;
         let rows = uniform_list(
             "tracks",
             self.tracks.entries().len(),
-            cx.processor(|app, range: core::ops::Range<usize>, _, cx| {
+            cx.processor(move |app, range: core::ops::Range<usize>, _, cx| {
                 range
                     .map(|position| {
                         let i = app.rows.row(position);
@@ -720,7 +770,7 @@ impl Render for Library {
                             .child(column_cell(Column::Artist).child(track.artist.clone()))
                             .child(column_cell(Column::Album).child(track.album.clone()))
                             .child(column_cell(Column::Bpm).child(bpm))
-                            .child(column_cell(Column::Key).child(key_badge(music.key)))
+                            .child(column_cell(Column::Key).child(key_badge(music.key, notation)))
                     })
                     .collect::<Vec<_>>()
             }),
@@ -752,7 +802,7 @@ impl Render for Library {
 }
 
 impl Render for DjApp {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let drag_region = titlebar_drag_region(window);
         let has_traffic_lights = drag_region.is_some();
         div()
@@ -775,22 +825,9 @@ impl Render for DjApp {
                     .justify_center()
                     .children(drag_region)
                     .child(
-                        gpui::svg()
-                            .data(include_bytes!(concat!(env!("OUT_DIR"), "/wordmark.svg")))
-                            .w(px(WORDMARK_WIDTH))
-                            .h(px(26.))
-                            .text_color(rgb(palette::WORDMARK)),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .right_3()
-                            .when(has_traffic_lights, |master| master.occlude())
-                            .child(
-                                self.master
-                                    .clone()
-                                    .cached(StyleRefinement::default().w(px(93.)).h(px(36.))),
-                            ),
+                        self.header
+                            .clone()
+                            .cached(StyleRefinement::default().size_full()),
                     )
                     .when_some(self.audio_error.clone(), |el, error| {
                         el.child(
@@ -812,22 +849,34 @@ impl Render for DjApp {
                         )
                     }),
             )
-            .child(self.performance.clone())
-            .child(div().flex().flex_shrink_0().gap_1().my(px(2.)).children(
-                self.effects.iter().map(|rack| {
-                    rack.clone().cached(
-                        StyleRefinement::default()
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(effects::HEIGHT)),
-                    )
-                }),
-            ))
-            .child(
-                self.library
-                    .clone()
-                    .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
-            )
+            .map(|body| {
+                if self.header.read(cx).preferences_open {
+                    body.on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            app.toggle_preferences(window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(self.preferences_page(window, cx))
+                } else {
+                    body.child(self.performance.clone())
+                        .child(div().flex().flex_shrink_0().gap_1().my(px(2.)).children(
+                            self.effects.iter().map(|rack| {
+                                rack.clone().cached(
+                                    StyleRefinement::default()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .h(px(effects::HEIGHT)),
+                                )
+                            }),
+                        ))
+                        .child(
+                            self.library
+                                .clone()
+                                .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
+                        )
+                }
+            })
     }
 }
 
@@ -894,7 +943,7 @@ impl Library {
                     .truncate()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child(self.library_status.clone()),
+                    .child(self.library_status.text().to_owned()),
             )
             .children(
                 ["Load A", "Load B"]

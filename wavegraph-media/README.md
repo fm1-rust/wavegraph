@@ -148,6 +148,7 @@ for caller-owned storage on embedded targets. A completed window runs a
 
 `Key::tonic()` and `Key::mode()` retain the musical result. `Key::camelot()`
 returns a static label such as `8A` for A minor or `8B` for C major.
+`Key::traditional()` labels the same keys `Am` and `C`.
 The desktop decoder can analyze local MP3s from the command line.
 
 ```sh

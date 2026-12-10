@@ -181,6 +181,7 @@ fn imported_keys_match_the_detector_camelot_wheel() {
         for tonic in 0..12 {
             let key = Key::new(tonic, mode).expect("pitch class");
             assert_eq!(Key::from_label(key.camelot()), Some(key));
+            assert_eq!(Key::from_label(key.traditional()), Some(key));
         }
     }
     for (tag, expected) in [
