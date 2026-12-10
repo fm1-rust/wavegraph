@@ -1,6 +1,26 @@
 //! Each lane has its own clip origin and edit page. The rack follows submitted
 //! audio while playing, and keeps the stopped page available for editing.
 use super::{Drag, Editor, Panel, STEPS};
+use winit::keyboard::KeyCode;
+
+/// ReBirth's four physical key rows select the first eight slots. Shift reaches WG-338's second eight.
+pub(super) fn pattern_shortcut(key: KeyCode, shift: bool) -> Option<(usize, u8)> {
+    use KeyCode::*;
+    const ROWS: [[KeyCode; 8]; 4] = [
+        [
+            Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8,
+        ],
+        [KeyQ, KeyW, KeyE, KeyR, KeyT, KeyY, KeyU, KeyI],
+        [KeyA, KeyS, KeyD, KeyF, KeyG, KeyH, KeyJ, KeyK],
+        [KeyZ, KeyX, KeyC, KeyV, KeyB, KeyN, KeyM, Comma],
+    ];
+    for (track, row) in ROWS.iter().enumerate() {
+        if let Some(column) = row.iter().position(|&code| code == key) {
+            return Some((track, (column + if shift { row.len() } else { 0 }) as u8));
+        }
+    }
+    None
+}
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct BankView {
@@ -55,6 +75,14 @@ impl Panel {
         self.select_step(editor, track, step);
     }
 
+    fn held_bank(&self) -> Option<usize> {
+        match self.drag {
+            Some(Drag::Grid(at, _)) => Some(at.track),
+            Some(Drag::BassStep(track, _) | Drag::Pitch(track)) => Some(track),
+            _ => None,
+        }
+    }
+
     /// Update the lamp, bank keys and edit page from the block used for this frame.
     pub(crate) fn sync_playback(
         &mut self,
@@ -65,11 +93,7 @@ impl Panel {
         let mut changed = self.playing != playing;
         changed |= self.sync_arrangement(editor, playback);
         self.playing = playing;
-        let held_track = match self.drag {
-            Some(Drag::Grid(at, _)) => Some(at.track),
-            Some(Drag::BassStep(t, _) | Drag::Pitch(t)) => Some(t),
-            _ => None,
-        };
+        let held_track = self.held_bank();
         for track in 0..self.tracks.len() {
             let node = editor.patterns()[self.tracks[track].pattern].node;
             if playing {
@@ -97,6 +121,17 @@ impl Panel {
         changed
     }
 
+    pub(super) fn select_bank_slot(&mut self, editor: &mut Editor, track: usize, slot: u8) {
+        let node = editor.patterns()[self.tracks[track].pattern].node;
+        self.error = editor.select_slot(node, slot).err().map(|e| e.to_string());
+        if self.error.is_none() {
+            if !self.playing && self.held_bank() != Some(track) {
+                self.show_bank(editor, track, slot, 0);
+            }
+            self.focus_bank(editor, track);
+        }
+    }
+
     pub(super) fn press_bank(&mut self, track: usize, x: f32, y: f32, editor: &mut Editor) -> bool {
         if !(self.artwork.bank.start..self.artwork.bank.end).contains(&x) {
             return false;
@@ -104,17 +139,7 @@ impl Panel {
         if let Some(slot) = (0..crate::patterns::NAMES.len())
             .find(|&s| self.artwork.bank_key(track, s).contains(x, y))
         {
-            let node = editor.patterns()[self.tracks[track].pattern].node;
-            let slot = slot as u8;
-            if let Err(error) = editor.select_slot(node, slot) {
-                self.error = Some(error.to_string());
-            } else {
-                self.error = None;
-                if !self.playing {
-                    self.show_bank(editor, track, slot, 0);
-                }
-                self.focus_bank(editor, track);
-            }
+            self.select_bank_slot(editor, track, slot as u8);
             return true;
         }
         if self.playing || self.artwork.collapsed(track) {
@@ -144,6 +169,7 @@ mod tests {
     use super::*;
     use crate::patterns;
     use wavegraph::{Host, OutputMode, RACK_3389};
+    use winit::keyboard::ModifiersState;
 
     fn click(panel: &mut Panel, editor: &mut Editor, bounds: Bounds) {
         assert!(panel.press(
@@ -153,6 +179,63 @@ mod tests {
             editor,
         ));
         panel.release();
+    }
+
+    #[test]
+    fn physical_rows_choose_both_halves_of_each_bank() -> Result<(), Box<dyn core::error::Error>> {
+        use KeyCode::{Comma, Digit8, KeyG, KeyQ, KeyS};
+
+        let (host, mut editor) = Host::start_with_pattern_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            patterns::banks(),
+        )?;
+        let mut panel = Panel::new(&editor)?;
+        let plain = ModifiersState::empty();
+        let before = panel.chrome_state();
+        assert!(!panel.key(Digit8, plain, &mut editor));
+        let step = panel.selected;
+        let original_slide = panel.pattern(&editor, 0).slide[step.step];
+        panel.key(KeyS, plain, &mut editor);
+        assert_ne!(panel.pattern(&editor, 0).slide[step.step], original_slide);
+        let velocity = panel.note(&editor, step).expect("first bass note").velocity;
+        panel.key(KeyCode::KeyA, plain, &mut editor);
+        assert_ne!(
+            panel.note(&editor, step).expect("accented step").velocity,
+            velocity
+        );
+        let toggle = panel.layout().pattern_keys_button();
+        click(&mut panel, &mut editor, toggle);
+        assert_ne!(panel.chrome_state(), before);
+        for (track, key, slot) in [(0, Digit8, 7), (1, KeyQ, 0), (2, KeyS, 1), (3, Comma, 7)] {
+            let node = panel.pattern(&editor, track).node;
+            for (mods, offset) in [(plain, 0), (ModifiersState::SHIFT, 8)] {
+                assert!(panel.key(key, mods, &mut editor));
+                assert_eq!(panel.selected.track, track);
+                assert_eq!(panel.visible_slot(track), slot + offset);
+                assert_eq!(editor.selected_slot(node), Some(slot + offset));
+            }
+        }
+        assert!(!panel.key(KeyS, ModifiersState::ALT, &mut editor));
+        assert_eq!(panel.banks.map(|b| b.slot), [15, 8, 9, 15]);
+        panel.open_preset_menu(0);
+        assert!(!panel.key(Digit8, plain, &mut editor));
+        assert_eq!(panel.visible_slot(0), 15);
+        panel.key(KeyCode::Escape, plain, &mut editor);
+
+        // The mode shortcut shares a physical key with TR-808 pattern 5.
+        let command = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        assert!(panel.key(KeyG, command, &mut editor));
+        assert_eq!(panel.chrome_state(), before);
+        assert!(!panel.key(Digit8, plain, &mut editor));
+        assert_eq!(panel.visible_slot(2), 9);
+        host.shutdown()?;
+        Ok(())
     }
 
     #[test]
@@ -193,6 +276,14 @@ mod tests {
         assert_eq!(editor.selected_slot(low), Some(6));
         panel.sync_playback(&mut editor, &playing);
         assert_eq!(panel.sounding_slot(0), 4);
+        assert_eq!(panel.visible_slot(0), 4);
+        let toggle = layout.pattern_keys_button();
+        click(&mut panel, &mut editor, toggle);
+        panel.key(KeyCode::Digit3, ModifiersState::SHIFT, &mut editor);
+        assert_eq!(editor.selected_slot(low), Some(10));
+        assert_eq!(panel.sounding_slot(0), 4);
+        panel.key(KeyCode::Digit5, ModifiersState::empty(), &mut editor);
+        assert_eq!(editor.selected_slot(low), Some(4));
         assert_eq!(panel.visible_slot(0), 4);
         host.shutdown()?;
         Ok(())

@@ -229,6 +229,17 @@ impl Panel {
             self.devices.master_open(),
             rack::LEVEL,
         );
+        button(
+            c,
+            layout.pattern_keys_button(),
+            if self.pattern_keys {
+                "PATTERN KEYS ON"
+            } else {
+                "PATTERN KEYS OFF"
+            },
+            self.pattern_keys,
+            rack::LEVEL,
+        );
         let side = layout.master_side();
         if side.width > 0. {
             fill(c, side, ROW);
@@ -297,7 +308,8 @@ impl Panel {
         // Six logical units separate the faceplate from its bank panel.
         let width = art.bank.start - 6. - 20.;
         let height = art.row_height(t);
-        c.rect(20., base, width, height, face.body);
+        let colors = INSTRUMENT_COLORS[t];
+        c.rect(20., base, width, height, colors.face);
         c.rect(20., base, width, 1., face.edge);
         c.rect(20., base + height - 2., width, 2., face.seam);
         let folded = art.collapsed(t);
@@ -340,9 +352,9 @@ impl Panel {
         c.rect(f.x, fy - 1., f.width, 2., face.seam);
         if folded {
             if t < 2 {
-                c.text(35., base + 2., 16., TITLES[t], face.ink);
+                c.text(35., base + 2., 16., TITLES[t], colors.ink);
             } else {
-                c.text(36., base + 7., 18., TITLES[t], face.ink);
+                c.text(36., base + 7., 18., TITLES[t], colors.ink);
             }
             self.draw_overview(c, t, editor);
             return;
@@ -351,7 +363,7 @@ impl Panel {
             self.draw_bass(c, t, editor);
             return;
         }
-        c.text(36., base + 7., 21., TITLES[t], face.ink);
+        c.text(36., base + 7., 21., TITLES[t], colors.ink);
         c.rect(247., base + 10., 1., height - 20., face.seam);
         let meter_y = art.channel_scope(t).y - 7.;
         c.text(36., meter_y - 5., 9., "VU", face.legend);

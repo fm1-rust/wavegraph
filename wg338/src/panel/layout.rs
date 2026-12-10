@@ -18,15 +18,16 @@ pub(super) const GAP: u16 = 8;
 pub(super) const RULER: u16 = 29;
 const BANK_COLUMNS: usize = 8;
 const BANK_ROWS: u16 = crate::patterns::NAMES.len().div_ceil(BANK_COLUMNS) as u16;
-const STRIP_BANK_TOP: u16 = 8;
-const STRIP_BANK_PITCH: u16 = 24;
-const STRIP_BANK_KEY: u16 = 21;
+const BANK_MARGIN: f32 = 6.;
+const BANK_TOP: SizeRequest = SizeRequest::new(18, 21);
+const BANK_KEY_HEIGHT: SizeRequest = SizeRequest::new(20, 25);
+const STRIP_BANK_TOP: u16 = 7;
+const STRIP_BANK_KEY: u16 = 24;
 // The strip exposes two rows of bank keys, the knob row and the step overview.
-pub(super) const STRIP: u16 =
-    STRIP_BANK_TOP + (BANK_ROWS - 1) * STRIP_BANK_PITCH + STRIP_BANK_KEY + 9;
+pub(super) const STRIP: u16 = 2 * STRIP_BANK_TOP + BANK_ROWS * STRIP_BANK_KEY;
 const BANK: SizeRequest = SizeRequest::new(
-    20 + (BANK_ROWS - 1) * 20 + 18 + 14 + 23, // label, keys, queued slot, navigation
-    23 + (BANK_ROWS - 1) * 24 + 21 + 23 + 23,
+    BANK_TOP.minimum + BANK_ROWS * BANK_KEY_HEIGHT.minimum + 14 + 23,
+    BANK_TOP.preferred + BANK_ROWS * BANK_KEY_HEIGHT.preferred + 20 + 23,
 );
 pub(super) const KEYBOARD_TOP: u16 = 61;
 pub(super) const KEYBOARD_MARGIN: u16 = 5;
@@ -554,27 +555,31 @@ impl RackLayout {
     }
 
     pub(super) fn bank_key(&self, track: usize, slot: usize) -> Bounds {
-        let (top, pitch, height) = if self.collapsed(track) {
-            (
-                STRIP_BANK_TOP.into(),
-                STRIP_BANK_PITCH.into(),
-                STRIP_BANK_KEY.into(),
-            )
+        let (top, height) = if self.collapsed(track) {
+            (STRIP_BANK_TOP.into(), STRIP_BANK_KEY.into())
         } else {
             let compact = self.compact_spacing(track);
-            (23. - 3. * compact, 24. - 4. * compact, 21. - 3. * compact)
+            (
+                spacing(BANK_TOP, compact),
+                spacing(BANK_KEY_HEIGHT, compact),
+            )
         };
+        let width = (self.bank.extent() - 2. * BANK_MARGIN) / BANK_COLUMNS as f32;
         Bounds::new(
-            self.bank.start + 6. + 16. * (slot % BANK_COLUMNS) as f32,
-            self.top(track) + top + pitch * (slot / BANK_COLUMNS) as f32,
-            15.,
+            self.bank.start + BANK_MARGIN + width * (slot % BANK_COLUMNS) as f32,
+            self.top(track) + top + height * (slot / BANK_COLUMNS) as f32,
+            width,
             height,
         )
     }
 
     pub(super) fn bank_arrow(&self, track: usize, next: bool) -> Bounds {
         Bounds::new(
-            self.bank.start + if next { 106. } else { 6. },
+            if next {
+                self.bank.end - BANK_MARGIN - 26.
+            } else {
+                self.bank.start + BANK_MARGIN
+            },
             (self.top(track) + 91.).min(self.rows[track].end - 23.),
             26.,
             20.,
@@ -622,6 +627,35 @@ impl RackLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pattern_keys_tile_the_bank_in_full_and_folded_racks() {
+        for view in [RackView::FULL, RackView::STRIPS] {
+            let art = RackLayout::for_view(view, RackSizing::default()).authored();
+            for track in 0..4 {
+                let first = art.bank_key(track, 0);
+                let last = art.bank_key(track, crate::patterns::NAMES.len() - 1);
+                assert_eq!(
+                    first.x - art.bank.start,
+                    art.bank.end - (last.x + last.width)
+                );
+                assert!(first.width >= 24. && first.height >= 20.);
+                for slot in 0..crate::patterns::NAMES.len() {
+                    let key = art.bank_key(track, slot);
+                    if slot % BANK_COLUMNS != 0 {
+                        let left = art.bank_key(track, slot - 1);
+                        assert_eq!(left.x + left.width, key.x);
+                        assert!(!left.contains(key.x, key.y) && key.contains(key.x, key.y));
+                    }
+                    if slot >= BANK_COLUMNS {
+                        let above = art.bank_key(track, slot - BANK_COLUMNS);
+                        assert_eq!(above.y + above.height, key.y);
+                        assert!(!above.contains(key.x, key.y) && key.contains(key.x, key.y));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_fold_combination_allocates_the_height_through_to_the_footer() {

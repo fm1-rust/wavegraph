@@ -22,7 +22,7 @@ static FACTORY: LazyLock<FactoryPage> = LazyLock::new(|| {
             Track::fixed(722), // bass controls
             Track::flex(0, Growth::new(0, 1)),
             Track::fixed(GAP),
-            Track::fixed(138), // pattern bank
+            Track::fixed(212), // eight 25-unit pattern keys and two margins
             Track::fixed(20),
         ],
         None,

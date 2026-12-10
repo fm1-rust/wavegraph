@@ -23,12 +23,14 @@ pub(crate) use layout::COMPACT_HEIGHT;
 use layout::{DividerDrag, RackSizing};
 pub(crate) use layout::{FULL_RACK_HEIGHT, RackLayout};
 pub(crate) use presentation::RackView;
-pub(crate) use retained::{Control, ControlValues, FaceState};
+pub(crate) use retained::{ChromeState, Control, ControlValues, FaceState};
 
 use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
-use wavegraph_808::Voice as Drum808;
-use wavegraph_909::Voice as Drum909;
-use winit::keyboard::KeyCode;
+use wavegraph_303::Tb303;
+use wavegraph_808::{Tr808, Voice as Drum808};
+use wavegraph_909::{Tr909, Voice as Drum909};
+use wavegraph_ui::{ColorScheme, Colorable};
+use winit::keyboard::{KeyCode, ModifiersState};
 
 pub(crate) const WIDTH: f32 = 1264.0;
 pub(crate) const HEIGHT: f32 = 806.0;
@@ -88,6 +90,12 @@ const SLIDE: Bounds = Bounds::new(623.0, FOOT_Y, 70.0, 27.0);
 
 const ALIASES: [&str; 4] = ["acid", "harmony", "drums808", "drums909"];
 const TITLES: [&str; 4] = ["TB-303 A", "TB-303 B", "TR-808", "TR-909"];
+pub(crate) const INSTRUMENT_COLORS: [ColorScheme; 4] = [
+    Tb303::COLOR_SCHEME,
+    Tb303::COLOR_SCHEME,
+    Tr808::COLOR_SCHEME,
+    Tr909::COLOR_SCHEME,
+];
 const DRUM808: &[(u8, &str)] = &[
     (Drum808::Kick.midi_note(), "KICK"),
     (Drum808::Snare.midi_note(), "SNARE"),
@@ -196,6 +204,7 @@ pub(crate) struct Panel {
     tracks: Vec<Track>,
     drum_gains: [[u8; 6]; 2],
     banks: [banks::BankView; 4],
+    pattern_keys: bool,
     selected: Selection,
     bass: [BassEdit; 2],
     pub(crate) preset_picker: PresetPicker,
@@ -277,6 +286,7 @@ impl Panel {
             tracks,
             drum_gains: [[64; 6]; 2],
             banks: Default::default(),
+            pattern_keys: false,
             selected: Selection::default(),
             bass,
             preset_picker: PresetPicker::Idle,
@@ -546,6 +556,10 @@ impl Panel {
             self.devices.show(devices::Page::Master, self.layout);
             return true;
         }
+        if self.layout.pattern_keys_button().contains(x, y) {
+            self.pattern_keys = !self.pattern_keys;
+            return true;
+        }
         if self.devices.open() && y >= self.layout.footer_top {
             match self.devices.press(x, y, shift, editor, self.layout) {
                 Ok((dirty, drag)) => {
@@ -802,9 +816,37 @@ impl Panel {
         self.drag = None;
     }
 
-    pub(crate) fn key(&mut self, key: KeyCode, shift: bool, editor: &mut Editor) -> bool {
+    pub(crate) fn key(
+        &mut self,
+        key: KeyCode,
+        modifiers: ModifiersState,
+        editor: &mut Editor,
+    ) -> bool {
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
             return false;
+        }
+        let command = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        if key == KeyCode::KeyG && modifiers == command && self.preset_picker.menu().is_none() {
+            self.pattern_keys = !self.pattern_keys;
+            return true;
+        }
+        if modifiers
+            .intersects(ModifiersState::ALT | ModifiersState::CONTROL | ModifiersState::SUPER)
+        {
+            return false;
+        }
+        let shift = modifiers.shift_key();
+        if self.pattern_keys
+            && self.preset_picker.menu().is_none()
+            && let Some((track, slot)) = banks::pattern_shortcut(key, shift)
+        {
+            self.blur_preset_picker();
+            self.select_bank_slot(editor, track, slot);
+            return true;
         }
         if let Some(dirty) = self.preset_key(key, editor) {
             return dirty;
@@ -851,7 +893,7 @@ impl Panel {
             KeyCode::Enter => self.toggle(editor, false),
             KeyCode::KeyS => self.slide(editor),
             KeyCode::KeyA if at.track != 3 => self.toggle(editor, true),
-            _ => (),
+            _ => return false,
         }
         key != KeyCode::Space
     }
@@ -1123,10 +1165,10 @@ mod tests {
         );
         assert!(panel.bass_note(&editor, 1).is_none());
         assert_eq!(panel.bass_octave(1), other_base + 12);
-        panel.key(KeyCode::Tab, true, &mut editor);
+        panel.key(KeyCode::Tab, ModifiersState::SHIFT, &mut editor);
         assert_eq!((panel.selected.track, panel.selected.step), (0, 1));
         assert_eq!(panel.bass_note(&editor, 0), Some(note));
-        panel.key(KeyCode::Tab, false, &mut editor);
+        panel.key(KeyCode::Tab, ModifiersState::empty(), &mut editor);
         assert_eq!((panel.selected.track, panel.selected.step), (1, 4));
 
         // Bases reach MIDI 120. Only C through G are writable there.

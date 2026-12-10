@@ -1,15 +1,12 @@
 //! Independent triggered sweeps for the transport and mixer inputs.
 
 use super::scope_pass::{ScopeParams, ScopePass};
-use crate::panel::{Bounds, Canvas};
+use crate::panel::{Bounds, Canvas, INSTRUMENT_COLORS};
 use core::time::Duration;
 use std::time::Instant;
 use vello_gpu::kurbo::{Affine, Rect};
 use wavegraph::Waveform;
-use wavegraph_303::Tb303;
-use wavegraph_808::Tr808;
-use wavegraph_909::Tr909;
-use wavegraph_ui::{ColorScheme, Colorable, palette::ScopeColors, waveform_columns};
+use wavegraph_ui::{ColorScheme, palette::ScopeColors, waveform_columns};
 
 #[derive(Clone, Copy)]
 pub(super) struct Screen {
@@ -28,20 +25,17 @@ impl Screen {
     }
 
     pub(super) fn channel(track: usize, area: Bounds) -> Self {
-        let (colors, gain) = match track {
-            0 => (Tb303::COLOR_SCHEME.scope, 4.),
+        let colors = if track == 1 {
             // The second 303 has its own pink trace to distinguish the two bass lines.
-            1 => (
-                ScopeColors {
-                    glass: 0x281A20,
-                    grid: 0x50313A,
-                    trace: 0xFF8796,
-                },
-                4.,
-            ),
-            2 => (Tr808::COLOR_SCHEME.scope, 2.),
-            _ => (Tr909::COLOR_SCHEME.scope, 2.),
+            ScopeColors {
+                glass: 0x281A20,
+                grid: 0x50313A,
+                trace: 0xFF8796,
+            }
+        } else {
+            INSTRUMENT_COLORS[track].scope
         };
+        let gain = if track < 2 { 4. } else { 2. };
         Self { area, colors, gain }
     }
 }

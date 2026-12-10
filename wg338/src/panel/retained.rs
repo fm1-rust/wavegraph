@@ -4,6 +4,13 @@ use super::{Bounds, Editor, Panel, STEPS};
 use wavegraph::{Playback, Step};
 use wavegraph_ui::layout::PanelTransform;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct ChromeState {
+    playing: bool,
+    pattern_keys: bool,
+    device_layout: u64,
+}
+
 #[derive(PartialEq, Eq)]
 pub(crate) struct FaceState {
     steps: [Step; STEPS],
@@ -80,8 +87,12 @@ impl Control {
 }
 
 impl Panel {
-    pub(crate) fn chrome_state(&self) -> (bool, u64) {
-        (self.playing, self.devices.layout_revision)
+    pub(crate) fn chrome_state(&self) -> ChromeState {
+        ChromeState {
+            playing: self.playing,
+            pattern_keys: self.pattern_keys,
+            device_layout: self.devices.layout_revision,
+        }
     }
 
     pub(crate) fn step_editor_open(&self) -> bool {
@@ -183,7 +194,7 @@ impl Panel {
 mod tests {
     use super::*;
     use wavegraph::{Host, OutputMode, RACK_3389};
-    use winit::keyboard::KeyCode;
+    use winit::keyboard::{KeyCode, ModifiersState};
 
     #[test]
     fn edits_invalidate_only_the_artwork_that_displays_the_value()
@@ -218,7 +229,7 @@ mod tests {
         meters.mixer_peaks = [0.1; 4];
         assert!(panel.control_values(&editor, &meters) == cutoff);
 
-        panel.key(KeyCode::Enter, false, &mut editor);
+        panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
         let edited = faces(&panel, &editor);
         assert!(edited[0] != before[0]);
         assert!(edited[1..] == before[1..]);
@@ -233,7 +244,7 @@ mod tests {
             }
         }
         let drum_selection = faces(&panel, &editor);
-        panel.key(KeyCode::Tab, true, &mut editor);
+        panel.key(KeyCode::Tab, ModifiersState::SHIFT, &mut editor);
         let moved = faces(&panel, &editor);
         assert!(moved[..2] == drum_selection[..2]);
         assert!(moved[2] != drum_selection[2] && moved[3] != drum_selection[3]);
