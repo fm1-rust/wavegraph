@@ -4,7 +4,7 @@ use crate::instrument::{EventBatch, Voice, push_control};
 pub(super) use wavegraph_303::ui::encoder::Knob;
 use wavegraph_303::{
     FactoryPreset, Message, Muffler, Parameter, Program, Waveform,
-    ui::{cutoff, resonance},
+    ui::{cutoff, encoder::ATTACK_US},
 };
 
 pub(super) mod envelope;
@@ -110,12 +110,6 @@ fn nearest(table: &[u16], value: u16) -> u8 {
     u8::try_from(index).expect("at most 128 entries")
 }
 
-// Finer steps around the stock 1.5 ms attack, then out to 60 ms.
-const ATTACK_US: [u16; 18] = [
-    0, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 6000, 8000, 10_000, 15_000, 20_000, 30_000,
-    40_000, 50_000, 60_000,
-];
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Controls {
     values: [u8; 8],
@@ -131,17 +125,7 @@ impl Controls {
         if let Some(value) = self.midi[i] {
             return midi_voice_value(knob.parameter(), value);
         }
-        let value = f32::from(self.values[i]);
-        match knob {
-            Knob::Cutoff => cutoff::Change::from_encoder(self.values[i]).message(),
-            Knob::Resonance => resonance::from_encoder(self.values[i]),
-            Knob::EnvMod => Message::EnvOctaves(value / 12.0),
-            Knob::Decay => Message::DecaySeconds(value / 100.0),
-            Knob::Tuning => Message::TuningSemitones(f32::from(self.tuning_cents()) / 100.0),
-            Knob::Attack => Message::AttackSeconds(f32::from(self.attack_us()) / 1_000_000.0),
-            Knob::Accent => Message::Accent(value / 100.0),
-            Knob::Overdrive => Message::Overdrive(value / 36.0),
-        }
+        knob.message(self.values[i])
     }
 
     pub(super) const INITIAL: Self = Self {
@@ -452,5 +436,26 @@ mod tests {
         assert_eq!(controls.restore(cc, voice), Some(Message::Resonance(1.0)));
         controls.turn_knobs([0, -128, 0, 0]);
         assert_eq!(controls.restore(cc, voice), Some(Message::Resonance(0.0)));
+    }
+
+    #[test]
+    fn envelope_encoders_retain_exact_midi_until_their_own_detent_moves() {
+        let mut controls = Controls::INITIAL;
+        let mut voice = Voice::INITIAL;
+        let depth = Parameter::EnvMod;
+        let decay = Parameter::Decay;
+        for p in [depth, decay] {
+            controls.set_midi(p.cc(), 64, &mut voice);
+            assert_eq!(controls.restore(p.cc(), voice), Some(p.message(64)));
+        }
+        assert_eq!(controls.detent(Knob::EnvMod), 36);
+        assert_eq!(controls.detent(Knob::Decay), 103);
+        controls.turn_knobs([0, 0, 1, 0]);
+        assert_eq!(controls.program(voice).env_octaves, 37.0 / 12.0);
+        assert_eq!(controls.restore(decay.cc(), voice), Some(decay.message(64)));
+        controls.turn_knobs([0, 0, 0, -1]);
+        assert_eq!(controls.program(voice).decay_seconds, 1.02);
+        assert_eq!(controls.readout(Knob::EnvMod).1, 37);
+        assert_eq!(controls.readout(Knob::Decay).1, 1020);
     }
 }

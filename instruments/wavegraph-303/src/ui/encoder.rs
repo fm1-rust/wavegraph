@@ -1,6 +1,6 @@
 //! The compact 303 faceplate and its four direct encoders.
 
-use crate::{Destination, Parameter};
+use crate::{Destination, Message, Parameter};
 use wavegraph_ui::{Dial, DialColors, Point, dial_pointer};
 
 /// Width of a stock dial cell on the 240-pixel panel.
@@ -9,6 +9,12 @@ pub const CELL_WIDTH: u16 = 40;
 pub const CELL_HEIGHT: u16 = 31;
 /// The overdrive dial uses the wider cell beside the muffler switch.
 pub const DRIVE_WIDTH: u16 = 56;
+
+/// Attack positions in microseconds, with fine steps around the stock 1.5 ms attack.
+pub const ATTACK_US: [u16; 18] = [
+    0, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 6000, 8000, 10_000, 15_000, 20_000, 30_000,
+    40_000, 50_000, 60_000,
+];
 
 /// One tile, relative to the first row of dials.
 #[derive(Clone, Copy, Debug)]
@@ -189,6 +195,29 @@ impl Knob {
     pub fn turn(self, current: u8, delta: i8) -> u8 {
         let (min, max) = self.limits();
         current.saturating_add_signed(delta).clamp(min, max)
+    }
+
+    /// Native DSP setting for a physical encoder position.
+    #[must_use]
+    pub fn message(self, detent: u8) -> Message {
+        let (lo, hi) = self.limits();
+        let detent = detent.clamp(lo, hi);
+        let value = f32::from(detent);
+        match self {
+            Self::Cutoff => super::cutoff::Change::from_encoder(detent).message(),
+            Self::Resonance => super::resonance::from_encoder(detent),
+            Self::EnvMod => Message::EnvOctaves(value / 12.0),
+            Self::Decay => Message::DecaySeconds(value / 100.0),
+            Self::Tuning => {
+                let cents = i16::from(detent).saturating_sub(120).saturating_mul(10);
+                Message::TuningSemitones(f32::from(cents) / 100.0)
+            }
+            Self::Attack => {
+                Message::AttackSeconds(f32::from(ATTACK_US[usize::from(detent)]) / 1_000_000.0)
+            }
+            Self::Accent => Message::Accent(value / 100.0),
+            Self::Overdrive => Message::Overdrive(value / 36.0),
+        }
     }
 
     /// Read both indicators without producing an edit or taking ownership.

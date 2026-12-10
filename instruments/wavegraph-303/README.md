@@ -50,13 +50,15 @@ can cache the dial bodies and redraw each pointer from the sounding value.
 `ui::encoder::cells()` supplies the compact layout and its four direct
 encoder assignments.
 
-On a cutoff or resonance press, pass the instrument instance and its sounding
-`Message` to `ui::dial::Drag::capture`. Fine drags land between MIDI values.
-Cutoff follows the frequency sweep in Hz, and resonance is linear from 0 to 1.
+For Cutoff, Resonance, Env Mod, and Decay, pass the instrument instance and its
+sounding `Message` to `ui::dial::Drag::capture` on press. Fine drags land
+between MIDI values. Cutoff follows the frequency sweep in Hz. Resonance spans
+0 to 1, Env Mod spans 0 to 6 octaves (CC12), and Decay spans 50 ms to 2 s (CC75).
 Each change carries the captured parameter address and a native voice message.
 Release and cancellation are separate events. The host chooses how to apply
-and group edits. The first encoder has 43 cutoff detents. The second adjusts
-resonance in whole percentage points. Automation readback only moves the indicator.
+and group edits. The four direct encoders use 43 cutoff detents, whole
+percentage points of resonance, semitones of Env Mod, and 10 ms steps of Decay.
+Automation readback only moves the indicator.
 
 ## Factory sounds
 
