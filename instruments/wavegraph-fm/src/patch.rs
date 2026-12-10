@@ -1,4 +1,4 @@
-use wavegraph_envelope::adsr::Shape;
+use wavegraph_envelopes::adsr::Shape;
 
 /// Frequency of the modulator relative to the pitched carrier.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

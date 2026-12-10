@@ -1,15 +1,15 @@
-name: wavegraph-envelope
+name: wavegraph-envelopes
 
 on:
   pull_request:
-    paths: &wavegraph-envelope-paths
-      - 'wavegraph-envelope/**'
+    paths: &wavegraph-envelopes-paths
+      - 'wavegraph-envelopes/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - '.github/workflows/wavegraph-envelope.yml'
+      - '.github/workflows/wavegraph-envelopes.yml'
   push:
     branches: [main]
-    paths: *wavegraph-envelope-paths
+    paths: *wavegraph-envelopes-paths
   workflow_call:
   workflow_dispatch:
 
@@ -29,6 +29,6 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
       - name: Host tests
-        run: cargo +stable test -p wavegraph-envelope --locked
+        run: cargo +stable test -p wavegraph-envelopes --locked
       - name: no_std build
-        run: cargo +stable build -p wavegraph-envelope --lib --release --no-default-features --target thumbv7em-none-eabihf --locked
+        run: cargo +stable build -p wavegraph-envelopes --lib --release --no-default-features --target thumbv7em-none-eabihf --locked

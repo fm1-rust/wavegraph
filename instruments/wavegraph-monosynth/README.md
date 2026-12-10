@@ -60,7 +60,7 @@ let envelope = Message::VcaEnvelope(Adsr {
 });
 ```
 
-The monosynth uses [wavegraph-envelope](https://docs.rs/wavegraph-envelope/) for its VCA.
+The monosynth uses [wavegraph-envelopes](https://docs.rs/wavegraph-envelopes/) for its VCA.
 Attack rises linearly to peak gain. Decay and release follow quadratic
 curves to sustain and silence. Overlapping notes share a gate. Releasing the
 current note starts the tail at its present level, and a fresh attack can

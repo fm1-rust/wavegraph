@@ -104,7 +104,7 @@ pub(super) fn controls(patch: Patch) -> [super::controls::Control; 4] {
         Control::time(
             "3 DECAY",
             patch.modulator.decay.micros(),
-            &wavegraph_envelope::adsr::TIMES_US,
+            &wavegraph_envelopes::adsr::TIMES_US,
         ),
         Control::raw("4 FDBK", patch.feedback, 127),
     ]

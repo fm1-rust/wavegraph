@@ -12,7 +12,7 @@ on:
       - 'wavegraph-compiler/v*'
       - 'wavegraph-core/v*'
       - 'wavegraph-dsp/v*'
-      - 'wavegraph-envelope/v*'
+      - 'wavegraph-envelopes/v*'
       - 'wavegraph-fm/v*'
       - 'wavegraph-fm1-core/v*'
       - 'wavegraph-fx/v*'

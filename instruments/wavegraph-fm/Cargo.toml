@@ -11,7 +11,7 @@ keywords = ["audio", "dsp", "synthesizer", "fm"]
 
 [dependencies]
 wavegraph-core.workspace = true
-wavegraph-envelope.workspace = true
+wavegraph-envelopes.workspace = true
 wavegraph-monosynth.workspace = true
 wavegraph-polysynth.workspace = true
 wavegraph-sample.workspace = true

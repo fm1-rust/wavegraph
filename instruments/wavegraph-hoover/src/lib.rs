@@ -6,7 +6,7 @@ mod voice;
 use voice::{Frame, Modulation, Tone, Voice};
 pub use wavegraph_core::Tuning;
 use wavegraph_core::{Event, Port, Process, ProcessContext, midi::Note};
-use wavegraph_envelope::linear::Timing;
+use wavegraph_envelopes::linear::Timing;
 use wavegraph_fx::{Chorus, ChorusControls};
 pub use wavegraph_polysynth::VoiceMode;
 use wavegraph_polysynth::{Keyboard, VoiceBank};

@@ -266,7 +266,7 @@ fn pitched_pcm1_matches_raw_for_every_width_and_skips_whole_groups() {
 
 #[test]
 fn amp_and_filter_have_independent_contours_and_release_a_held_loop() {
-    use wavegraph_envelope::adsr::Shape;
+    use wavegraph_envelopes::adsr::Shape;
     use wavegraph_sampler::Timbre;
     let pcm = [12_000_i16.to_le_bytes(); 64];
     let bank = [Clip::from_pcm16le(pcm.as_flattened(), 1000, 60).expect("valid PCM")];

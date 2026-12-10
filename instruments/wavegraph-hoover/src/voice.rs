@@ -2,7 +2,7 @@
 
 use super::Patch;
 use wavegraph_core::midi::Note;
-use wavegraph_envelope::linear::{Envelope, Timing};
+use wavegraph_envelopes::linear::{Envelope, Timing};
 use wavegraph_polysynth::{FourPoleLowPass, VoiceMode, VoiceState};
 
 #[derive(Debug)]

@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: &wavegraph-monosynth-paths
       - 'instruments/wavegraph-monosynth/**'
-      - 'wavegraph-envelope/**'
+      - 'wavegraph-envelopes/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'
       - 'Cargo.toml'

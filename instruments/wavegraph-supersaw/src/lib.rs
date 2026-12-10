@@ -10,7 +10,7 @@ mod filter;
 mod pi32v2;
 
 pub use wavegraph_core::Tuning;
-pub use wavegraph_envelope::adsr::Adsr;
+pub use wavegraph_envelopes::adsr::Adsr;
 pub use wavegraph_polysynth::VoiceMode;
 
 use core::f32::consts::PI;
@@ -18,7 +18,7 @@ use decimator::{Decimator, Scratch};
 use filter::{Coefficients, FilterParams, LowPass};
 use micromath::F32;
 use wavegraph_core::{Port, Process, ProcessContext, midi::Note};
-use wavegraph_envelope::adsr::{Envelope, Timing};
+use wavegraph_envelopes::adsr::{Envelope, Timing};
 use wavegraph_polysynth::Keyboard;
 use wavegraph_sample::FromSample;
 

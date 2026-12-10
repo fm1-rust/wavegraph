@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: &sampler-paths
       - 'instruments/wavegraph-sampler/**'
-      - 'wavegraph-envelope/**'
+      - 'wavegraph-envelopes/**'
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'
       - 'wavegraph-dsp/**'

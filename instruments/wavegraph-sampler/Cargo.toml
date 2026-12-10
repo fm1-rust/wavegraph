@@ -19,7 +19,7 @@ packed-pcm = ["dep:fm1-assets"]
 micromath = "2.2"
 fm1-assets = { workspace = true, optional = true }
 wavegraph-core.workspace = true
-wavegraph-envelope.workspace = true
+wavegraph-envelopes.workspace = true
 wavegraph-sample.workspace = true
 
 [dev-dependencies]
