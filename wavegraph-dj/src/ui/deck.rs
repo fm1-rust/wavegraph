@@ -650,12 +650,16 @@ impl Render for Deck {
                         .cached(StyleRefinement::default().absolute().inset_0().size_full()),
                 )
             });
-        let rail = self.fader.clone().cached(
-            StyleRefinement::default()
-                .w(px(38.))
-                .h_full()
-                .flex_shrink_0(),
-        );
+        // Keep the track column in place and let the art frame the outer edge.
+        let rail = StyleRefinement::default()
+            .w(px(32.))
+            .my(px(8.))
+            .flex_shrink_0();
+        let rail = self.fader.clone().cached(if self.index == 0 {
+            rail.ml(px(6.))
+        } else {
+            rail.mr(px(6.))
+        });
         let body = div()
             .relative()
             .flex()

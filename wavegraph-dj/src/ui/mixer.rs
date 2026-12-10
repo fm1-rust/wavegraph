@@ -211,7 +211,14 @@ impl Render for Fader {
             .line_height(px(11.))
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(rack::MUTED))
-            .child("TEMPO")
+            .child(
+                div()
+                    .w_full()
+                    .text_center()
+                    .text_size(px(8.))
+                    .whitespace_nowrap()
+                    .child("TEMPO"),
+            )
             .child("−")
             .child(
                 div()
@@ -253,11 +260,11 @@ impl Render for Fader {
                                 for n in 0_u8..=16 {
                                     let y = first + travel * (f32::from(n) / 16.);
                                     let half = if n == 8 {
-                                        15.
+                                        13.
                                     } else if n % 4 == 0 {
-                                        12.
+                                        10.
                                     } else {
-                                        8.
+                                        7.
                                     };
                                     rect(
                                         x - px(half),
@@ -273,11 +280,11 @@ impl Render for Fader {
                                     + f32::from(value.basis_points())
                                         / (2. * f32::from(Pitch::LIMIT));
                                 let y = first + travel * at;
-                                rect(x - px(13.), y - px(6.), px(26.), px(CAP), rack::INK);
-                                rect(x - px(12.), y - px(6.), px(24.), px(12.), TB303.seam);
-                                rect(x - px(12.), y - px(6.), px(24.), px(3.), TB303.edge);
-                                rect(x - px(12.), y - px(3.), px(24.), px(7.), TB303.body);
-                                rect(x - px(12.), y, px(24.), px(2.), rack::INK);
+                                rect(x - px(11.), y - px(6.), px(22.), px(CAP), rack::INK);
+                                rect(x - px(10.), y - px(6.), px(20.), px(12.), TB303.seam);
+                                rect(x - px(10.), y - px(6.), px(20.), px(3.), TB303.edge);
+                                rect(x - px(10.), y - px(3.), px(20.), px(7.), TB303.body);
+                                rect(x - px(10.), y, px(20.), px(2.), rack::INK);
                             },
                         )
                         .size_full(),
@@ -287,7 +294,7 @@ impl Render for Fader {
             .child(
                 div()
                     .id("key-lock")
-                    .w(px(32.))
+                    .w(px(28.))
                     .flex()
                     .flex_col()
                     .items_center()
