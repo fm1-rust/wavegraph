@@ -11,6 +11,7 @@ use wavegraph_media::waveform::{DETAIL_FRAMES, PeakWindow, Waveform};
 use super::{super::envelope, HALF_WINDOW};
 
 const BINS_PER_STRIP: usize = 128;
+const FILTER_MARGIN: usize = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Format {
@@ -54,7 +55,7 @@ impl Format {
         self.stride * BINS_PER_STRIP
     }
 
-    fn rasterize(self, data: &PeakWindow, frames: usize, start: usize) -> Arc<RenderImage> {
+    fn rasterize(self, data: &PeakWindow, frames: usize, start: usize) -> Option<Raster> {
         let pixels_per_frame = self.width as f32 / self.span() as f32;
         let center = self.height as f32 * 0.5;
         let amplitude = self.height as f32 * 0.46 / 32768.;
@@ -80,11 +81,20 @@ impl Format {
             path.close();
         }
 
-        let mut mask =
-            Mask::new(self.width, self.height).expect("bounded nonzero strip dimensions");
-        if let Some(path) = path.finish() {
-            mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
-        }
+        let path = path.finish()?;
+        let mut mask = Mask::new(self.width, self.height)?;
+        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        let painted = |row: &[u8]| row.iter().any(|&alpha| alpha != 0);
+        let rows = mask.data().chunks_exact(self.width as usize);
+        // Keep two source texels around the antialiased trace for filtering
+        // and device-pixel rounding when the cached image is scaled.
+        let above = rows
+            .clone()
+            .position(painted)?
+            .saturating_sub(FILTER_MARGIN);
+        let below = rows.rev().position(painted)?.saturating_sub(FILTER_MARGIN);
+        let height = self.height as f32;
+
         // GPUI takes straight-alpha BGRA. Keep the deck color even in
         // transparent texels so filtering the trace edge preserves its hue.
         let [_, red, green, blue] = self.color.to_be_bytes();
@@ -93,16 +103,25 @@ impl Format {
             .iter()
             .flat_map(|&alpha| [blue, green, red, alpha])
             .collect();
-        let image = RgbaImage::from_raw(self.width, self.height, pixels)
-            .expect("four bytes per mask pixel");
-        Arc::new(RenderImage::new([Frame::new(image)]))
+        let image = RgbaImage::from_raw(self.width, self.height, pixels)?;
+        Some(Raster {
+            image: Arc::new(RenderImage::new([Frame::new(image)])),
+            rows: above as f32 / height..1. - below as f32 / height,
+        })
     }
+}
+
+pub(super) struct Raster {
+    pub(super) image: Arc<RenderImage>,
+    /// Vertical draw bounds as fractions of the full strip height.
+    pub(super) rows: Range<f32>,
 }
 
 struct Strip {
     /// End of the source data actually read, including the right-hand neighbor.
     prefix: usize,
-    image: Arc<RenderImage>,
+    /// A silent strip still records its analyzed prefix.
+    raster: Option<Raster>,
 }
 
 /// Each deck owns this cache for one loaded track and drops it on replacement.
@@ -169,7 +188,7 @@ impl Detail {
                     start,
                     Strip {
                         prefix: data.analyzed_frames.min(limit),
-                        image: format.rasterize(&data, frames, start),
+                        raster: format.rasterize(&data, frames, start),
                     },
                 );
             } else {
@@ -183,11 +202,11 @@ impl Detail {
         ready
     }
 
-    pub(super) fn images(&self) -> impl Iterator<Item = (Range<usize>, &Arc<RenderImage>)> {
+    pub(super) fn images(&self) -> impl Iterator<Item = (Range<usize>, &Raster)> {
         let span = self.format.map_or(0, Format::span);
-        self.strips
-            .iter()
-            .map(move |(&start, strip)| (start..start.saturating_add(span), &strip.image))
+        self.strips.iter().filter_map(move |(&start, strip)| {
+            Some((start..start.saturating_add(span), strip.raster.as_ref()?))
+        })
     }
 }
 
@@ -205,6 +224,40 @@ mod tests {
         }
     }
 
+    fn image_at(detail: &Detail, start: usize) -> &RenderImage {
+        &detail.strips[&start]
+            .raster
+            .as_ref()
+            .expect("painted strip")
+            .image
+    }
+
+    #[test]
+    fn silence_stays_cached_until_new_peaks_paint_rows() {
+        let format = format();
+        let span = format.span();
+        let waveform = Waveform::default();
+        let mut detail = Detail::default();
+        waveform.append(&vec![[0; 4]; span / 2]);
+        assert!(detail.update(&waveform, 0..span, span, format));
+        assert_eq!(detail.strips[&0].prefix, span / 2);
+        assert!(detail.images().next().is_none());
+
+        // A quiet stereo signal spans a few rows on either side of the center.
+        waveform.append(&vec![[0, 249, 0, 12]; span / 2]);
+        assert!(detail.update(&waveform, 0..span, span, format));
+        let (range, raster) = detail.images().next().expect("newly visible strip");
+        assert_eq!(range, 0..span);
+        let bytes = raster.image.as_bytes(0).expect("one frame");
+        let (pixels, _) = bytes.as_chunks::<4>();
+        let painted = |row: &[[u8; 4]]| row.iter().any(|pixel| pixel[3] != 0);
+        let rows = pixels.chunks_exact(format.width as usize);
+        assert_eq!(rows.clone().position(painted), Some(29));
+        assert_eq!(rows.rev().position(painted), Some(30));
+        assert_eq!(raster.rows.start * 64., 27.);
+        assert_eq!(raster.rows.end * 64., 36.);
+    }
+
     #[test]
     fn scroll_reuses_visible_images_and_evicts_strips_after_a_seek() {
         let format = format();
@@ -214,9 +267,9 @@ mod tests {
         waveform.append(&vec![[0, 128, 255, 127]; frames]);
         let mut detail = Detail::default();
         assert!(detail.update(&waveform, 0..3 * span, frames, format));
-        let first_ids: Vec<_> = detail.images().map(|(_, image)| image.id).collect();
+        let first_ids: Vec<_> = detail.images().map(|(_, raster)| raster.image.id).collect();
         assert!(detail.update(&waveform, span / 2..3 * span + span / 2, frames, format));
-        let ids: Vec<_> = detail.images().map(|(_, image)| image.id).collect();
+        let ids: Vec<_> = detail.images().map(|(_, raster)| raster.image.id).collect();
         assert_eq!(&ids[..3], &first_ids);
         assert_eq!(ids.len(), 4);
 
@@ -225,15 +278,15 @@ mod tests {
         assert!(
             detail
                 .images()
-                .all(|(range, image)| range.start >= 9 * span && !ids.contains(&image.id))
+                .all(|(range, raster)| range.start >= 9 * span && !ids.contains(&raster.image.id))
         );
-        let old = detail.strips[&(9 * span)].image.id;
+        let old = image_at(&detail, 9 * span).id;
         let resized = Format {
             height: 128,
             ..format
         };
         assert!(detail.update(&waveform, 9 * span..frames, frames, resized));
-        assert_ne!(detail.strips[&(9 * span)].image.id, old);
+        assert_ne!(image_at(&detail, 9 * span).id, old);
         let viewport = size(px(600.), px(90.));
         assert!(Format::new(viewport, 1., 0) != Format::new(viewport, 2., 0));
     }
@@ -248,26 +301,26 @@ mod tests {
         waveform.append(&vec![[0, 128, 255, 127]; span]);
         assert!(detail.update(&waveform, 0..frames, frames, format));
         assert_eq!(detail.strips.len(), 1);
-        let partial_edge = detail.strips[&0].image.id;
+        let partial_edge = image_at(&detail, 0).id;
 
         waveform.append(&[[0; 4]; DETAIL_FRAMES]);
         assert!(detail.update(&waveform, 0..frames, frames, format));
-        let complete_edge = detail.strips[&0].image.id;
+        let complete_edge = image_at(&detail, 0).id;
         assert_ne!(complete_edge, partial_edge);
-        let partial_tail = detail.strips[&span].image.id;
+        let partial_tail = image_at(&detail, span).id;
         waveform.append(&vec![[0, 128, 255, 127]; span]);
         assert!(detail.update(&waveform, 0..frames, frames, format));
-        assert_eq!(detail.strips[&0].image.id, complete_edge);
-        assert_ne!(detail.strips[&span].image.id, partial_tail);
+        assert_eq!(image_at(&detail, 0).id, complete_edge);
+        assert_ne!(image_at(&detail, span).id, partial_tail);
 
         // A shorter duration drops the excess strip and truncates the last image.
         let corrected = span + span / 2;
         assert!(detail.update(&waveform, 0..frames, corrected, format));
         assert_eq!(detail.strips.len(), 2);
-        assert_eq!(detail.strips[&0].image.id, complete_edge);
-        let tail = &detail.strips[&span];
-        assert_eq!(tail.prefix, corrected);
-        let row = &tail.image.as_bytes(0).expect("one frame")[4 * 512 * 32..][..4 * 512];
+        assert_eq!(image_at(&detail, 0).id, complete_edge);
+        assert_eq!(detail.strips[&span].prefix, corrected);
+        let row =
+            &image_at(&detail, span).as_bytes(0).expect("one frame")[4 * 512 * 32..][..4 * 512];
         assert_eq!(row[4 * 255 + 3], 255);
         assert_eq!(row[4 * 256 + 3], 0);
         assert!(detail.update(&waveform, frames..frames + span, frames, format));
@@ -285,6 +338,7 @@ mod tests {
         waveform.append(&pcm);
         let mut detail = Detail::default();
         assert!(detail.update(&waveform, 0..frames, frames, format));
+        assert_eq!(detail.images().count(), 2);
 
         let data = waveform
             .read(0..frames, 2 * BINS_PER_STRIP)
@@ -294,11 +348,12 @@ mod tests {
             width: format.width * 2,
             ..format
         }
-        .rasterize(&data, frames, 0);
-        let reference = reference.as_bytes(0).expect("one frame");
+        .rasterize(&data, frames, 0)
+        .expect("painted reference");
+        let reference = reference.image.as_bytes(0).expect("one frame");
         for (range, strip) in detail.images() {
             let left = if range.start == 0 { 0 } else { 512 };
-            let strip = strip.as_bytes(0).expect("one frame");
+            let strip = strip.image.as_bytes(0).expect("one frame");
             for (y, row) in strip.as_chunks::<{ 4 * 512 }>().0.iter().enumerate() {
                 let start = 4 * (y * 1024 + left);
                 assert_eq!(row, &reference[start..start + row.len()]);

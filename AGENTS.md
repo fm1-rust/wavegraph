@@ -42,6 +42,26 @@ WaveGraph as a whole, primarily traits such as `Process` and the small
 types that support them. If the only reason to put something in core is
 that several crates use it, keep looking for a more specific home.
 
+## DJ playback performance
+
+For every change that can affect `wavegraph-dj` during playback, benchmark
+the base and candidate release builds and report both results with the patch
+or PR. This includes rendering, input, transport, audio, background loading
+and analysis, and dependencies on those paths. Use the
+[two-deck playback benchmark](wavegraph-dj/PERFORMANCE.md).
+
+Target one fresh frame per display refresh. On the fixed 60 Hz hardware
+benchmark, require at least 99% of refreshes over the run, at least 57 new
+frames in every rolling 60 refreshes, and no frame held for more than two
+refreshes. Each scale and run must pass independently. Report FPS, frame
+intervals, missed refreshes, and any audio or input stalls. Check visual
+timing against the audio transport when either path changes.
+
+Require passing hardware runs for performance signoff before merging.
+Investigate a repeatable slowdown even above the floor. Report
+software-renderer or submission-only results under their own names and
+mark missing hardware evidence unverified.
+
 ## Graphics rendering performance
 
 Keep graphics CPU time proportional to what changed. On GPU-backed targets,

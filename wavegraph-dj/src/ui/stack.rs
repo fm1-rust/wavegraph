@@ -60,19 +60,24 @@ impl Lane {
             window.request_animation_frame();
         }
         let x = |frame| bounds.left() + bounds.size.width * self.fraction(frame);
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for (range, image) in detail.images() {
-                let at = Bounds::from_corners(
-                    point(x(range.start), bounds.top()),
-                    point(x(range.end), bounds.bottom()),
-                );
-                if let Err(err) =
-                    window.paint_image(at, at, Default::default(), image.clone(), 0, false)
-                {
-                    eprintln!("Could not paint waveform strip: {err}");
-                }
+        let y = |row| bounds.top() + bounds.size.height * row;
+        for (range, raster) in detail.images() {
+            let at = Bounds::from_corners(
+                point(x(range.start), bounds.top()),
+                point(x(range.end), bounds.bottom()),
+            );
+            // Clip the draw while keeping the full image aligned to the lane.
+            let clip = Bounds::from_corners(
+                point(bounds.left(), y(raster.rows.start)),
+                point(bounds.right(), y(raster.rows.end)),
+            );
+            let result = window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+                window.paint_image(at, at, Default::default(), raster.image.clone(), 0, false)
+            });
+            if let Err(err) = result {
+                eprintln!("Could not paint waveform strip: {err}");
             }
-        });
+        }
     }
 }
 
