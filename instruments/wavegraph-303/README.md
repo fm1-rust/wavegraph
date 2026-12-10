@@ -42,6 +42,21 @@ an active clip continues to sound. Preset recall replaces the underlying
 program. On a clip change, `release_clip` returns control to the edited or
 recalled program at its original precision.
 
+## Faceplate controls
+
+With the `ui` feature, `ui::rack::Layout` supplies the dial positions,
+legends, hit areas, and artwork for the expanded and folded rack. The host
+can cache the dial bodies and redraw each pointer from the sounding value.
+`ui::encoder::cells()` supplies the compact layout and its four direct
+encoder assignments.
+
+On a cutoff press, pass the instrument instance and its current cutoff in Hz
+to `ui::cutoff::Drag::begin`. Each change carries that captured parameter
+address and a native frequency, including fine movements between MIDI values.
+Release and cancellation are separate events. The host chooses how to apply
+and group edits. An encoder turn supplies the same native change at one of
+the 43 physical detents. Automation readback only moves the indicator.
+
 ## Factory sounds
 
 The FM-1's seven factory bass sounds are available through `PresetBank`.

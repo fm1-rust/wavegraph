@@ -709,12 +709,12 @@ impl Panel {
                 );
             }
             Control::Dial(t, i) => {
-                let (x, y) = self.artwork.knob_center(t, i);
-                let value = values.dial(t, i);
                 if t < 2 {
-                    bass::pointer(c, x, y, value, i);
+                    let dial = self.artwork.bass_dial(t, i);
+                    let Ok(()) = dial.paint_pointer(&mut c.painter(), values.position(t, i));
                 } else {
-                    dial_pointer(c, x, y, value, FACES[t].accent);
+                    let (x, y) = self.artwork.knob_center(t, i);
+                    dial_pointer(c, x, y, values.dial(t, i), FACES[t].accent);
                 }
             }
             Control::Level(t) => {

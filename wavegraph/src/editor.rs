@@ -408,6 +408,22 @@ impl Editor {
         self.control.enqueue(Command::BassParameter(node, message))
     }
 
+    /// Apply a native edit to the instrument instance captured by a control.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unbound instance. Parameter validation and
+    /// queue errors follow [`Self::set_303_parameter`].
+    pub fn set_instrument_303_parameter(
+        &self,
+        instrument: crate::InstrumentId<&str>,
+        message: wavegraph_303::Message,
+    ) -> io::Result<()> {
+        let binding = self.instrument_binding(instrument).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "unknown instrument instance")
+        })?;
+        self.set_bass_parameter(binding.voice, message)
+    }
+
     /// Recall a factory 303 sound on a voice, its strip, and one mixer input.
     /// All three nodes receive the same selection at the next block boundary.
     ///

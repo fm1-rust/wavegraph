@@ -490,21 +490,34 @@ impl RackLayout {
             })
     }
 
+    pub(super) fn bass_dial(
+        &self,
+        track: usize,
+        index: usize,
+    ) -> wavegraph_303::ui::rack::RackDial {
+        use wavegraph_303::ui::rack::Layout;
+        let layout = if self.collapsed(track) {
+            Layout::Folded
+        } else {
+            Layout::Expanded {
+                compact: self.compact_spacing(track),
+            }
+        };
+        layout
+            .dial((0., self.top(track)), index)
+            .expect("303 rack dial")
+    }
+
     pub(super) fn knob_center(&self, track: usize, index: usize) -> (f32, f32) {
-        if self.collapsed(track) {
+        if track < 2 {
+            self.bass_dial(track, index).center
+        } else if self.collapsed(track) {
             (242. + 70. * index as f32, self.top(track) + 23.)
-        } else if track >= 2 {
+        } else {
             (
                 52. + 54. * index as f32,
                 self.top(track) + (self.row_height(track) * 0.34).max(f32::from(DIAL_CENTER_MIN)),
             )
-        } else if index == 6 {
-            (
-                172.,
-                self.top(track) + 41. - 2. * self.compact_spacing(track),
-            )
-        } else {
-            (242. + 81. * index as f32, self.top(track) + 25.)
         }
     }
 

@@ -26,8 +26,11 @@ pub(crate) use presentation::RackView;
 pub(crate) use retained::{ChromeState, Control, ControlValues, FaceState};
 
 use crate::patterns::TRACKS;
-use wavegraph::{Editor, MidiCommand, Note, Pattern, TrackBinding};
-use wavegraph_303::{Parameter, Performance, Program, Tb303};
+use wavegraph::{Editor, InstrumentId, MidiCommand, Note, Pattern, TrackBinding};
+use wavegraph_303::{
+    Message as BassMessage, Parameter, Performance, Program, Tb303,
+    ui::{cutoff, rack},
+};
 use wavegraph_808::{Tr808, Voice as Drum808};
 use wavegraph_909::{Tr909, Voice as Drum909};
 use wavegraph_ui::{ColorScheme, Colorable};
@@ -41,7 +44,7 @@ const STEPS: usize = 16;
 pub(crate) trait Canvas {
     fn painter(
         &mut self,
-    ) -> impl wavegraph_ui::Painter<Color = u32, Error = core::convert::Infallible>;
+    ) -> impl wavegraph_ui::PathPainter<Color = u32, Error = core::convert::Infallible>;
     /// Compose a faceplate's uniform fit with the rack transform, or return to rack coordinates.
     fn set_face(&mut self, fit: Option<wavegraph_ui::layout::PanelTransform>);
     /// Place the two-line WaveGraph WG-338 title at its top-left corner.
@@ -145,27 +148,18 @@ struct Track {
     /// Index into the editor's collection of sequenced instruments.
     pattern: usize,
     knobs: Vec<Knob>,
+    cutoff_position: f32,
     square: bool,
     muffler: u8,
 }
 
-/// The panel owns the order and labels. The 303 defines the CCs and their scales.
-const BASS_DIALS: [(&str, Parameter); 7] = [
-    ("Tune", Parameter::Tuning),
-    ("Cutoff", Parameter::Cutoff),
-    ("Resonance", Parameter::Resonance),
-    ("Env Mod", Parameter::EnvMod),
-    ("Decay", Parameter::Decay),
-    ("Accent", Parameter::Accent),
-    ("OVERDRIVE", Parameter::Overdrive),
-];
-
 impl Track {
     fn show_bass(&mut self, program: Program) {
+        self.cutoff_position = cutoff::position(program.cutoff_hz);
         self.square = program.waveform == wavegraph_303::Waveform::Square;
         self.muffler = program.muffler as u8;
         self.knobs.clear();
-        self.knobs.extend(BASS_DIALS.map(|(name, parameter)| Knob {
+        self.knobs.extend(rack::DIALS.map(|(name, parameter)| Knob {
             name,
             cc: parameter.cc(),
             value: program.midi_value(parameter),
@@ -190,6 +184,10 @@ enum PaintMode {
 
 #[derive(Clone, Copy)]
 enum Drag {
+    Cutoff {
+        row: usize,
+        drag: cutoff::Drag<InstrumentId<&'static str>>,
+    },
     Divider(DividerDrag),
     Grid(Selection, PaintMode),
     BassStep(usize, Option<bool>),
@@ -267,7 +265,7 @@ impl Panel {
             };
             let knob = |name, cc, value| Knob { name, cc, value };
             let knobs = match t {
-                0 | 1 => Vec::with_capacity(BASS_DIALS.len()),
+                0 | 1 => Vec::with_capacity(rack::DIALS.len()),
                 2 => vec![
                     knob("BD tone", 74, option("kick_tone", 78.) as u8),
                     knob("Decay", 75, option("kick_decay", 57.) as u8),
@@ -280,6 +278,7 @@ impl Panel {
                 binding,
                 pattern: index,
                 knobs,
+                cutoff_position: 0.0,
                 square: false,
                 muffler: 0,
             })
@@ -371,7 +370,7 @@ impl Panel {
 
     pub(crate) fn set_window(&mut self, view: RackView, width: f32, height: f32) {
         if self.view != view || self.window_size != (width, height) {
-            self.release();
+            self.cancel();
             self.window_size = (width, height);
             if self.view != view {
                 self.view = view;
@@ -722,17 +721,28 @@ impl Panel {
             self.volume(editor, t, x);
             return false;
         }
-        let knob_hit = self.track_knobs(t).enumerate().find(|(index, _)| {
-            let index = *index;
+        let knob_hit = self.track_knobs(t).enumerate().find(|&(index, _)| {
+            if t < 2 {
+                return self.artwork.bass_dial(t, index).contains(x, y);
+            }
             let (cx, cy) = self.artwork.knob_center(t, index);
-            let hit = if t < 2 && index == 6 {
-                Bounds::new(cx - 14., cy - 14., 28., 28.)
-            } else {
-                Bounds::new(cx - 22., cy - 20., 44., 43.)
-            };
-            hit.contains(x, y)
+            Bounds::new(cx - 22., cy - 20., 44., 43.).contains(x, y)
         });
         if let Some((index, knob)) = knob_hit {
+            if t < 2 && self.artwork.bass_dial(t, index).parameter == Parameter::Cutoff {
+                let BassMessage::CutoffHz(hz) =
+                    self.bass[t].performance.effective(Parameter::Cutoff)
+                else {
+                    unreachable!("cutoff is expressed in Hz")
+                };
+                if let Some((drag, begin)) =
+                    cutoff::Drag::begin(self.tracks[t].binding.instrument, hz, y)
+                {
+                    self.cutoff_edit(editor, begin);
+                    self.drag = Some(Drag::Cutoff { row: t, drag });
+                }
+                return false;
+            }
             self.drag = Some(Drag::Knob {
                 track: t,
                 knob: index,
@@ -779,6 +789,7 @@ impl Panel {
                 | Drag::BassStep(t, _)
                 | Drag::Volume(t)
                 | Drag::DrumGain { track: t, .. }
+                | Drag::Cutoff { row: t, .. }
                 | Drag::Knob { track: t, .. }
                 | Drag::Grid(Selection { track: t, .. }, _),
             ) => self.layout.face_point(t, x, y),
@@ -809,6 +820,14 @@ impl Panel {
             Some(Drag::BassStep(t, accent)) => return self.drag_bass_step(t, x, y, accent, editor),
             Some(Drag::Volume(t)) => self.volume(editor, t, x),
             Some(Drag::DrumGain { track, lane }) => self.set_drum_gain(editor, track, lane, x),
+            Some(Drag::Cutoff { row, mut drag }) => {
+                if drag
+                    .move_to(y, shift)
+                    .is_none_or(|edit| self.cutoff_edit(editor, edit))
+                {
+                    self.drag = Some(Drag::Cutoff { row, drag });
+                }
+            }
             Some(Drag::Knob {
                 track,
                 knob,
@@ -869,8 +888,35 @@ impl Panel {
         false
     }
 
-    pub(crate) fn release(&mut self) {
-        self.drag = None;
+    /// WG-338 applies each live change immediately. Opening or closing a gesture
+    /// leaves the program and any playing automation alone.
+    pub(crate) fn cutoff_edit(
+        &mut self,
+        editor: &Editor,
+        edit: cutoff::Edit<InstrumentId<&str>>,
+    ) -> bool {
+        if let cutoff::Gesture::Change(change) = edit.gesture {
+            self.error = editor
+                .set_instrument_303_parameter(edit.target.entity, change.message())
+                .err()
+                .map(|error| error.to_string());
+            return self.error.is_none();
+        }
+        true
+    }
+
+    pub(crate) fn release(&mut self) -> Option<cutoff::Edit<InstrumentId<&'static str>>> {
+        match self.drag.take() {
+            Some(Drag::Cutoff { drag, .. }) => Some(drag.end()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn cancel(&mut self) -> Option<cutoff::Edit<InstrumentId<&'static str>>> {
+        match self.drag.take() {
+            Some(Drag::Cutoff { drag, .. }) => Some(drag.cancel()),
+            _ => None,
+        }
     }
 
     pub(crate) fn key(
@@ -980,6 +1026,71 @@ impl Panel {
 mod tests {
     use super::*;
     use wavegraph::{Host, OutputMode, RACK_3389};
+
+    #[test]
+    fn a_fine_cutoff_drag_targets_the_captured_303_during_clip_automation()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use wavegraph::{ClipEvent, MidiMessage};
+        use wavegraph_core::parameter::ParameterOwner;
+        let mut banks = crate::patterns::banks();
+        banks[0].clips[0].events.clear();
+        banks[1].clips[0].events = vec![ClipEvent {
+            tick: 0,
+            message: MidiMessage::Control(Parameter::Cutoff.cc(), 64),
+        }];
+        let source = RACK_3389
+            .replace("ch=2 ", "ch=1 ")
+            .replace("harmony", "high");
+        let (host, mut editor) =
+            Host::start_with_track_banks(&source, 122, OutputMode::Headless, banks)?;
+        let mut panel = Panel::new(&editor)?;
+        let first = panel.bass[0].performance;
+        editor.control().send(MidiCommand::Play)?;
+        panel.wait_for_controls(&editor, |p| {
+            p.bass[1].performance.owner(Parameter::Cutoff) == ParameterOwner::Clip
+        });
+        let dial = panel.artwork.bass_dial(1, 1);
+        let (x, y) = dial.center;
+        panel.press(x, y, false, &mut editor);
+        let end = panel.release().expect("cutoff captured");
+        assert_eq!(end.gesture, cutoff::Gesture::End);
+        assert_eq!(
+            end.target.entity,
+            InstrumentId::parse("tb303_2").expect("instance ID")
+        );
+        assert_eq!(
+            panel.bass[1].performance.owner(Parameter::Cutoff),
+            ParameterOwner::Clip
+        );
+        let before = panel.control_values(&editor, &editor.playback());
+        panel.press(x, y, false, &mut editor);
+        panel.selected.track = 0;
+        panel.drag(x - 300.0, y - 1.0, true, &mut editor);
+        panel.wait_for_controls(&editor, |p| {
+            p.bass[1].performance.owner(Parameter::Cutoff) == ParameterOwner::Manual
+        });
+        let hz = panel.bass[1].performance.base().cutoff_hz;
+        let [low, high] = [64, 65].map(|i| f32::from(Parameter::MIDI_CUTOFF[i]));
+        assert!((hz - (low + 0.12 * (high - low))).abs() < 0.001);
+        let after = panel.control_values(&editor, &editor.playback());
+        assert_eq!(before.dial(1, 1), after.dial(1, 1));
+        assert!(Control::Dial(1, 1).changed(&before, &after));
+        assert_eq!(panel.bass[0].performance, first);
+        let cancel = panel.cancel().expect("captured drag");
+        assert_eq!(cancel.target, end.target);
+        assert_eq!(cancel.gesture, cutoff::Gesture::Cancel);
+        assert!(panel.release().is_none());
+        assert!(
+            editor
+                .set_instrument_303_parameter(
+                    InstrumentId::parse("tb303_3").expect("missing instance"),
+                    BassMessage::CutoffHz(750.0)
+                )
+                .is_err()
+        );
+        host.shutdown()?;
+        Ok(())
+    }
 
     fn click(panel: &mut Panel, editor: &mut Editor, bounds: Bounds) {
         assert!(panel.press(

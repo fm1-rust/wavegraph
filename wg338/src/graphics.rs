@@ -19,9 +19,7 @@ use wavegraph_ui::vello_gpu::{
     kurbo::{Affine, BezPath, Circle, Line, Rect, Shape, Stroke},
     peniko::Gradient,
 };
-use wavegraph_ui::{
-    Painter, PathElement, PathPainter, Point, VelloPainter, VelloTarget, vello_color,
-};
+use wavegraph_ui::{PathElement, PathPainter, Point, VelloPainter, VelloTarget, vello_color};
 
 use crate::panel::{
     Bounds, Canvas, ChromeState, Control, ControlValues, Panel, RackLayout, RackView, WIDTH,
@@ -193,7 +191,7 @@ impl<'a> ScenePainter<'a> {
 }
 
 impl Canvas for ScenePainter<'_> {
-    fn painter(&mut self) -> impl Painter<Color = u32, Error = Infallible> {
+    fn painter(&mut self) -> impl PathPainter<Color = u32, Error = Infallible> {
         VelloPainter::new(self)
     }
 

@@ -666,7 +666,7 @@ impl Navigation {
     }
 
     pub(super) fn bass_control(self) -> Option<Control> {
-        self.bass_slot.map(|i| Control::PANEL[usize::from(i)])
+        self.bass_slot.and_then(Control::at)
     }
 
     /// Preset requests and their insert types travel in the same retained snapshot.
@@ -700,11 +700,11 @@ impl Navigation {
             && self.part() == Part::Bass
         {
             // Enter at Attack clockwise or the waveform switch counterclockwise.
-            const ATTACK_SLOT: i16 = 6; // Index in Control::PANEL.
+            const ATTACK_SLOT: i16 = 6; // Index in Knob::PANEL.
             let start = self
                 .bass_slot
                 .map_or(if select > 0 { ATTACK_SLOT - 1 } else { 0 }, i16::from);
-            let count = i16::try_from(Control::PANEL.len()).expect("small 303 panel");
+            let count = i16::try_from(Control::COUNT).expect("small 303 panel");
             let slot = start.saturating_add(i16::from(select)).rem_euclid(count);
             self.bass_slot = Some(u8::try_from(slot).expect("wrapped knob index"));
         }
