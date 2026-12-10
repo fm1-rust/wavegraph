@@ -3,6 +3,8 @@
 mod deck;
 mod effects;
 mod envelope;
+mod mixer;
+mod readouts;
 mod stack;
 
 use alloc::rc::Rc;
@@ -22,13 +24,15 @@ use crate::{
 };
 use deck::{COLORS, Deck};
 use effects::Effects;
+use mixer::Volume;
+use wavegraph_ui::palette::{self, rack};
 
-const BACKGROUND: u32 = 0x151a20;
-const PANEL: u32 = 0x222a31;
-const LINE: u32 = 0x3c4a54;
-const INK: u32 = 0xf0f2ee;
-const MUTED: u32 = 0xa6b3b9;
-const BUTTON: u32 = 0x45535d;
+const BACKGROUND: u32 = rack::INK;
+const PANEL: u32 = rack::PLATE;
+const LINE: u32 = rack::EDGE;
+const INK: u32 = rack::TEXT;
+const MUTED: u32 = rack::MUTED;
+const BUTTON: u32 = rack::EDGE;
 
 fn button(id: impl Into<ElementId>, label: &'static str, bg: u32, enabled: bool) -> Stateful<Div> {
     div()
@@ -82,6 +86,10 @@ impl Performance {
 }
 
 impl Render for Performance {
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "The performance area grows within measured deck and library bounds."
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let [(left, run_left), (right, run_right)] = self
             .decks
@@ -90,10 +98,14 @@ impl Render for Performance {
         if run_left || run_right {
             window.request_animation_frame();
         }
+        let viewport = window.viewport_size();
+        let compact = viewport.width < px(960.);
+        let min_height = if compact { 244. } else { 264. };
         div()
             .flex()
             .flex_shrink_0()
             .w_full()
+            .h((viewport.height * 0.39).clamp(px(min_height), px(360.)))
             .gap_1()
             .child(self.decks[0].clone())
             .child(
@@ -102,11 +114,8 @@ impl Render for Performance {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(stack::waveforms(
-                        [left, right],
-                        window.viewport_size().height,
-                    ))
-                    .child(self.mixer(cx)),
+                    .child(stack::waveforms([left, right]))
+                    .child(self.mixer(compact, cx)),
             )
             .child(self.decks[1].clone())
     }
@@ -122,6 +131,7 @@ struct Library {
 
 pub(crate) struct DjApp {
     performance: Entity<Performance>,
+    master: Entity<Volume>,
     effects: [Entity<Effects>; 2],
     library: Entity<Library>,
     audio: Option<Rc<Audio>>,
@@ -131,6 +141,7 @@ pub(crate) struct DjApp {
 impl DjApp {
     pub(crate) fn new(
         audio: Result<Audio, String>,
+        pool: Option<AnalysisPool>,
         initial_path: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -138,16 +149,25 @@ impl DjApp {
             Ok(audio) => (Some(Rc::new(audio)), None),
             Err(error) => (None, Some(format!("Audio output unavailable: {error}"))),
         };
-        let pool = AnalysisPool::new().ok();
+        let master = cx.new(|_| Volume::new(crate::audio::Bus::Master, audio.clone()));
         let effects: [_; 2] =
             core::array::from_fn(|index| cx.new(|_| Effects::new(index, audio.clone())));
         let decks = core::array::from_fn(|index| {
-            cx.new(|_| Deck::new(index, audio.clone(), pool.clone(), effects[index].clone()))
+            cx.new(|cx| {
+                Deck::new(
+                    index,
+                    audio.clone(),
+                    pool.clone(),
+                    effects[index].clone(),
+                    cx,
+                )
+            })
         });
         let performance = cx.new(|cx| Performance::new(decks.clone(), audio.clone(), cx));
         let library = cx.new(|cx| Library::new(decks, initial_path, cx));
         let app = Self {
             performance,
+            master,
             effects,
             library,
             audio,
@@ -285,11 +305,12 @@ impl Performance {
         clippy::arithmetic_side_effects,
         reason = "All fader geometry is in logical screen pixels."
     )]
-    fn mixer(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn mixer(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
         let bounds_cache = self.fader_bounds.clone();
         let fraction = self.crossfade;
         div()
             .relative()
+            .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
@@ -297,7 +318,9 @@ impl Performance {
             .py_1()
             .text_xs()
             .text_color(rgb(MUTED))
-            .child(div().absolute().left_2().child("Crossfader"))
+            .when(!compact, |el| {
+                el.child(div().absolute().left_2().child("Crossfader"))
+            })
             .child(div().text_color(rgb(COLORS[0])).child("A"))
             .child(
                 div()
@@ -476,14 +499,33 @@ impl Render for DjApp {
                 div()
                     .flex()
                     .items_center()
-                    .px_3()
-                    .h(px(26.))
+                    .relative()
+                    .bg(rgb(rack::BACK))
+                    .border_b_1()
+                    .border_color(rgb(rack::EDGE))
+                    .h(px(44.))
                     .flex_shrink_0()
-                    .justify_between()
-                    .child(div().font_weight(FontWeight::BOLD).child("WaveGraph DJ"))
+                    .justify_center()
+                    .child(
+                        gpui::svg()
+                            .data(include_bytes!(concat!(env!("OUT_DIR"), "/wordmark.svg")))
+                            .w(px(200.))
+                            .h(px(26.))
+                            .text_color(rgb(palette::WORDMARK)),
+                    )
+                    .child(
+                        div().absolute().right_3().child(
+                            self.master
+                                .clone()
+                                .cached(StyleRefinement::default().w(px(93.)).h(px(36.))),
+                        ),
+                    )
                     .when_some(self.audio_error.clone(), |el, error| {
                         el.child(
                             div()
+                                .absolute()
+                                .left_2()
+                                .max_w(gpui::relative(0.30))
                                 .min_w_0()
                                 .truncate()
                                 .text_xs()

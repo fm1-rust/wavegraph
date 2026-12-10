@@ -4,18 +4,22 @@ use std::{path::PathBuf, time::Instant};
 
 use gpui::{
     Bounds, Context, Entity, ExternalPaths, IntoElement, MouseButton, Path, Pixels, Render,
-    StyleRefinement, WeakEntity, Window, canvas, div, fill, point, prelude::*, px, relative, rgb,
-    size,
+    StyleRefinement, Subscription, WeakEntity, Window, canvas, div, fill, point, prelude::*, px,
+    relative, rgb, size,
 };
 use wavegraph_media::waveform::Waveform;
 
 use super::{
-    BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button, effects::Effects,
-    envelope::Envelope, stack,
+    BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button,
+    effects::Effects,
+    envelope::Envelope,
+    mixer::{Fader, Volume, meter},
+    readouts::Readouts,
+    stack,
 };
 use crate::{
     analysis::AnalysisPool,
-    audio::Audio,
+    audio::{Audio, Bus},
     loader::Load,
     media::{self, Track},
 };
@@ -142,6 +146,11 @@ pub(super) struct Deck {
     index: usize,
     audio: Option<Rc<Audio>>,
     effects: Entity<Effects>,
+    fader: Entity<Fader>,
+    volume: Entity<Volume>,
+    readouts: Entity<Readouts>,
+    levels: [u16; 2],
+    _pitch_changes: Subscription,
     pool: Option<AnalysisPool>,
     active: Option<Arc<Load>>,
     pending: Option<Arc<Load>>,
@@ -160,9 +169,17 @@ impl Deck {
         audio: Option<Rc<Audio>>,
         pool: Option<AnalysisPool>,
         effects: Entity<Effects>,
+        cx: &mut Context<Self>,
     ) -> Self {
+        let fader = cx.new(|_| Fader::new(index, audio.clone()));
+        let pitch_changes = cx.observe(&fader, |_, _, cx| cx.notify());
         Self {
             index,
+            fader,
+            _pitch_changes: pitch_changes,
+            volume: cx.new(|_| Volume::new(Bus::Deck(index), audio.clone())),
+            readouts: cx.new(|_| Readouts::default()),
+            levels: [0; 2],
             audio,
             effects,
             pool,
@@ -295,6 +312,8 @@ impl Deck {
             return;
         }
         let source_index = source.index;
+        let pitch = source.fader.read(cx).value;
+        self.fader.update(cx, |fader, cx| fader.mirror(pitch, cx));
         // An older decode on the destination must not overwrite this double.
         self.pending = None;
         self.adopt(drag.load.clone(), cx);
@@ -335,6 +354,26 @@ impl Deck {
             .as_ref()
             .map_or((0, false), |audio| audio.position(self.index));
         self.position = (frame.min(self.frames), playing);
+        let pitch = self.fader.read(cx).value;
+        let digits = Readouts::snapshot(
+            COLORS[self.index],
+            self.active.as_deref(),
+            pitch,
+            self.position.0,
+            self.frames,
+        );
+        if *self.readouts.read(cx) != digits {
+            self.readouts.update(cx, |readouts, cx| {
+                *readouts = digits;
+                cx.notify();
+            });
+        }
+        let (levels, metering) = self
+            .audio
+            .as_ref()
+            .filter(|_| online)
+            .map_or(([0; 2], false), |a| a.meter(self.index));
+        self.levels = levels;
         let lane = stack::Lane {
             waveform: self
                 .active
@@ -343,8 +382,10 @@ impl Deck {
             detail: self.detail.clone(),
             frame: self.position.0,
             frames: self.frames,
+            pitch,
         };
-        let animate = loading || (online && playing) || Instant::now() < self.settle_until;
+        let animate =
+            loading || (online && (playing || metering)) || Instant::now() < self.settle_until;
         (lane, animate)
     }
 
@@ -373,15 +414,8 @@ impl Deck {
     }
 }
 
-fn clock(frame: usize) -> String {
-    let seconds = frame
-        .checked_div(wavegraph::SAMPLE_RATE as usize)
-        .expect("nonzero playback rate");
-    format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
 impl Render for Deck {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let trace = self.overview_trace(cx);
         let color = COLORS[self.index];
         let (frame, playing) = self.position;
@@ -409,15 +443,9 @@ impl Render for Deck {
             &self.status
         };
         let mut overview = "Overview".to_owned();
-        let mut duration = clock(frames);
         if let Some(load) = &self.active {
             let complete = load.media.clip().is_complete();
             let unknown_duration = !complete && load.media.estimated_frames().is_none();
-            if unknown_duration {
-                duration = "…".into();
-            } else if !complete {
-                duration = format!("~{duration}");
-            }
             match load.waveform() {
                 None => overview = "Waveform unavailable".into(),
                 Some(_) if unknown_duration => overview = "Buffered audio".into(),
@@ -436,18 +464,15 @@ impl Render for Deck {
         let name = if self.index == 0 { "A" } else { "B" };
         let drop_color = rgb(if self.index == 0 { 0x284b48 } else { 0x543c2d });
         let target = cx.weak_entity();
-        div()
+        let wide = window.viewport_size().width >= px(960.);
+        let panel = div()
             .id(("deck", self.index))
             .relative()
-            .w(relative(0.21))
-            .min_w(px(136.))
-            .max_w(px(242.))
+            .w(relative(0.26))
+            .min_w(px(180.))
+            .max_w(px(300.))
             .flex_shrink_0()
             .flex()
-            .flex_col()
-            .gap_1()
-            .px_2()
-            .py_1()
             .bg(rgb(PANEL))
             .border_t_2()
             .border_color(rgb(color))
@@ -482,27 +507,22 @@ impl Render for Deck {
                         .clone()
                         .cached(StyleRefinement::default().absolute().inset_0().size_full()),
                 )
-            })
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        div()
-                            .bg(rgb(color))
-                            .text_color(rgb(0x121819))
-                            .px_2()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(label_ink))
-                            .child(format!("{} / {duration}", clock(frame))),
-                    ),
-            )
+            });
+        let rail = self.fader.clone().cached(
+            StyleRefinement::default()
+                .w(px(38.))
+                .h_full()
+                .flex_shrink_0(),
+        );
+        let body = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .flex_1()
+            .gap(px(3.))
+            .px(px(if wide { 7. } else { 4. }))
+            .py(px(4.))
             .child(
                 div()
                     .id(("deck-track", self.index))
@@ -526,10 +546,20 @@ impl Render for Deck {
                     })
                     .child(
                         div()
-                            .truncate()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(INK))
-                            .child(title.to_string()),
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .bg(rgb(color))
+                                    .text_color(rgb(PANEL))
+                                    .px(px(5.))
+                                    .child(name),
+                            )
+                            .child(div().min_w_0().truncate().child(title.to_string())),
                     )
                     .child(
                         div()
@@ -541,26 +571,21 @@ impl Render for Deck {
                     ),
             )
             .child(
+                self.readouts.clone().cached(
+                    StyleRefinement::default()
+                        .w_full()
+                        .h(px(if wide { 88. } else { 69. }))
+                        .flex_shrink_0(),
+                ),
+            )
+            .child(
                 div()
                     .mt_auto()
                     .flex()
                     .justify_between()
                     .text_xs()
                     .text_color(rgb(label_ink))
-                    .child(div().min_w_0().truncate().child(overview))
-                    .when_some(
-                        self.active
-                            .as_ref()
-                            .and_then(|load| load.tempo()?.snapshot().0),
-                        |row, tempo| {
-                            let bpm = tempo.bpm.get();
-                            row.child(div().flex_shrink_0().text_color(rgb(INK)).child(format!(
-                                "{}.{} BPM",
-                                bpm / 10,
-                                bpm % 10
-                            )))
-                        },
-                    ),
+                    .child(div().min_w_0().truncate().child(overview)),
             )
             .child(
                 div()
@@ -580,6 +605,34 @@ impl Render for Deck {
                     })
                     .child(trace)
                     .child(playhead(frame, frames)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .h(px(32.))
+                    .bg(rgb(wavegraph_ui::palette::rack::BACK))
+                    .px(px(3.))
+                    .flex_shrink_0()
+                    .child(
+                        self.volume.clone().cached(
+                            StyleRefinement::default()
+                                .w(px(80.))
+                                .h_full()
+                                .flex_shrink_0(),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(9.))
+                            .line_height(px(11.))
+                            .text_color(rgb(label_ink))
+                            .child("VU")
+                            .child(meter(self.levels)),
+                    ),
             )
             .child(
                 div()
@@ -623,7 +676,12 @@ impl Render for Deck {
                                 }))
                             }),
                     ),
-            )
+            );
+        if self.index == 0 {
+            panel.child(rail).child(body)
+        } else {
+            panel.child(body).child(rail)
+        }
     }
 }
 

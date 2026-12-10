@@ -6,6 +6,9 @@
 
 use crate::{Point, Rect};
 
+/// The Orbitron WaveGraph rack title as SVG path data in a 132 × 21 view box.
+pub const RACK_WORDMARK: &str = include_str!("../assets/title/wavegraph.path");
+
 /// A borrowed strip of `N` equal-sized, byte-aligned frames.
 #[derive(Clone, Copy, Debug)]
 pub struct Frames<'a, const N: usize> {

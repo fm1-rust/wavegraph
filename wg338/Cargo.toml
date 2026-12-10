@@ -33,8 +33,7 @@ objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSImage", "NS
 objc2-foundation = { version = "0.2.2", features = ["NSBundle", "NSData", "NSDictionary", "NSString", "NSThread"] }
 
 [build-dependencies]
-ab_glyph = "0.2"
-epaint_default_fonts = "0.33"
+wavegraph-ui = { workspace = true, features = ["splash-build"] }
 
 [lints]
 workspace = true

@@ -211,7 +211,7 @@ impl Canvas for ScenePainter<'_> {
     fn rack_title(&mut self, x: f32, y: f32) {
         static OUTLINES: LazyLock<[BezPath; 2]> = LazyLock::new(|| {
             [
-                include_str!("../assets/title/wavegraph.path"),
+                wavegraph_ui::lettering::RACK_WORDMARK,
                 include_str!("../assets/title/wg-338.path"),
             ]
             .map(|data| BezPath::from_svg(data).expect("bundled transport title outline"))

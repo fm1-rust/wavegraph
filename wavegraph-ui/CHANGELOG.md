@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- Share WG-338’s rack lettering, startup artwork, and minimum splash duration
+  with desktop instruments. The optional `splash-build` feature bakes each
+  instrument’s title and status at build time.
+
 ## 0.0.4 (2026-12-08)
 
 - Add a `Layout` trait with `Scaled` faceplates and `Responsive` fixed and

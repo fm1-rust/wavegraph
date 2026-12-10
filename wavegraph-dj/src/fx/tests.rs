@@ -28,7 +28,7 @@ fn fractional_bpm_and_dotted_division_set_the_stereo_echo_taps() {
     let mut left = vec![ZERO; interval * 2 + 1];
     let mut right = left.clone();
     right[0] = signal();
-    fx.process(&mut left, &mut right, Some(timing(1234, None)), 0);
+    fx.process(&mut left, &mut right, Some(timing(1234, None)), 0, 0);
     assert!(left.iter().all(|&s| s == ZERO));
     assert_eq!(right[0], signal());
     assert!(right[1..interval].iter().all(|&s| s == ZERO));
@@ -37,7 +37,7 @@ fn fractional_bpm_and_dotted_division_set_the_stereo_echo_taps() {
 
     fx.reset();
     right.fill(ZERO);
-    fx.process(&mut left, &mut right, Some(timing(1234, None)), 0);
+    fx.process(&mut left, &mut right, Some(timing(1234, None)), 0, 0);
     assert!(right.iter().all(|&s| s == ZERO));
 }
 
@@ -54,12 +54,18 @@ fn slicer_arms_dry_then_follows_the_track_frame_and_punches_out() {
     fx.set_settings(settings);
     let mut left = [signal(); 128];
     let mut right = left;
-    fx.process(&mut left, &mut right, None, 0);
+    fx.process(&mut left, &mut right, None, 0, 0);
     assert_eq!(left, [signal(); 128]);
     assert_eq!(left, right);
 
     // At 125 BPM a full quarter is 21,168 frames; the gate closes halfway.
-    fx.process(&mut left, &mut right, Some(timing(1250, Some(0))), 10_584);
+    fx.process(
+        &mut left,
+        &mut right,
+        Some(timing(1250, Some(0))),
+        10_584,
+        0,
+    );
     assert_eq!(left, right);
     assert!(left[32..].iter().all(|&s| s == ZERO));
 
@@ -70,7 +76,13 @@ fn slicer_arms_dry_then_follows_the_track_frame_and_punches_out() {
         });
         left.fill(signal());
         right.fill(signal());
-        fx.process(&mut left, &mut right, Some(timing(1250, Some(0))), 10_712);
+        fx.process(
+            &mut left,
+            &mut right,
+            Some(timing(1250, Some(0))),
+            10_712,
+            0,
+        );
         assert_eq!(left, right);
         if enabled {
             assert_eq!(left.last(), Some(&ZERO));
@@ -95,13 +107,13 @@ fn a_lost_tempo_cannot_replay_old_flanger_audio() {
     let tempo = Some(timing(1200, Some(0)));
     let mut left = [signal(); 160];
     let mut right = [ZERO; 160];
-    fx.process(&mut left, &mut right, tempo, 0);
+    fx.process(&mut left, &mut right, tempo, 0, 0);
     assert!(left.iter().any(|&s| s != signal()));
     assert_eq!(right, [ZERO; 160]);
     left.fill(ZERO);
-    fx.process(&mut left, &mut right, None, 160);
+    fx.process(&mut left, &mut right, None, 160, 0);
     left.fill(ZERO);
-    fx.process(&mut left, &mut right, tempo, 320);
+    fx.process(&mut left, &mut right, tempo, 320, 0);
     assert_eq!(left, [ZERO; 160]);
 }
 
@@ -118,7 +130,7 @@ fn channel_filter_and_reverb_work_without_analysis() {
         }
     });
     let original = right;
-    fx.process(&mut left, &mut right, None, 0);
+    fx.process(&mut left, &mut right, None, 0, 0);
     assert_eq!(left, [signal(); 2048]);
     assert_eq!(right, original);
     for filter in [-64, 64] {
@@ -128,7 +140,7 @@ fn channel_filter_and_reverb_work_without_analysis() {
         });
         left.fill(signal());
         right = original;
-        fx.process(&mut left, &mut right, None, 0);
+        fx.process(&mut left, &mut right, None, 0, 0);
         let (passed, stopped) = if filter < 0 {
             (&left, &right)
         } else {
@@ -154,7 +166,7 @@ fn channel_filter_and_reverb_work_without_analysis() {
     left.fill(ZERO);
     right.fill(ZERO);
     left[0] = signal();
-    fx.process(&mut left, &mut right, None, 0);
+    fx.process(&mut left, &mut right, None, 0, 0);
     assert!(left[1..].iter().any(|&s| s != ZERO));
     assert_eq!(right, [ZERO; 2048]);
 }
@@ -180,14 +192,14 @@ fn reverb_edits_preserve_a_closed_slicer_on_alternating_audio() {
     fx.set_settings(settings);
     let mut left = wave;
     let mut right = wave;
-    fx.process(&mut left, &mut right, tempo, 12_000);
+    fx.process(&mut left, &mut right, tempo, 12_000, 0);
     assert_eq!(left[FRAMES - 1], ZERO);
 
     settings.reverb = 64;
     fx.set_settings(settings);
     left = wave;
     right = wave;
-    fx.process(&mut left, &mut right, tempo, 12_000 + FRAMES);
+    fx.process(&mut left, &mut right, tempo, 12_000 + FRAMES, 0);
     assert_eq!(left, [ZERO; FRAMES]);
     assert_eq!(right, left);
 }
@@ -208,11 +220,15 @@ fn cycles_wrap_on_both_sides_of_the_first_transient_after_large_seeks() {
         (usize::MAX, 65_537),
         (65_537, usize::MAX),
     ] {
-        let scaled = (position as i128 - onset as i128) * 1234 * 4;
-        let expected =
-            u32::try_from((scaled.rem_euclid(denominator) << 32) / denominator).expect("Q32 phase");
-        // BeatClock quantizes the quarter-note fraction before selecting the division.
-        assert!(cycle_phase(clock, position, onset).abs_diff(expected) <= 2);
+        for fraction in [0, 6000, 9999] {
+            let fixed = (position as i128 - onset as i128) * 10_000 + fraction as i128;
+            let modulus = denominator * 10_000;
+            let scaled = fixed * 1234 * 4;
+            let expected =
+                u32::try_from((scaled.rem_euclid(modulus) << 32) / modulus).expect("Q32 phase");
+            // The clock quantizes the quarter note before selecting the division.
+            assert!(cycle_phase(clock, position, fraction, onset).abs_diff(expected) <= 2);
+        }
     }
 }
 
@@ -230,10 +246,10 @@ fn slicer_opens_at_the_transient_sample_across_unequal_spans() {
     let mut left = [signal(); 128];
     let mut right = left;
     let start = ONSET - 65;
-    fx.process(&mut left, &mut right, Some(timing(1234, None)), start);
+    fx.process(&mut left, &mut right, Some(timing(1234, None)), start, 0);
     assert_eq!(left, [signal(); 128]);
     let grid = Some(timing(1234, Some(ONSET)));
-    fx.process(&mut left, &mut right, grid, start);
+    fx.process(&mut left, &mut right, grid, start, 0);
     assert_eq!(left[64], ZERO);
     assert!(left[65] > ZERO);
     assert_eq!(left[95], signal());
@@ -249,7 +265,7 @@ fn slicer_opens_at_the_transient_sample_across_unequal_spans() {
     for count in [47, 17, 31, 33] {
         let (block_l, rest_l) = l.split_at_mut(count);
         let (block_r, rest_r) = r.split_at_mut(count);
-        fx.process(block_l, block_r, grid, position);
+        fx.process(block_l, block_r, grid, position, 0);
         position += count;
         l = rest_l;
         r = rest_r;
@@ -276,7 +292,13 @@ fn flanger_sweep_follows_the_clip_transient_after_a_seek() {
         fx.reset();
         let mut left = wave;
         let mut right = wave;
-        fx.process(&mut left, &mut right, Some(timing(1234, anchor)), position);
+        fx.process(
+            &mut left,
+            &mut right,
+            Some(timing(1234, anchor)),
+            position,
+            0,
+        );
         assert_eq!(left, right);
         left
     };
@@ -285,4 +307,40 @@ fn flanger_sweep_follows_the_clip_transient_after_a_seek() {
     assert_eq!(render(54_619, None), wave);
     assert_eq!(render(54_619, Some(54_619)), at_zero);
     assert_ne!(render(54_619, Some(0)), at_zero);
+}
+
+#[test]
+fn varispeed_moves_the_echo_and_opens_the_gate_at_the_source_transient() {
+    const ONSET: usize = 65_537;
+    for (setting, interval, crossing) in [(-800, 23_967, 70), (800, 20_417, 60)] {
+        let mut storage = FxStorage::default();
+        let mut fx = DeckFx::new(&mut storage);
+        fx.pitch = Pitch::new(setting);
+        let mut settings = FxSettings {
+            enabled: true,
+            depth: 128,
+            ..FxSettings::default()
+        };
+        fx.set_settings(settings);
+        let mut left = vec![ZERO; interval + 1];
+        let mut right = left.clone();
+        left[0] = signal();
+        let grid = Some(timing(1200, Some(ONSET)));
+        fx.process(&mut left, &mut right, grid, 0, 0);
+        assert!(left[1..interval].iter().all(|&sample| sample == ZERO));
+        assert_eq!(left[interval], signal());
+        assert!(right.iter().all(|&sample| sample == ZERO));
+
+        fx.reset();
+        settings.beat = BeatEffect::Slicer;
+        fx.set_settings(settings);
+        let mut left = [signal(); 128];
+        let mut right = left;
+        // 64.4 source frames remain to the transient. Open on the first
+        // output sample at or beyond it, at either end of the pitch fader.
+        fx.process(&mut left, &mut right, grid, ONSET - 65, 6000);
+        assert_eq!(left[crossing - 1], ZERO);
+        assert!(left[crossing] > ZERO);
+        assert_eq!(left, right);
+    }
 }

@@ -2,7 +2,10 @@
 
 mod filter;
 
-use crate::analysis::BeatTiming;
+use crate::{
+    analysis::BeatTiming,
+    audio::{Pitch, SUBFRAMES},
+};
 use alloc::boxed::Box;
 use filter::Filter;
 use wavegraph::SAMPLE_RATE;
@@ -45,8 +48,8 @@ impl Default for FxSettings {
     }
 }
 
-// The detector bottoms out at 60 BPM and the largest division is four beats.
-const MAX_ECHO: usize = 4 * SAMPLE_RATE as usize;
+// Four beats at the detector's 60 BPM minimum and the slowest fader setting.
+const MAX_ECHO: usize = (4 * SAMPLE_RATE as usize * 100).div_ceil(92);
 
 struct ChannelStorage {
     delay: Box<[i16]>,
@@ -123,6 +126,7 @@ impl ReturnGain {
 }
 
 pub(crate) struct DeckFx<'a> {
+    pub(super) pitch: Pitch,
     channels: [Channel<'a>; 2],
     settings: FxSettings,
     active: Option<BeatEffect>,
@@ -134,6 +138,7 @@ pub(crate) struct DeckFx<'a> {
 impl<'a> DeckFx<'a> {
     pub(crate) fn new(storage: &'a mut FxStorage) -> Self {
         Self {
+            pitch: Pitch::default(),
             channels: storage.0.each_mut().map(|s| Channel {
                 filter: Filter::default(),
                 reverb: Reverb::new(&mut s.reverb),
@@ -181,7 +186,7 @@ impl<'a> DeckFx<'a> {
     /// Drain through the last audible PCM16 echo. Series effects add their tails.
     #[allow(
         clippy::arithmetic_side_effects,
-        reason = "All intervals are bounded by the four-second echo capacity"
+        reason = "All intervals are bounded by the maximum echo interval"
     )]
     pub(crate) fn remaining_tail(&self, elapsed: usize) -> usize {
         let rate = SAMPLE_RATE as usize;
@@ -218,6 +223,7 @@ impl<'a> DeckFx<'a> {
         right: &mut [I24],
         timing: Option<BeatTiming>,
         position: usize,
+        fraction: usize,
     ) {
         let selected = timing.and_then(|timing| {
             self.selected()
@@ -230,7 +236,10 @@ impl<'a> DeckFx<'a> {
         self.active = selected;
         let s = self.settings;
         // Scale both clock units by ten to keep the detector's decimal place.
-        let rate = SAMPLE_RATE * 10;
+        // The phase anchor remains in source time. The number of output
+        // samples per beat changes as the deck speeds up or slows down.
+        let rate = u32::try_from(self.pitch.output_frames(SAMPLE_RATE as usize * 10))
+            .expect("engine clock at ±8%");
         let clock = timing.map(|t| BeatClock {
             bpm: t.bpm.get(),
             beats: s.division,
@@ -250,10 +259,11 @@ impl<'a> DeckFx<'a> {
                 // this span contains the onset so its exact sample starts the cycle.
                 let phase = first_transient
                     .checked_sub(position)
+                    .map(|distance| self.pitch.crossing(distance, fraction))
                     .filter(|&offset| offset < left.len())
                     .and_then(|offset| u32::try_from(offset).ok())
                     .map_or_else(
-                        || cycle_phase(c, position, first_transient),
+                        || cycle_phase(c, position, fraction, first_transient),
                         |offset| 0u32.wrapping_sub(lfo.increment.wrapping_mul(offset)),
                     );
                 lfo.phase = Some(phase);
@@ -329,15 +339,15 @@ impl<'a> DeckFx<'a> {
     clippy::cast_possible_truncation,
     reason = "Modulo twelve beats, the remainder and its Q32 representation fit u64"
 )]
-fn cycle_phase(clock: BeatClock, position: usize, first_transient: usize) -> u32 {
+fn cycle_phase(clock: BeatClock, position: usize, fraction: usize, first_transient: usize) -> u32 {
     let denominator = 600 * u64::from(SAMPLE_RATE);
     let cycle = 12 * denominator;
     let offset = position as u64 % cycle + cycle - first_transient as u64 % cycle;
     let beats = (offset * u64::from(clock.bpm)) % cycle;
-    clock.phase(
-        (beats / denominator) as u32,
-        (((beats % denominator) << 32) / denominator) as u32,
-    )
+    // The sub-frame contribution fits in Q32 after the whole-frame modulo.
+    let subframe = ((fraction as u64 * u64::from(clock.bpm)) << 32) / SUBFRAMES as u64;
+    let phase = (((beats % denominator) << 32) + subframe) / denominator;
+    clock.phase((beats / denominator + (phase >> 32)) as u32, phase as u32)
 }
 
 fn pcm(value: i32) -> I24 {

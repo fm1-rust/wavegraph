@@ -33,8 +33,16 @@ the required ALSA, font and window-system development packages.
    deck. A playing track continues on both decks from the same audio frame.
    A paused track copies its cue position. You can then seek, pause, or stop
    either deck independently.
-4. Drag the crossfader to blend the decks. The system default audio output
-   receives the stereo mix.
+4. Move either deck’s outer **Tempo** fader down to speed up or up to slow
+   down. Its ±8% range changes pitch and tempo together. Hold Shift while
+   dragging for fine adjustment, or double-click to return to the center.
+   The BPM display follows the fader. **Elapsed** is the position in the
+   recording. **Remain** counts down playback time at the selected speed.
+   An approximate duration is marked **≈** until decoding finishes.
+5. Drag **Volume** up or down to set a deck’s level. Its stereo VU meter
+   reads the channel after effects and volume, before the crossfader.
+   Drag the crossfader to blend the decks. The top-bar **Master** knob
+   sets the final stereo output level. Double-click a volume knob for 0 dB.
 
 ## Deck effects
 
@@ -49,7 +57,8 @@ click the effect name to cycle through the choices. The division sets the
 interval between echoes, the length of a flanger sweep cycle, or the
 duration of a slicer gate cycle. One beat is a quarter note. At half a
 beat, a 120 BPM track echoes every 250 ms while a 100 BPM track on the
-other deck echoes every 300 ms.
+other deck echoes every 300 ms. Moving the pitch fader changes the repeat
+interval and modulation speed while preserving the first-transient reference.
 
 Each deck takes its beat timing from its loaded track. Echo can start as soon
 as analysis finds the BPM. Flanger and Slicer also use the first detected
@@ -59,7 +68,8 @@ in the same place. A pickup or an opening clap can be that first transient.
 
 You can arm Beat FX during analysis. Channel FX work as soon as the deck
 can play. Instant doubles share the track, its BPM and its first-transient
-offset. Each deck keeps its own FX settings.
+offset. A double copies the playback speed and fractional sample position.
+Each deck keeps its own volume and FX settings.
 
 ## Playback and analysis
 
@@ -83,9 +93,9 @@ reads the visible range at screen resolution and draws the analyzed prefix
 as an antialiased path. Unanalyzed time stays blank.
 
 The BPM pass reads those pages with its own cursor on a separate background
-worker. Each deck shows the recording's estimated tempo beside its overview
-when enough rhythmic audio has been decoded. Instant doubles share the same
-estimate. A short or unpulsed recording can finish with the BPM field blank.
+worker. Once the estimate is available, each deck displays the playing BPM
+at its current pitch setting. Instant doubles share the original estimate.
+A short or unpulsed recording can finish with dashes in the BPM display.
 
 To add a detector, implement `wavegraph_media::Analyzer` and register its factory
 with `AnalysisPool::with_background`. Each pass receives consecutive pages

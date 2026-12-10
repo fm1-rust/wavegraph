@@ -4,8 +4,8 @@ use super::{
     rack_window, splash::Splash,
 };
 use alloc::sync::Arc;
-use core::time::Duration;
 use std::{io, thread, time::Instant};
+use wavegraph_ui::splash::MIN_VISIBLE;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
@@ -14,11 +14,9 @@ use winit::{
     window::WindowId,
 };
 
-const MIN_SPLASH_TIME: Duration = Duration::from_secs(1);
-
 fn reveal_deadline(first_paint: Option<Instant>, now: Instant) -> Option<Instant> {
     first_paint?
-        .checked_add(MIN_SPLASH_TIME)
+        .checked_add(MIN_VISIBLE)
         .filter(|&deadline| now < deadline)
 }
 
@@ -280,8 +278,8 @@ mod tests {
     #[test]
     fn fast_startup_waits_only_until_the_original_deadline() {
         let paint = Instant::now();
-        let ready = paint + MIN_SPLASH_TIME / 2;
-        let deadline = paint + MIN_SPLASH_TIME;
+        let ready = paint + MIN_VISIBLE / 2;
+        let deadline = paint + MIN_VISIBLE;
         assert_eq!(reveal_deadline(Some(paint), ready), Some(deadline));
         assert_eq!(reveal_deadline(Some(paint), deadline), None);
     }
@@ -289,7 +287,7 @@ mod tests {
     #[test]
     fn slow_startup_or_missing_splash_can_reveal_immediately() {
         let paint = Instant::now();
-        let ready = paint + MIN_SPLASH_TIME + Duration::from_millis(1);
+        let ready = paint + MIN_VISIBLE + core::time::Duration::from_millis(1);
         assert_eq!(reveal_deadline(Some(paint), ready), None);
         assert_eq!(reveal_deadline(None, paint), None);
     }

@@ -18,7 +18,7 @@ for width in 414 828; do
     magick "$work/$width.png" -depth 8 "rgba:$work/wordmark-$width.rgba"
 done
 
-mkdir -p ../wg338/assets/splash
+mkdir -p ../wavegraph-ui/assets/splash
 cp "$work/wavegraph-icon.png" .
 cp "$work/wordmark.2bpp" ../wavegraph-fm1/assets/
-cp "$work"/wordmark-*.rgba ../wg338/assets/splash/
+cp "$work"/wordmark-*.rgba ../wavegraph-ui/assets/splash/
