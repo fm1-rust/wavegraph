@@ -25,5 +25,8 @@ wavegraph-sample.workspace = true
 wavegraph-sampler = { workspace = true, features = ["stereo"] }
 wavegraph-ui.workspace = true
 
+[build-dependencies]
+wavegraph-ui = { workspace = true, features = ["splash-build"] }
+
 [lints]
 workspace = true

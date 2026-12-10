@@ -9,6 +9,7 @@ mod audio;
 mod fx;
 mod loader;
 mod media;
+mod startup;
 mod ui;
 
 use gpui::{
@@ -63,10 +64,9 @@ fn main() {
             window_min_size: Some(size(px(680.), px(480.))),
             ..WindowOptions::default()
         };
-        let audio = audio::Audio::open().map_err(|error| error.to_string());
         let open = cx.open_window(options, move |window, cx| {
             window.set_window_title("WaveGraph DJ");
-            cx.new(|cx| ui::DjApp::new(audio, initial_path, cx))
+            cx.new(|cx| startup::Startup::new(initial_path, window, cx))
         });
         cx.spawn(async move |cx| match open.await {
             Ok(_) => cx.update(|cx| cx.activate(true)),

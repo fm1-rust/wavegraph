@@ -5,6 +5,7 @@ mod strips;
 use alloc::{rc::Rc, sync::Arc};
 use core::{cell::RefCell, ops::Range};
 
+use crate::audio::Pitch;
 use gpui::{
     Bounds, ContentMask, Div, FontWeight, IntoElement, Pixels, Window, canvas, div, fill, point,
     prelude::*, px, relative, rgb, size,
@@ -21,12 +22,13 @@ pub(super) struct Lane {
     pub(super) detail: Rc<RefCell<Detail>>,
     pub(super) frame: usize,
     pub(super) frames: usize,
+    pub(super) pitch: Pitch,
 }
 
 impl Lane {
     fn visible(&self) -> Range<usize> {
-        self.frame.saturating_sub(HALF_WINDOW)
-            ..self.frame.saturating_add(HALF_WINDOW).min(self.frames)
+        let half = self.pitch.source_frames(HALF_WINDOW);
+        self.frame.saturating_sub(half)..self.frame.saturating_add(half).min(self.frames)
     }
 
     // Subtract on the frame clock before converting to pixels so the strip
@@ -36,7 +38,8 @@ impl Lane {
         reason = "Only the visible strips are projected relative to the transport."
     )]
     fn fraction(&self, frame: usize) -> f32 {
-        let distance = frame.abs_diff(self.frame) as f32 / (HALF_WINDOW * 2) as f32;
+        let distance =
+            frame.abs_diff(self.frame) as f32 / self.pitch.source_frames(HALF_WINDOW * 2) as f32;
         if frame >= self.frame {
             0.5 + distance
         } else {
@@ -93,17 +96,18 @@ fn label(text: &'static str, color: u32) -> Div {
     clippy::arithmetic_side_effects,
     reason = "The two lanes divide a fixed positive canvas height."
 )]
-pub(super) fn waveforms(lanes: [Lane; 2], viewport_height: Pixels) -> impl IntoElement {
-    // Leave room for the library on a small laptop and use more of a tall
-    // window for reading transients. Both lanes always get the same height.
-    let lane_height = (viewport_height * 0.15 - px(20.)).clamp(px(52.), px(112.));
+pub(super) fn waveforms(lanes: [Lane; 2]) -> impl IntoElement {
     div()
         .w_full()
-        .flex_shrink_0()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
         .bg(rgb(0x11191f))
         .child(
             div()
                 .h(px(16.))
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -116,7 +120,8 @@ pub(super) fn waveforms(lanes: [Lane; 2], viewport_height: Pixels) -> impl IntoE
         .child(
             div()
                 .relative()
-                .h(lane_height * 2.)
+                .flex_1()
+                .min_h_0()
                 .child(
                     canvas(
                         |_, _, _| {},
@@ -168,7 +173,8 @@ pub(super) fn waveforms(lanes: [Lane; 2], viewport_height: Pixels) -> impl IntoE
                     div()
                         .absolute()
                         .left(px(6.))
-                        .top(if i == 0 { px(3.) } else { lane_height + px(3.) })
+                        .top(relative(if i == 0 { 0. } else { 0.5 }))
+                        .mt(px(3.))
                         .px_1()
                         .text_size(px(11.))
                         .font_weight(FontWeight::BOLD)
@@ -189,6 +195,7 @@ mod tests {
             detail: Rc::default(),
             frame,
             frames,
+            pitch: Pitch::default(),
         }
     }
 
@@ -201,6 +208,16 @@ mod tests {
         assert_eq!(b.fraction(b.frame), 0.5);
         assert_eq!(a.fraction(a.frame + rate), 0.75);
         assert_eq!(b.fraction(b.frame + rate), 0.75);
+    }
+
+    #[test]
+    fn pitched_decks_share_a_wall_clock_axis() {
+        let rate = wavegraph::SAMPLE_RATE as usize;
+        let mut a = lane(2 * rate, 4 * rate);
+        for pitch in [Pitch::new(-800), Pitch::new(800)] {
+            a.pitch = pitch;
+            assert_eq!(a.fraction(a.frame + pitch.source_frames(rate)), 0.75);
+        }
     }
 
     #[test]

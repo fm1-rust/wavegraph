@@ -3,17 +3,12 @@ use super::{Arc, LogicalSize, Result, Window};
 use core::num::NonZeroU32;
 use softbuffer::{Context, Surface};
 use std::time::Instant;
+use wavegraph_ui::splash::Artwork;
 use winit::{dpi::PhysicalPosition, event_loop::ActiveEventLoop};
 
-const ART: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/splash.rle"));
-const ART_2X: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/splash-2x.rle"));
-
-const fn dimensions(art: &[u8]) -> (u16, u16) {
-    (
-        u16::from_le_bytes([art[0], art[1]]),
-        u16::from_le_bytes([art[2], art[3]]),
-    )
-}
+const ART: Artwork<'_> = Artwork::baked(include_bytes!(concat!(env!("OUT_DIR"), "/splash.rle")));
+const ART_2X: Artwork<'_> =
+    Artwork::baked(include_bytes!(concat!(env!("OUT_DIR"), "/splash-2x.rle")));
 
 pub(super) struct Splash {
     pub window: Arc<Window>,
@@ -24,7 +19,7 @@ pub(super) struct Splash {
 
 impl Splash {
     pub fn show(events: &ActiveEventLoop) -> Result<Self> {
-        let (width, height) = dimensions(ART);
+        let (width, height) = ART.dimensions();
         let logical = LogicalSize::new(u32::from(width), u32::from(height));
         let mut attr = super::icon::window_attributes()
             .with_title("WG-338 — Loading")
@@ -68,19 +63,18 @@ impl Splash {
         };
         let width = w.get() as usize;
         let height = h.get() as usize;
-        let (logical_width, logical_height) = dimensions(ART);
+        let (logical_width, logical_height) = ART.dimensions();
         let art = if width > usize::from(logical_width) || height > usize::from(logical_height) {
             ART_2X
         } else {
             ART
         };
-        let (sw, sh) = dimensions(art);
+        let (sw, sh) = art.dimensions();
         let (sw, sh) = (usize::from(sw), usize::from(sh));
         if self.pixels.len() != sw * sh {
             self.pixels.clear();
             self.pixels.reserve(sw * sh);
-            for &[lo, hi, r, g, b] in art[4..].as_chunks::<5>().0 {
-                let count = usize::from(u16::from_le_bytes([lo, hi]));
+            for (count, [r, g, b]) in art.runs() {
                 self.pixels.extend(core::iter::repeat_n(
                     u32::from_be_bytes([0, r, g, b]),
                     count,
@@ -113,14 +107,9 @@ mod tests {
     #[test]
     fn compiled_artwork_fills_the_splash_window() {
         for (art, expected) in [(ART, (560, 260)), (ART_2X, (1120, 520))] {
-            let (w, h) = dimensions(art);
+            let (w, h) = art.dimensions();
             assert_eq!((w, h), expected);
-            let (runs, tail) = art[4..].as_chunks::<5>();
-            assert!(tail.is_empty());
-            let total = runs
-                .iter()
-                .map(|&[lo, hi, ..]| usize::from(u16::from_le_bytes([lo, hi])))
-                .sum::<usize>();
+            let total = art.runs().map(|(n, _)| n).sum::<usize>();
             assert_eq!(total, usize::from(w) * usize::from(h));
         }
     }

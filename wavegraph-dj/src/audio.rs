@@ -2,6 +2,8 @@
 
 extern crate alloc;
 
+mod level;
+mod pitch;
 use self::alloc::sync::Arc;
 use crate::{
     analysis::DetectedTempo,
@@ -10,9 +12,12 @@ use crate::{
 use core::{
     cell::Cell,
     num::NonZeroU32,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicU32, AtomicU64, Ordering},
     time::Duration,
 };
+pub(crate) use level::UNITY;
+use level::{Channel, Gain};
+pub(crate) use pitch::{Pitch, SUBFRAMES};
 use std::{
     io,
     sync::{
@@ -32,15 +37,17 @@ use wavegraph_sample::I24;
 use wavegraph_sampler::{Message, StereoSampler};
 
 // A single render can span at most two neighboring PCM chunks.
-const _: () = assert!(FRAMES <= CHUNK_FRAMES);
+const _: () = assert!(Pitch::WINDOW <= CHUNK_FRAMES);
 
 #[derive(Clone, Default)]
 struct Deck {
     pcm: Arc<Clip>,
     tempo: Option<Arc<DetectedTempo>>,
     frame: usize,
+    fraction: usize,
+    pitch: Pitch,
     playing: bool,
-    // At natural EOF, clock the effect tails without advancing the playhead.
+    // Output frames spent draining effects since the last dry sample.
     tail_frame: Option<usize>,
 }
 
@@ -57,11 +64,13 @@ impl Deck {
                 self.pcm = pcm;
                 self.tempo = tempo;
                 self.frame = 0;
+                self.fraction = 0;
                 self.playing = false;
             }
             Transport::Play => {
                 if at_end {
                     self.frame = 0;
+                    self.fraction = 0;
                 }
                 self.playing = !extent.complete || extent.frames != 0;
             }
@@ -69,8 +78,10 @@ impl Deck {
             Transport::Stop => {
                 self.playing = false;
                 self.frame = 0;
+                self.fraction = 0;
             }
             Transport::Seek(frame) => {
+                self.fraction = 0;
                 self.frame = if extent.complete {
                     frame.min(extent.frames)
                 } else {
@@ -85,16 +96,21 @@ impl Deck {
         &'a mut self,
         fx: &'a mut DeckFx<'storage>,
         level: u8,
+        channel: &'a mut Channel,
+        meter: &'a AtomicU32,
         snapshot: &'a AtomicU64,
         extent: &'a Cell<Extent>,
     ) -> Voice<'a, 'storage> {
+        fx.pitch = self.pitch;
         Voice {
             deck: self,
             fx,
             level: i32::from(level),
+            channel,
+            meter,
             snapshot,
             extent,
-            scratch: [0; FRAMES * FRAME_BYTES],
+            scratch: [0; Pitch::WINDOW * FRAME_BYTES],
         }
     }
 }
@@ -103,9 +119,11 @@ struct Voice<'a, 'storage> {
     deck: &'a mut Deck,
     fx: &'a mut DeckFx<'storage>,
     level: i32,
+    channel: &'a mut Channel,
+    meter: &'a AtomicU32,
     snapshot: &'a AtomicU64,
     extent: &'a Cell<Extent>,
-    scratch: [u8; FRAMES * FRAME_BYTES],
+    scratch: [u8; Pitch::WINDOW * FRAME_BYTES],
 }
 
 impl Process<Message, I24> for Voice<'_, '_> {
@@ -121,27 +139,16 @@ impl Process<Message, I24> for Voice<'_, '_> {
         let deck = &mut *self.deck;
         let before = (deck.frame, deck.playing);
         let extent = self.extent.get();
-        let count = if deck.playing {
-            extent.frames.saturating_sub(deck.frame).min(cx.frames)
-        } else {
-            0
-        };
-        let pcm = deck.pcm.read_frames(
-            deck.frame,
-            &mut self.scratch[..count.saturating_mul(FRAME_BYTES)],
-        );
-        let mut sampler = StereoSampler::from_pcm16le(pcm).expect("complete stereo PCM frames");
-        sampler.trigger();
-        sampler.process(cx); // The sampler zero-fills any unavailable suffix.
+        let elapsed = deck.tail_frame.unwrap_or(0);
+        let position = deck.frame.saturating_add(deck.pitch.source_frames(elapsed));
+        let fraction = deck.fraction;
+        let count = deck.render_pcm(extent, &mut self.scratch, cx);
         // A buffering deck freezes its musical clock. At a confirmed EOF the
         // sampler's zero-filled suffix lets the echo and reverb ring out.
-        let next = deck.frame.saturating_add(count);
-        let eof = extent.complete && next >= extent.frames;
-        let position = deck.tail_frame.unwrap_or(deck.frame);
+        let eof = extent.complete && deck.frame >= extent.frames;
         let frames = if eof && count != 0 {
             cx.frames
         } else if eof && (deck.playing || deck.tail_frame.is_some()) {
-            let elapsed = position.saturating_sub(extent.frames);
             self.fx.remaining_tail(elapsed).min(cx.frames)
         } else {
             count
@@ -151,27 +158,25 @@ impl Process<Message, I24> for Voice<'_, '_> {
                 unreachable!("stereo deck outlets")
             };
             let timing = deck.tempo.as_ref().and_then(|tempo| tempo.snapshot().0);
-            self.fx
-                .process(&mut left[..frames], &mut right[..frames], timing, position);
+            self.fx.process(
+                &mut left[..frames],
+                &mut right[..frames],
+                timing,
+                position,
+                fraction,
+            );
         }
-        if frames != 0 && self.level != 128 {
-            for channel in &mut *cx.outputs {
-                for sample in &mut channel[..frames] {
-                    // Levels are 0..=128, so the scaled value stays in Q23.
-                    *sample = I24::new_unchecked(sample.inner().saturating_mul(self.level) >> 7);
-                }
-            }
-        }
-        deck.frame = next;
+        self.channel.mix(cx.outputs, frames, self.level);
         // A streaming frontier can move. Only a confirmed EOF stops transport.
         if eof {
-            let next_fx = position.saturating_add(frames);
-            let elapsed = next_fx.saturating_sub(extent.frames);
+            let elapsed = elapsed.saturating_add(frames.saturating_sub(count));
             deck.tail_frame =
-                (frames != 0 && self.fx.remaining_tail(elapsed) != 0).then_some(next_fx);
+                (frames != 0 && self.fx.remaining_tail(elapsed) != 0).then_some(elapsed);
             deck.frame = extent.frames;
+            deck.fraction = 0;
             deck.playing = false;
         }
+        self.channel.publish(self.meter, deck.tail_frame.is_some());
         if before != (deck.frame, deck.playing) {
             publish(self.snapshot, deck.frame, deck.playing);
         }
@@ -185,6 +190,7 @@ fn publish(snapshot: &AtomicU64, frame: usize, playing: bool) {
 #[derive(Default)]
 struct Shared {
     positions: [AtomicU64; 2],
+    meters: [AtomicU32; 2],
     error: Mutex<Option<String>>,
 }
 
@@ -200,13 +206,23 @@ enum Command {
     Deck(usize, Transport),
     InstantDouble(usize),
     Fade(u8),
+    Pitch(usize, Pitch),
+    Volume(Bus, u8),
     Fx(usize, FxSettings),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Bus {
+    Deck(usize),
+    Master,
 }
 
 struct Graph<'storage> {
     decks: [Deck; 2],
     fx: [DeckFx<'storage>; 2],
     fade: u8,
+    channels: [Channel; 2],
+    master: Gain,
 }
 
 impl<'storage> Graph<'storage> {
@@ -215,6 +231,8 @@ impl<'storage> Graph<'storage> {
             decks: Default::default(),
             fx: storage.each_mut().map(DeckFx::new),
             fade: 64,
+            channels: Default::default(),
+            master: Gain::default(),
         }
     }
 
@@ -242,6 +260,18 @@ impl<'storage> Graph<'storage> {
                 self.fx[id].set_settings(settings);
                 return;
             }
+            Command::Pitch(id, pitch) => {
+                self.decks[id].pitch = pitch;
+                return;
+            }
+            Command::Volume(bus, value) => {
+                let gain = match bus {
+                    Bus::Deck(id) => &mut self.channels[id].gain,
+                    Bus::Master => &mut self.master,
+                };
+                gain.target = value.min(UNITY);
+                return;
+            }
         };
         let deck = &self.decks[changed];
         publish(&shared.positions[changed], deck.frame, deck.playing);
@@ -262,13 +292,23 @@ impl<'storage> Graph<'storage> {
         let extents = clips.each_ref().map(|clip| Cell::new(clip.extent()));
         let [a, b] = &mut self.decks;
         let [fx_a, fx_b] = &mut self.fx;
+        let [channel_a, channel_b] = &mut self.channels;
         let mut a = a.voice(
             fx_a,
             128_u8.saturating_sub(self.fade),
+            channel_a,
+            &shared.meters[0],
             &shared.positions[0],
             &extents[0],
         );
-        let mut b = b.voice(fx_b, self.fade, &shared.positions[1], &extents[1]);
+        let mut b = b.voice(
+            fx_b,
+            self.fade,
+            channel_b,
+            &shared.meters[1],
+            &shared.positions[1],
+            &extents[1],
+        );
         let mut nodes = [&mut a, &mut b];
         let mut patch = program
             .bind_nodes(&mut nodes)
@@ -284,6 +324,12 @@ impl<'storage> Graph<'storage> {
                 .expect("fixed stereo graph has six buses");
             for (i, frame) in out.iter_mut().enumerate() {
                 *frame = [buses[left][i].inner(), buses[right][i].inner()];
+            }
+            if !self.master.unity() {
+                for frame in out {
+                    let gain = self.master.next();
+                    *frame = frame.map(|s| s.saturating_mul(gain) >> 7);
+                }
             }
         })
     }
@@ -338,6 +384,18 @@ impl Audio {
 
     pub(crate) fn set_fx(&self, deck: usize, settings: FxSettings) {
         self.send(Command::Fx(deck, settings));
+    }
+
+    pub(crate) fn set_pitch(&self, deck: usize, pitch: Pitch) {
+        self.send(Command::Pitch(deck, pitch));
+    }
+
+    pub(crate) fn set_volume(&self, bus: Bus, value: u8) {
+        self.send(Command::Volume(bus, value));
+    }
+
+    pub(crate) fn meter(&self, deck: usize) -> ([u16; 2], bool) {
+        level::read(&self.shared.meters[deck])
     }
 
     /// Copy the source track and transport to the other deck at the next block
@@ -472,6 +530,110 @@ mod tests {
         }
         drop(writer);
         clip
+    }
+
+    #[test]
+    fn varispeed_interpolates_across_pages_and_doubles_at_fractional_phase() {
+        let state = Shared::default();
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
+        let start = CHUNK_FRAMES - 5;
+        let ramp: Vec<_> = (0..CHUNK_FRAMES * 2)
+            .map(|i| {
+                let x = i16::try_from(i).expect("short ramp");
+                [x, -x]
+            })
+            .collect();
+        graph.apply(
+            Command::Deck(0, Transport::Load(fixture(&ramp), None)),
+            &state,
+        );
+        graph.apply(Command::Fade(0), &state);
+        for offset in [-800, 800] {
+            let pitch = Pitch::new(offset);
+            graph.apply(Command::Pitch(0, pitch), &state);
+            graph.apply(Command::Deck(0, Transport::Seek(start)), &state);
+            graph.apply(Command::Deck(0, Transport::Play), &state);
+            let output = render_block(&mut graph, &state);
+            for (i, sample) in output.into_iter().enumerate() {
+                let pos =
+                    (start * 10_000) + i * 10_000_usize.saturating_add_signed(offset as isize);
+                let expected = i32::try_from(pos * 256 / 10_000).expect("Q23");
+                assert_eq!(sample, [expected, -expected]);
+            }
+            assert_ne!(graph.decks[0].fraction, 0);
+            graph.apply(Command::InstantDouble(0), &state);
+            assert_eq!(graph.decks[1].fraction, graph.decks[0].fraction);
+            assert_eq!(graph.decks[1].pitch, pitch);
+            assert_eq!(graph.decks[1].frame, graph.decks[0].frame);
+        }
+    }
+
+    #[test]
+    fn fractional_reader_waits_for_its_neighbor_and_finishes_at_the_exact_eof() {
+        let state = Shared::default();
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
+        let (mut writer, clip) = Clip::channel();
+        writer
+            .append(pack(&[[1000, -1000]; CHUNK_FRAMES]))
+            .expect("first page");
+        graph.apply(Command::Deck(0, Transport::Load(clip, None)), &state);
+        graph.apply(Command::Pitch(0, Pitch::new(-800)), &state);
+        graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES - 1)), &state);
+        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Fade(0), &state);
+        let first = render_block(&mut graph, &state);
+        assert_eq!(first[0], [256000, -256000]);
+        assert_eq!(first[1..], [[0; 2]; FRAMES - 1]);
+        assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        assert_eq!(
+            (graph.decks[0].frame, graph.decks[0].fraction),
+            (CHUNK_FRAMES - 1, 9200)
+        );
+        writer.append(pack(&[[2000, -2000]])).expect("last frame");
+        drop(writer);
+        let last = render_block(&mut graph, &state);
+        assert_eq!(last[0], [1920 << 8, -(1920 << 8)]);
+        assert_eq!(last[1], [2000 << 8, -(2000 << 8)]);
+        assert!(last[2..].iter().all(|frame| *frame == [0; 2]));
+        assert_eq!(graph.decks[0].frame, CHUNK_FRAMES + 1);
+        assert!(!graph.decks[0].playing);
+    }
+
+    #[test]
+    fn channel_meter_precedes_crossfade_and_master_and_follows_channel_gain() {
+        let state = Shared::default();
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
+        let clip = fixture(&vec![[8192, -4096]; FRAMES * 28]);
+        graph.apply(Command::Deck(0, Transport::Load(clip, None)), &state);
+        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Fade(128), &state);
+        for _ in 0..12 {
+            assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        }
+        let (peak, active) = level::read(&state.meters[0]);
+        assert!(active && peak[0] > peak[1] && peak[1] > 0);
+        assert_eq!(level::read(&state.meters[1]), ([0; 2], false));
+        graph.apply(Command::Fade(0), &state);
+        graph.apply(Command::Volume(Bus::Deck(0), 64), &state);
+        graph.apply(Command::Volume(Bus::Master, 64), &state);
+        let slew = render_block(&mut graph, &state);
+        assert!(slew[0][0] > slew[FRAMES - 1][0]);
+        assert_eq!(
+            render_block(&mut graph, &state),
+            [[8192 << 6, -(4096 << 6)]; FRAMES]
+        );
+        graph.apply(Command::Volume(Bus::Master, 0), &state);
+        render_block(&mut graph, &state);
+        assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        assert!(level::read(&state.meters[0]).1);
+        graph.apply(Command::Volume(Bus::Deck(0), 0), &state);
+        for _ in 0..256 {
+            render_block(&mut graph, &state);
+        }
+        assert_eq!(level::read(&state.meters[0]), ([0; 2], false));
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod led;
 pub mod lettering;
 pub mod palette;
 mod path;
+pub mod splash;
 pub use dial::{Dial, DialColors, dial_pointer};
 pub use led::Led;
 pub use path::{PathElement, PathPainter};

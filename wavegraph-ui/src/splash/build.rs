@@ -1,6 +1,9 @@
 //! Bake the splash at build time. Opening the window needs no asset I/O or font rendering.
 use ab_glyph::{Font, FontRef, ScaleFont, point};
 use core::f32::consts::TAU;
+extern crate alloc;
+extern crate std;
+use alloc::{format, vec, vec::Vec};
 use std::{fs, path::Path};
 
 const WIDTH: usize = 560;
@@ -8,17 +11,29 @@ const HEIGHT: usize = 260;
 type Rgb = [u8; 3];
 const PANEL: Rgb = [28, 30, 32];
 
-pub(super) fn write(out: &Path) {
-    bake(
-        &out.join("splash.rle"),
-        1,
-        include_bytes!("../assets/splash/wordmark-414.rgba"),
-    );
-    bake(
-        &out.join("splash-2x.rle"),
-        2,
-        include_bytes!("../assets/splash/wordmark-828.rgba"),
-    );
+/// Write 1× and 2× RLE artwork for a desktop application's build script.
+///
+/// # Errors
+/// Returns the filesystem error if either file cannot be written.
+pub fn write(out: &Path, model: &str, version: &str, status: &str) -> std::io::Result<()> {
+    let version = format!("Version {version}");
+    let labels = [model, &version, status];
+    fs::write(
+        out.join("splash.rle"),
+        bake(
+            1,
+            include_bytes!("../../assets/splash/wordmark-414.rgba"),
+            labels,
+        ),
+    )?;
+    fs::write(
+        out.join("splash-2x.rle"),
+        bake(
+            2,
+            include_bytes!("../../assets/splash/wordmark-828.rgba"),
+            labels,
+        ),
+    )
 }
 
 #[allow(
@@ -28,7 +43,7 @@ pub(super) fn write(out: &Path) {
     clippy::arithmetic_side_effects,
     reason = "Pixel positions are bounded by the 560 × 260 artwork at 1× or 2×."
 )]
-fn bake(path: &Path, scale: u16, wordmark: &[u8]) {
+fn bake(scale: u16, wordmark: &[u8], labels: [&str; 3]) -> Vec<u8> {
     let zoom = f32::from(scale);
     let scale = usize::from(scale);
     let (width, height) = (WIDTH * scale, HEIGHT * scale);
@@ -87,15 +102,9 @@ fn bake(path: &Path, scale: u16, wordmark: &[u8]) {
         }
     };
     // Carry the green outline of the wordmark into the model name.
-    label("WG-338", 23., 202., 62., [0, 255, 60]);
-    label(
-        concat!("Version ", env!("CARGO_PKG_VERSION")),
-        26.,
-        235.,
-        19.,
-        [198, 202, 201],
-    );
-    label("Loading rack…", 423., 235., 19., [198, 202, 201]);
+    label(labels[0], 23., 202., 62., [0, 255, 60]);
+    label(labels[1], 26., 235., 19., [198, 202, 201]);
+    label(labels[2], 423., 235., 19., [198, 202, 201]);
     // The flat colors form long runs. Store dimensions, then (length, RGB)
     // so the first paint only has to fill spans of native screen pixels.
     let mut packed = Vec::new();
@@ -116,5 +125,5 @@ fn bake(path: &Path, scale: u16, wordmark: &[u8]) {
             packed.extend_from_slice(&chunk[0]);
         }
     }
-    fs::write(path, packed).expect("write splash artwork");
+    packed
 }

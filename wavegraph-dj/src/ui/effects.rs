@@ -265,7 +265,7 @@ impl Effects {
     clippy::arithmetic_side_effects,
     reason = "Bounded dial positions are mapped to a 270-degree sweep in logical pixels."
 )]
-fn dial_face(value: u8, accent: u32, wide: bool) -> impl IntoElement {
+pub(super) fn dial_face(value: u8, accent: u32, wide: bool) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {

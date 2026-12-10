@@ -66,7 +66,7 @@ fn decode_cover(cover: CoverArt) -> Option<RenderImage> {
     }
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     image.apply_orientation(orientation);
-    // A deck is at most 242 logical pixels wide. Retain detail for high-DPI displays.
+    // Cap decoded cover memory while retaining detail for high-DPI deck panels.
     if image.width().max(image.height()) > 1024 {
         image = image.thumbnail(1024, 1024);
     }
