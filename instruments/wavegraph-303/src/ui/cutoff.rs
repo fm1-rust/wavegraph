@@ -1,7 +1,7 @@
 //! The cutoff knob's native values and input gestures.
 
+use super::dial;
 use crate::{Message, Parameter};
-use wavegraph_core::parameter::ParameterRef;
 
 /// The encoder's sixth-octave detents in whole Hz, including the factory sounds.
 pub const ENCODER_HZ: [u16; 43] = [
@@ -35,6 +35,12 @@ pub struct Change {
 }
 
 impl Change {
+    pub(super) fn at_position(position: f32) -> Self {
+        Self {
+            hz: frequency(position),
+        }
+    }
+
     /// Absolute change represented by a retained encoder detent.
     #[must_use]
     pub fn from_encoder(detent: u8) -> Self {
@@ -50,89 +56,24 @@ impl Change {
     }
 }
 
-/// A pointer gesture has one owner from press through release or cancellation.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Gesture {
-    /// The pointer captured the dial. Its value has not changed.
-    Begin,
-    /// A live edit in native units.
-    Change(Change),
-    /// The pointer was released normally.
-    End,
-    /// The host interrupted capture, for example on focus loss.
-    Cancel,
-}
-
-/// The entity identifying the instrument comes from the host.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Edit<E> {
-    /// Destination captured at the start of the gesture.
-    pub target: ParameterRef<E, Parameter>,
-    /// Input from the performer. Display readback emits no edits.
-    pub gesture: Gesture,
-}
-
-/// Pointer capture in logical faceplate coordinates. Each coarse pixel spans
-/// one controller interval. Fine motion also retains fractions of an interval.
-#[derive(Clone, Copy, Debug)]
-pub struct Drag<E> {
-    target: ParameterRef<E, Parameter>,
-    y: f32,
-    position: f32,
-}
+/// A pointer gesture on the cutoff dial.
+pub use super::Gesture;
+/// A cutoff edit addressed to one instrument instance.
+pub type Edit<E> = dial::Edit<E, Change>;
+/// A pointer captured on the cutoff dial.
+pub type Drag<E> = dial::Drag<E, Change>;
 
 impl<E: Copy> Drag<E> {
-    /// Capture this instance at its exact sounding value. Reject invalid input.
+    /// Capture this instance at its exact sounding cutoff in Hz.
     #[must_use]
     pub fn begin(entity: E, hz: f32, y: f32) -> Option<(Self, Edit<E>)> {
-        if !hz.is_finite() || hz <= 0.0 || !y.is_finite() {
-            return None;
-        }
-        let drag = Self {
-            target: ParameterRef {
-                entity,
-                parameter: Parameter::Cutoff,
-            },
+        Self::new(
+            entity,
+            Parameter::Cutoff,
+            dial::position(Message::CutoffHz(hz))?,
             y,
-            position: position(hz),
-        };
-        Some((drag, drag.edit(Gesture::Begin)))
-    }
-
-    /// Move a captured pointer, including outside the dial's hit target.
-    /// The host may retain the previous capture and retry a rejected edit.
-    pub fn move_to(&mut self, y: f32, fine: bool) -> Option<Edit<E>> {
-        if !y.is_finite() {
-            return None;
-        }
-        let next = (self.position + (self.y - y) * if fine { 0.12 } else { 1.0 }).clamp(0.0, 127.0);
-        self.y = y;
-        if self.position == next {
-            return None;
-        }
-        self.position = next;
-        Some(self.edit(Gesture::Change(Change {
-            hz: frequency(next),
-        })))
-    }
-
-    /// Complete the gesture on release.
-    #[must_use]
-    pub fn end(self) -> Edit<E> {
-        self.edit(Gesture::End)
-    }
-
-    /// Close an interrupted gesture.
-    #[must_use]
-    pub fn cancel(self) -> Edit<E> {
-        self.edit(Gesture::Cancel)
-    }
-
-    fn edit(self, gesture: Gesture) -> Edit<E> {
-        Edit {
-            target: self.target,
-            gesture,
-        }
+            Change::at_position,
+        )
     }
 }
 

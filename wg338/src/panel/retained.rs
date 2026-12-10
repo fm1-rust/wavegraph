@@ -36,8 +36,7 @@ const MAX_KNOBS: usize = 7;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct TrackValues {
-    knobs: [u8; MAX_KNOBS],
-    cutoff_position: f32,
+    positions: [f32; MAX_KNOBS],
     level: u8,
     gains: [u8; 6],
 }
@@ -63,15 +62,7 @@ pub(crate) enum Control {
 
 impl ControlValues {
     pub(super) fn position(&self, t: usize, i: usize) -> f32 {
-        if t < 2 && wavegraph_303::ui::rack::DIALS[i].1 == wavegraph_303::Parameter::Cutoff {
-            self.tracks[t].cutoff_position
-        } else {
-            f32::from(self.dial(t, i))
-        }
-    }
-
-    pub(super) fn dial(&self, t: usize, i: usize) -> u8 {
-        self.tracks[t].knobs[i]
+        self.tracks[t].positions[i]
     }
 }
 
@@ -139,13 +130,12 @@ impl Panel {
             step: playback.step.or(playback.paused_step).unwrap_or(0),
             playing: playback.step.is_some(),
             tracks: core::array::from_fn(|t| {
-                let mut knobs = [0; MAX_KNOBS];
+                let mut positions = [0.0; MAX_KNOBS];
                 for (i, knob) in self.track_knobs(t).enumerate() {
-                    knobs[i] = knob.value;
+                    positions[i] = knob.position;
                 }
                 TrackValues {
-                    knobs,
-                    cutoff_position: self.tracks[t].cutoff_position,
+                    positions,
                     level: self.devices.level(t).0,
                     gains: if t >= 2 {
                         self.drum_gains[t - 2]
@@ -230,7 +220,9 @@ mod tests {
         panel.press(x, y, false, &mut editor);
         panel.drag(x, y - 12., false, &mut editor);
         panel.release();
-        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value != tempo.dial(0, 1));
+        panel.wait_for_controls(&editor, |p| {
+            p.tracks[0].knobs[1].position != tempo.position(0, 1)
+        });
         let cutoff = panel.control_values(&editor, &playback);
         assert!(Control::Dial(0, 1).changed(&tempo, &cutoff));
         assert!(!Control::Dial(1, 1).changed(&tempo, &cutoff));

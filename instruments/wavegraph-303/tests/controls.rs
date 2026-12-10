@@ -1,20 +1,21 @@
-//! The rack and encoder presentations of the 303 cutoff control.
+//! The rack and encoder presentations of the 303 filter controls.
 #![cfg(feature = "ui")]
 
 use wavegraph_303::{
     Message, Parameter,
     ui::{
         cutoff::{self, Change, Drag, Gesture},
-        encoder, rack,
+        dial, encoder, rack, resonance,
     },
 };
 
 #[test]
 fn fine_motion_preserves_the_native_value_and_the_captured_instance() -> Result<(), &'static str> {
+    use wavegraph_303::ui::cutoff::Gesture::{Begin, Cancel};
     let (mut drag, begin) = Drag::begin("tb303_2", 707.25, 30.0).expect("valid capture");
     assert_eq!(begin.target.entity, "tb303_2");
     assert_eq!(begin.target.parameter, Parameter::Cutoff);
-    assert_eq!(begin.gesture, Gesture::Begin);
+    assert_eq!(begin.gesture, Begin);
     assert_eq!(drag.move_to(30.0, false), None);
     assert_eq!(drag.move_to(f32::NAN, false), None);
     let edit = drag.move_to(29.0, true).expect("one fine pixel");
@@ -26,8 +27,47 @@ fn fine_motion_preserves_the_native_value_and_the_captured_instance() -> Result<
     assert_eq!(change.message(), Message::CutoffHz(change.hz));
     let cancel = drag.cancel();
     assert_eq!(cancel.target, begin.target);
-    assert_eq!(cancel.gesture, Gesture::Cancel);
+    assert_eq!(cancel.gesture, Cancel);
     Ok(())
+}
+
+#[test]
+fn resonance_uses_the_same_linear_scale_for_readback_fine_drags_and_encoder_turns() {
+    for cc in 0..=127 {
+        let setting = Parameter::Resonance.message(cc);
+        assert_eq!(dial::position(setting), Some(f32::from(cc)));
+    }
+    let (mut drag, begin) =
+        dial::Drag::capture("tb303_2", resonance::from_encoder(53), 40.0).expect("53 percent");
+    assert_eq!(begin.target.parameter, Parameter::Resonance);
+    assert_eq!(begin.gesture, dial::Gesture::Begin);
+    assert_eq!(drag.move_to(40.0, false), None);
+    let fine = drag.move_to(39.0, true).expect("one fine pixel");
+    assert_eq!(fine.target, begin.target);
+    assert!(
+        matches!(fine.gesture, dial::Gesture::Change(Message::Resonance(v)) if (v - (0.53 + 0.12 / 127.0)).abs() < 0.000_001)
+    );
+    let top = drag.move_to(-500.0, false).expect("top");
+    assert_eq!(
+        top.gesture,
+        dial::Gesture::Change(resonance::from_encoder(100))
+    );
+    assert!(drag.move_to(-510.0, false).is_none());
+    assert!(drag.move_to(-509.0, true).is_some());
+    let bottom = drag.move_to(500.0, false).expect("bottom");
+    assert_eq!(
+        bottom.gesture,
+        dial::Gesture::Change(resonance::from_encoder(0))
+    );
+    assert_eq!(drag.end().target, begin.target);
+    for invalid in [
+        Message::Resonance(f32::NAN),
+        Message::Resonance(-0.01),
+        Message::Resonance(1.01),
+        Message::Reset,
+    ] {
+        assert!(dial::Drag::capture(1, invalid, 0.0).is_none());
+    }
 }
 
 #[test]
@@ -56,6 +96,10 @@ fn the_two_presentations_identify_cutoff_from_their_authored_geometry() {
         assert_eq!(dial.parameter, Parameter::Cutoff);
         assert!(dial.contains(dial.center.0, dial.center.1));
         assert!(!dial.contains(dial.center.0 + 22.0, dial.center.1));
+        let res = layout.dial((8.0, 24.0), 2).expect("resonance dial");
+        assert_eq!(res.parameter, Parameter::Resonance);
+        assert!(res.contains(res.center.0, res.center.1));
+        assert!(!res.contains(dial.center.0, dial.center.1));
         assert!(
             !layout
                 .dial((8.0, 24.0), 0)
@@ -68,4 +112,9 @@ fn the_two_presentations_identify_cutoff_from_their_authored_geometry() {
         .expect("first direct encoder");
     assert_eq!(cell.knob.parameter(), Parameter::Cutoff);
     assert_eq!((cell.x, cell.y, cell.width), (40, 0, 40));
+    let res = encoder::cells()
+        .find(|cell| cell.encoder == Some(1))
+        .expect("second direct encoder");
+    assert_eq!(res.knob.parameter(), Parameter::Resonance);
+    assert_eq!((res.x, res.y, res.width), (80, 0, 40));
 }

@@ -295,6 +295,37 @@ fn every_preset_uses_post_vca_od_and_sel_keeps_the_scope_action() -> Result<(), 
 }
 
 #[test]
+fn clip_resonance_keeps_sounding_until_release_restores_the_second_encoder() -> Result<(), Error> {
+    with_instrument(44_100, |rack| {
+        let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
+        let mut buses = [[I24::default(); 128]; BUS_COUNT];
+        let cc = wavegraph_303::Parameter::Resonance.cc();
+        rack.transport.toggle();
+        rack.render(tracks, &mut buses)?;
+        let (_, owned) = rack
+            .bass_automation(Channel::One)
+            .expect("playing bass clip");
+        let clip_value = owned.get(cc).expect("clip resonance");
+        let other = tracks[1].bass;
+        tracks[0].turn_knobs([0, 1, 0, 0]);
+        let base = tracks[0].bass.program(tracks[0].voice).resonance;
+        assert_ne!(
+            wavegraph_303::Parameter::Resonance.message(clip_value),
+            BassMessage::Resonance(base)
+        );
+        rack.render(tracks, &mut buses)?;
+        let (_, owned) = rack.bass_automation(Channel::One).expect("still automated");
+        assert_eq!(owned.get(cc), Some(clip_value));
+        assert!(!rack.events[0].contains(&at(BassMessage::Resonance(base))));
+        rack.sequences[0] = false;
+        rack.render(tracks, &mut buses)?;
+        assert!(rack.events[0].contains(&at(BassMessage::Resonance(base))));
+        assert_eq!(tracks[1].bass, other);
+        Ok(())
+    })
+}
+
+#[test]
 fn automated_od_releases_to_the_recalled_preset_when_sequence_is_muted() -> Result<(), Error> {
     with_instrument(44_100, |rack| {
         let mut nav = Navigation::INITIAL;

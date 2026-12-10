@@ -86,9 +86,9 @@ fn pitch_name(number: u8) -> String {
     )
 }
 
-pub(super) fn dial_pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, color: u32) {
+pub(super) fn dial_pointer(c: &mut impl Canvas, x: f32, y: f32, value: f32, color: u32) {
     use core::f32::consts::PI;
-    let angle = PI * (0.75 + 1.5 * f32::from(value) / 127.);
+    let angle = PI * (0.75 + 1.5 * value / 127.);
     let (sine, cosine) = angle.sin_cos();
     c.line(
         x + 3. * cosine,
@@ -714,7 +714,7 @@ impl Panel {
                     let Ok(()) = dial.paint_pointer(&mut c.painter(), values.position(t, i));
                 } else {
                     let (x, y) = self.artwork.knob_center(t, i);
-                    dial_pointer(c, x, y, values.dial(t, i), FACES[t].accent);
+                    dial_pointer(c, x, y, values.position(t, i), FACES[t].accent);
                 }
             }
             Control::Level(t) => {

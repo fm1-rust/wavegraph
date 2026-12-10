@@ -451,7 +451,7 @@ impl Devices {
                         c.centered_text(x, b.y + 11., 12., readout, *accent);
                         continue;
                     }
-                    _ => draw::dial_pointer(c, x, b.y + 19., midi(fraction), *accent),
+                    _ => draw::dial_pointer(c, x, b.y + 19., f32::from(midi(fraction)), *accent),
                 }
                 c.centered_text(x, b.y + 56., 13., readout, TEXT);
             }

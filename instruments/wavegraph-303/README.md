@@ -50,12 +50,13 @@ can cache the dial bodies and redraw each pointer from the sounding value.
 `ui::encoder::cells()` supplies the compact layout and its four direct
 encoder assignments.
 
-On a cutoff press, pass the instrument instance and its current cutoff in Hz
-to `ui::cutoff::Drag::begin`. Each change carries that captured parameter
-address and a native frequency, including fine movements between MIDI values.
+On a cutoff or resonance press, pass the instrument instance and its sounding
+`Message` to `ui::dial::Drag::capture`. Fine drags land between MIDI values.
+Cutoff follows the frequency sweep in Hz, and resonance is linear from 0 to 1.
+Each change carries the captured parameter address and a native voice message.
 Release and cancellation are separate events. The host chooses how to apply
-and group edits. An encoder turn supplies the same native change at one of
-the 43 physical detents. Automation readback only moves the indicator.
+and group edits. The first encoder has 43 cutoff detents. The second adjusts
+resonance in whole percentage points. Automation readback only moves the indicator.
 
 ## Factory sounds
 
