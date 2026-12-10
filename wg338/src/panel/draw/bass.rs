@@ -22,7 +22,7 @@ fn dial(c: &mut impl Canvas, x: f32, y: f32, index: usize) {
             ..TB303_DIAL
         },
     };
-    let Ok(()) = dial.paint(c);
+    let Ok(()) = dial.paint(&mut c.painter());
 }
 
 pub(super) fn pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, index: usize) {

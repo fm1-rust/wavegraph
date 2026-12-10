@@ -57,7 +57,7 @@ fn drum_lamp(c: &mut impl Canvas, t: usize, b: Bounds, state: Lamp) {
         lens,
         core,
     };
-    let Ok(()) = led.paint(c);
+    let Ok(()) = led.paint(&mut c.painter());
 }
 
 fn fill(c: &mut impl Canvas, b: Bounds, color: u32) {

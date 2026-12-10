@@ -8,7 +8,6 @@ publish = false
 description = "A playable WaveGraph 303 instrument built with the VIBE FM SDK"
 
 [dependencies]
-embedded-graphics = { version = "0.8.2", default-features = false }
 heapless.workspace = true
 micromath = { version = "2.2", default-features = false }
 wavegraph-303.workspace = true

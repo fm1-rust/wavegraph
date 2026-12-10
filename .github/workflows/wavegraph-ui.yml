@@ -23,6 +23,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,6 +34,9 @@ jobs:
       - name: Host tests
         run: |
           cargo +stable test -p wavegraph-ui --no-default-features --locked
+          for backend in embedded-graphics gpui vello-cpu vello-gpu; do
+            cargo +stable test -p wavegraph-ui --no-default-features --features "$backend" --locked
+          done
           cargo +stable test -p wavegraph-ui --all-features --locked
           cargo +stable test -p wavegraph-ui --example svg --no-default-features --locked
           cargo +stable test -p wavegraph-ui --example responsive_303 --no-default-features --locked

@@ -25,6 +25,43 @@ example vector backend, render the 303 dial at double size:
 cargo run -p wavegraph-ui --example svg > dial.svg
 ```
 
+## Use a drawing backend
+
+Enable the feature for the surface your app already owns.
+
+| Feature | Backend crate in `wavegraph_ui` | Where to paint |
+| --- | --- | --- |
+| `embedded-graphics` | `embedded_graphics` | Wrap a display or dirty strip in `Embedded::new`. |
+| `gpui` | `gpui` | In a canvas paint callback, pass the window and canvas bounds to `GpuiPainter::new`. |
+| `vello-cpu` | `vello_cpu` | Pass a software `RenderContext` to `VelloPainter::new`, then render into an RGBA `Pixmap`. |
+| `vello-gpu` | `vello_gpu`, `vello_cpu` | Pass a GPU `Scene` to the same painter for accelerated presentation. |
+
+Pass the resulting painter to a control's `paint` method. Both desktop
+backends also implement `PathPainter` for custom vector artwork. The app
+owns its event loop, window or display, and decides when to repaint. GPUI
+apps can select their window system through `gpui_platform`, as WaveGraph
+DJ does. When using GPUI 0.3 macros such as `actions!`, include a direct
+`gpui` dependency so their generated paths resolve.
+
+The `vello-cpu` feature runs on headless hosts without WGPU.
+`vello-gpu` includes the CPU renderer, so an app can choose its target
+at startup and share its control drawing code. WG-338 selects Metal,
+Vulkan, and DX12 through the `wgpu` crate.
+
+A workspace app can ship a CPU-only build by default and opt in to GPU
+presentation with `cargo build --features gpu`.
+
+```toml
+[dependencies]
+wavegraph-ui = { workspace = true, features = ["vello-cpu"] }
+
+[features]
+gpu = ["wavegraph-ui/vello-gpu"]
+```
+
+The portable controls and embedded backend support Rust 1.88. WG-338
+targets Rust 1.95 for Vello, and WaveGraph DJ targets Rust 1.100 for GPUI.
+
 ## Responsive instrument panels
 
 Give each instrument one musical state and several **presentations**. A folded
@@ -141,7 +178,7 @@ helper asks for a `DrawTarget` so it can draw an `embedded-graphics` shape.
 
 ```rust
 # #[cfg(feature = "embedded-graphics")] {
-use embedded_graphics::{
+use wavegraph_ui::embedded_graphics::{
     geometry::Point as EgPoint,
     mock_display::MockDisplay,
     pixelcolor::{Rgb565, RgbColor},

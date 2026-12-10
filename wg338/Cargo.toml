@@ -18,7 +18,6 @@ pollster = "0.4"
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 tokio = { version = "1.48", features = ["rt"] }
 ttf-parser = "0.25"
-vello_gpu = { version = "0.4", default-features = false, features = ["wgpu"] }
 wavegraph.workspace = true
 wavegraph-303 = { workspace = true, features = ["rack-presets", "ui"] }
 wavegraph-core.workspace = true
@@ -27,7 +26,7 @@ wavegraph-909 = { workspace = true, features = ["ui"] }
 wavegraph-patterns = { workspace = true, features = ["wg338", "fm1-sync"] }
 wavegraph-remote = { workspace = true, features = ["usb"] }
 wavegraph-sequencer.workspace = true
-wavegraph-ui.workspace = true
+wavegraph-ui = { workspace = true, features = ["vello-gpu"] }
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "dx12", "metal", "vulkan"] }
 winit = "0.30"
 

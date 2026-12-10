@@ -17,6 +17,23 @@ pub use path::{PathElement, PathPainter};
 
 #[cfg(feature = "embedded-graphics")]
 pub mod embedded;
+#[cfg(feature = "embedded-graphics")]
+pub use {embedded::Embedded, embedded_graphics};
+
+#[cfg(all(feature = "gpui", not(target_os = "none")))]
+mod gpui_painter;
+#[cfg(all(feature = "gpui", not(target_os = "none")))]
+pub use {gpui, gpui_painter::GpuiPainter};
+
+#[cfg(all(feature = "vello-cpu", not(target_os = "none")))]
+mod vello_painter;
+#[cfg(all(feature = "vello-gpu", not(target_os = "none")))]
+pub use vello_gpu;
+#[cfg(all(feature = "vello-cpu", not(target_os = "none")))]
+pub use {
+    vello_cpu,
+    vello_painter::{VelloPainter, VelloTarget, vello_color},
+};
 
 mod waveform;
 pub use waveform::{TriggeredSweep, waveform_columns};

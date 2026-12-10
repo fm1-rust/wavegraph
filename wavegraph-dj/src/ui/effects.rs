@@ -3,10 +3,10 @@ use alloc::rc::Rc;
 use core::f32::consts::PI;
 
 use gpui::{
-    Context, CursorStyle, Div, DragMoveEvent, Empty, FontWeight, IntoElement, MouseButton,
-    PathBuilder, Pixels, Render, SharedString, Stateful, Window, canvas, div, fill, point,
-    prelude::*, px, rgb,
+    Context, CursorStyle, Div, DragMoveEvent, Empty, FontWeight, IntoElement, MouseButton, Pixels,
+    Render, SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb,
 };
+use wavegraph_ui::GpuiPainter;
 use wavegraph_ui::palette::rack::{BACK, DELAY, EDGE, EQ, INK, LEVEL, MUTED, PLATE, REVERB, TEXT};
 
 use super::deck::COLORS;
@@ -276,7 +276,7 @@ pub(super) fn dial_face(value: u8, accent: u32, wide: bool) -> impl IntoElement 
                     .border_widths(px(1.5))
                     .border_color(rgb(EDGE)),
             );
-            let center = bounds.center();
+            let center = bounds.size.center();
             let (dy, dx) = (PI * (0.75 + 1.5 * f32::from(value) / 128.)).sin_cos();
             let at = |distance: f32| {
                 point(
@@ -284,12 +284,8 @@ pub(super) fn dial_face(value: u8, accent: u32, wide: bool) -> impl IntoElement 
                     center.y + radius * (distance * dy),
                 )
             };
-            let mut path = PathBuilder::stroke(px(2.));
-            path.move_to(at(0.19));
-            path.line_to(at(0.8));
-            if let Ok(path) = path.build() {
-                window.paint_path(path, rgb(accent));
-            }
+            let mut painter = GpuiPainter::new(window, bounds);
+            let _ = painter.stroke_segment(at(0.19), at(0.8), px(2.), accent);
         },
     )
     .size(px(if wide { 28. } else { 23. }))
