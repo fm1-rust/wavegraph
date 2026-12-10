@@ -59,7 +59,9 @@ impl Deck {
     fn apply(&mut self, action: Transport, fx: &mut DeckFx<'_>) {
         let extent = self.pcm.extent();
         let at_end = extent.complete && self.frame >= extent.frames;
-        if !matches!(action, Transport::Play) || at_end {
+        // Resolve each press on the audio worker, in order with seeks and loads.
+        let starting = matches!(action, Transport::TogglePlayback) && !self.playing;
+        if !starting || at_end {
             fx.reset();
             self.tail_frame = None;
         }
@@ -72,20 +74,13 @@ impl Deck {
                 self.fraction = 0;
                 self.playing = false;
             }
-            Transport::Play => {
-                if at_end {
+            Transport::TogglePlayback => {
+                if starting && at_end {
                     self.stretcher.reset();
                     self.frame = 0;
                     self.fraction = 0;
                 }
-                self.playing = !extent.complete || extent.frames != 0;
-            }
-            Transport::Pause => self.playing = false,
-            Transport::Stop => {
-                self.stretcher.reset();
-                self.playing = false;
-                self.frame = 0;
-                self.fraction = 0;
+                self.playing = starting && (!extent.complete || extent.frames != 0);
             }
             Transport::Seek(frame) => {
                 self.stretcher.reset();
@@ -204,9 +199,7 @@ struct Shared {
 
 enum Transport {
     Load(Arc<Clip>, Option<Arc<DetectedTempo>>),
-    Play,
-    Pause,
-    Stop,
+    TogglePlayback,
     Seek(usize),
 }
 
@@ -421,16 +414,8 @@ impl Audio {
         self.send(Command::InstantDouble(source));
     }
 
-    pub(crate) fn play(&self, deck: usize) {
-        self.send(Command::Deck(deck, Transport::Play));
-    }
-
-    pub(crate) fn pause(&self, deck: usize) {
-        self.send(Command::Deck(deck, Transport::Pause));
-    }
-
-    pub(crate) fn stop(&self, deck: usize) {
-        self.send(Command::Deck(deck, Transport::Stop));
+    pub(crate) fn toggle_playback(&self, deck: usize) {
+        self.send(Command::Deck(deck, Transport::TogglePlayback));
     }
 
     pub(crate) fn seek(&self, deck: usize, frame: usize) {
@@ -568,11 +553,11 @@ mod tests {
             &state,
         );
         graph.apply(Command::Fade(0), &state);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
         for offset in [-800, 800] {
             let pitch = Pitch::new(offset);
             graph.apply(Command::Pitch(0, pitch), &state);
             graph.apply(Command::Deck(0, Transport::Seek(start)), &state);
-            graph.apply(Command::Deck(0, Transport::Play), &state);
             let output = render_block(&mut graph, &state);
             for (i, sample) in output.into_iter().enumerate() {
                 let pos =
@@ -600,7 +585,7 @@ mod tests {
         graph.apply(Command::Deck(0, Transport::Load(clip, None)), &state);
         graph.apply(Command::Pitch(0, Pitch::new(-800)), &state);
         graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES - 1)), &state);
-        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
         graph.apply(Command::Fade(0), &state);
         let first = render_block(&mut graph, &state);
         assert_eq!(first[0], [256000, -256000]);
@@ -627,7 +612,7 @@ mod tests {
         let mut graph = Graph::new(&mut storage);
         let clip = fixture(&vec![[8192, -4096]; FRAMES * 28]);
         graph.apply(Command::Deck(0, Transport::Load(clip, None)), &state);
-        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
         graph.apply(Command::Fade(128), &state);
         for _ in 0..12 {
             assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
@@ -695,7 +680,7 @@ mod tests {
                 ),
                 &state,
             );
-            graph.apply(Command::Deck(id, Transport::Play), &state);
+            graph.apply(Command::Deck(id, Transport::TogglePlayback), &state);
         }
         let patch = compile_decks().expect("compile decks");
         let program = Program::decode(&patch.bytecode).expect("valid bytecode");
@@ -726,7 +711,7 @@ mod tests {
         // B keeps its full-depth setting as it plays A's 100 BPM left impulse.
         graph.apply(Command::InstantDouble(0), &state);
         graph.apply(Command::Fade(128), &state);
-        graph.apply(Command::Deck(1, Transport::Play), &state);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
         let doubled = capture(&mut graph);
         assert!(doubled[1..6615].iter().all(|&v| v == [0, 0]));
         assert_eq!(doubled[6615], [1 << 21, 0]);
@@ -760,7 +745,7 @@ mod tests {
                 Command::Deck(id, Transport::Load(clip, Some(Arc::new(tempo)))),
                 Command::Fx(id, settings),
                 Command::Deck(id, Transport::Seek(4_010)),
-                Command::Deck(id, Transport::Play),
+                Command::Deck(id, Transport::TogglePlayback),
             ] {
                 graph.apply(command, &shared);
             }
@@ -797,7 +782,7 @@ mod tests {
             &shared,
         );
         graph.apply(Command::Fx(0, settings), &shared);
-        graph.apply(Command::Deck(0, Transport::Play), &shared);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &shared);
 
         // The first repeat begins at frame 1323, over a thousand frames
         // after EOF. Bypass it while its level is still constant.
@@ -834,7 +819,7 @@ mod tests {
         for cmd in [
             Command::Deck(0, Transport::Load(clip.clone(), None)),
             Command::Deck(0, Transport::Seek(CHUNK_FRAMES - 3)),
-            Command::Deck(0, Transport::Play),
+            Command::Deck(0, Transport::TogglePlayback),
             Command::InstantDouble(0),
         ] {
             graph.apply(cmd, &state);
@@ -869,7 +854,7 @@ mod tests {
         );
 
         graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES - 3)), &state);
-        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
         graph.apply(Command::Fade(0), &state);
         let joined = render_block(&mut graph, &state);
         assert_eq!(joined[..3], [[100 << 8, -40 << 8]; 3]);
@@ -887,18 +872,18 @@ mod tests {
             Command::Deck(0, Transport::Load(clip.clone(), None)),
             &state,
         );
-        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
         graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES + 4)), &state);
         assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
         assert!(graph.decks[0].playing);
         assert_eq!(graph.decks[0].frame, CHUNK_FRAMES + 4);
-        graph.apply(Command::Deck(0, Transport::Pause), &state);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
         writer
             .append(pack(&[[10, -4]; CHUNK_FRAMES]))
             .expect("publish PCM");
         writer.append(pack(&[[20, -8]; 10])).expect("publish PCM");
         assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
-        graph.apply(Command::Deck(0, Transport::Play), &state);
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
         graph.apply(Command::Fade(0), &state);
         let resumed = render_block(&mut graph, &state);
         assert_eq!(resumed[..6], [[20 << 8, -8 << 8]; 6]);
@@ -923,13 +908,13 @@ mod tests {
                 Command::Deck(id, Transport::Load(fixture(&pcm), None)),
                 &state,
             );
-            graph.apply(Command::Deck(id, Transport::Play), &state);
+            graph.apply(Command::Deck(id, Transport::TogglePlayback), &state);
         }
         let first = render(&mut graph);
         assert_eq!(first[0], [500 << 8, 1000 << 8]);
         assert_eq!(first[2], [501 << 8, 999 << 8]);
         assert_eq!(graph.decks[0].frame, FRAMES);
-        graph.apply(Command::Deck(1, Transport::Pause), &state);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
         graph.apply(Command::Deck(0, Transport::Seek(255)), &state);
         graph.apply(Command::Fade(0), &state);
         let end = render(&mut graph);
@@ -938,14 +923,20 @@ mod tests {
         assert!(!graph.decks[0].playing);
         assert_eq!(graph.decks[0].frame, 256);
         assert_eq!(graph.decks[1].frame, FRAMES);
-        graph.apply(Command::Deck(0, Transport::Play), &state); // restart at EOF
-        graph.apply(Command::Deck(1, Transport::Play), &state); // resume at 128
+        graph.apply(Command::Deck(0, Transport::TogglePlayback), &state); // restart at EOF
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state); // resume at 128
         graph.apply(Command::Fade(128), &state);
         assert_eq!(render(&mut graph)[0], [1000 << 8, 2000 << 8]);
         assert_eq!(graph.decks[0].frame, FRAMES);
         assert_eq!(graph.decks[1].frame, 2 * FRAMES);
-        graph.apply(Command::Deck(1, Transport::Stop), &state);
-        assert_eq!(graph.decks[1].frame, 0);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
+        assert_eq!(graph.decks[1].frame, 2 * FRAMES);
+        assert!(!graph.decks[1].playing);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
+        assert!(graph.decks[1].playing);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
+        assert!(!graph.decks[1].playing);
+        assert!(graph.decks[0].playing);
         graph.apply(
             Command::Deck(0, Transport::Load(Arc::default(), None)),
             &state,
@@ -965,8 +956,8 @@ mod tests {
         for command in [
             Command::Deck(0, Transport::Load(source.clone(), None)),
             Command::Deck(1, Transport::Load(previous, None)),
-            Command::Deck(0, Transport::Play),
-            Command::Deck(1, Transport::Play),
+            Command::Deck(0, Transport::TogglePlayback),
+            Command::Deck(1, Transport::TogglePlayback),
         ] {
             graph.apply(command, &state);
         }
@@ -993,13 +984,16 @@ mod tests {
         graph.apply(Command::Deck(1, Transport::Seek(32)), &state);
         assert_eq!(graph.decks[0].frame, 501 + FRAMES);
         assert_eq!(graph.decks[1].frame, 32);
-        graph.apply(Command::Deck(1, Transport::Stop), &state);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
         graph.apply(Command::Fade(0), &state);
         let next = i32::try_from(501 + FRAMES).expect("fixture index fits i32");
         assert_eq!(render_block(&mut graph, &state)[0], [next << 8, -next << 8]);
         assert!(graph.decks[0].playing);
         assert!(!graph.decks[1].playing);
-        assert_eq!(graph.decks[1].frame, 0);
+        assert_eq!(graph.decks[1].frame, 32);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
+        graph.apply(Command::Fade(128), &state);
+        assert_eq!(render_block(&mut graph, &state)[0], [32 << 8, -32 << 8]);
     }
 
     #[test]
@@ -1010,7 +1004,7 @@ mod tests {
         let source = fixture(&[[1, 2]; 800]);
         for command in [
             Command::Deck(1, Transport::Load(source.clone(), None)),
-            Command::Deck(1, Transport::Play),
+            Command::Deck(1, Transport::TogglePlayback),
             Command::Deck(1, Transport::Seek(313)),
             Command::InstantDouble(0), // Empty source leaves the target playing.
         ] {
@@ -1018,13 +1012,13 @@ mod tests {
         }
         assert!(graph.decks[1].playing);
         assert_eq!(graph.decks[1].frame, 313);
-        graph.apply(Command::Deck(1, Transport::Pause), &state);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
         graph.apply(Command::InstantDouble(1), &state);
         assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
         assert!(graph.decks.iter().all(|d| !d.playing && d.frame == 313));
         assert_eq!(state.positions[0].load(Ordering::Relaxed), 313 << 1);
 
-        graph.apply(Command::Deck(0, Transport::Stop), &state);
+        graph.apply(Command::Deck(0, Transport::Seek(0)), &state);
         graph.apply(Command::InstantDouble(0), &state);
         assert!(graph.decks.iter().all(|d| !d.playing && d.frame == 0));
         assert_eq!(state.positions[1].load(Ordering::Relaxed), 0);
@@ -1033,7 +1027,7 @@ mod tests {
             &state,
         );
         assert!(Arc::ptr_eq(&graph.decks[1].pcm, &source));
-        graph.apply(Command::Deck(1, Transport::Play), &state);
+        graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
         graph.apply(Command::Fade(128), &state);
         assert_eq!(render_block(&mut graph, &state)[0], [1 << 8, 2 << 8]);
     }

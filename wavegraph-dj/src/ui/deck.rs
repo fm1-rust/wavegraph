@@ -435,6 +435,39 @@ impl Render for Deck {
         let frames = self.frames;
         let output_error = self.audio.as_ref().and_then(|audio| audio.error());
         let ready = self.active.is_some() && self.audio.is_some() && output_error.is_none();
+        let labels = if playing {
+            ["Stop deck A", "Stop deck B"]
+        } else {
+            ["Play deck A", "Play deck B"]
+        };
+        let transport = button(
+            ("play", self.index),
+            "▶\u{fe0e}",
+            if playing && ready { color } else { BUTTON },
+            ready,
+        )
+        .role(gpui::Role::Button)
+        .aria_label(labels[self.index])
+        .w(px(44.))
+        .h(px(32.))
+        .p_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(18.))
+        .border_1()
+        .border_color(rgb(if ready { color } else { BUTTON }))
+        .when(ready, |el| {
+            el.focusable()
+                .tab_stop(true)
+                .focus_visible(|s| s.border_color(rgb(INK)))
+                .on_click(cx.listener(|deck, _, _, cx| {
+                    if let Some(audio) = &deck.audio {
+                        audio.toggle_playback(deck.index);
+                        deck.changed(cx);
+                    }
+                }))
+        });
         // Keep small labels legible even over a white record sleeve.
         let label_ink = if self
             .active
@@ -605,7 +638,7 @@ impl Render for Deck {
                     .id(("wave", self.index))
                     .relative()
                     .min_h(px(24.))
-                    .max_h(px(56.))
+                    .max_h(px(84.))
                     .flex_1()
                     .bg(rgb(0x10171c))
                     .when(ready, |el| {
@@ -622,72 +655,31 @@ impl Render for Deck {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .gap(px(6.))
-                    .h(px(32.))
+                    .gap_x(px(6.))
+                    .gap_y(px(2.))
                     .bg(rgb(wavegraph_ui::palette::rack::BACK))
                     .px(px(3.))
                     .flex_shrink_0()
+                    .child(transport)
                     .child(
                         self.volume.clone().cached(
                             StyleRefinement::default()
-                                .w(px(80.))
-                                .h_full()
+                                .w(px(72.))
+                                .h(px(32.))
                                 .flex_shrink_0(),
                         ),
                     )
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(48.))
                             .text_size(px(9.))
                             .line_height(px(11.))
                             .text_color(rgb(label_ink))
                             .child("VU")
                             .child(meter(self.levels)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        button(
-                            ("play", self.index),
-                            if playing { "Pause" } else { "Play" },
-                            if ready { color } else { BUTTON },
-                            ready,
-                        )
-                        .flex_1()
-                        .px_1()
-                        .text_center()
-                        .when(ready, |el| {
-                            el.on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(audio) = &this.audio {
-                                    if audio.position(this.index).1 {
-                                        audio.pause(this.index);
-                                    } else {
-                                        audio.play(this.index);
-                                    }
-                                    this.changed(cx);
-                                }
-                            }))
-                        }),
-                    )
-                    .child(
-                        button(("stop", self.index), "Stop", BUTTON, ready)
-                            .flex_1()
-                            .px_1()
-                            .text_center()
-                            .when(ready, |el| {
-                                el.on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(audio) = &this.audio {
-                                        audio.stop(this.index);
-                                        this.changed(cx);
-                                    }
-                                }))
-                            }),
                     ),
             );
         if self.index == 0 {

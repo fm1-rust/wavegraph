@@ -112,12 +112,12 @@ fn streaming_double_resumes_in_phase_and_seek_discards_the_old_grain() {
         graph.apply(Command::Deck(id, Transport::Load(clip, None)), &state);
         graph.apply(Command::Pitch(id, pitch), &state);
         graph.apply(Command::KeyLock(id, true), &state);
-        graph.apply(Command::Deck(id, Transport::Play), &state);
+        graph.apply(Command::Deck(id, Transport::TogglePlayback), &state);
     }
     while graph.decks[0].frame < pitch.source_frames(768) {
         render_block(&mut graph, &state);
     }
-    graph.apply(Command::Deck(1, Transport::Pause), &state);
+    graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
     let saved = (graph.decks[0].frame, graph.decks[0].fraction);
     assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
     assert_eq!((graph.decks[0].frame, graph.decks[0].fraction), saved);
@@ -126,7 +126,7 @@ fn streaming_double_resumes_in_phase_and_seek_discards_the_old_grain() {
         writer.append(pack(page)).expect("publish remainder");
     }
     drop(writer);
-    graph.apply(Command::Deck(1, Transport::Play), &state);
+    graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
     render_block(&mut graph, &state);
     assert_eq!(
         graph.decks[0].stretcher.continuation(),
@@ -150,6 +150,16 @@ fn streaming_double_resumes_in_phase_and_seek_discards_the_old_grain() {
         render_block(&mut graph, &state)[0],
         samples[cue].map(|v| i32::from(v) << 8)
     );
-    graph.apply(Command::Deck(0, Transport::Stop), &state);
+    let position = (graph.decks[0].frame, graph.decks[0].fraction);
+    let next = graph.decks[0].stretcher.continuation()[0];
+    graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
+    assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+    assert_eq!((graph.decks[0].frame, graph.decks[0].fraction), position);
+    graph.apply(Command::Deck(0, Transport::TogglePlayback), &state);
+    assert_eq!(
+        render_block(&mut graph, &state)[0],
+        next.map(|v| i32::from(v) << 8)
+    );
+    graph.apply(Command::Deck(0, Transport::Seek(0)), &state);
     assert!(graph.decks[0].stretcher.continuation().is_empty());
 }
