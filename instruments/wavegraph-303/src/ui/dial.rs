@@ -1,7 +1,10 @@
 //! Pointer gestures for 303 dials. Each capture binds one instrument and one
 //! parameter until the host releases or cancels it.
 
-use crate::{Message, Parameter};
+use crate::{
+    Message, Parameter,
+    program::{DECAY_SECONDS, ENV_OCTAVES},
+};
 use wavegraph_core::parameter::ParameterRef;
 
 use super::{cutoff, resonance};
@@ -32,32 +35,39 @@ pub struct Drag<E, V = Message> {
 /// The same scale supplies the pointer's drawing position and its drag origin.
 #[must_use]
 pub fn position(setting: Message) -> Option<f32> {
-    match setting {
-        Message::CutoffHz(hz) if setting.is_valid() => Some(cutoff::position(hz)),
-        Message::Resonance(amount) if setting.is_valid() => Some(amount * 127.0),
-        _ => None,
+    if !setting.is_valid() {
+        return None;
     }
+    let unit = match setting {
+        Message::CutoffHz(hz) => return Some(cutoff::position(hz)),
+        Message::Resonance(amount) => amount,
+        Message::EnvOctaves(octaves) => ENV_OCTAVES.unit(octaves),
+        Message::DecaySeconds(seconds) => DECAY_SECONDS.unit(seconds),
+        _ => return None,
+    };
+    Some(unit.clamp(0.0, 1.0) * 127.0)
 }
 
 impl<E: Copy> Drag<E> {
-    /// Capture an instance at its sounding cutoff or resonance. Invalid values
-    /// and parameters without a continuous gesture have no capture.
+    /// Capture a filter dial at its sounding value. A voice setting beyond
+    /// the panel sweep places the pointer at the nearest end stop.
     #[must_use]
     pub fn capture(entity: E, setting: Message, y: f32) -> Option<(Self, Edit<E>)> {
         let position = position(setting)?;
-        match setting {
-            Message::CutoffHz(_) => Self::new(entity, Parameter::Cutoff, position, y, |p| {
+        let (parameter, value_at): (_, fn(f32) -> Message) = match setting {
+            Message::CutoffHz(_) => (Parameter::Cutoff, |p| {
                 cutoff::Change::at_position(p).message()
             }),
-            Message::Resonance(_) => Self::new(
-                entity,
-                Parameter::Resonance,
-                position,
-                y,
-                resonance::at_position,
-            ),
-            _ => None,
-        }
+            Message::Resonance(_) => (Parameter::Resonance, resonance::at_position),
+            Message::EnvOctaves(_) => (Parameter::EnvMod, |p| {
+                Message::EnvOctaves(ENV_OCTAVES.value(p / 127.0))
+            }),
+            Message::DecaySeconds(_) => (Parameter::Decay, |p| {
+                Message::DecaySeconds(DECAY_SECONDS.value(p / 127.0))
+            }),
+            _ => return None,
+        };
+        Self::new(entity, parameter, position, y, value_at)
     }
 }
 

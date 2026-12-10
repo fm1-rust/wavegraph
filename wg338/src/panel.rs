@@ -1054,6 +1054,16 @@ mod tests {
         check_filter_drag(Parameter::Resonance, Parameter::Cutoff)
     }
 
+    #[test]
+    fn a_fine_env_mod_drag_leaves_decay_automated() -> Result<(), Box<dyn core::error::Error>> {
+        check_filter_drag(Parameter::EnvMod, Parameter::Decay)
+    }
+
+    #[test]
+    fn a_fine_decay_drag_leaves_env_mod_automated() -> Result<(), Box<dyn core::error::Error>> {
+        check_filter_drag(Parameter::Decay, Parameter::EnvMod)
+    }
+
     fn check_filter_drag(
         parameter: Parameter,
         other: Parameter,
@@ -1111,6 +1121,12 @@ mod tests {
                 assert!((hz - (low + 0.12 * (high - low))).abs() < 0.001);
             }
             BassMessage::Resonance(amount) => assert!((amount - 64.12 / 127.0).abs() < 0.000_001),
+            BassMessage::EnvOctaves(octaves) => {
+                assert!((octaves - 6.0 * (64.12 / 127.0)).abs() < 0.000_001);
+            }
+            BassMessage::DecaySeconds(seconds) => {
+                assert!((seconds - (0.05 + 1.95 * (64.12 / 127.0))).abs() < 0.000_001);
+            }
             _ => return Err("expected a filter edit".into()),
         }
         assert_eq!(panel.bass[1].performance.owner(other), ParameterOwner::Clip);

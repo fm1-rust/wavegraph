@@ -3,6 +3,31 @@
 use crate::{FactoryPreset, Message, Muffler, Tb303, VoiceParams, Waveform};
 use wavegraph_core::parameter::{ManualPolicy, ParameterOwner, ParameterOwnership};
 
+/// The same sweep is used for incoming MIDI, dial gestures, and readback.
+pub(crate) struct LinearRange {
+    start: f32,
+    span: f32,
+}
+
+pub(crate) const ENV_OCTAVES: LinearRange = LinearRange {
+    start: 0.0,
+    span: 6.0,
+};
+pub(crate) const DECAY_SECONDS: LinearRange = LinearRange {
+    start: 0.05,
+    span: 1.95,
+};
+
+impl LinearRange {
+    pub(crate) fn value(&self, unit: f32) -> f32 {
+        self.start + self.span * unit
+    }
+
+    pub(crate) fn unit(&self, value: f32) -> f32 {
+        (value - self.start) / self.span
+    }
+}
+
 /// An editable 303 program parameter. Notes, slide gates and modulation offsets
 /// are performance events delivered directly to the voice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,8 +136,8 @@ impl Parameter {
         match self {
             Self::Cutoff => Message::CutoffHz(f32::from(Self::MIDI_CUTOFF[usize::from(value)])),
             Self::Resonance => Message::Resonance(unit),
-            Self::EnvMod => Message::EnvOctaves(6.0 * unit),
-            Self::Decay => Message::DecaySeconds(0.05 + 1.95 * unit),
+            Self::EnvMod => Message::EnvOctaves(ENV_OCTAVES.value(unit)),
+            Self::Decay => Message::DecaySeconds(DECAY_SECONDS.value(unit)),
             Self::Tuning => Message::TuningSemitones(
                 (f32::from(value) - 64.0) * 12.0 / if value < 64 { 64.0 } else { 63.0 },
             ),
@@ -246,8 +271,8 @@ impl Program {
         let unit = match parameter {
             Parameter::Cutoff => micromath::F32Ext::log2(self.cutoff_hz / 62.5) / 7.0,
             Parameter::Resonance => self.resonance,
-            Parameter::EnvMod => self.env_octaves / 6.0,
-            Parameter::Decay => (self.decay_seconds - 0.05) / 1.95,
+            Parameter::EnvMod => ENV_OCTAVES.unit(self.env_octaves),
+            Parameter::Decay => DECAY_SECONDS.unit(self.decay_seconds),
             Parameter::Tuning => {
                 let scale = if self.tuning_semitones < 0.0 {
                     64.0

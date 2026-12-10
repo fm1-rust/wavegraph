@@ -87,6 +87,46 @@ fn encoder_and_pointer_agree_at_their_shared_frequencies() {
 }
 
 #[test]
+fn envelope_dials_follow_every_midi_value_and_stop_at_the_panel_limits() {
+    assert_eq!(encoder::Knob::EnvMod.message(0), Message::EnvOctaves(0.0));
+    assert_eq!(
+        encoder::Knob::EnvMod.message(u8::MAX),
+        Message::EnvOctaves(6.0)
+    );
+    assert_eq!(encoder::Knob::Decay.message(0), Message::DecaySeconds(0.05));
+    assert_eq!(
+        encoder::Knob::Decay.message(u8::MAX),
+        Message::DecaySeconds(2.0)
+    );
+    for parameter in [Parameter::EnvMod, Parameter::Decay] {
+        let (mut drag, _) = dial::Drag::capture(2, parameter.message(0), 0.0).expect("capture");
+        for cc in 1..=127 {
+            let position = f32::from(cc);
+            let setting = parameter.message(cc);
+            assert!((dial::position(setting).expect("dial position") - position).abs() < 0.000_02);
+            let edit = drag.move_to(-position, false).expect("one MIDI interval");
+            assert_eq!(edit.gesture, dial::Gesture::Change(setting));
+        }
+        assert!(drag.move_to(-200.0, false).is_none());
+    }
+
+    // Patches can set voice values outside the travel of the physical dials.
+    for (setting, stop) in [
+        (Message::EnvOctaves(-1.0), 0.0),
+        (Message::EnvOctaves(8.0), 127.0),
+        (Message::DecaySeconds(0.0), 0.0),
+        (Message::DecaySeconds(3.0), 127.0),
+    ] {
+        assert_eq!(dial::position(setting), Some(stop));
+        let (mut drag, _) = dial::Drag::capture(2, setting, 20.0).expect("pegged dial");
+        assert!(drag.move_to(20.0, false).is_none());
+    }
+    for invalid in [Message::EnvOctaves(f32::NAN), Message::DecaySeconds(-0.1)] {
+        assert!(dial::Drag::capture(2, invalid, 20.0).is_none());
+    }
+}
+
+#[test]
 fn the_two_presentations_identify_cutoff_from_their_authored_geometry() {
     for layout in [
         rack::Layout::Folded,

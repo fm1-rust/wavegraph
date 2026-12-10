@@ -1916,6 +1916,54 @@ mod tests {
     }
 
     #[test]
+    fn releasing_an_automated_filter_envelope_restores_both_encoder_values() -> Result<(), Error> {
+        use wavegraph_303::Parameter;
+        let track = Track::new(Assignment::new(Part::Bass));
+        let mut edited = track;
+        edited.turn_knobs([0, 0, 1, -1]);
+        let retained = [
+            BassMessage::EnvOctaves(25.0 / 12.0),
+            BassMessage::DecaySeconds(0.59),
+        ];
+        let mut heard = Vec::new();
+        let mut route = Route {
+            channel: Channel::One,
+            frame: 0,
+            track: &track,
+            graph: &mut |_, event| {
+                heard.push(event.message);
+                Ok(())
+            },
+            wire: &mut |_, _| {},
+        };
+        let mut lane = Lane::EMPTY;
+        let controls = [(Parameter::EnvMod, 27), (Parameter::Decay, 96)];
+        for (p, cc_value) in controls {
+            lane.voice.dispatch(
+                MidiMessage::Control(p.cc(), cc_value),
+                Step::EMPTY,
+                true,
+                &mut route,
+            )?;
+        }
+        route.track = &edited;
+        for setting in retained {
+            assert!(!lane.voice.automation.permits_panel(setting));
+        }
+        lane.restore(&mut route)?;
+        assert_eq!(
+            heard,
+            [
+                Message::Bass(Parameter::EnvMod.message(27)),
+                Message::Bass(Parameter::Decay.message(96)),
+                Message::Bass(retained[0]),
+                Message::Bass(retained[1]),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn bass_lane_chases_external_delay_controls_after_skipped_frames() -> Result<(), Error> {
         let tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         let mut lane = Lane::EMPTY;
