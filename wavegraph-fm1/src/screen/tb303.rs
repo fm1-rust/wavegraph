@@ -18,6 +18,7 @@ use fm1_graphics::embedded_graphics::{
 };
 use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
+use wavegraph_core::Preset as _;
 use wavegraph_ui::{
     Dial, DialColors, Paint, dial_pointer,
     embedded::{
@@ -555,7 +556,10 @@ fn readout(state: Snapshot, text: &mut String<16>) -> (&str, &str) {
                 PRESETS.len()
             )
             .expect("small preset bank");
-            (text.as_str(), PRESETS[usize::from(state.preset)].name)
+            (
+                text.as_str(),
+                PRESETS[usize::from(state.preset)].program.name(),
+            )
         }
         Some(Control::Waveform) => (
             "WAVEFORM",

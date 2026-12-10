@@ -1,7 +1,7 @@
 //! TB-303 panel values and their corresponding WaveGraph messages.
 
 use crate::instrument::{EventBatch, Voice, push_control};
-use wavegraph_303::{Destination, Message, Muffler, VoiceParams, Waveform};
+use wavegraph_303::{Destination, FactoryPreset, Message, Muffler, VoiceParams, Waveform};
 
 pub(super) mod envelope;
 pub(super) mod presets;
@@ -222,6 +222,23 @@ pub(super) fn cutoff_detent(hz: u16) -> u8 {
     nearest(&CUTOFF_HZ, hz)
 }
 
+// The factory bank is compiled into panel snapshots. Check that each cutoff
+// and attack setting has an exact knob position.
+#[allow(
+    clippy::panic,
+    reason = "Factory bank validation during constant evaluation."
+)]
+const fn factory_detent(table: &[u16], value: u16) -> u8 {
+    let mut step = 0u8;
+    while (step as usize) < table.len() {
+        if table[step as usize] == value {
+            return step;
+        }
+        step = step.saturating_add(1);
+    }
+    panic!("factory setting has no matching panel detent");
+}
+
 fn nearest(table: &[u16], value: u16) -> u8 {
     let upper = table
         .partition_point(|&point| point < value)
@@ -269,18 +286,23 @@ impl Controls {
         last: Knob::Cutoff,
     };
 
-    /// The factory sequence's resonant, driven voice, also available to live keys.
-    pub(super) const ACID_HOUSE: Self = Self {
-        // 315 Hz, 82% resonance, 36 semitones, 330 ms, 1.5 ms, 85% accent, 50% OD.
-        values: [14, 82, 36, 33, 120, 5, 85, 18],
-        ..Self::INITIAL
-    };
-
-    /// Shorter, less driven voice for the upper Dm7/Cmaj7 line.
-    pub(super) const HARMONY: Self = Self {
-        values: [21, 72, 26, 21, 120, 4, 68, 16],
-        ..Self::INITIAL
-    };
+    const fn from_preset(preset: FactoryPreset) -> Self {
+        let p = preset.patch();
+        Self {
+            values: [
+                factory_detent(&CUTOFF_HZ, p.cutoff_hz),
+                p.resonance,
+                p.env_semitones,
+                p.decay,
+                120,
+                factory_detent(&ATTACK_US, p.attack_us),
+                p.accent,
+                p.overdrive,
+            ],
+            muffler: p.muffler,
+            ..Self::INITIAL
+        }
+    }
 
     /// Hand the three automated controls back to their retained panel settings.
     #[cfg(test)]
@@ -527,7 +549,7 @@ mod tests {
         assert_eq!(cutoff_detent(u16::MAX), 42);
         assert_eq!(
             cutoff_detent(316),
-            Controls::ACID_HOUSE.detent(Knob::Cutoff)
+            presets::PRESETS[0].controls.detent(Knob::Cutoff)
         );
     }
 }

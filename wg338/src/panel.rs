@@ -12,6 +12,8 @@ mod devices;
 mod draw;
 mod layout;
 mod presentation;
+mod presets;
+pub(crate) use presets::{PresetMenu, PresetPicker};
 mod retained;
 mod sync_controls;
 
@@ -196,6 +198,7 @@ pub(crate) struct Panel {
     banks: [banks::BankView; 4],
     selected: Selection,
     bass: [BassEdit; 2],
+    pub(crate) preset_picker: PresetPicker,
     playing: bool,
     drag: Option<Drag>,
     error: Option<String>,
@@ -276,6 +279,7 @@ impl Panel {
             banks: Default::default(),
             selected: Selection::default(),
             bass,
+            preset_picker: PresetPicker::Idle,
             playing: false,
             drag: None,
             error: None,
@@ -353,6 +357,7 @@ impl Panel {
 
     pub(crate) fn resize_cursor(&self, x: f32, y: f32) -> bool {
         self.sync.direction != Some(crate::sync::Direction::Receive)
+            && self.preset_picker.menu().is_none()
             && (self.dragging_divider()
                 || (self.drag.is_none() && self.layout.divider_at(x, y).is_some()))
     }
@@ -520,6 +525,14 @@ impl Panel {
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
             return false;
         }
+        if let Some(menu) = self.preset_picker.menu() {
+            return self.press_preset_menu(menu, x, y, editor);
+        }
+        let deselected = self.blur_preset_picker();
+        self.press_rack(x, y, shift, editor) || deselected
+    }
+
+    fn press_rack(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
         if let Some(pair) = self.layout.divider_at(x, y) {
             self.drag = Some(Drag::Divider(DividerDrag::new(
                 self.layout,
@@ -603,6 +616,10 @@ impl Panel {
 
     /// Coordinates below are local to the instrument's authored artwork.
     fn press_face(&mut self, t: usize, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
+        if t < 2 && self.artwork.preset_button(t).contains(x, y) {
+            self.open_preset_menu(t);
+            return false;
+        }
         if self.artwork.channel_fx(t).contains(x, y) {
             self.devices.show(devices::Page::Inserts(t), self.layout);
             return true;
@@ -785,9 +802,12 @@ impl Panel {
         self.drag = None;
     }
 
-    pub(crate) fn key(&mut self, key: KeyCode, shift: bool, editor: &mut Editor) {
+    pub(crate) fn key(&mut self, key: KeyCode, shift: bool, editor: &mut Editor) -> bool {
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
-            return;
+            return false;
+        }
+        if let Some(dirty) = self.preset_key(key, editor) {
+            return dirty;
         }
         let at = self.selected;
         match key {
@@ -833,6 +853,7 @@ impl Panel {
             KeyCode::KeyA if at.track != 3 => self.toggle(editor, true),
             _ => (),
         }
+        key != KeyCode::Space
     }
 }
 

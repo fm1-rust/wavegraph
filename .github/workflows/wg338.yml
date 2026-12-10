@@ -4,9 +4,11 @@ on:
   pull_request:
     paths: &wg338-paths
       - 'wg338/**'
+      - 'instruments/wavegraph-303/**'
       - 'instruments/wavegraph-808/**'
       - 'instruments/wavegraph-909/**'
       - 'wavegraph/**'
+      - 'wavegraph-core/**'
       - 'wavegraph-remote/**'
       - 'wavegraph-ui/**'
       - 'wavegraph-patterns/**'

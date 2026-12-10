@@ -22,7 +22,7 @@ media = ["dep:wavegraph-media"]
 [dependencies]
 clap = { version = "4.5", features = ["derive"], optional = true }
 heapless.workspace = true
-wavegraph-303.workspace = true
+wavegraph-303 = { workspace = true, features = ["rack-presets"] }
 wavegraph-808.workspace = true
 wavegraph-909.workspace = true
 wavegraph-audio.workspace = true

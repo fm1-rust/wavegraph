@@ -456,6 +456,22 @@ impl<'a> Effect<'a> {
 
     fn event(&mut self, message: Message) {
         match (&mut self.0, message) {
+            (Processor::Strip(strip), Message::BassPreset(preset, _)) => {
+                let rack = preset.rack();
+                let [first, second] = crate::rack::Insert::bass_preset(preset);
+                strip.edit(Edit::Insert(crate::rack::Slot::First, first));
+                strip.edit(Edit::Insert(crate::rack::Slot::Second, second));
+                strip.edit(Edit::Slicer(rack.slicer));
+                strip.edit(Edit::SlicePattern(rack.slicer_steps));
+            }
+            (Processor::Mixer(mix), Message::BassPreset(preset, input)) => {
+                let rack = preset.rack();
+                mix.patterns[usize::from(input)] = rack.echo_steps;
+                mix.gain(2, input, rack.echo_send);
+                if rack.spatial {
+                    mix.gain(1, input, 0);
+                }
+            }
             (Processor::Strip(strip), Message::Effect(edit)) => strip.edit(edit),
             (Processor::Mixer(mix), Message::Effect(Edit::EchoPattern(t, pattern))) => {
                 mix.patterns[usize::from(t)] = pattern;

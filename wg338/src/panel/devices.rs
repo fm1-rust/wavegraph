@@ -89,6 +89,38 @@ impl Devices {
         self.readout_revision = self.readout_revision.wrapping_add(1);
     }
 
+    pub(super) fn load_bass_preset(
+        &mut self,
+        track: usize,
+        preset: wavegraph_303::FactoryPreset,
+        editor: &Editor,
+        layout: RackLayout,
+    ) -> std::io::Result<()> {
+        editor.load_303_preset(
+            super::ALIASES[track],
+            STRIPS[track],
+            "mixer",
+            track as u8,
+            preset,
+        )?;
+        let rack = preset.rack();
+        let ch = &mut self.rack.channels[track];
+        ch.slots = Insert::bass_preset(preset).map(Device::Slot);
+        ch.beat[2] = Device::Slicer(rack.slicer);
+        ch.slice = rack.slicer_steps;
+        ch.echo = rack.echo_steps;
+        if let Device::Sends(levels) = &mut ch.sends {
+            levels[1] = rack.echo_send;
+            if rack.spatial {
+                levels[0] = 0;
+            }
+        }
+        if self.track_open(track) || self.page == Some(Page::Sends) {
+            self.refresh(layout);
+        }
+        Ok(())
+    }
+
     pub fn sends(&self, t: usize) -> [Knob; 2] {
         let Device::Sends(levels) = self.rack.channels[t].sends else {
             unreachable!()

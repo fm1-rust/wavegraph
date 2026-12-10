@@ -18,6 +18,8 @@ pub(crate) struct FaceState {
     drum_cursor: Option<(usize, usize)>,
     square: bool,
     muffler: u8,
+    preset: Option<wavegraph_303::FactoryPreset>,
+    preset_selected: bool,
     channel_enabled: bool,
     fx_open: bool,
 }
@@ -104,6 +106,8 @@ impl Panel {
                 .then_some((self.selected.step, self.selected.lane)),
             square: self.tracks[t].square,
             muffler: self.tracks[t].muffler,
+            preset: self.bass.get(t).and_then(|b| b.preset),
+            preset_selected: self.preset_picker.selected(t),
             channel_enabled: self.devices.level(t).1,
             fx_open: self.devices.track_open(t),
         }

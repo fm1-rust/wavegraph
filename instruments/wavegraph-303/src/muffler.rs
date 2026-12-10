@@ -18,7 +18,7 @@ const RAMP: u8 = 64;
 
 #[derive(Debug)]
 pub(crate) struct Stage {
-    mode: Muffler,
+    pub(super) mode: Muffler,
     position: f32,
     step: f32,
     remaining: u8,

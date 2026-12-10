@@ -19,6 +19,16 @@ level. The scope traces are red and rose on the two bass lines, amber on the
 808 and orange on the 909. On the 808, four groups of colored keys sit on a
 charcoal panel. The 909 uses orange indicators on ivory.
 
+Click **PRESETS** below either 303 name to browse the seven FM-1 sounds.
+Click a row to recall its voice, both inserts, echo send and gates, and slicer
+on that channel. The button shows the last recalled sound. Pump Panel uses
+its hard saturator here. The FM-1 also has a dedicated parallel stereo return.
+With a bass track selected, **P** opens its picker. Use the arrow keys and
+**Enter** to recall a sound or **Escape** to cancel. After recall, the list
+closes and the button lights up beside **SELECTED**. Press **↑** or **↓** to
+load the neighboring sound on that 303, even during playback. **Enter** reopens
+the list. Press **Escape** or click elsewhere to return to editing.
+
 Drag the **LEVEL** fader beside a drum name to mix that voice. The left end
 mutes it, the center tick is unity, and the right end adds nearly 6 dB.
 The instrument's **VOL** fader sets the level of the whole kit.
@@ -202,6 +212,8 @@ requires compositor feedback or an external measurement.
 | Tempo − / + | Change tempo by 1 BPM, or 10 BPM with Shift |
 | Drag a knob vertically | Adjust the parameter. Hold Shift for finer adjustments. |
 | Drag VOL | Adjust the channel's mixer level |
+| P on a selected 303 | Open its preset menu. Use ↑ and ↓ to browse, Enter to load, or Escape to cancel. |
+| ↑ / ↓ with the preset button selected | Load the previous or next sound on that 303. Enter reopens the menu. Escape returns the arrows to the sequencer. |
 | Click SAW / SQR | Switch that 303's oscillator waveform |
 | Click MUFFLER OFF / 1 / 2 | Bypass, round the strongest peaks, or catch more of each accent before OVERDRIVE |
 | Click or drag along a 303's numbered steps | Choose the step to edit |

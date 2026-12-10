@@ -63,6 +63,26 @@ pub enum Insert {
 }
 
 impl Insert {
+    /// Both channel inserts for a factory 303 preset with a wired kick detector.
+    #[must_use]
+    pub fn bass_preset(preset: wavegraph_303::FactoryPreset) -> [Self; 2] {
+        use wavegraph_303::presets::rack::SecondInsert;
+        let rack = preset.rack();
+        [
+            Self::Saturator(rack.saturator),
+            match rack.second_insert {
+                SecondInsert::None => Self::None,
+                SecondInsert::KickSidechain { depth, split_hz } => Self::Compressor {
+                    key: Key::External,
+                    depth,
+                    split_hz,
+                    enabled: true,
+                },
+                SecondInsert::Phaser(p) => Self::Phaser(p),
+            },
+        ]
+    }
+
     /// Factory settings for a strip constructor's `slot1` or `slot2` option.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {

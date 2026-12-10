@@ -566,6 +566,17 @@ impl Renderer<'_, '_> {
                     self.sync_arrangement(false);
                     continue;
                 }
+                Command::BassPreset {
+                    nodes,
+                    input,
+                    preset,
+                } => {
+                    for node in nodes {
+                        self.tracks[usize::from(node)]
+                            .command(Message::BassPreset(preset, input))?;
+                    }
+                    continue;
+                }
                 Command::Effect(node, edit) => {
                     self.tracks[usize::from(node)].command(Message::Effect(edit))?;
                     continue;

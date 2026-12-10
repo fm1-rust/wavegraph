@@ -7343,6 +7343,7 @@ dependencies = [
  "micromath",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-fx",
  "wavegraph-sample 0.1.2",
 ]
 
@@ -7842,8 +7843,10 @@ dependencies = [
  "ttf-parser",
  "vello_gpu",
  "wavegraph",
+ "wavegraph-303",
  "wavegraph-808",
  "wavegraph-909",
+ "wavegraph-core",
  "wavegraph-patterns",
  "wavegraph-remote",
  "wavegraph-sequencer",
