@@ -4,6 +4,7 @@
 extern crate alloc;
 
 use self::alloc::{sync::Arc, vec, vec::Vec};
+use super::OutputDropouts;
 use crate::{Block, FRAMES, Submission};
 use ::cpal::{
     BufferSize, Device, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream,
@@ -12,7 +13,7 @@ use ::cpal::{
 };
 use core::{
     num::NonZeroU32,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicU64, Ordering},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::{Async, FixedAsync, Resampler, audioadapter_buffers::direct::InterleavedSlice};
@@ -69,8 +70,42 @@ impl<Q> Handoff<Q> {
     }
 }
 
+#[derive(Debug, Default)]
+pub(super) struct OutputCounters {
+    missing_frames: AtomicU64,
+    xruns: AtomicU64,
+}
+
+impl OutputCounters {
+    pub(super) fn totals(&self) -> OutputDropouts {
+        OutputDropouts {
+            missing_frames: self.missing_frames.load(Ordering::Relaxed),
+            backend_xruns: self.xruns.load(Ordering::Relaxed),
+        }
+    }
+}
+
+fn stream_error(
+    error: ::cpal::Error,
+    failures: &mut Producer<::cpal::Error>,
+    output: Option<&OutputCounters>,
+) {
+    match error.kind() {
+        ErrorKind::Xrun => {
+            if let Some(counters) = output {
+                counters.xruns.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => (),
+        _ => {
+            // Return the first fatal error to the application without blocking the callback.
+            let _ = failures.push(error);
+        }
+    }
+}
+
 enum Callback {
-    Output(Handoff<Consumer<Frame>>),
+    Output(Handoff<Consumer<Frame>>, Arc<OutputCounters>),
     Input(Handoff<Producer<Frame>>),
 }
 
@@ -80,7 +115,7 @@ impl Callback {
         device: &Device,
         config: &SupportedStreamConfig,
         channels: (usize, usize),
-        failed: Arc<AtomicBool>,
+        failures: Producer<::cpal::Error>,
     ) -> io::Result<Stream> {
         let mut stream_config = config.config();
         if cfg!(target_os = "linux") {
@@ -88,7 +123,7 @@ impl Callback {
         }
         macro_rules! build {
             ($sample:ty) => {
-                self.build_typed::<$sample>(device, stream_config, channels, failed)
+                self.build_typed::<$sample>(device, stream_config, channels, failures)
             };
         }
         match config.sample_format() {
@@ -116,26 +151,29 @@ impl Callback {
         device: &Device,
         config: StreamConfig,
         channels: (usize, usize),
-        failed: Arc<AtomicBool>,
+        mut failures: Producer<::cpal::Error>,
     ) -> io::Result<Stream>
     where
         T: SizedSample + FromSample<i32>,
         i32: FromSample<T>,
     {
         let width = usize::from(config.channels);
-        let on_error = move |error: ::cpal::Error| {
-            if !matches!(
-                error.kind(),
-                ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
-            ) {
-                failed.store(true, Ordering::Relaxed);
-            }
+        let counters = match &self {
+            Self::Output(_, counters) => Some(counters.clone()),
+            Self::Input(_) => None,
         };
+        let on_error = move |error| stream_error(error, &mut failures, counters.as_deref());
+        let mut started = false;
         match self {
-            Self::Output(mut handoff) => device.build_output_stream(
+            Self::Output(mut handoff, counters) => device.build_output_stream(
                 config,
                 move |data: &mut [T], _| {
-                    write_output(handoff.get(), data, width, channels);
+                    let missing = write_output(handoff.get(), data, width, channels, &mut started);
+                    if missing != 0 {
+                        counters
+                            .missing_frames
+                            .fetch_add(missing as u64, Ordering::Relaxed);
+                    }
                 },
                 on_error,
                 None,
@@ -161,11 +199,13 @@ fn write_output<T: Sample + FromSample<i32>>(
     data: &mut [T],
     width: usize,
     (left, right): (usize, usize),
-) {
+    started: &mut bool,
+) -> usize {
     data.fill(T::EQUILIBRIUM);
-    let Some(source) = source else { return };
+    let Some(source) = source else { return 0 };
     let frames = data.chunks_exact_mut(width);
-    let available = frames.len().min(source.slots());
+    let requested = frames.len();
+    let available = requested.min(source.slots());
     let chunk = source
         .read_chunk(available)
         .expect("single consumer owns the available frames");
@@ -177,6 +217,13 @@ fn write_output<T: Sample + FromSample<i32>>(
             out[left] = encode(l);
             out[right] = encode(r);
         }
+    }
+    // A new stream can be called before the producer has submitted its first block.
+    *started |= available != 0;
+    if *started {
+        requested.saturating_sub(available)
+    } else {
+        0
     }
 }
 
@@ -259,9 +306,15 @@ impl Converter {
 pub(super) struct OutputQueue {
     queue: Producer<Frame>,
     converter: Option<Converter>,
+    pub(super) counters: Arc<OutputCounters>,
+    pub(super) period_frames: Option<u32>,
 }
 
 impl OutputQueue {
+    pub(super) fn capacity(&self) -> usize {
+        self.queue.buffer().capacity()
+    }
+
     pub(super) fn render(&mut self, render: impl FnOnce(&mut Block, ())) -> io::Result<Submission> {
         let frames = self
             .converter
@@ -317,19 +370,29 @@ pub(super) fn open_output(
     config: SupportedStreamConfig,
     channels: (usize, usize),
     rate: NonZeroU32,
-    failed: Arc<AtomicBool>,
+    failures: Producer<::cpal::Error>,
 ) -> io::Result<(Stream, OutputQueue)> {
     let converter = Converter::new(rate.get(), config.sample_rate(), FixedAsync::Input)?;
     let (init, handoff) = Handoff::new();
-    let stream = Callback::Output(handoff).build(device, &config, channels, failed)?;
+    let counters = Arc::<OutputCounters>::default();
+    let stream =
+        Callback::Output(handoff, counters.clone()).build(device, &config, channels, failures)?;
     let block = converter
         .as_ref()
         .map_or(FRAMES, |c| c.sinc.output_frames_max());
-    let (queue, consumer) =
-        RingBuffer::new(queue_capacity(stream.buffer_size().unwrap_or(512), block)?);
+    let period_frames = stream.buffer_size().ok();
+    let (queue, consumer) = RingBuffer::new(queue_capacity(period_frames.unwrap_or(512), block)?);
     init(consumer);
     stream.play().map_err(io::Error::other)?;
-    Ok((stream, OutputQueue { queue, converter }))
+    Ok((
+        stream,
+        OutputQueue {
+            queue,
+            converter,
+            counters,
+            period_frames,
+        },
+    ))
 }
 
 pub(super) fn open_input(
@@ -337,11 +400,11 @@ pub(super) fn open_input(
     config: SupportedStreamConfig,
     channels: (usize, usize),
     rate: NonZeroU32,
-    failed: Arc<AtomicBool>,
+    failures: Producer<::cpal::Error>,
 ) -> io::Result<(Stream, InputQueue)> {
     let converter = Converter::new(config.sample_rate(), rate.get(), FixedAsync::Output)?;
     let (init, handoff) = Handoff::new();
-    let stream = Callback::Input(handoff).build(device, &config, channels, failed)?;
+    let stream = Callback::Input(handoff).build(device, &config, channels, failures)?;
     let block = converter
         .as_ref()
         .map_or(FRAMES, |c| c.sinc.input_frames_max());
@@ -355,6 +418,47 @@ pub(super) fn open_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backend_xruns_are_reported_once_and_leave_the_stream_running() {
+        let counters = Arc::<OutputCounters>::default();
+        let mut monitor = crate::cpal::OutputMonitor {
+            device_id: crate::cpal::Id(1),
+            sample_rate: 48_000,
+            channels: 2,
+            period_frames: Some(256),
+            queue_frames: 512,
+            counters: counters.clone(),
+            previous: OutputDropouts::default(),
+        };
+        let (mut failures, mut received) = RingBuffer::new(1);
+        for kind in [
+            ErrorKind::RealtimeDenied,
+            ErrorKind::DeviceChanged,
+            ErrorKind::Xrun,
+        ] {
+            stream_error(kind.into(), &mut failures, Some(&counters));
+        }
+        assert!(received.is_empty());
+        assert_eq!(
+            monitor.poll(),
+            OutputDropouts {
+                missing_frames: 0,
+                backend_xruns: 1
+            }
+        );
+        assert_eq!(monitor.poll(), OutputDropouts::default());
+
+        for kind in [ErrorKind::DeviceNotAvailable, ErrorKind::StreamInvalidated] {
+            stream_error(kind.into(), &mut failures, Some(&counters));
+        }
+        assert_eq!(
+            received.pop().expect("first failure").kind(),
+            ErrorKind::DeviceNotAvailable
+        );
+        assert!(received.is_empty());
+        assert_eq!(monitor.poll(), OutputDropouts::default());
+    }
 
     #[test]
     fn bound_alsa_requests_and_negotiated_periods() -> io::Result<()> {
@@ -403,7 +507,11 @@ mod tests {
         send.push_entire_slice(&[[i32::MIN, i32::MAX], [-1, 1]])
             .expect("space");
         let mut device = [42_i32; 12];
-        write_output(Some(&mut recv), &mut device, 4, (2, 3));
+        let mut started = false;
+        assert_eq!(
+            write_output(Some(&mut recv), &mut device, 4, (2, 3), &mut started),
+            1
+        );
         assert_eq!(
             device,
             [0, 0, i32::MIN, MAX_Q23 << 8, 0, 0, -256, 256, 0, 0, 0, 0]
@@ -415,7 +523,10 @@ mod tests {
 
         send.push([12_000_000, -4_000_000]).expect("space");
         let mut mono = [0_u32; 4];
-        write_output(Some(&mut recv), &mut mono, 2, (1, 1));
+        assert_eq!(
+            write_output(Some(&mut recv), &mut mono, 2, (1, 1), &mut started),
+            1
+        );
         assert_eq!(
             mono,
             [
@@ -436,7 +547,16 @@ mod tests {
         let mut out = OutputQueue {
             queue: send,
             converter: None,
+            counters: Arc::default(),
+            period_frames: None,
         };
+        let mut started = false;
+        let mut part = [1_f32; 6];
+        assert_eq!(
+            write_output(Some(&mut recv), &mut part, 2, (0, 1), &mut started),
+            0
+        );
+        assert_eq!(part, [0.; 6]);
         assert_eq!(
             out.render(|block, ()| {
                 assert_eq!(*block, [[0; 2]; FRAMES]);
@@ -446,15 +566,24 @@ mod tests {
             })?,
             Submission::Written
         );
-        let mut part = [1_f32; 6];
-        write_output(Some(&mut recv), &mut part, 2, (0, 1));
+        assert_eq!(
+            write_output(Some(&mut recv), &mut part, 2, (0, 1), &mut started),
+            0
+        );
         assert_eq!(part[0], f32::from_sample(1 << 8));
         assert_eq!(out.render(|_, ()| unreachable!())?, Submission::WouldBlock);
         let mut tail = [1_f32; 256];
-        write_output(Some(&mut recv), &mut tail, 2, (0, 1));
+        assert_eq!(
+            write_output(Some(&mut recv), &mut tail, 2, (0, 1), &mut started),
+            3
+        );
         assert_eq!(tail[0], f32::from_sample(4 << 8));
         assert_eq!(tail[249], f32::from_sample(-128 << 8));
         assert_eq!(tail[250..], [0.; 6]);
+        assert_eq!(
+            write_output(Some(&mut recv), &mut part, 2, (0, 1), &mut started),
+            3
+        );
 
         let (mut send, recv) = RingBuffer::new(FRAMES);
         let mut input = InputQueue {
@@ -479,6 +608,8 @@ mod tests {
         let mut output = OutputQueue {
             queue: send,
             converter: Converter::new(44_100, 48_000, FixedAsync::Input)?,
+            counters: Arc::default(),
+            period_frames: None,
         };
         let mut input = InputQueue {
             queue: recv,

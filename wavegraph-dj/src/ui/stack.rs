@@ -79,7 +79,7 @@ impl Lane {
                 window.paint_image(at, at, Default::default(), raster.image.clone(), 0, false)
             });
             if let Err(err) = result {
-                eprintln!("Could not paint waveform strip: {err}");
+                tracing::warn!(error = %err, "could not paint waveform strip");
             }
         }
     }

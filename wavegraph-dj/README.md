@@ -181,6 +181,33 @@ the result. Background passes share up to two additional workers. A slow
 pass can occupy its worker while playback, waveform drawing and decoding
 continue.
 
+## Capturing an audio dropout
+
+Run the release build from a terminal to save the timestamped diagnostics.
+
+```sh
+cargo run --release --locked -p wavegraph-dj -- ~/Music 2>&1 | tee wavegraph-dj.log
+```
+
+Share the `opened audio output` line and the warnings around the time you
+heard the interruption. Include what you were doing on each deck. The default
+`tracing` filter includes these events. Use `RUST_LOG` to override it.
+
+- `audio output dropout` reports device-rate frames padded with silence and
+  backend xrun notifications separately. They can describe the same interruption.
+  Padding counts start when the callback first consumes queued audio. The
+  `device_id` matches the corresponding output-open event.
+  Divide `missing_device_frames` by `device_rate_hz` to get the total seconds
+  of padding in the reporting window. A backend xrun can occur with zero padding.
+- `max_render_us` includes graph rendering, rate conversion and submission.
+  `max_submit_gap_us` is the longest interval between rendered blocks and
+  `max_device_scan_us` measures time the same worker spent refreshing devices.
+  These are maxima over the reporting window. Deck positions are sampled
+  when the warning is emitted.
+- `deck waiting for decoded audio` identifies the affected deck, the number
+  of missing graph-rate frames, and the source position and decoded extent
+  at its most recent wait. Seeking ahead of an active decoder can cause this.
+
 ## Saved analysis
 
 On the first load, the analysis workers save the final tempo, first transient

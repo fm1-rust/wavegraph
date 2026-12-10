@@ -18,8 +18,9 @@ use core::{
     cell::RefCell,
     fmt,
     num::NonZeroU32,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::atomic::{AtomicUsize, Ordering},
 };
+use rtrb::{Consumer, Producer, RingBuffer};
 use std::{collections::HashMap, io};
 
 /// Identity of an endpoint within a host. Display names can collide.
@@ -310,7 +311,7 @@ pub enum Status {
 struct Link<Q> {
     _stream: ::cpal::Stream,
     queue: Q,
-    failed: Arc<AtomicBool>,
+    failures: Consumer<::cpal::Error>,
     route: Route,
     id: Id,
     config: SupportedStreamConfig,
@@ -333,7 +334,7 @@ impl<Q> Port<Q> {
             SupportedStreamConfig,
             (usize, usize),
             NonZeroU32,
-            Arc<AtomicBool>,
+            Producer<::cpal::Error>,
         ) -> io::Result<(::cpal::Stream, Q)>,
     ) -> io::Result<Status> {
         let Some(Selection {
@@ -350,7 +351,7 @@ impl<Q> Port<Q> {
             link.id == id
                 && link.route == route
                 && link.config == config
-                && !link.failed.load(Ordering::Relaxed)
+                && link.failures.is_empty()
         }) {
             return Ok(Status::Running);
         }
@@ -369,8 +370,8 @@ impl<Q> Port<Q> {
         let Some(device) = device else {
             return Ok(Status::Offline);
         };
-        let failed = Arc::new(AtomicBool::new(false));
-        let (stream, queue) = open(&device, config, channels, self.rate, failed.clone())
+        let (send_failure, failures) = RingBuffer::new(1);
+        let (stream, queue) = open(&device, config, channels, self.rate, send_failure)
             .inspect_err(|_| {
                 // Permit the next scan to renegotiate if the device's format changed.
                 if let Some(k) = host.known.borrow_mut().get_mut(native) {
@@ -380,7 +381,7 @@ impl<Q> Port<Q> {
         self.link = Some(Link {
             _stream: stream,
             queue,
-            failed,
+            failures,
             route,
             id,
             config,
@@ -389,13 +390,9 @@ impl<Q> Port<Q> {
     }
 
     fn queue(&mut self) -> io::Result<Option<&mut Q>> {
-        if self
-            .link
-            .as_ref()
-            .is_some_and(|link| link.failed.load(Ordering::Relaxed))
-        {
+        if let Some(error) = self.link.as_mut().and_then(|link| link.failures.pop().ok()) {
             self.link = None;
-            return Err(io::Error::other("audio stream stopped"));
+            return Err(io::Error::other(error));
         }
         Ok(self.link.as_mut().map(|link| &mut link.queue))
     }
@@ -440,6 +437,61 @@ macro_rules! port {
 }
 port!(Output, Direction::Output, pcm::open_output);
 port!(Input, Direction::Input, pcm::open_input);
+
+/// Independent observations from the output queue and the native audio backend.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct OutputDropouts {
+    /// Device-rate frames replaced with silence after the callback first consumed PCM.
+    pub missing_frames: u64,
+    /// Xrun notifications from the backend. These can overlap a queue underrun.
+    pub backend_xruns: u64,
+}
+
+/// A reader for one output stream. It can be polled once more after the stream closes.
+#[derive(Debug)]
+pub struct OutputMonitor {
+    /// Session-local identity of the output endpoint.
+    pub device_id: Id,
+    /// Negotiated device sample rate in Hz.
+    pub sample_rate: u32,
+    /// Number of interleaved device channels.
+    pub channels: u16,
+    /// Device period in frames, when reported by the backend.
+    pub period_frames: Option<u32>,
+    /// Capacity of the graph-to-device queue, in device frames.
+    pub queue_frames: usize,
+    counters: Arc<pcm::OutputCounters>,
+    previous: OutputDropouts,
+}
+
+impl OutputMonitor {
+    /// Get new dropouts since this reader's last poll, or since opening on its first poll.
+    pub fn poll(&mut self) -> OutputDropouts {
+        let totals = self.counters.totals();
+        let previous = core::mem::replace(&mut self.previous, totals);
+        OutputDropouts {
+            missing_frames: totals.missing_frames.wrapping_sub(previous.missing_frames),
+            backend_xruns: totals.backend_xruns.wrapping_sub(previous.backend_xruns),
+        }
+    }
+}
+
+impl Output {
+    /// Observe the current stream independently of future route changes.
+    #[must_use]
+    pub fn monitor(&self) -> Option<OutputMonitor> {
+        let link = self.0.link.as_ref()?;
+        Some(OutputMonitor {
+            device_id: link.id,
+            sample_rate: link.config.sample_rate(),
+            channels: link.config.channels(),
+            period_frames: link.queue.period_frames,
+            queue_frames: link.queue.capacity(),
+            counters: link.queue.counters.clone(),
+            previous: OutputDropouts::default(),
+        })
+    }
+}
 
 impl Playback for Output {
     type Error = io::Error;

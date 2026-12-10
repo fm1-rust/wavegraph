@@ -42,6 +42,12 @@ fn main() {
         std::process::exit(2);
     }
     let initial_path = initial_path.map(PathBuf::from);
+    let _log_guard = init_tracing();
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        debug_assertions = cfg!(debug_assertions),
+        "starting WaveGraph DJ"
+    );
     gpui_platform::application().run(move |cx: &mut App| {
         #[cfg(target_os = "macos")]
         icon::set_dock_icon();
@@ -81,4 +87,23 @@ fn main() {
         };
         startup::open(initial_path, options, cx);
     });
+}
+
+fn init_tracing() -> tracing_appender::non_blocking::WorkerGuard {
+    use std::io::{self, IsTerminal as _};
+    use tracing_subscriber::EnvFilter;
+
+    let stderr = io::stderr();
+    let ansi = stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    let (writer, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
+        .buffered_lines_limit(1024)
+        .finish(stderr);
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("warn,wavegraph_dj=info,wavegraph::audio=info"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(ansi)
+        .with_writer(writer)
+        .init();
+    guard
 }

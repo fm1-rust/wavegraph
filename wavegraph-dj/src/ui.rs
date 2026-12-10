@@ -173,7 +173,10 @@ impl DjApp {
     ) -> Self {
         let (audio, audio_error) = match audio {
             Ok(audio) => (Some(Rc::new(audio)), None),
-            Err(error) => (None, Some(format!("Audio output unavailable: {error}"))),
+            Err(error) => {
+                tracing::error!(%error, "could not start audio worker");
+                (None, Some(format!("Audio output unavailable: {error}")))
+            }
         };
         let master = cx.new(|_| Volume::new(crate::audio::Bus::Master, audio.clone()));
         let effects: [_; 2] =
@@ -216,7 +219,7 @@ impl DjApp {
                 }
             })),
             Err(error) => {
-                eprintln!("Could not start MIDI controller input: {error}");
+                tracing::warn!(%error, "could not start MIDI controller input");
                 None
             }
         };
