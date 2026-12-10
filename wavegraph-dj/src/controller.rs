@@ -164,6 +164,23 @@ impl Lights {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::Pitch;
+
+    #[test]
+    fn mix_ultra_tempo_faders_follow_the_panel_markings() {
+        for (deck, status) in [(Deck::A, 0xb1), (Deck::B, 0xb2)] {
+            // CC 8 decreases toward + Tempo. The center detent is exactly unity.
+            for (cc, basis_points) in [(0, 800), (63, 13), (64, 0), (65, -13), (127, -800)] {
+                let tempo = match mix_ultra::decode(&[status, 8, cc]) {
+                    Some(Control::Tempo(target, value)) => {
+                        Some((target, Pitch::from_midi(value).basis_points()))
+                    }
+                    _ => None,
+                };
+                assert_eq!(tempo, Some((deck, basis_points)), "CC 8 value {cc}");
+            }
+        }
+    }
 
     #[test]
     fn unplug_releases_only_buttons_still_held() {
