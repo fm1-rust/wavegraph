@@ -9,11 +9,15 @@ repository.workspace = true
 categories = ["embedded", "multimedia::audio", "no-std"]
 keywords = ["audio", "drum-machine", "sampler", "no-std"]
 
+[features]
+ui = ["dep:wavegraph-ui"]
+
 [dependencies]
 wavegraph-core.workspace = true
 wavegraph-monosynth.workspace = true
 wavegraph-sample.workspace = true
 wavegraph-sampler.workspace = true
+wavegraph-ui = { workspace = true, optional = true }
 
 [build-dependencies]
 wavegraph-compiler.workspace = true

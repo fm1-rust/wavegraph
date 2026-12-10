@@ -7,7 +7,7 @@
 )]
 
 use super::TextGrid;
-use super::{InstrumentStyle, drums, mixer::Band, style::ACID_LANES};
+use super::{PanelColors, drums, mixer::Band, style::ACID_LANES};
 use crate::{
     bass::CC_SLIDE,
     instrument::Part,
@@ -202,7 +202,7 @@ impl Roll {
 
     fn drum_pixel(
         &self,
-        (part, theme): (Part, &InstrumentStyle),
+        (part, theme): (Part, &PanelColors),
         step: usize,
         x: usize,
         y: usize,
@@ -270,7 +270,7 @@ impl Roll {
 
     fn pixel(
         &self,
-        (part, theme): (Part, &InstrumentStyle),
+        (part, theme): (Part, &PanelColors),
         rows: usize,
         step: usize,
         x: usize,
@@ -389,7 +389,7 @@ impl Grid {
         &self,
         lcd: &mut AsyncDisplay<'_, Clock>,
         strip: &mut [[u8; 2]],
-        (part, theme): (Part, &InstrumentStyle),
+        (part, theme): (Part, &PanelColors),
     ) -> Result<(), Error> {
         let rows = self.roll.rows(part);
         let paper = theme.face;
@@ -455,7 +455,7 @@ impl Grid {
         &mut self,
         lcd: &mut AsyncDisplay<'_, Clock>,
         strip: &mut [[u8; 2]],
-        (part, theme): (Part, &InstrumentStyle),
+        (part, theme): (Part, &PanelColors),
         active: Slot,
         next: Slot,
         pressed_off: bool,
@@ -518,7 +518,7 @@ impl Grid {
         clock: &mut Clock,
         strip: &mut [[u8; 2]],
         labels: &super::Labels,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
     ) -> Result<(), Error> {
         const X: u16 = 24;
         const W: u16 = 208;
@@ -582,7 +582,7 @@ impl Grid {
         clock: &mut Clock,
         text: &mut TextGrid,
         strip: &mut [[u8; 2]],
-        (labels, theme): (&super::Labels, &InstrumentStyle),
+        (labels, theme): (&super::Labels, &PanelColors),
         position: Option<Position>,
         bank: BankPosition,
     ) -> Result<(), Error> {
@@ -716,7 +716,7 @@ impl Grid {
     }
 }
 
-pub(super) fn generator(text: &mut TextGrid, labels: &super::Labels, theme: &InstrumentStyle) {
+pub(super) fn generator(text: &mut TextGrid, labels: &super::Labels, theme: &PanelColors) {
     use crate::sequencer::generate::Mode;
 
     let seq = &labels.seq;
@@ -806,7 +806,7 @@ pub(super) async fn tempo(
     lcd: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]],
     bpm: u16,
-    theme: &InstrumentStyle,
+    theme: &PanelColors,
 ) -> Result<(), Error> {
     use wavegraph_ui::{Dial, DialColors, Paint, dial_pointer, embedded::Embedded};
     let dial = Dial {

@@ -1,7 +1,10 @@
 //! Silver bass-line panels. Keys and switches use the same bounds as the editor.
 
 use super::*;
-use wavegraph_ui::{Dial, DialColors, palette::TB303_DIAL};
+use wavegraph_ui::{
+    Dial, DialColors,
+    palette::{TB303_DIAL, bass as lamps},
+};
 
 fn dial_scale(index: usize) -> u8 {
     if index < 6 { 2 } else { 1 }
@@ -38,9 +41,9 @@ pub(super) fn pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, index: usi
 
 fn round_lamp(c: &mut impl Canvas, x: f32, y: f32, state: Lamp) {
     let (lens, reflection) = match state {
-        Lamp::Off => (0x672824, 0x9C534D),
+        Lamp::Off => (lamps::LAMP_OFF, 0x9C534D),
         Lamp::On | Lamp::Accent => (0xD52A23, 0xFF9181),
-        Lamp::Strike => (0xFF4832, 0xFFE6BA),
+        Lamp::Strike => (0xFF4832, lamps::PEAK),
     };
     c.circle(x, y, 4.1, 0x414044);
     c.circle(x, y - 0.2, 3.2, lens);

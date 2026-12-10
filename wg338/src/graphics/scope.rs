@@ -6,10 +6,10 @@ use core::time::Duration;
 use std::time::Instant;
 use vello_gpu::kurbo::{Affine, Rect};
 use wavegraph::Waveform;
-use wavegraph_ui::{
-    palette::{ScopeColors, scope},
-    waveform_columns,
-};
+use wavegraph_303::Tb303;
+use wavegraph_808::Tr808;
+use wavegraph_909::Tr909;
+use wavegraph_ui::{ColorScheme, Colorable, palette::ScopeColors, waveform_columns};
 
 #[derive(Clone, Copy)]
 pub(super) struct Screen {
@@ -22,14 +22,15 @@ impl Screen {
     pub(super) fn master(area: Bounds) -> Self {
         Self {
             area,
-            colors: scope::MASTER,
+            colors: ColorScheme::RACK.scope,
             gain: 1.,
         }
     }
 
     pub(super) fn channel(track: usize, area: Bounds) -> Self {
         let (colors, gain) = match track {
-            0 => (scope::TB303, 4.),
+            0 => (Tb303::COLOR_SCHEME.scope, 4.),
+            // The second 303 has its own pink trace to distinguish the two bass lines.
             1 => (
                 ScopeColors {
                     glass: 0x281A20,
@@ -38,8 +39,8 @@ impl Screen {
                 },
                 4.,
             ),
-            2 => (scope::TR808, 2.),
-            _ => (scope::TR909, 2.),
+            2 => (Tr808::COLOR_SCHEME.scope, 2.),
+            _ => (Tr909::COLOR_SCHEME.scope, 2.),
         };
         Self { area, colors, gain }
     }

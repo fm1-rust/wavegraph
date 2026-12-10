@@ -4,6 +4,8 @@
 
 mod bank;
 mod scan;
+#[cfg(feature = "ui")]
+mod ui;
 
 pub use bank::{BANKS, Bank};
 pub use scan::{Mode, Scan};

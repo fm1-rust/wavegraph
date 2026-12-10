@@ -4,16 +4,11 @@
     reason = "Four scenes and eight bar cells fit the 20-by-15 character grid."
 )]
 
-use super::{InstrumentStyle, Labels, Motion, TextGrid};
+use super::{Labels, Motion, PanelColors, TextGrid};
 use crate::sequencer::{SeqPage, Sequencer, song::MAX_BARS};
 use wavegraph_ui::{embedded::rgb565, palette::rack};
 
-pub(super) fn paint(
-    text: &mut TextGrid,
-    labels: &Labels,
-    motion: &Motion,
-    theme: &InstrumentStyle,
-) {
+pub(super) fn paint(text: &mut TextGrid, labels: &Labels, motion: &Motion, theme: &PanelColors) {
     let seq = &labels.seq;
     let jam = &seq.jam;
     let progress = motion.song;
@@ -132,7 +127,7 @@ pub(super) fn paint(
 }
 
 /// Display the group of eight bars containing the cursor, two rows of four.
-fn take(text: &mut TextGrid, seq: &Sequencer, theme: &InstrumentStyle) {
+fn take(text: &mut TextGrid, seq: &Sequencer, theme: &PanelColors) {
     let take = &seq.jam.song.take;
     let first = seq.take_bar & !7;
     text.text(0, 2, b"BARS", theme.muted);

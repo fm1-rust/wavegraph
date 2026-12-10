@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+#[cfg(feature = "ui")]
+mod ui;
 mod voices;
 
 use core::ops::Range;

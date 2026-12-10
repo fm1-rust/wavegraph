@@ -10,6 +10,7 @@ categories = ["embedded", "multimedia::audio", "no-std"]
 keywords = ["audio", "sampler", "pcm", "no-std"]
 
 [features]
+ui = ["dep:wavegraph-ui"]
 stereo = []
 recording = []
 ima-adpcm = []
@@ -21,6 +22,7 @@ fm1-assets = { workspace = true, optional = true }
 wavegraph-core.workspace = true
 wavegraph-envelopes.workspace = true
 wavegraph-sample.workspace = true
+wavegraph-ui = { workspace = true, optional = true }
 
 [dev-dependencies]
 wavegraph-dsp.workspace = true

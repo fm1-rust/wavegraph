@@ -1,6 +1,6 @@
 //! Four horizontal strips. Only changed strips and meter rectangles go to the LCD.
 
-use super::{BAND, InstrumentStyle, Selector, WIDTH, selector};
+use super::{BAND, PanelColors, Selector, WIDTH, selector};
 use crate::assets::fonts::{FONT_6X10, FONT_7X13_BOLD};
 use crate::{
     firmware::Labels,
@@ -439,7 +439,7 @@ impl<'a> Band<'a> {
         }
     }
 
-    pub(super) fn fx_tabs(&mut self, channel: Channel, view: View, theme: &InstrumentStyle) {
+    pub(super) fn fx_tabs(&mut self, channel: Channel, view: View, theme: &PanelColors) {
         super::badge::draw(self, channel, Point::zero());
         let beat = matches!(view, View::BeatFx(_));
         for (left, name, active) in [(28, "BEAT FX", beat), (118, "CHANNEL FX", !beat)] {

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Add `ColorScheme` and `Colorable` so instruments can supply their panel,
+  selection and oscilloscope colors to hardware and desktop hosts.
 - Share WG-338’s rack lettering, startup artwork, and minimum splash duration
   with desktop instruments. The optional `splash-build` feature bakes each
   instrument’s title and status at build time.

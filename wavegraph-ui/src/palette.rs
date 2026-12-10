@@ -2,6 +2,9 @@
 
 use crate::DialColors;
 
+/// Near-black lettering on illuminated synth controls.
+pub const DARK_INK: u32 = 0x080810;
+
 /// Mint ink for the two-line rack wordmark.
 pub const WORDMARK: u32 = 0x8CE0BB;
 
@@ -79,6 +82,18 @@ pub const TB303_DIAL: DialColors<u32> = DialColors {
     pointer: 0x191A1C,
 };
 
+/// Bass-line legends, readouts and lamps shared with the RGB565 adapter.
+pub mod bass {
+    /// Oxide-red ink for small legends on silver.
+    pub const OXIDE: u32 = 0x80251E;
+    /// Unlit red lens and selected control background.
+    pub const LAMP_OFF: u32 = 0x672824;
+    /// Zero line on the scope glass.
+    pub const SCOPE_CENTER: u32 = 0x774447;
+    /// Warm highlight on a struck lamp or the leading edge of the scope trace.
+    pub const PEAK: u32 = 0xFFE6BA;
+}
+
 /// Charcoal drum panel with warm white lettering.
 pub const TR808: Faceplate = Faceplate {
     body: 0x202122,
@@ -126,13 +141,13 @@ pub mod drums {
 
 /// Glass, graticule and waveform colors for an oscilloscope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ScopeColors {
+pub struct ScopeColors<C = u32> {
     /// Background of the display.
-    pub glass: u32,
+    pub glass: C,
     /// Grid printed on the glass.
-    pub grid: u32,
+    pub grid: C,
     /// Waveform at full brightness.
-    pub trace: u32,
+    pub trace: C,
 }
 
 /// Rack and instrument oscilloscope screens.

@@ -66,7 +66,7 @@ mod selector;
 mod sequencer;
 mod splash;
 mod style;
-use style::InstrumentStyle;
+use style::{InstrumentStyle, PanelColors};
 mod tb303;
 mod tr808;
 mod viewport;
@@ -76,7 +76,7 @@ use envelope_plot::Plot;
 use selector::{ChannelHud, Menu, Selector};
 
 // The startup waveform uses the original green CRT.
-const STYLE: WaveformStyle = style::MONO.scope;
+const STYLE: WaveformStyle = style::waveform(&style::MONO);
 const LANE_X: u16 = 42;
 const LANE_TOPS: [u16; 3] = [64, 112, 160];
 type Lane = Plot<{ bass_env::WIDTH }, { bass_env::HEIGHT as usize }>;
@@ -319,7 +319,7 @@ impl Screen {
         &mut self,
         lcd: &mut PanelDisplay<'_>,
         labels: &Labels,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
         target: EnvelopeTarget,
         controls: EnvelopeControls,
     ) -> Result<(), Error> {
@@ -348,7 +348,7 @@ impl Screen {
         let previous = self.page.replace(page);
         if previous != Some(page) {
             let entering = !matches!(previous, Some(Page::Envelope(_, part, ..)) if part == focus);
-            let style = theme.scope;
+            let style = style::waveform(theme);
             let (face, label, ink) = (theme.face, theme.ink, theme.accent);
             let header = if focus == Part::Organ { 16 } else { 32 };
             if entering {
@@ -437,7 +437,7 @@ impl Screen {
         self.text.paint_panel(lcd).await
     }
 
-    fn bass_envelope_labels(&mut self, labels: &Labels, theme: &InstrumentStyle) {
+    fn bass_envelope_labels(&mut self, labels: &Labels, theme: &PanelColors) {
         let (controls, selected) = (labels.bass, labels.bass_control);
         let (ink, muted) = (theme.accent, theme.muted);
         self.text.text(0, 0, b"TB-303", ink);
@@ -509,7 +509,7 @@ impl Screen {
         &mut self,
         lcd: &mut PanelDisplay<'_>,
         labels: &Labels,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
     ) -> Result<(), Error> {
         let (controls, selected) = (labels.bass, labels.bass_control);
         let lanes = style::ACID_LANES;
@@ -553,7 +553,7 @@ impl Screen {
                         trace: lanes[i],
                         grid_y: 0,
                         center: theme.surface,
-                        ..theme.panel()
+                        ..style::panel(theme)
                     };
                     lane.paint(lcd, self.strip, (LANE_X, LANE_TOPS[i]), style, trace)
                         .await?;
@@ -589,7 +589,7 @@ impl Screen {
         clock: &mut Clock,
         view: SeqPage,
         labels: &Labels,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
         motion: &Motion,
     ) -> Result<(), Error> {
         let viewport = self.viewport();
@@ -822,14 +822,14 @@ impl Screen {
         let labels = &frame.labels;
         let theme = match labels.view {
             View::Mixer | View::Channel | View::Clipboard | View::MasterFx(_) => None,
-            View::Fx | View::BeatFx(_) => Some(&style::RACK),
+            View::Fx | View::BeatFx(_) => Some(InstrumentStyle::RACK),
             View::Sequencer
                 if matches!(
                     labels.seq.page,
                     Some(SeqPage::Tempo | SeqPage::Jam | SeqPage::Take)
                 ) =>
             {
-                Some(&style::RACK)
+                Some(InstrumentStyle::RACK)
             }
             View::Scope
             | View::SampleEdit
@@ -947,7 +947,7 @@ impl Screen {
         clock: &mut Clock,
         frame: &Frame,
         motion: &Motion,
-        theme: Option<&InstrumentStyle>,
+        style: Option<InstrumentStyle>,
         feedback_visible: bool,
     ) -> Result<(), Error> {
         let labels = &frame.labels;
@@ -978,11 +978,12 @@ impl Screen {
                 self.page = None;
             }
         }
-        let Some(theme) = theme else {
+        let Some(style) = style else {
             let mut display = PanelDisplay::new(lcd, clock, self.viewport())?;
             let mut page = pin!(self.paint_global(&mut display, labels, motion));
             return poll_fn(|cx| poll_page(page.as_mut(), cx)).await;
         };
+        let theme = style.colors;
         if let View::BeatFx(effect) = labels.view {
             let state = beat_fx::Panel::new(effect, labels, motion);
             let previous = match self.page {
@@ -1015,7 +1016,7 @@ impl Screen {
                         trace: fit_trace(&frame.trace, &rows),
                         head: None,
                     },
-                    theme,
+                    style,
                     (rows, center),
                 )
                 .await;
@@ -1119,7 +1120,7 @@ impl Screen {
             let trace = fit_trace(&frame.trace, &rows);
             let center = rows.start + height / 2;
             return self
-                .paint_scope(lcd, clock, Sweep { trace, head }, theme, (rows, center))
+                .paint_scope(lcd, clock, Sweep { trace, head }, style, (rows, center))
                 .await;
         }
         if labels.view == View::Envelope {
@@ -1184,7 +1185,7 @@ impl Screen {
             }
         }
         // Poll the instrument face separately to keep pi32v2 branches in range.
-        let mut page = pin!(self.paint_instrument(lcd, clock, frame, motion, head, theme));
+        let mut page = pin!(self.paint_instrument(lcd, clock, frame, motion, head, style));
         poll_fn(|cx| poll_page(page.as_mut(), cx)).await
     }
 
@@ -1195,8 +1196,9 @@ impl Screen {
         frame: &Frame,
         motion: &Motion,
         head: Option<usize>,
-        theme: &InstrumentStyle,
+        style: InstrumentStyle,
     ) -> Result<(), Error> {
+        let theme = style.colors;
         let labels = &frame.labels;
         let viewport = self.viewport();
         let bass = labels.focus == Part::Bass;
@@ -1256,7 +1258,7 @@ impl Screen {
         } else {
             (rows.start + rows.end) / 2
         };
-        self.paint_scope(lcd, clock, sweep, theme, (rows, center))
+        self.paint_scope(lcd, clock, sweep, style, (rows, center))
             .await?;
         let mut background = changed_page.then(|| {
             viewport::FaceBackground::new(
@@ -1288,7 +1290,7 @@ impl Screen {
         display: &mut PanelDisplay<'_>,
         labels: &Labels,
         motion: &Motion,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
         changed_page: bool,
     ) -> Result<(), Error> {
         let [ink, muted] = [theme.accent, theme.muted].map(self.selector.shader());
@@ -1429,7 +1431,7 @@ impl Screen {
         lcd: &mut Display,
         clock: &mut Clock,
         sweep: Sweep,
-        theme: &InstrumentStyle,
+        style: InstrumentStyle,
         (rows, center): (Range<u16>, u16),
     ) -> Result<(), Error> {
         if self.sweep.as_ref() == Some(&sweep) {
@@ -1438,13 +1440,13 @@ impl Screen {
         let viewport = self.viewport();
         let list = &mut *self.selector;
         let palette = self.scope_palette.get_or_insert_with(|| {
-            let style = list.style(theme.scope);
+            let waveform = list.style(style::waveform(style.colors));
             Palette::new(
-                style.background.to_be_bytes(),
-                style.grid.to_be_bytes(),
-                style.center.to_be_bytes(),
+                waveform.background.to_be_bytes(),
+                waveform.grid.to_be_bytes(),
+                waveform.center.to_be_bytes(),
                 core::array::from_fn(|age| {
-                    let (ink, halo) = theme.phosphor(age);
+                    let (ink, halo) = style.phosphor(age);
                     Pen {
                         ink: list.shade(ink).to_be_bytes(),
                         halo: halo.map(|color| list.shade(color).to_be_bytes()),
@@ -1453,7 +1455,7 @@ impl Screen {
             )
         });
         let damage = if let Some(old) = self.sweep.take() {
-            sweep.damage(&old, palette, theme.stripes)
+            sweep.damage(&old, palette, style.stripes)
         } else {
             Damage::full(
                 usize::from(rows.start)..usize::from(rows.end),

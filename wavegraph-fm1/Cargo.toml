@@ -33,26 +33,26 @@ heapless.workspace = true
 micromath = "2.2"
 wavegraph-core.workspace = true
 wavegraph-dsp = { workspace = true, features = ["async"] }
-wavegraph-303 = { workspace = true, features = ["rack-presets"] }
-wavegraph-808.workspace = true
-wavegraph-909.workspace = true
+wavegraph-303 = { workspace = true, features = ["rack-presets", "ui"] }
+wavegraph-808 = { workspace = true, features = ["ui"] }
+wavegraph-909 = { workspace = true, features = ["ui"] }
 wavegraph-arp.workspace = true
 wavegraph-envelopes.workspace = true
 wavegraph-lfo.workspace = true
-wavegraph-hoover.workspace = true
-wavegraph-fm.workspace = true
+wavegraph-hoover = { workspace = true, features = ["ui"] }
+wavegraph-fm = { workspace = true, features = ["ui"] }
 wavegraph-fx.workspace = true
-wavegraph-monosynth.workspace = true
-wavegraph-organ.workspace = true
+wavegraph-monosynth = { workspace = true, features = ["ui"] }
+wavegraph-organ = { workspace = true, features = ["ui"] }
 wavegraph-patterns = { workspace = true, features = ["fm1"] }
-wavegraph-polysynth.workspace = true
+wavegraph-polysynth = { workspace = true, features = ["ui"] }
 wavegraph-remote.workspace = true
 wavegraph-sample.workspace = true
 wavegraph-sequencer.workspace = true
-wavegraph-sampler = { workspace = true, features = ["ima-adpcm", "packed-pcm", "recording"] }
-wavegraph-supersaw.workspace = true
+wavegraph-sampler = { workspace = true, features = ["ima-adpcm", "packed-pcm", "recording", "ui"] }
+wavegraph-supersaw = { workspace = true, features = ["ui"] }
 wavegraph-ui = { workspace = true, features = ["embedded-graphics"] }
-wavegraph-wavetable.workspace = true
+wavegraph-wavetable = { workspace = true, features = ["ui"] }
 
 [target.'cfg(target_os = "none")'.dependencies]
 fm1 = { workspace = true, optional = true }

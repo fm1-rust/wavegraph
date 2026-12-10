@@ -7643,6 +7643,7 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-fx",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7654,6 +7655,7 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-monosynth",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7666,6 +7668,7 @@ dependencies = [
  "wavegraph-monosynth",
  "wavegraph-sample 0.1.2",
  "wavegraph-sampler",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7762,6 +7765,7 @@ dependencies = [
  "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7841,6 +7845,7 @@ dependencies = [
  "wavegraph-fx",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7876,6 +7881,7 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-envelopes",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7887,6 +7893,7 @@ dependencies = [
  "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7907,6 +7914,7 @@ dependencies = [
  "wavegraph-envelopes",
  "wavegraph-monosynth",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7947,6 +7955,7 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-envelopes",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7965,6 +7974,7 @@ dependencies = [
  "wavegraph-envelopes",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]
@@ -7995,6 +8005,7 @@ dependencies = [
  "wavegraph-envelopes",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
+ "wavegraph-ui",
 ]
 
 [[package]]

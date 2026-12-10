@@ -1,5 +1,5 @@
 //! Channel modulation panel. Only rows whose controls changed are transferred.
-use super::{BAND, InstrumentStyle, WIDTH, mixer::Band};
+use super::{BAND, PanelColors, WIDTH, mixer::Band};
 use crate::{firmware::Labels, lfo::Controls, panel::Channel};
 use core::fmt::Write;
 use fm1_graphics::embedded_graphics::{
@@ -14,7 +14,7 @@ pub(super) async fn paint(
     lcd: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]; BAND * WIDTH],
     labels: &Labels,
-    theme: &InstrumentStyle,
+    theme: &PanelColors,
     previous: Option<(Channel, Controls)>,
 ) -> Result<(), Error> {
     let c = labels.lfo;

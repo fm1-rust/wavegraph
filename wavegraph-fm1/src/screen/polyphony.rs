@@ -1,6 +1,6 @@
 //! Voice mode selector for the four-voice instruments.
 
-use super::{BAND, InstrumentStyle, WIDTH, mixer::Band};
+use super::{BAND, PanelColors, WIDTH, mixer::Band};
 use crate::{firmware::Labels, panel::Channel};
 use fm1_graphics::embedded_graphics::{
     prelude::{Point, Size},
@@ -13,7 +13,7 @@ pub(super) async fn paint(
     lcd: &mut super::PanelDisplay<'_>,
     pixels: &mut [[u8; 2]; BAND * WIDTH],
     labels: &Labels,
-    theme: &InstrumentStyle,
+    theme: &PanelColors,
     previous: Option<(Channel, VoiceMode)>,
 ) -> Result<(), Error> {
     let (face, ink, accent) = (theme.face, theme.ink, theme.accent);

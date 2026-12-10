@@ -5,6 +5,8 @@
 mod filter;
 mod shape;
 mod sine;
+#[cfg(feature = "ui")]
+mod ui;
 
 pub mod percussion;
 

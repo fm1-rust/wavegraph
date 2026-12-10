@@ -1,7 +1,7 @@
 //! Two channel insert slots above a pre-fader scope, with the shared sends below it.
 
 use super::{
-    BAND, InstrumentStyle, Selector, WIDTH,
+    BAND, PanelColors, Selector, WIDTH,
     mixer::{Band, RackColors, percent},
 };
 use crate::{
@@ -43,7 +43,7 @@ impl Rack {
         clock: &mut Clock,
         pixels: &mut [[u8; 2]; BAND * WIDTH],
         (labels, shape_offset): (&Labels, u8),
-        (theme, entering): (&InstrumentStyle, bool),
+        (theme, entering): (&PanelColors, bool),
         selector: &mut Selector,
     ) -> Result<(), Error> {
         let strip = labels.mixer.0[labels.channel.index()];

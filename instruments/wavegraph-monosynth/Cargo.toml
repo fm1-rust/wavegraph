@@ -9,11 +9,15 @@ keywords = ["audio", "dsp", "no-alloc", "puredata"]
 edition = "2024"
 rust-version.workspace = true
 
+[features]
+ui = ["dep:wavegraph-ui"]
+
 [dependencies]
 micromath = { version = "2.2", default-features = false }
 wavegraph-core.workspace = true
 wavegraph-envelopes.workspace = true
 wavegraph-sample.workspace = true
+wavegraph-ui = { workspace = true, optional = true }
 
 [lints]
 workspace = true

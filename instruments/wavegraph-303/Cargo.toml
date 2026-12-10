@@ -12,11 +12,13 @@ micromath = { version = "2.2", default-features = false }
 wavegraph-core.workspace = true
 wavegraph-fx = { workspace = true, optional = true }
 wavegraph-sample.workspace = true
+wavegraph-ui = { workspace = true, optional = true }
 
 [dev-dependencies]
 wavegraph-dsp.workspace = true
 
 [features]
+ui = ["dep:wavegraph-ui"]
 # Channel effects for hosts that reproduce the FM-1 factory rack.
 rack-presets = ["dep:wavegraph-fx"]
 # The FM-1 startup copies .data to executable SRAM before the first audio interrupt.
