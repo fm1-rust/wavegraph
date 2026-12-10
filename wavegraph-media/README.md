@@ -35,7 +35,33 @@ Quiet noise and codec pre-echo below the attack threshold are skipped. The
 cue can arrive before the first BPM estimate. A recording with a pickup
 can place this cue before the first musical downbeat.
 
-`cursor::AnalysisCursor::step` feeds the same detector from three sources.
+## Key analysis
+
+`key::KeyDetector` estimates one predominant major or minor key for the
+recording. It accepts the same 8–192 kHz stereo PCM16LE stream as the tempo
+detector. The first estimate needs eight tonal windows, about 1.7 seconds
+of pitched audio at 44.1 kHz. Estimates update as more music arrives.
+`finish()` scores the full recording. Weak or ambiguous evidence can return
+`None`, including at EOF.
+
+The detector takes local spectral peaks from both channels, folds them across
+octaves, and estimates tuning in thirds of a semitone. It gives the bass a
+separate vote for the tonic and uses quieter chord tones to distinguish major
+and minor. Each instance has fixed inline storage and a const constructor
+for caller-owned storage on embedded targets. A completed window runs a
+512-point transform during that cursor step.
+
+`Key::tonic()` and `Key::mode()` retain the musical result. `Key::camelot()`
+returns a static label such as `8A` for A minor or `8B` for C major.
+The desktop decoder can analyze local MP3s from the command line.
+
+```sh
+cargo run --release -p wavegraph-media --features mp3 --example detect_key -- track.mp3
+```
+
+## Feeding an analyzer
+
+`cursor::AnalysisCursor::step` feeds either detector from three sources.
 
 | PCM source | Storage | Read behavior |
 | --- | --- | --- |

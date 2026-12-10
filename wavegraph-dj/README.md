@@ -97,6 +97,13 @@ worker. Once the estimate is available, each deck displays the playing BPM
 at its current pitch setting. Instant doubles share the original estimate.
 A short or unpulsed recording can finish with dashes in the BPM display.
 
+The key pass reads the whole recording on the other background worker.
+Each deck shows the recording's predominant key in Camelot notation beside
+the BPM label. A minor appears as **8A** and C major as **8B**. A pitch
+fader adjustment leaves this recording key intact. The estimate can settle
+while the deck is paused. Instant doubles share the result, and the key
+stays blank when the tonal evidence is ambiguous.
+
 To add a detector, implement `wavegraph_media::Analyzer` and register its factory
 with `AnalysisPool::with_background`. Each pass receives consecutive pages
 of interleaved stereo PCM16LE and an end-of-input notification. Keep its

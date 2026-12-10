@@ -1,5 +1,5 @@
 //! Both decks can share the same file load and its analysis results.
-use crate::analysis::{Analysis, AnalysisPool, DetectedTempo};
+use crate::analysis::{Analysis, AnalysisPool, DetectedKey, DetectedTempo};
 use crate::artwork::Artwork;
 use alloc::sync::Arc;
 use gpui::{App, Entity};
@@ -20,6 +20,10 @@ impl Load {
     }
 
     pub(crate) fn tempo(&self) -> Option<&Arc<DetectedTempo>> {
+        self.analysis.as_ref()?.get(self.media.clip().as_ref())
+    }
+
+    pub(crate) fn key(&self) -> Option<&Arc<DetectedKey>> {
         self.analysis.as_ref()?.get(self.media.clip().as_ref())
     }
 
