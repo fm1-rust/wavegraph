@@ -42,6 +42,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.0
+      - name: Test the frame pacing thresholds
+        run: |
+          rustc --edition 2024 --test wavegraph-dj/tools/score_frames.rs -o "$RUNNER_TEMP/score-frames-tests"
+          "$RUNNER_TEMP/score-frames-tests"
       - name: Install desktop audio and graphics dependencies
         run: >-
           sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
