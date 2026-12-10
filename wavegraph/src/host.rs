@@ -1,7 +1,7 @@
 //! Embed the DSP worker in an application with or without an existing event loop.
 use crate::{
     CompiledPatch, Editor, Graph, MidiCommand, Pattern, PatternBank, PatternClip, Playback, Rpc,
-    editor::{Command, EditorBank, Monitor},
+    editor::{Command, EditorBank, EditorSetup, Monitor},
     engine,
     telemetry::{DynamicsTap, Frame, PeakLevel, Plan, SignalTap, TapBlock},
 };
@@ -173,6 +173,7 @@ impl Drop for Rendered {
             let _ = recycle.try_send(Frame {
                 measurements: core::mem::take(&mut self.playback.measurements),
                 taps: core::mem::take(&mut self.taps),
+                bass: core::mem::take(&mut self.playback.bass),
             });
         }
     }
@@ -235,7 +236,7 @@ impl Session {
     /// # Errors
     /// Returns an error for invalid patch options, tempo or thread creation.
     pub fn new(patch: CompiledPatch, bpm: u16, mode: OutputMode) -> io::Result<Self> {
-        Self::bind(patch, bpm, mode, None, Vec::new()).map(|(session, _, _)| session)
+        Self::bind(patch, bpm, mode, None, Vec::new()).map(|(session, _)| session)
     }
 
     /// Bind a stopped graph and enable live pattern editing and submitted-audio monitoring.
@@ -316,15 +317,8 @@ impl Session {
                 selected: 0,
             });
         }
-        let (mut session, patterns, taps) = Self::bind(patch, bpm, mode, Some(clips), additional)?;
-        let (editor, monitor) = Editor::new(
-            session.control.clone(),
-            patterns,
-            bpm,
-            nodes,
-            snapshots,
-            taps,
-        );
+        let (mut session, setup) = Self::bind(patch, bpm, mode, Some(clips), additional)?;
+        let (editor, monitor) = Editor::new(session.control.clone(), setup, bpm, nodes, snapshots);
         session.publisher.monitor = Some(Box::new(monitor));
         Ok((session, editor))
     }
@@ -335,7 +329,7 @@ impl Session {
         mode: OutputMode,
         editor_banks: Option<Vec<(u8, Vec<PatternClip>)>>,
         additional: Vec<SignalTap>,
-    ) -> io::Result<(Self, Vec<Pattern>, Vec<SignalTap>)> {
+    ) -> io::Result<(Self, EditorSetup)> {
         let (commands, mut events) = mpsc::channel(engine::MAX_COMMANDS);
         const QUEUED: usize = 2;
         // Two queued blocks, one pending output, and one producer-owned block.
@@ -360,12 +354,16 @@ impl Session {
                     if let Some(plan) = &plan {
                         for _ in 0..IN_FLIGHT {
                             recycle
-                                .try_send(plan.buffer(renderer.reduction_capacity()))
+                                .try_send(renderer.observation_buffer(plan))
                                 .expect("empty telemetry pool");
                         }
                     }
-                    let taps = plan.as_ref().map_or_else(Vec::new, Plan::taps);
-                    if ready.send((graph, patterns, taps)).is_err() {
+                    let setup = EditorSetup {
+                        patterns,
+                        taps: plan.as_ref().map_or_else(Vec::new, Plan::taps),
+                        bass: renderer.bass_states().collect(),
+                    };
+                    if ready.send((graph, setup)).is_err() {
                         return Ok(());
                     }
                     // A player session requests Play on its first block.
@@ -410,6 +408,7 @@ impl Session {
                                     master_reduction,
                                     peaks,
                                     measurements,
+                                    bass: frame.bass,
                                 },
                                 frame.taps,
                                 Some(recycle.clone()),
@@ -432,7 +431,7 @@ impl Session {
                     Ok(())
                 })
             })?;
-        let (graph, patterns, taps) = match startup.recv() {
+        let (graph, setup) = match startup.recv() {
             Ok(bound) => bound,
             Err(_) => {
                 join(dsp)?;
@@ -457,8 +456,7 @@ impl Session {
                 },
                 dsp: Some(dsp),
             },
-            patterns,
-            taps,
+            setup,
         ))
     }
 
@@ -801,6 +799,47 @@ mod tests {
     use super::*;
 
     const PATCH: &str = "node acid tb303 ch=1\noutput left acid.out\noutput right acid.out";
+
+    #[tokio::test]
+    async fn editor_observes_303_controls_when_their_block_is_submitted() -> io::Result<()> {
+        use wavegraph_303::Parameter;
+        use wavegraph_core::parameter::ManualPolicy;
+
+        let (mut session, editor) =
+            Session::with_editor(crate::compile(crate::RACK_3389)?, 122, OutputMode::Headless)?;
+        let acid = editor.control().graph().node("acid").expect("acid node");
+        let initial = editor.bass_performance("acid").expect("bound program");
+        let harmony = editor.bass_performance("harmony").expect("second 303");
+        assert_eq!(initial.base().cutoff_hz, 315.);
+        assert_eq!(harmony.base().cutoff_hz, 707.);
+        assert_eq!(editor.bass_performance("desk"), None);
+
+        // Use the ordinary controller ingress, independently of the editor.
+        session.control().send(MidiCommand::ControlChange {
+            channel: acid.midi_channel.expect("assigned channel"),
+            controller: 74,
+            value: 127,
+        })?;
+        let mut changed = initial;
+        assert!(
+            changed
+                .manual(Parameter::Cutoff, 127, ManualPolicy::TakeOver)
+                .is_some()
+        );
+        for _ in 0..8 {
+            let block = session.blocks.recv().await.expect("running DSP");
+            assert_eq!(editor.bass_performance("acid"), Some(initial));
+            let submitted = block.playback.bass_performance(acid.id);
+            session.publisher.submit(&block);
+            if submitted == Some(changed) {
+                assert_eq!(editor.bass_performance("acid"), submitted);
+                assert_eq!(editor.bass_performance("harmony"), Some(harmony));
+                assert_eq!(editor.option("acid", "cutoff"), Some("315"));
+                return Ok(());
+            }
+        }
+        Err(io::Error::other("controller edit did not reach the output"))
+    }
 
     #[cfg(all(unix, feature = "wav", feature = "flac"))]
     #[tokio::test]

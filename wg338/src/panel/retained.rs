@@ -220,6 +220,7 @@ mod tests {
         panel.press(x, y, false, &mut editor);
         panel.drag(x, y - 12., false, &mut editor);
         panel.release();
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value != tempo.dial(0, 1));
         let cutoff = panel.control_values(&editor, &playback);
         assert!(Control::Dial(0, 1).changed(&tempo, &cutoff));
         assert!(!Control::Dial(1, 1).changed(&tempo, &cutoff));

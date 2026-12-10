@@ -243,7 +243,7 @@ struct App {
     cursor: Option<PhysicalPosition<f64>>,
     modifiers: ModifiersState,
     pressed: bool,
-    waiting_for_audio: bool,
+    audio_wait: Option<tokio::task::JoinHandle<()>>,
     occluded: bool,
     generation: u64,
     presented: bool,
@@ -293,16 +293,18 @@ impl App {
     }
 
     fn wait_for_audio(&mut self, paused_step: Option<u64>) {
-        if self.waiting_for_audio {
-            return;
+        // An input redraw can present a newer block while an earlier wait is
+        // still parked. Compare the next update to the frame now on screen.
+        if let Some(wait) = self.audio_wait.take() {
+            wait.abort();
         }
-        self.waiting_for_audio = true;
         // Clone the read position used to draw this frame. A block submitted
         // between presentation and parking the task is already visible to it.
         let mut updates = self.playback.clone();
         let arrangement = self.editor.arrangement_playback();
+        let bass = self.panel.observed_bass();
         let proxy = self.proxy.clone();
-        self.host.runtime().spawn(async move {
+        self.audio_wait = Some(self.host.runtime().spawn(async move {
             let event = loop {
                 let Some(next) = updates.changed().await else {
                     break AppEvent::AudioClosed;
@@ -310,13 +312,17 @@ impl App {
                 if next.step.is_some()
                     || next.paused_step != paused_step
                     || next.arrangement != arrangement
+                    || bass.iter().any(|&(node, observed)| {
+                        next.bass_performance(node)
+                            .is_some_and(|state| state != observed)
+                    })
                     || graphics::above_meter_floor(&next)
                 {
                     break AppEvent::AudioChanged;
                 }
             };
             let _ = proxy.send_event(event);
-        });
+        }));
     }
 
     fn cursor_position(&self) -> Option<(f32, f32)> {
@@ -543,7 +549,6 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Prepare(_) | AppEvent::Ready(..) => return,
             AppEvent::Frame(frame) => frame,
             AppEvent::AudioChanged => {
-                self.waiting_for_audio = false;
                 self.redraw(false);
                 return;
             }

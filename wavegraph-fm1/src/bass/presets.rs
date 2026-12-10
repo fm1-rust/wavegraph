@@ -100,6 +100,11 @@ mod tests {
     fn bank_controls_fit_the_panel_and_include_an_effect_type_change() {
         for preset in PRESETS {
             assert!(preset.waveform <= 1);
+            let voice = crate::instrument::Voice {
+                waveform: preset.waveform,
+                ..crate::instrument::Voice::INITIAL
+            };
+            assert_eq!(preset.controls.program(voice), preset.program.into());
             for knob in Knob::PANEL {
                 let (low, high) = knob.limits();
                 assert!((low..=high).contains(&preset.controls.values[knob as usize]));

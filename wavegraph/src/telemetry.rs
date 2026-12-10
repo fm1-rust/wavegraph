@@ -173,13 +173,14 @@ impl Plan {
         self.buses.iter().map(|(tap, _)| *tap).collect()
     }
 
-    pub(crate) fn buffer(&self, reductions: usize) -> Frame {
+    pub(crate) fn buffer(&self, reductions: usize, bass: usize) -> Frame {
         Frame {
             measurements: Measurements {
                 peaks: Vec::with_capacity(self.buses.len().saturating_add(1)),
                 reductions: Vec::with_capacity(reductions),
             },
             taps: Vec::with_capacity(self.buses.len()),
+            bass: Vec::with_capacity(bass),
         }
     }
 
@@ -228,6 +229,7 @@ pub(crate) struct TapBlock {
 pub(crate) struct Frame {
     pub(crate) measurements: Measurements,
     pub(crate) taps: Vec<TapBlock>,
+    pub(crate) bass: Vec<(u8, wavegraph_303::Performance)>,
 }
 
 /// Render-thread-only handles to the native dynamics processors' readings.
@@ -298,7 +300,7 @@ mod tests {
             };
             assert!(Plan::new(&graph, &[invalid]).is_err());
             let plan = Plan::new(&graph, &[outlet, outlet])?;
-            let mut frame = plan.buffer(renderer.reduction_capacity());
+            let mut frame = renderer.observation_buffer(&plan);
             let capacity = frame.taps.capacity();
             let mut output = [[0; 2]; FRAMES];
             renderer.render_commands(

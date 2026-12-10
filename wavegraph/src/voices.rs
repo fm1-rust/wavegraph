@@ -1,11 +1,12 @@
 //! Instrument adapters for the desktop patch's common MIDI inlet and Q23 signal buses.
 
-use core::ops::RangeInclusive;
-use wavegraph_303::{Message as BassMessage, Muffler, Tb303, Waveform};
+use alloc::rc::Rc;
+use core::{cell::Cell, ops::RangeInclusive};
+use wavegraph_303::{Message as BassMessage, Muffler, Parameter, Performance, Tb303, Waveform};
 use wavegraph_808::{Controls, Tr808};
 use wavegraph_909::{Samples, Tr909};
 use wavegraph_compiler::{Node, NodeSpec};
-use wavegraph_core::{Port, PresetBank, Process, ProcessContext, midi::MidiMessage};
+use wavegraph_core::{Port, Process, ProcessContext, midi::MidiMessage, parameter::ManualPolicy};
 use wavegraph_sample::I24;
 
 use crate::nodes::Message;
@@ -27,8 +28,8 @@ pub(crate) enum Voice {
     Bass {
         synth: Box<Tb303>,
         slide: bool,
-        restore: heapless::Vec<(u8, BassMessage), 10>,
-        manual: u128,
+        performance: Performance,
+        observer: Option<Rc<Cell<Performance>>>,
     },
     Kit808 {
         kit: Tr808,
@@ -60,66 +61,31 @@ impl Voice {
         reason = "Desktop audio rates fit the 24-bit f32 significand."
     )]
     pub(crate) fn new(node: &Node, sample_rate: u32) -> Result<Self, String> {
-        let mut voice = match node.kind.as_str() {
-            "tb303" => Self::Bass {
+        // The sequencer parses steps on the control thread.
+        let options = node.options.iter().filter(|(key, _)| key != "steps");
+        match node.kind.as_str() {
+            "tb303" => {
                 // Reserve headroom before converting resonant peaks to Q23.
-                synth: Box::new(
+                let mut synth = Box::new(
                     Tb303::new(sample_rate as f32)
                         .with_compact_ladder()
                         .with_output_gain(0.125)
                         .with_idle_suspension(),
-                ),
-                slide: false,
-                restore: heapless::Vec::new(),
-                manual: 0,
-            },
-            "tr808" => Self::Kit808 {
-                kit: Tr808::new(sample_rate, 1).ok_or("invalid TR-808 sample rate")?,
-                controls: Controls::INITIAL,
-            },
-            "tr909" => {
-                // These CC0 cymbal recordings are played at one sample per graph frame.
-                if sample_rate != 44_100 {
-                    return Err("the TR-909 sample bank requires a 44100 Hz graph".into());
+                );
+                for (key, value) in options {
+                    synth.apply(bass_option(key, value)?);
                 }
-                Self::Kit909(
-                    Tr909::with_decay(Samples::X0XPROC1, sample_rate, 1, 55)
-                        .ok_or("invalid TR-909 sample bank")?,
-                )
+                Ok(Self::Bass {
+                    performance: Performance::new(synth.program()).ok_or("invalid 303 program")?,
+                    synth,
+                    slide: false,
+                    observer: None,
+                })
             }
-            kind => return Err(format!("unknown instrument {kind}")),
-        };
-        for (key, value) in &node.options {
-            // The sequencer parses steps on the control thread.
-            if key == "steps" {
-                continue;
-            }
-            match &mut voice {
-                Self::Bass { synth, .. } => {
-                    let message = match key.as_str() {
-                        "wave" => BassMessage::Waveform(match value.as_str() {
-                            "square" => Waveform::Square,
-                            "saw" => Waveform::Sawtooth,
-                            _ => return Err("wave must be saw or square".into()),
-                        }),
-                        "cutoff" => BassMessage::CutoffHz(parameter(key, value, 62.0..=8000.0)?),
-                        "resonance" => BassMessage::Resonance(parameter(key, value, 0.0..=1.0)?),
-                        "env" => BassMessage::EnvOctaves(parameter(key, value, 0.0..=6.0)?),
-                        "decay" => BassMessage::DecaySeconds(parameter(key, value, 0.05..=2.0)?),
-                        "attack" => BassMessage::AttackSeconds(parameter(key, value, 0.0..=0.06)?),
-                        "accent" => BassMessage::Accent(parameter(key, value, 0.0..=1.0)?),
-                        "overdrive" => BassMessage::Overdrive(parameter(key, value, 0.0..=1.0)?),
-                        "muffler" => BassMessage::Muffler(match value.as_str() {
-                            "off" => Muffler::Off,
-                            "1" => Muffler::One,
-                            "2" => Muffler::Two,
-                            _ => return Err("muffler must be off, 1 or 2".into()),
-                        }),
-                        _ => return Err(format!("unknown tb303 option {key}")),
-                    };
-                    synth.apply(message);
-                }
-                Self::Kit808 { kit, controls } => {
+            "tr808" => {
+                let mut kit = Tr808::new(sample_rate, 1).ok_or("invalid TR-808 sample rate")?;
+                let mut controls = Controls::INITIAL;
+                for (key, value) in options {
                     let field = match key.as_str() {
                         "kick_tone" => &mut controls.kick_tone,
                         "kick_decay" => &mut controls.kick_decay,
@@ -128,60 +94,72 @@ impl Voice {
                         _ => return Err(format!("unknown tr808 option {key}")),
                     };
                     *field = parameter(key, value, 0..=127)?;
-                    kit.send(wavegraph_808::Message::Controls(*controls));
+                    kit.send(wavegraph_808::Message::Controls(controls));
                 }
-                Self::Kit909(kit) if key == "decay" => {
+                Ok(Self::Kit808 { kit, controls })
+            }
+            "tr909" => {
+                // These CC0 cymbal recordings are played at one sample per graph frame.
+                if sample_rate != 44_100 {
+                    return Err("the TR-909 sample bank requires a 44100 Hz graph".into());
+                }
+                let mut kit = Tr909::with_decay(Samples::X0XPROC1, sample_rate, 1, 55)
+                    .ok_or("invalid TR-909 sample bank")?;
+                for (key, value) in options {
+                    if key != "decay" {
+                        return Err(format!("unknown tr909 option {key}"));
+                    }
                     kit.set_decay([parameter(key, value, 0..=100)?; 3]);
                 }
-                Self::Kit909(_) => return Err(format!("unknown tr909 option {key}")),
+                Ok(Self::Kit909(kit))
             }
+            kind => Err(format!("unknown instrument {kind}")),
         }
-        Ok(voice)
+    }
+
+    pub(crate) fn observe_bass(&mut self) -> Option<Rc<Cell<Performance>>> {
+        match self {
+            Self::Bass {
+                performance,
+                observer,
+                ..
+            } => Some(Rc::clone(
+                observer.get_or_insert_with(|| Rc::new(Cell::new(*performance))),
+            )),
+            _ => None,
+        }
     }
 
     fn apply(&mut self, message: Message) {
         use MidiMessage::{Control, Off, On};
         if let Self::Bass {
-            synth,
-            restore,
-            manual,
-            ..
+            synth, performance, ..
         } = self
         {
             match message {
                 Message::BassPreset(preset, _) => {
-                    // Preserve effective clip automation across recall. When
-                    // the clip releases a knob it returns to the new preset.
-                    for (cc, saved) in restore.iter_mut() {
-                        *saved = bass_setting(synth, *cc).expect("tracked 303 control");
-                    }
-                    synth.load_preset(preset);
-                    for (cc, effective) in restore.iter_mut() {
-                        let base = bass_setting(synth, *cc).expect("tracked 303 control");
-                        synth.apply(core::mem::replace(effective, base));
+                    performance.recall(preset, |setting| synth.apply(setting));
+                    return;
+                }
+                Message::BassParameter(setting) => {
+                    if let Some(p) = Parameter::from_message(setting)
+                        && performance.effective(p) != setting
+                        && let Some(edit) = performance.edit(setting, ManualPolicy::TakeOver)
+                    {
+                        synth.apply(edit);
                     }
                     return;
                 }
-                Message::ClipControl(cc, _) if *manual & (1_u128 << cc) != 0 => return,
-                Message::ClipControl(cc, _) if !restore.iter().any(|(n, _)| *n == cc) => {
-                    let Some(setting) = bass_setting(synth, cc) else {
-                        return;
-                    };
-                    restore
-                        .push((cc, setting))
-                        .expect("one entry per supported knob");
-                }
-                Message::Midi(Control(cc, _)) if cc < 120 => {
-                    // Let the performer ride this knob through the current
-                    // clip's repeats. Other automation keeps playing.
-                    *manual |= 1_u128 << cc;
-                    restore.retain(|(n, _)| *n != cc);
-                }
-                Message::EndClip | Message::Start | Message::Stop => {
-                    *manual = 0;
-                    while let Some((_, setting)) = restore.pop() {
+                Message::ClipControl(cc, value) => {
+                    if let Some(setting) =
+                        Parameter::from_cc(cc).and_then(|p| performance.automate(p, value))
+                    {
                         synth.apply(setting);
                     }
+                    return;
+                }
+                Message::EndClip | Message::Start | Message::Stop => {
+                    performance.release_clip(|setting| synth.apply(setting));
                 }
                 _ => {}
             }
@@ -195,11 +173,17 @@ impl Voice {
             | Message::Pause
             | Message::Resume
             | Message::Effect(_)
+            | Message::BassParameter(_)
             | Message::BassPreset(..) => return,
             Message::Start | Message::Stop => Control(123, 0),
         };
         match self {
-            Self::Bass { synth, slide, .. } => {
+            Self::Bass {
+                synth,
+                slide,
+                performance,
+                ..
+            } => {
                 let message = match midi {
                     On(note) => BassMessage::NoteOn {
                         note: note.number,
@@ -216,29 +200,12 @@ impl Voice {
                         return;
                     }
                     Control(cc, value) => {
-                        let unit = f32::from(value) / 127.0;
-                        match cc {
-                            74 => BassMessage::CutoffHz(
-                                (62.5 * (7.0 * unit).exp2()).round_ties_even(),
-                            ),
-                            71 => BassMessage::Resonance(unit),
-                            12 => BassMessage::EnvOctaves(6.0 * unit),
-                            75 => BassMessage::DecaySeconds(0.05 + 1.95 * unit),
-                            73 => BassMessage::AttackSeconds(0.060 * unit),
-                            16 => BassMessage::Accent(unit),
-                            17 => BassMessage::Overdrive(unit),
-                            18 => BassMessage::Muffler(muffler_mode(value)),
-                            104 => BassMessage::TuningSemitones(
-                                (f32::from(value) - 64.0) * 12.0
-                                    / if value < 64 { 64.0 } else { 63.0 },
-                            ),
-                            70 => BassMessage::Waveform(if value < 64 {
-                                Waveform::Sawtooth
-                            } else {
-                                Waveform::Square
-                            }),
-                            _ => return,
-                        }
+                        let Some(setting) = Parameter::from_cc(cc)
+                            .and_then(|p| performance.manual(p, value, ManualPolicy::TakeOver))
+                        else {
+                            return;
+                        };
+                        setting
                     }
                 };
                 synth.apply(message);
@@ -325,32 +292,40 @@ impl Process<Message, I24> for Voice {
             start = event.frame;
         }
         self.render(cx.outputs, start..cx.frames);
+        if !cx.events.is_empty()
+            && let Self::Bass {
+                performance,
+                observer: Some(observer),
+                ..
+            } = self
+        {
+            observer.set(*performance);
+        }
     }
 }
 
-fn bass_setting(synth: &Tb303, cc: u8) -> Option<BassMessage> {
-    let p = &synth.params;
-    Some(match cc {
-        74 => BassMessage::CutoffHz(p.cutoff_hz),
-        71 => BassMessage::Resonance(p.resonance),
-        12 => BassMessage::EnvOctaves(p.env_oct),
-        75 => BassMessage::DecaySeconds(p.decay_s),
-        73 => BassMessage::AttackSeconds(p.attack_s),
-        16 => BassMessage::Accent(p.accent),
-        17 => BassMessage::Overdrive(synth.overdrive()),
-        18 => BassMessage::Muffler(synth.muffler()),
-        104 => BassMessage::TuningSemitones(p.tuning_st),
-        70 => BassMessage::Waveform(p.waveform),
-        _ => return None,
+fn bass_option(key: &str, value: &str) -> Result<BassMessage, String> {
+    Ok(match key {
+        "wave" => BassMessage::Waveform(match value {
+            "square" => Waveform::Square,
+            "saw" => Waveform::Sawtooth,
+            _ => return Err("wave must be saw or square".into()),
+        }),
+        "cutoff" => BassMessage::CutoffHz(parameter(key, value, 62.0..=8000.0)?),
+        "resonance" => BassMessage::Resonance(parameter(key, value, 0.0..=1.0)?),
+        "env" => BassMessage::EnvOctaves(parameter(key, value, 0.0..=6.0)?),
+        "decay" => BassMessage::DecaySeconds(parameter(key, value, 0.05..=2.0)?),
+        "attack" => BassMessage::AttackSeconds(parameter(key, value, 0.0..=0.06)?),
+        "accent" => BassMessage::Accent(parameter(key, value, 0.0..=1.0)?),
+        "overdrive" => BassMessage::Overdrive(parameter(key, value, 0.0..=1.0)?),
+        "muffler" => BassMessage::Muffler(match value {
+            "off" => Muffler::Off,
+            "1" => Muffler::One,
+            "2" => Muffler::Two,
+            _ => return Err("muffler must be off, 1 or 2".into()),
+        }),
+        _ => return Err(format!("unknown tb303 option {key}")),
     })
-}
-
-fn muffler_mode(value: u8) -> Muffler {
-    match value {
-        0..=42 => Muffler::Off,
-        43..=84 => Muffler::One,
-        _ => Muffler::Two,
-    }
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ use crate::{
 };
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::io;
+use wavegraph_303::Performance as BassPerformance;
 use wavegraph_audio::{Block, FRAMES};
 use wavegraph_compiler::CompiledPatch;
 use wavegraph_core::{
@@ -79,6 +80,7 @@ pub(crate) fn with_renderer_observed<R>(
         .collect();
     let mut nodes = Vec::with_capacity(storage.len());
     let mut tracks = Vec::with_capacity(storage.len());
+    let mut bass = Vec::new();
     for (mut node, storage) in compiled.nodes.into_iter().zip(&mut storage) {
         let at_node = |msg: String| invalid(format!("line {} ({}): {msg}", node.line, node.alias));
         let channel = if let Some(index) = node.options.iter().position(|(key, _)| key == "ch") {
@@ -109,10 +111,16 @@ pub(crate) fn with_renderer_observed<R>(
                 media = Some(player.selection.clone());
                 (Box::new(player), None)
             }
-            kind if voices::spec(kind).is_some() => (
-                Box::new(Voice::new(&node, RATE).map_err(at_node)?),
-                Some(Sequence::from_node(id, &node).map_err(at_node)?),
-            ),
+            kind if voices::spec(kind).is_some() => {
+                let mut voice = Voice::new(&node, RATE).map_err(at_node)?;
+                if observed && let Some(probe) = voice.observe_bass() {
+                    bass.push((id, probe));
+                }
+                (
+                    Box::new(voice),
+                    Some(Sequence::from_node(id, &node).map_err(at_node)?),
+                )
+            }
             _ => (
                 Box::new(Effect::new(&node, RATE, bpm, storage).map_err(at_node)?),
                 None,
@@ -171,6 +179,7 @@ pub(crate) fn with_renderer_observed<R>(
             buffers,
             outputs: compiled.outputs.map(usize::from),
             reductions,
+            bass,
             clip_strips: Vec::new(),
             bank_nodes: Vec::new(),
             clock: Clock::new(RATE, bpm),
@@ -303,6 +312,7 @@ pub(crate) struct Renderer<'run, 'node> {
     buffers: Vec<[I24; FRAMES]>,
     outputs: [usize; 2],
     reductions: Vec<ReductionProbe>,
+    bass: Vec<(u8, alloc::rc::Rc<core::cell::Cell<BassPerformance>>)>,
     clip_strips: Vec<(usize, usize)>,
     bank_nodes: Vec<u8>,
     clock: Clock,
@@ -461,9 +471,13 @@ impl Renderer<'_, '_> {
         (self.clock.transport == Transport::Paused).then(|| self.clock.step())
     }
 
-    pub(crate) fn reduction_capacity(&self) -> usize {
+    pub(crate) fn bass_states(&self) -> impl ExactSizeIterator<Item = (u8, BassPerformance)> + '_ {
+        self.bass.iter().map(|(node, probe)| (*node, probe.get()))
+    }
+
+    pub(crate) fn observation_buffer(&self, plan: &Plan) -> Frame {
         // A strip can expose up to two insert components.
-        self.reductions.len().saturating_mul(2)
+        plan.buffer(self.reductions.len().saturating_mul(2), self.bass.len())
     }
 
     pub(crate) fn measure(&self, plan: &Plan, output: &Block, frame: &mut Frame) {
@@ -472,6 +486,8 @@ impl Renderer<'_, '_> {
         for probe in &self.reductions {
             probe.capture(&mut frame.measurements.reductions);
         }
+        frame.bass.clear();
+        frame.bass.extend(self.bass_states());
     }
 
     #[cfg(test)]
@@ -598,6 +614,10 @@ impl Renderer<'_, '_> {
                         self.tracks[usize::from(node)]
                             .command(Message::BassPreset(preset, input))?;
                     }
+                    continue;
+                }
+                Command::BassParameter(node, setting) => {
+                    self.tracks[usize::from(node)].command(Message::BassParameter(setting))?;
                     continue;
                 }
                 Command::Effect(node, edit) => {
@@ -885,7 +905,7 @@ output right desk.dry";
             assert_eq!(renderer.playhead(), Some(0));
             let desk = graph.node("desk").unwrap().id;
             let plan = Plan::new(&graph, &[])?;
-            let mut frame = plan.buffer(renderer.reduction_capacity());
+            let mut frame = renderer.observation_buffer(&plan);
             renderer.measure(&plan, &block, &mut frame);
             for port in 0..4 {
                 let tap = SignalTap::Inlet { node: desk, port };

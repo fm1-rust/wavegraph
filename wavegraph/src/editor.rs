@@ -6,8 +6,10 @@ use crate::{
 };
 use std::io;
 use tokio::sync::watch;
+use wavegraph_303::Performance as BassPerformance;
 use wavegraph_audio::Block;
 use wavegraph_compiler::Node;
+use wavegraph_core::component::ComponentStore;
 
 /// Sounding slot and position of one bank in the last submitted audio block.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -37,9 +39,16 @@ pub struct Playback {
     /// Latest bar-quantized scene and performance recording feedback.
     pub arrangement: Option<ArrangementPlayback>,
     pub(crate) slots: heapless::Vec<(u8, SlotPlayback), 256>,
+    pub(crate) bass: Vec<(u8, BassPerformance)>,
 }
 
 impl Playback {
+    /// Editable program and effective control ownership of a 303 in this block.
+    #[must_use]
+    pub fn bass_performance(&self, node: u8) -> Option<BassPerformance> {
+        self.get(node).copied()
+    }
+
     /// Sounding clip and local step of a banked instrument.
     #[must_use]
     pub fn slot(&self, node: u8) -> Option<SlotPlayback> {
@@ -47,6 +56,15 @@ impl Playback {
             .iter()
             .find(|(id, _)| *id == node)
             .map(|&(_, pos)| pos)
+    }
+}
+
+impl ComponentStore<u8, BassPerformance> for Playback {
+    fn get(&self, node: u8) -> Option<&BassPerformance> {
+        self.bass
+            .iter()
+            .find(|(id, _)| *id == node)
+            .map(|(_, state)| state)
     }
 }
 
@@ -85,6 +103,7 @@ pub(crate) enum Command {
     #[cfg(feature = "media-player")]
     PlayMedia(u8, crate::media_player::Recording),
     Effect(u8, crate::rack::Edit),
+    BassParameter(u8, wavegraph_303::Message),
     BassPreset {
         nodes: [u8; 3],
         input: u8,
@@ -148,6 +167,13 @@ pub(crate) struct EditorBank {
     pub selected: u8,
 }
 
+/// Initial observations and editable patterns captured when binding the graph.
+pub(crate) struct EditorSetup {
+    pub patterns: Vec<Pattern>,
+    pub taps: Vec<SignalTap>,
+    pub bass: Vec<(u8, BassPerformance)>,
+}
+
 /// An in-process pattern editor with metering and waveform capture.
 ///
 /// Each session has at most one editor. Borrow it on the UI thread to draw the
@@ -189,12 +215,16 @@ pub struct Editor {
 impl Editor {
     pub(crate) fn new(
         control: Control,
-        mut patterns: Vec<Pattern>,
+        setup: EditorSetup,
         tempo: u16,
         nodes: Vec<Node>,
         mut banks: Vec<EditorBank>,
-        taps: Vec<SignalTap>,
     ) -> (Self, Monitor) {
+        let EditorSetup {
+            mut patterns,
+            taps,
+            bass,
+        } = setup;
         for bank in &mut banks {
             let current = patterns
                 .iter_mut()
@@ -202,7 +232,10 @@ impl Editor {
                 .expect("bound bank");
             core::mem::swap(current, &mut bank.slots[0]);
         }
-        let (state, playback) = watch::channel(Playback::default());
+        let (state, playback) = watch::channel(Playback {
+            bass,
+            ..Playback::default()
+        });
         let waveform = scope::Latest::default();
         let capture = scope::Capture::new(waveform.clone());
         let waveforms = scope::Waveforms::new(taps);
@@ -235,6 +268,35 @@ impl Editor {
     #[must_use]
     pub fn control(&self) -> &Control {
         &self.control
+    }
+
+    /// Set one absolute 303 control in its native units at the next block boundary.
+    /// Moving the control takes it over through the current clip's repeats.
+    /// Selecting its sounding value again preserves the current owner.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown 303, a non-parameter event, or an
+    /// out-of-range setting. A full queue returns WouldBlock and a closed host
+    /// returns BrokenPipe.
+    pub fn set_303_parameter(
+        &self,
+        alias: &str,
+        message: wavegraph_303::Message,
+    ) -> io::Result<()> {
+        let node = self
+            .control
+            .graph()
+            .node(alias)
+            .filter(|node| node.kind == "tb303")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown 303 instrument"))?;
+        if wavegraph_303::Parameter::from_message(message).is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid 303 parameter setting",
+            ));
+        }
+        self.control
+            .enqueue(Command::BassParameter(node.id, message))
     }
 
     /// Recall a factory 303 sound on a voice, its strip, and one mixer input.
@@ -762,6 +824,15 @@ impl Editor {
             .map(|(_, value)| value.as_str())
     }
 
+    /// Actual editable program, ownership and effective settings of a bound 303.
+    /// Available at bind time. Queued MIDI, preset and clip edits are reflected
+    /// when the output accepts their audio block.
+    #[must_use]
+    pub fn bass_performance(&self, alias: &str) -> Option<BassPerformance> {
+        let node = self.control.graph().node(alias)?.id;
+        self.playback.borrow().bass_performance(node)
+    }
+
     /// Snapshot of the latest submitted block. Reading never waits for another block.
     #[must_use]
     pub fn playback(&self) -> Playback {
@@ -840,6 +911,7 @@ impl Monitor {
             previous.step = playback.step;
             previous.paused_step = playback.paused_step;
             previous.slots.clone_from(&playback.slots);
+            previous.bass.clone_from(&playback.bass);
             previous.arrangement = playback.arrangement;
             previous.peaks = playback.peaks;
             previous.mixer_peaks = playback.mixer_peaks;

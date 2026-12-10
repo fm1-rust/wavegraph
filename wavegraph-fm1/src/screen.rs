@@ -546,7 +546,7 @@ impl Screen {
                 for (i, (lane, trace)) in self
                     .lanes
                     .iter_mut()
-                    .zip(&bass_env::traces(controls))
+                    .zip(&bass_env::traces(controls.program(labels.voice)))
                     .enumerate()
                 {
                     let style = WaveformStyle {

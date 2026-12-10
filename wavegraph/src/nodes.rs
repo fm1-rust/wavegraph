@@ -12,11 +12,12 @@ pub(crate) enum Transport {
 }
 
 /// Message carried by a native node's first inlet.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
     Midi(MidiMessage),
     Effect(crate::rack::Edit),
     BassPreset(wavegraph_303::FactoryPreset, u8),
+    BassParameter(wavegraph_303::Message),
     /// Sequenced 303 note reached with the preceding step's gate still open.
     Slide(Note),
     /// A controller from a playing clip, retired when that clip is left.

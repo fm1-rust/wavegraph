@@ -1,10 +1,10 @@
 //! Channel-local panel settings and routing for the live MIDI arpeggiator.
 
 use crate::{
-    instrument::{Message, RoutedEvents, Track},
+    instrument::{Message, Part, RoutedEvents},
     sequencer::DrumMessage,
 };
-use wavegraph_arp::{Chord, Clock, Config, Division, Mode};
+use wavegraph_arp::{Config, Division, Mode};
 use wavegraph_dsp::{Event, bytecode::Error, midi::MidiMessage};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,48 +63,24 @@ fn turn<T: Copy + PartialEq>(values: &[T], current: T, detents: i8) -> T {
         .min(values.len().saturating_sub(1))]
 }
 
-pub(super) struct ChannelArp {
-    pub(super) chord: Chord,
-    pub(super) clock: Clock,
-}
-
-impl ChannelArp {
-    pub(super) fn new(rate: (u32, u32)) -> Self {
-        Self {
-            chord: Chord::new(),
-            clock: Clock::new(rate.0, rate.1).expect("FM-1 audio clock"),
-        }
-    }
-}
-
-/// Translate the generated event once for both the graph inlet and the USB outlet.
+/// Route an already transposed arpeggio to the graph inlet and the USB outlet.
 pub(super) fn route(
-    track: &Track,
+    part: Part,
     event: Event<MidiMessage>,
     events: &mut RoutedEvents,
     mut wire: impl FnMut(Event<MidiMessage>),
 ) -> Result<(), Error> {
-    let part = track.assignment.part;
-    let transpose = |key: u8| key.saturating_add_signed(track.key_transpose()).min(127);
-    let (midi, graph) = match event.message {
-        MidiMessage::On(mut n) => {
-            n.number = transpose(n.number);
-            let graph = if part.is_kit() {
+    let graph = match event.message {
+        MidiMessage::On(n) => {
+            if part.is_kit() {
                 part.drum(n.number)
                     .map(|v| Message::Drum(DrumMessage::Trigger(v, n.velocity)))
             } else {
                 Some(part.note_on(n, false))
-            };
-            (MidiMessage::On(n), graph)
+            }
         }
-        MidiMessage::Off(n) => {
-            let n = transpose(n);
-            (
-                MidiMessage::Off(n),
-                (!part.is_kit()).then(|| part.note_off(n)),
-            )
-        }
-        MidiMessage::Control(..) => (event.message, None),
+        MidiMessage::Off(n) => (!part.is_kit()).then(|| part.note_off(n)),
+        MidiMessage::Control(..) => None,
     };
     if let Some(message) = graph {
         events
@@ -115,9 +91,6 @@ pub(super) fn route(
             })
             .map_err(|_| Error::Capacity)?;
     }
-    wire(Event {
-        message: midi,
-        ..event
-    });
+    wire(event);
     Ok(())
 }

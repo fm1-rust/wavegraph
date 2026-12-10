@@ -48,7 +48,14 @@ analyzer can read the published pages at its own pace.
 For an interactive instrument, `Host::start_with_editor` opens the output
 with the sequencer stopped. Call `Editor::toggle_transport` on Play.
 `Editor::subscribe_playback` lets a UI wait for the next change or sample
-the latest submitted position and levels when drawing a frame.
+the latest submitted position and levels when drawing a frame. For a 303,
+`Editor::bass_performance(alias)` starts with the bound program and follows
+MIDI, clip automation and preset recalls as their audio blocks reach the output.
+A controller can read the editable base, effective value and owner of each
+parameter from the same snapshot. `Playback::bass_performance(node)` gives
+the corresponding state alongside that block's meters and transport.
+`Editor::set_303_parameter` accepts native units, including fractional cutoff
+frequencies. Selecting the current sounding value leaves its owner in place.
 
 | I want to… | Reference |
 | --- | --- |
