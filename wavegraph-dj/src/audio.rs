@@ -443,6 +443,16 @@ impl Audio {
     pub(crate) fn error(&self) -> Option<String> {
         self.shared.error.lock().expect("audio status").clone()
     }
+
+    pub(crate) fn playing_snapshot(&self) -> impl Fn() -> [bool; 2] + Send + use<> {
+        let shared = self.shared.clone();
+        move || {
+            shared
+                .positions
+                .each_ref()
+                .map(|p| p.load(Ordering::Relaxed) & 1 != 0)
+        }
+    }
 }
 
 impl Drop for Audio {

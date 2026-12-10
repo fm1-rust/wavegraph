@@ -9,16 +9,19 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+async-channel = "2"
 crc32fast = "1"
 tempfile = "3"
 futures-channel = "0.3"
 gpui = { version = "0.3.0", default-features = false }
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+midir = "0.11.2"
 tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
 wavegraph.workspace = true
 wavegraph-audio = { workspace = true, features = ["cpal"] }
 wavegraph-compiler.workspace = true
+wavegraph-controller = { workspace = true, features = ["midir"] }
 wavegraph-core.workspace = true
 wavegraph-dsp.workspace = true
 wavegraph-fx.workspace = true

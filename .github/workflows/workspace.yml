@@ -47,8 +47,9 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cross
-      # The graphical applications target 64-bit Linux. Exercise the portable remote client separately.
-      - run: cross test --workspace --exclude wavegraph-remote --exclude wavegraph-dj --exclude wg338 --all-features --locked --target armv7-unknown-linux-gnueabihf
+      # Exercise the portable controller and remote client without their system MIDI backends.
+      - run: cross test --workspace --exclude wavegraph-controller --exclude wavegraph-remote --exclude wavegraph-dj --exclude wg338 --all-features --locked --target armv7-unknown-linux-gnueabihf
+      - run: cross test -p wavegraph-controller --no-default-features --locked --target armv7-unknown-linux-gnueabihf
       - run: cross test -p wavegraph-remote --no-default-features --features std --locked --target armv7-unknown-linux-gnueabihf
 
   msrv:
