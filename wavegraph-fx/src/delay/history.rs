@@ -33,6 +33,13 @@ impl<'a, const STRIDE: usize> History<'a, STRIDE> {
         (self.line.len() - 1) * STRIDE
     }
 
+    pub(super) fn clear(&mut self) {
+        self.line.fill(0);
+        self.phase = 0;
+        self.sum = 0;
+        self.write = 0;
+    }
+
     // Rotating an empty ring is inaudible, but its averaging window is
     // anchored to the sample clock even while the input is silent.
     pub(super) fn skip_empty(&mut self, frames: usize) {

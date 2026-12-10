@@ -7417,9 +7417,11 @@ dependencies = [
  "wavegraph-compiler",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-fx",
  "wavegraph-media",
  "wavegraph-sample 0.1.2",
  "wavegraph-sampler",
+ "wavegraph-ui",
 ]
 
 [[package]]

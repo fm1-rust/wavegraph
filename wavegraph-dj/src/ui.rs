@@ -1,6 +1,7 @@
 //! One desktop window for both decks and the track library.
 
 mod deck;
+mod effects;
 mod envelope;
 mod stack;
 
@@ -20,6 +21,7 @@ use crate::{
     media::{self, Track},
 };
 use deck::{COLORS, Deck};
+use effects::Effects;
 
 const BACKGROUND: u32 = 0x151a20;
 const PANEL: u32 = 0x222a31;
@@ -120,6 +122,7 @@ struct Library {
 
 pub(crate) struct DjApp {
     performance: Entity<Performance>,
+    effects: [Entity<Effects>; 2],
     library: Entity<Library>,
     audio: Option<Rc<Audio>>,
     audio_error: Option<String>,
@@ -136,12 +139,16 @@ impl DjApp {
             Err(error) => (None, Some(format!("Audio output unavailable: {error}"))),
         };
         let pool = AnalysisPool::new().ok();
-        let decks =
-            core::array::from_fn(|index| cx.new(|_| Deck::new(index, audio.clone(), pool.clone())));
+        let effects: [_; 2] =
+            core::array::from_fn(|index| cx.new(|_| Effects::new(index, audio.clone())));
+        let decks = core::array::from_fn(|index| {
+            cx.new(|_| Deck::new(index, audio.clone(), pool.clone(), effects[index].clone()))
+        });
         let performance = cx.new(|cx| Performance::new(decks.clone(), audio.clone(), cx));
         let library = cx.new(|cx| Library::new(decks, initial_path, cx));
         let app = Self {
             performance,
+            effects,
             library,
             audio,
             audio_error,
@@ -486,6 +493,16 @@ impl Render for DjApp {
                     }),
             )
             .child(self.performance.clone())
+            .child(div().flex().flex_shrink_0().gap_1().my(px(2.)).children(
+                self.effects.iter().map(|rack| {
+                    rack.clone().cached(
+                        StyleRefinement::default()
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(effects::HEIGHT)),
+                    )
+                }),
+            ))
             .child(
                 self.library
                     .clone()

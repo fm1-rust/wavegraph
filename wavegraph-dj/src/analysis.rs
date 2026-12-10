@@ -6,7 +6,10 @@ use core::{
 };
 use std::{
     io,
-    sync::mpsc::{self, Sender, SyncSender},
+    sync::{
+        OnceLock,
+        mpsc::{self, Sender, SyncSender},
+    },
     thread,
 };
 use wavegraph_core::component::ComponentStore;
@@ -45,17 +48,43 @@ impl ComponentStore<&Clip, Arc<DetectedTempo>> for Analysis {
     }
 }
 
-/// A single atomic snapshot for readers on either deck. Zero tempo means
-/// insufficient evidence. The high bit marks a final snapshot, including silence.
+/// Timing for the current clip in decoded stereo frames and tenths of a BPM.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct BeatTiming {
+    pub(crate) bpm: NonZeroU16,
+    pub(crate) first_transient: Option<usize>,
+}
+
+/// The first transient is fixed once observed. The tempo can change as more
+/// pages arrive. Zero tempo means insufficient evidence, even at EOF.
 #[derive(Default)]
-pub(crate) struct DetectedTempo(AtomicU16);
+pub(crate) struct DetectedTempo {
+    state: AtomicU16,
+    first_transient: OnceLock<usize>,
+}
 
 impl DetectedTempo {
     const FINAL: u16 = 1 << 15;
 
-    pub(crate) fn snapshot(&self) -> (Option<NonZeroU16>, bool) {
-        let raw = self.0.load(Ordering::Relaxed);
-        (NonZeroU16::new(raw & !Self::FINAL), raw & Self::FINAL != 0)
+    #[cfg(test)]
+    pub(crate) fn fixed(bpm: NonZeroU16, first_transient: Option<usize>) -> Self {
+        let result = Self::default();
+        if let Some(frame) = first_transient {
+            result.first_transient.set(frame).expect("fresh clip");
+        }
+        result
+            .state
+            .store(bpm.get() | Self::FINAL, Ordering::Relaxed);
+        result
+    }
+
+    pub(crate) fn snapshot(&self) -> (Option<BeatTiming>, bool) {
+        let raw = self.state.load(Ordering::Acquire);
+        let timing = NonZeroU16::new(raw & !Self::FINAL).map(|bpm| BeatTiming {
+            bpm,
+            first_transient: self.first_transient.get().copied(),
+        });
+        (timing, raw & Self::FINAL != 0)
     }
 }
 
@@ -66,13 +95,16 @@ struct TempoPass {
 
 impl TempoPass {
     fn publish(&self, flags: u16) {
+        if let Some(frame) = self.detector.first_transient_frame() {
+            self.result.first_transient.get_or_init(|| frame);
+        }
         let value = self
             .detector
             .estimate()
             .map_or(0, |estimate| estimate.tenths())
             | flags;
-        if self.result.0.load(Ordering::Relaxed) != value {
-            self.result.0.store(value, Ordering::Relaxed);
+        if self.result.state.load(Ordering::Relaxed) != value {
+            self.result.state.store(value, Ordering::Release);
         }
     }
 }
@@ -253,12 +285,17 @@ mod tests {
             tempo,
             double.get(clip.as_ref()).expect("same revision")
         ));
-        // A 120 BPM kick with a short non-page-aligned tail.
+        // Keep the first kick away from the file's frame zero and page edges.
+        let first_kick = 11_271;
         let nframes = 44_100 * 9;
         for start in (0..nframes).step_by(CHUNK_FRAMES) {
             let mut pcm = Vec::new();
             for frame in start..nframes.min(start + CHUNK_FRAMES) {
-                let sample: i16 = if frame % 22_050 < 800 { 20_000 } else { 0 };
+                let sample: i16 = if frame >= first_kick && (frame - first_kick) % 22_050 < 800 {
+                    20_000
+                } else {
+                    0
+                };
                 let [a, b] = sample.to_le_bytes();
                 pcm.extend([a, b, a, b]);
             }
@@ -270,7 +307,12 @@ mod tests {
             assert!(Instant::now() < deadline);
             thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(tempo.snapshot(), (NonZeroU16::new(1200), false));
+        let (timing, complete) = tempo.snapshot();
+        let timing = timing.expect("120 BPM kick");
+        assert!(!complete);
+        assert_eq!(timing.bpm.get(), 1200);
+        assert_eq!(timing.first_transient, Some(first_kick));
+        assert_eq!(replacement.tempo.snapshot(), (None, false));
         drop(writer);
         drop(other_writer);
         pool.wake();
@@ -278,7 +320,7 @@ mod tests {
             assert!(Instant::now() < deadline);
             thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(tempo.snapshot(), (NonZeroU16::new(1200), true));
+        assert_eq!(tempo.snapshot(), (Some(timing), true));
         assert_eq!(replacement.tempo.snapshot(), (None, true));
     }
 

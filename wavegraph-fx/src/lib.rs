@@ -211,6 +211,18 @@ impl<'a> Reverb<'a> {
         }
     }
 
+    /// Silence the tank immediately while preserving decay and wet level.
+    pub fn clear(&mut self) {
+        if self.excited {
+            for line in self.combs.iter_mut().chain(&mut self.diffusion) {
+                line.samples.fill(0);
+                line.index = 0;
+            }
+            self.lowpass.fill(0);
+            self.excited = false;
+        }
+    }
+
     fn control(&mut self, message: Message) {
         match message {
             Message::Decay(level) => self.feedback = feedback(level.min(127)),
