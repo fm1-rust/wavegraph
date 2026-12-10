@@ -55,6 +55,20 @@ pub fn decode(message: &[u8]) -> Option<Control> {
         2 => (Deck::B, false),
         4 => (Deck::A, true),
         5 => (Deck::B, true),
+        channel @ (6 | 7) => {
+            let MidiMessage::On(Note {
+                number: note @ 0..=15,
+                ..
+            }) = message
+            else {
+                return None;
+            };
+            return Some(Control::HotCue {
+                deck: if channel == 6 { Deck::A } else { Deck::B },
+                slot: note & 7,
+                clear: note >= 8,
+            });
+        }
         _ => return None,
     };
     let jog = |gesture| Control::Jog {
@@ -89,6 +103,19 @@ pub const fn play_led(deck: Deck, playing: bool) -> [u8; 3] {
 #[must_use]
 pub const fn cue_led(deck: Deck, cued: bool) -> [u8; 3] {
     led(deck, CUE, cued)
+}
+
+/// Encode a hot cue pad LED on its dedicated pad channel. Slots are zero-based.
+#[must_use]
+pub const fn hot_cue_led(deck: Deck, slot: u8, occupied: bool) -> Option<[u8; 3]> {
+    if slot >= 8 {
+        return None;
+    }
+    let status = match deck {
+        Deck::A => 0x96,
+        Deck::B => 0x97,
+    };
+    Some([status, slot, if occupied { 127 } else { 0 }])
 }
 
 const fn led(deck: Deck, note: u8, on: bool) -> [u8; 3] {
@@ -195,6 +222,26 @@ mod tests {
         for (deck, status) in [(Deck::A, 0x91), (Deck::B, 0x92)] {
             assert_eq!(play_led(deck, true), [status, 7, 127]);
             assert_eq!(play_led(deck, false), [status, 7, 0]);
+        }
+    }
+
+    #[test]
+    fn hot_cue_pads_and_feedback_use_the_dedicated_mode_addresses() {
+        for (deck, status) in [(Deck::A, 0x96), (Deck::B, 0x97)] {
+            for slot in 0..8 {
+                for (note, clear) in [(slot, false), (slot + 8, true)] {
+                    assert_eq!(
+                        decode(&[status, note, 1]),
+                        Some(Control::HotCue { deck, slot, clear })
+                    );
+                    assert_eq!(decode(&[status, note, 0]), None);
+                    assert_eq!(decode(&[status - 16, note, 127]), None);
+                }
+                assert_eq!(hot_cue_led(deck, slot, true), Some([status, slot, 127]));
+                assert_eq!(hot_cue_led(deck, slot, false), Some([status, slot, 0]));
+            }
+            assert_eq!(decode(&[status, 0x10, 127]), None); // Loop mode.
+            assert_eq!(hot_cue_led(deck, 8, true), None);
         }
     }
 }

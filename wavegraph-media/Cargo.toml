@@ -16,7 +16,7 @@ std = ["alloc", "dep:cap-std", "dep:cap-fs-ext", "dep:libc", "wavegraph-rbox?/st
 anlz = ["dep:wavegraph-rbox"]
 onelibrary = ["alloc", "dep:serde", "dep:serde_json"]
 onelibrary-db = ["onelibrary", "std", "dep:rusqlite", "dep:tempfile"]
-rbox = ["anlz", "decode", "dep:cap-tempfile", "dep:crc32fast"]
+rbox = ["anlz", "decode", "dep:cap-tempfile", "dep:crc32fast", "dep:rustix"]
 decode = ["std", "dep:symphonia", "dep:symphonia-metadata"]
 mp3 = ["decode", "symphonia/mp3"]
 wav = ["decode", "symphonia/wav", "symphonia/pcm"]
@@ -43,6 +43,7 @@ cap-fs-ext = { version = "4.0.3", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
+rustix = { version = "1", features = ["fs"], optional = true }
 
 [lints]
 workspace = true

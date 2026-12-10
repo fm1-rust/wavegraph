@@ -4,6 +4,7 @@ mod deck;
 mod effects;
 mod envelope;
 mod mixer;
+mod pads;
 mod readouts;
 mod stack;
 
@@ -23,6 +24,7 @@ use crate::{
     analysis::AnalysisPool,
     audio::{Audio, Pitch, Transport},
     controller,
+    hot_cues::CueStore,
     media::{LibraryEntry, SongLibrary},
 };
 use deck::{COLORS, Deck};
@@ -162,6 +164,7 @@ pub(crate) struct DjApp {
     audio: Option<Rc<Audio>>,
     audio_error: Option<String>,
     _controller: Option<Task<()>>,
+    _cue_updates: Option<Task<()>>,
 }
 
 impl DjApp {
@@ -181,6 +184,25 @@ impl DjApp {
         let master = cx.new(|_| Volume::new(crate::audio::Bus::Master, audio.clone()));
         let effects: [_; 2] =
             core::array::from_fn(|index| cx.new(|_| Effects::new(index, audio.clone())));
+        let (store, updates) = match CueStore::new() {
+            Ok((store, updates)) => (Some(Rc::new(store)), Some(updates)),
+            Err(error) => {
+                tracing::warn!(%error, "hot cue storage unavailable");
+                (None, None)
+            }
+        };
+        if let Some(store) = store.clone() {
+            let audio = audio.clone();
+            // The last window and its DjApp can already be gone when GPUI quits.
+            gpui::App::on_app_quit(cx, move |_| {
+                if let Some(audio) = &audio {
+                    audio.flush();
+                }
+                store.flush();
+                core::future::ready(())
+            })
+            .detach();
+        }
         let decks = core::array::from_fn(|index| {
             cx.new(|cx| {
                 Deck::new(
@@ -188,11 +210,22 @@ impl DjApp {
                     audio.clone(),
                     pool.clone(),
                     effects[index].clone(),
+                    store.clone(),
                     cx,
                 )
             })
         });
         let performance = cx.new(|cx| Performance::new(decks.clone(), audio.clone(), cx));
+        let cue_updates = updates.map(|updates| {
+            let decks = decks.clone();
+            cx.spawn(async move |_, cx| {
+                while updates.recv().await.is_ok() {
+                    for deck in &decks {
+                        deck.update(cx, |deck, cx| deck.refresh_cues(cx));
+                    }
+                }
+            })
+        });
         let library = cx.new(|cx| Library::new(decks, initial_path, cx));
         let positions = audio.as_ref().map(|audio| audio.positions_snapshot());
         let snapshot = move || {
@@ -231,6 +264,7 @@ impl DjApp {
             audio,
             audio_error,
             _controller: controller,
+            _cue_updates: cue_updates,
         };
         // The desktop audio backend follows the default device even while both decks are idle.
         // Redraw on disconnect/reconnect without continuously animating a stopped deck.
@@ -271,6 +305,13 @@ impl DjApp {
             Control::Cue(id, down) => decks[id.index()]
                 .clone()
                 .update(cx, |deck, cx| deck.transport(Transport::Cue(down), cx)),
+            Control::HotCue {
+                deck: id,
+                slot,
+                clear,
+            } => decks[id.index()]
+                .clone()
+                .update(cx, |deck, cx| deck.hot_cue(slot, clear, cx)),
             Control::Rewind(id) => decks[id.index()]
                 .clone()
                 .update(cx, |deck, cx| deck.transport(Transport::Rewind, cx)),

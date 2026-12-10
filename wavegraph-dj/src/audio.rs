@@ -10,11 +10,12 @@ use self::alloc::sync::Arc;
 use crate::{
     analysis::DetectedTempo,
     fx::{DeckFx, FxSettings, FxStorage},
+    hot_cues::Bank,
 };
 use core::{
     cell::Cell,
     num::NonZeroU32,
-    sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 use diagnostics::{Diagnostics, SourceGap};
@@ -108,18 +109,15 @@ impl Deck {
 
     fn apply(&mut self, action: Transport, fx: &mut DeckFx<'_>) {
         let extent = self.pcm.extent();
-        if !matches!(
+        let transport_gesture = !matches!(
             action,
             Transport::Load(..)
                 | Transport::Cue(false)
                 | Transport::Jog(Jog::Touch(false) | Jog::Top(0) | Jog::Ring(0), _)
-        ) {
-            // Use an already playable onset for this gesture, even if its UI
-            // notification is still queued. Later analysis may only move the cue.
+        );
+        if transport_gesture {
+            // Use an already playable onset even if its UI notification is still queued.
             self.update_auto_cue(extent);
-            if self.auto_cue == AutoCue::CueAndPlayhead {
-                self.auto_cue = AutoCue::CueOnly;
-            }
         }
         let at_end = extent.complete && self.frame >= extent.frames;
         match action {
@@ -170,6 +168,20 @@ impl Deck {
                 self.playing = false;
                 self.cue_button = CueButton::Up;
             }
+            Transport::HotCue { bank, slot, clear } => {
+                let head = self.platter.destination(self.frame);
+                let record = (head < extent.frames).then_some(head);
+                let Some(target) = bank.press(slot, clear, record) else {
+                    // Setting or clearing a pad leaves the pending main auto-cue alone.
+                    return;
+                };
+                if extent.complete && target >= extent.frames {
+                    return;
+                }
+                self.jump(target, fx);
+                self.cue_button = CueButton::Up;
+                self.playing = true;
+            }
             Transport::Cue(true) if self.cue_button == CueButton::Up && extent.frames != 0 => {
                 self.cue_button = CueButton::Down;
                 let frame = self.platter.destination(self.frame);
@@ -195,6 +207,10 @@ impl Deck {
             }
             Transport::Cue(true) => {}
             Transport::Jog(gesture, shifted) => self.jog(gesture, shifted, extent, fx),
+        }
+        if transport_gesture && self.auto_cue == AutoCue::CueAndPlayhead {
+            // After a transport gesture, a late onset may only move the main cue.
+            self.auto_cue = AutoCue::CueOnly;
         }
     }
 
@@ -308,6 +324,7 @@ fn publish(snapshot: &AtomicU64, frame: usize, playing: bool) {
 #[derive(Default)]
 struct Shared {
     positions: [AtomicU64; 2],
+    hot_cues: [AtomicU8; 2],
     // Zero means no loaded track. Otherwise store the cue frame plus one.
     cues: [AtomicUsize; 2],
     meters: [AtomicU32; 2],
@@ -320,6 +337,7 @@ pub(crate) struct DeckPosition {
     pub(crate) frame: usize,
     pub(crate) playing: bool,
     pub(crate) cue: Option<usize>,
+    pub(crate) hot_cues: u8,
 }
 
 impl DeckPosition {
@@ -345,6 +363,7 @@ impl Shared {
             frame: usize::try_from(head >> 1).expect("published frame index fits usize"),
             playing: head & 1 != 0,
             cue: self.cues[deck].load(Ordering::Relaxed).checked_sub(1),
+            hot_cues: self.hot_cues[deck].load(Ordering::Relaxed),
         }
     }
 }
@@ -354,6 +373,11 @@ pub(super) enum Transport {
     TogglePlayback,
     Seek(usize),
     Cue(bool),
+    HotCue {
+        bank: Arc<Bank>,
+        slot: u8,
+        clear: bool,
+    },
     Rewind,
     Jog(Jog, bool),
 }
@@ -367,6 +391,7 @@ enum Command {
     KeyLock(usize, bool),
     Volume(Bus, u8),
     Fx(usize, FxSettings),
+    Flush(mpsc::Sender<()>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -396,6 +421,10 @@ impl<'storage> Graph<'storage> {
 
     fn apply(&mut self, command: Command, shared: &Shared) {
         let changed = match command {
+            Command::Flush(done) => {
+                let _ = done.send(());
+                return;
+            }
             Command::Deck(id, action) => {
                 self.decks[id].apply(action, &mut self.fx[id]);
                 id
@@ -585,6 +614,13 @@ impl Audio {
         self.send(Command::RefreshCue(deck));
     }
 
+    /// Drain pending pad gestures before the cue file worker flushes on exit.
+    pub(crate) fn flush(&self) {
+        let (done, wait) = mpsc::channel();
+        self.send(Command::Flush(done));
+        let _ = wait.recv();
+    }
+
     pub(crate) fn set_crossfader(&self, position: f32) {
         #[allow(
             clippy::cast_possible_truncation,
@@ -597,6 +633,10 @@ impl Audio {
 
     pub(crate) fn position(&self, deck: usize) -> DeckPosition {
         self.shared.position(deck)
+    }
+
+    pub(crate) fn set_pad_lights(&self, deck: usize, occupied: u8) {
+        self.shared.hot_cues[deck].store(occupied, Ordering::Relaxed);
     }
 
     pub(crate) fn error(&self) -> Option<String> {

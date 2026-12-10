@@ -89,6 +89,14 @@ recording. `RekordboxAnalysis::read` streams its grid or waveform, including
 individual beats in variable-tempo grids. Embedded callers can feed
 `anlz::read` from an SD sector using the same record definitions.
 
+With `rbox`, `AnalysisFiles::open_hot_cues()` returns eight millisecond
+positions and a `HotCueFile` for editing individual slots. An exported track
+uses its matched ANLZ files. A local track gets a separate `.wg-cues` sidecar
+on its first edit. An edit rechecks the recording and its `PPTH`, preserves
+unrelated records, and atomically replaces each changed file. Cooperating
+writers use a `.wg-lock` sibling to serialize changes. Keep this I/O on a
+file worker. Browsing and reading cues require only read access.
+
 To prepare a OneLibrary index for firmware, set `WAVEGRAPH_ONELIBRARY_KEY`
 for an encrypted export and run the example. Supply the result to
 `OneLibrary::from_snapshot`, then `mount` it with the card's file opener.

@@ -8,6 +8,7 @@ mod artwork;
 mod audio;
 mod controller;
 mod fx;
+mod hot_cues;
 mod icon;
 mod loader;
 mod media;

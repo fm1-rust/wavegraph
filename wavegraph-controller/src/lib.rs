@@ -52,6 +52,15 @@ pub enum Control {
     PlayPause(Deck),
     /// Press or release the deck's main Cue button.
     Cue(Deck, bool),
+    /// Press a performance pad in Hot Cue mode. Slots run from zero (A) to seven (H).
+    HotCue {
+        /// Physical deck.
+        deck: Deck,
+        /// Zero-based pad number.
+        slot: u8,
+        /// Shift+pad deletes the cue.
+        clear: bool,
+    },
     /// Return to the beginning of the track and pause.
     Rewind(Deck),
     /// Touch or turn the deck's platter.

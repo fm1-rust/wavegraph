@@ -279,3 +279,98 @@ fn searching_a_progressive_clip_stays_on_published_pcm() {
     assert_eq!(g.decks[0].frame, CHUNK_FRAMES + 64);
     assert!(!g.decks[0].playing);
 }
+
+#[test]
+fn pad_gestures_capture_in_transport_order_and_follow_the_recording()
+-> Result<(), Box<dyn core::error::Error>> {
+    use crate::hot_cues::CueStore;
+    use wavegraph_media::{TrackSource, analysis_files::AnalysisFiles};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("pads.wav");
+    std::fs::write(&path, b"test recording")?;
+    let files = AnalysisFiles::adjacent(TrackSource::local(path));
+    let (store, _) = CueStore::new()?;
+    let first = store.open(files.clone());
+    let second = store.open(files.clone());
+    store.flush();
+    let bank = first
+        .get()
+        .ok_or("first load is pending")?
+        .as_ref()
+        .map_err(String::as_str)?;
+    assert!(Arc::ptr_eq(
+        bank,
+        second
+            .get()
+            .ok_or("second load is pending")?
+            .as_ref()
+            .map_err(String::as_str)?
+    ));
+    let state = Shared::default();
+    let mut storage = Default::default();
+    let mut graph = Graph::new(&mut storage);
+    let (mut writer, clip) = Clip::channel();
+    writer.append(pack(&[[400, -400]; CHUNK_FRAMES]))?;
+    let onset = CHUNK_FRAMES + 50;
+    let tempo = Arc::new(DetectedTempo::fixed(
+        core::num::NonZeroU16::new(1200).ok_or("test tempo")?,
+        Some(onset),
+    ));
+    graph.apply(
+        Command::Deck(0, Transport::Load(clip.clone(), Some(tempo.clone()))),
+        &state,
+    );
+    graph.apply(Command::Deck(1, Transport::Load(clip, Some(tempo))), &state);
+    let pad = |slot, clear| Transport::HotCue {
+        bank: bank.clone(),
+        slot,
+        clear,
+    };
+    // A sets and clears a pad while the first attack is beyond the decoded prefix.
+    // B recalls that pad before it is cleared. Only A should auto-seek later.
+    graph.apply(Command::Deck(0, pad(0, false)), &state);
+    graph.apply(Command::Deck(1, pad(0, false)), &state);
+    graph.apply(Command::Deck(0, pad(0, true)), &state);
+    writer.append(pack(&[[400, -400]; CHUNK_FRAMES]))?;
+    drop(writer);
+    for id in 0..2 {
+        graph.apply(Command::RefreshCue(id), &state);
+        assert_eq!(state.position(id).cue, Some(onset));
+    }
+    assert_eq!(
+        (state.position(0).frame, state.position(0).playing),
+        (onset, false)
+    );
+    assert_eq!(
+        (state.position(1).frame, state.position(1).playing),
+        (0, true)
+    );
+    graph.apply(Command::Deck(1, Transport::TogglePlayback), &state);
+    graph.apply(Command::Deck(0, Transport::Seek(441)), &state);
+    graph.apply(Command::Deck(0, pad(7, false)), &state);
+    assert!(!graph.decks[0].playing);
+    assert_eq!(bank.frames()[7], Some(441));
+    graph.apply(Command::Deck(1, pad(7, false)), &state);
+    assert_eq!(
+        (
+            graph.decks[1].frame,
+            graph.decks[1].playing,
+            graph.decks[1].cue_point
+        ),
+        (441, true, onset)
+    );
+    render_block(&mut graph, &state);
+    assert!(graph.decks[1].frame > 441);
+    graph.apply(Command::Deck(1, pad(7, false)), &state);
+    assert_eq!(graph.decks[1].frame, 441);
+    store.flush();
+    assert_eq!(files.open_hot_cues()?.1[7], Some(10));
+    graph.apply(Command::InstantDouble(1), &state);
+    graph.apply(Command::Deck(0, pad(7, true)), &state);
+    assert!(graph.decks[0].playing && graph.decks[1].playing);
+    graph.apply(Command::Deck(0, Transport::Seek(2 * CHUNK_FRAMES)), &state);
+    graph.apply(Command::Deck(0, pad(1, false)), &state); // No playable sample at EOF.
+    store.flush();
+    assert_eq!(files.open_hot_cues()?.1, [None; 8]);
+    Ok(())
+}

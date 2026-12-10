@@ -170,6 +170,50 @@ mod directory {
         write(root, path, &bytes)?;
         Ok(())
     }
+
+    fn add_cue_list(path: &Path, list: &[u8]) -> io::Result<()> {
+        let mut file = fs::read(path)?;
+        file.extend_from_slice(list);
+        let size = u32::try_from(file.len()).map_err(io::Error::other)?;
+        file[8..12].copy_from_slice(&size.to_be_bytes());
+        fs::write(path, file)
+    }
+
+    #[test]
+    fn ordinary_files_keep_independent_cues_across_loads_and_analysis_writes()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use wavegraph_media::{TrackSource, analysis_files::AnalysisFiles};
+        let temp = tempfile::tempdir()?;
+        let a = write(temp.path(), "left/tone.wav", AUDIO)?;
+        let b = write(temp.path(), "right/tone.wav", AUDIO)?;
+        let files = AnalysisFiles::adjacent(TrackSource::local(&a));
+        let (store, points) = files.open_hot_cues()?;
+        assert_eq!(points, [None; 8]);
+        store.set(0, None, Some(0))?;
+        let (second, _) = files.open_hot_cues()?;
+        second.set(7, None, Some(83))?;
+        assert!(store.set(7, None, Some(19)).is_err());
+        let stamp = source_stamp(&fs::metadata(&a)?).ok_or("missing source stamp")?;
+        files.write(stamp, 1, 1200, None, &[(0, 1)])?;
+        let reload = AnalysisFiles::adjacent(TrackSource::local(&a));
+        let (store, points) = reload.open_hot_cues()?;
+        assert_eq!((points[0], points[7]), (Some(0), Some(83)));
+        assert_eq!(
+            AnalysisFiles::adjacent(TrackSource::local(&b))
+                .open_hot_cues()?
+                .1,
+            [None; 8]
+        );
+        store.set(0, Some(0), None)?;
+        assert_eq!(reload.open_hot_cues()?.1[0], None);
+        fs::write(a.with_file_name("tone.wav.wg-cues"), b"truncated")?;
+        assert!(store.set(1, None, Some(1)).is_err());
+        assert_eq!(
+            fs::read(a.with_file_name("tone.wav.wg-cues"))?,
+            b"truncated"
+        );
+        Ok(())
+    }
     #[test]
     fn discovers_grid_by_full_export_path_and_keeps_variable_beats() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -272,6 +316,15 @@ mod directory {
         write(root, "other.wav", AUDIO)?;
         analysis(root, PRIMARY, &format!("/{path}"), &[12800])?;
         analysis(root, OTHER, &format!("/{path}"), &[9000])?;
+        use wavegraph_rbox::cues::{edit_hot_cue, empty_cue_file, hot_cues};
+        let dat = root.join(OTHER);
+        let ext = dat.with_extension("EXT");
+        fs::copy(&dat, &ext)?;
+        let basic = b"PCOB\0\0\0\x18\0\0\0\x18\0\0\0\x01\0\0\0\0\xff\xff\xff\xff";
+        add_cue_list(&dat, basic)?;
+        let mut extended = empty_cue_file();
+        edit_hot_cue(&mut extended, 7, Some(52))?;
+        add_cue_list(&ext, &extended[28..])?;
         let dbdir = root.join("PIONEER/rekordbox");
         fs::create_dir_all(&dbdir)?;
         let dbpath = dbdir.join("exportLibrary.db");
@@ -309,6 +362,32 @@ mod directory {
             ("Catalog title", "USB artist", "USB album")
         );
         let e = &lib.entries()[0];
+        let files = e.analysis_files().ok_or("no analysis")?;
+        let (pads, imported) = files.open_hot_cues()?;
+        assert_eq!(imported[7], Some(52));
+        pads.set(0, None, Some(19))?;
+        for file in [&dat, &ext] {
+            assert_eq!(
+                hot_cues(&fs::read(file)?)?.ok_or("missing list")?.points()[0],
+                Some(19)
+            );
+        }
+        let before = fs::read(&dat)?;
+        pads.set(7, Some(52), None)?;
+        assert_eq!(fs::read(&dat)?, before);
+        let reloaded = SongLibrary::from_dir_with_key(dir()?, Some(key))?.with_analysis_files();
+        let (_, points) = reloaded
+            .analysis(0)?
+            .ok_or("no analysis")?
+            .open_hot_cues()?;
+        assert_eq!(points, [Some(19), None, None, None, None, None, None, None]);
+        let permissions = fs::metadata(&ext)?.permissions();
+        let mut readonly = permissions.clone();
+        readonly.set_readonly(true);
+        fs::set_permissions(&ext, readonly)?;
+        assert!(pads.set(1, None, Some(25)).is_err());
+        assert_eq!(fs::read(&dat)?, before);
+        fs::set_permissions(&ext, permissions)?;
         assert_eq!(
             e.source().read_metadata(false)?.track.title,
             "Catalog title"
@@ -324,6 +403,8 @@ mod directory {
             900
         );
         analysis(root, OTHER, "/other.wav", &[9000])?;
+        fs::remove_file(&ext)?;
+        assert!(pads.set(2, None, Some(27)).is_err());
         let mismatched = SongLibrary::from_dir_with_key(dir()?, Some(key))?.with_analysis_files();
         assert_eq!(
             mismatched
