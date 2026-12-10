@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+mod preset;
 mod tuning;
 
 pub mod bytecode;
@@ -9,6 +10,7 @@ pub mod component;
 pub mod midi;
 pub mod parameter;
 pub use bytecode::Op;
+pub use preset::{Preset, PresetBank};
 pub use tuning::Tuning;
 
 /// A target can implement these operations with its own DSP kernels. Each

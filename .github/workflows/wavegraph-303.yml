@@ -7,6 +7,7 @@ on:
       - 'wavegraph-core/**'
       - 'wavegraph-sample/**'
       - 'wavegraph-dsp/**'
+      - 'wavegraph-fx/**'
       - Cargo.toml
       - Cargo.lock
       - '.cargo/**'
@@ -33,6 +34,6 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
       - name: Test the native DSP
-        run: cargo +stable test -p wavegraph-303 --locked
+        run: cargo +stable test -p wavegraph-303 --all-features --locked
       - name: Build the no_std library
         run: cargo +stable build -p wavegraph-303 --lib --release --no-default-features --target thumbv7em-none-eabihf --locked

@@ -24,6 +24,35 @@ bass.render(&mut audio[64..]);
 # assert!(audio.iter().any(|&sample| sample != 0.0));
 ```
 
+## Factory sounds
+
+The FM-1's seven factory bass sounds are available through `PresetBank`.
+A host can browse and recall a sound without knowing the instrument's
+parameter layout. This example works with any instrument that implements the trait.
+
+```rust
+use wavegraph_303::Tb303;
+use wavegraph_core::{Preset, PresetBank};
+
+fn recall_named<B: PresetBank + ?Sized>(instrument: &mut B, name: &str) -> bool {
+    let Some(preset) = instrument.presets().iter().find(|p| p.name() == name).cloned() else {
+        return false;
+    };
+    instrument.load_preset(preset);
+    true
+}
+
+let mut bass = Tb303::new(44_100.);
+assert!(bass.presets().iter().all(|p| !p.description().is_empty()));
+assert!(recall_named(&mut bass, "PUMP PANEL"));
+assert_eq!(bass.params.cutoff_hz, 500.);
+assert_eq!(bass.overdrive(), 24. / 36.);
+```
+
+Recall changes the voice controls at the current frame and preserves held notes.
+Enable the `rack-presets` feature to read the matching inserts, sends, and Beat FX
+from `FactoryPreset::rack()`. The host owns the signal connections and effects buffers.
+
 ## Playing a patch
 
 `Tb303` implements WaveGraph's `Process` trait with one message inlet and

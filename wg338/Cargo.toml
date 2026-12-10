@@ -19,6 +19,8 @@ softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "
 ttf-parser = "0.25"
 vello_gpu = { version = "0.4", default-features = false, features = ["wgpu"] }
 wavegraph.workspace = true
+wavegraph-303 = { workspace = true, features = ["rack-presets"] }
+wavegraph-core.workspace = true
 wavegraph-808.workspace = true
 wavegraph-909.workspace = true
 wavegraph-patterns = { workspace = true, features = ["wg338", "fm1-sync"] }

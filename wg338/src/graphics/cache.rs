@@ -290,3 +290,75 @@ impl RackRenderer {
         }
     }
 }
+
+impl RackRenderer {
+    // A dropdown spans faceplates and can cover a live scope. Composite it
+    // after the scope pass. Keep one menu texture across dismissals so
+    // reopening at the same scale can reuse its pixels.
+    #[allow(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Menu bounds fit the drawable and raster dimensions are at least one pixel."
+    )]
+    pub(super) fn draw_preset_menu(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        panel: &Panel,
+        menu: crate::panel::PresetMenu,
+    ) -> Result<(), Box<dyn Error>> {
+        let b = menu.bounds(panel);
+        let zoom = self.viewport.zoom;
+        let w = (f64::from(b.width) * zoom).ceil().max(1.) as u16;
+        let h = (f64::from(b.height) * zoom).ceil().max(1.) as u16;
+        if self.preset_menu.as_ref().is_none_or(|(_, image)| {
+            image.view.texture().width() != u32::from(w)
+                || image.view.texture().height() != u32::from(h)
+        }) {
+            self.preset_menu = Some((None, RackImage::new(device, self.format, w, h)));
+        }
+        let (last, image) = self.preset_menu.as_mut().expect("open menu texture");
+        if *last != Some(menu) {
+            let mut scene = Scene::new(w, h);
+            let scale = Affine::scale_non_uniform(
+                f64::from(w) / f64::from(b.width),
+                f64::from(h) / f64::from(b.height),
+            );
+            menu.draw(&mut ScenePainter::new(
+                &mut scene,
+                &mut self.font,
+                panel.layout(),
+                scale,
+            ));
+            render(
+                &mut self.renderer,
+                &mut self.resources,
+                &scene,
+                encoder,
+                &image.view,
+                &TextureBindings::new(),
+                clear_target(),
+            )?;
+            *last = Some(menu);
+        }
+        self.scene.reset();
+        let at = self.viewport.transform()
+            * Affine::translate((f64::from(b.x), f64::from(b.y)))
+            * Affine::scale_non_uniform(
+                f64::from(b.width) / f64::from(w),
+                f64::from(b.height) / f64::from(h),
+            );
+        blit(&mut self.scene, at, image.extent());
+        render(
+            &mut self.renderer,
+            &mut self.resources,
+            &self.scene,
+            encoder,
+            target,
+            &image.bindings,
+            TargetInit::SrcOver,
+        )
+    }
+}

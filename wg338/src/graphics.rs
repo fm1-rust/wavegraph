@@ -419,6 +419,7 @@ pub(crate) struct RackRenderer {
     scene: Scene,
     backdrop: RackImage,
     controls: RackImage,
+    preset_menu: Option<(Option<crate::panel::PresetMenu>, RackImage)>,
     values: Option<ControlValues>,
     chrome_state: (bool, u64),
     damage: Damage,
@@ -463,6 +464,7 @@ impl RackRenderer {
             scene: Scene::new(width, height),
             backdrop: RackImage::new(device, format, width, height),
             controls: RackImage::new(device, format, 1, 1),
+            preset_menu: None,
             values: None,
             chrome_state: (false, 0),
             damage: Damage::default(),
@@ -682,6 +684,9 @@ impl RackRenderer {
             [self.scene.width(), self.scene.height()],
             scopes,
         );
+        if let Some(menu) = panel.preset_picker.menu() {
+            self.draw_preset_menu(device, &mut encoder, target, panel, menu)?;
+        }
         queue.submit([encoder.finish()]);
         Ok(())
     }

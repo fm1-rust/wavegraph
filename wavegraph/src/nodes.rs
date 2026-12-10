@@ -16,6 +16,7 @@ pub(crate) enum Transport {
 pub(crate) enum Message {
     Midi(MidiMessage),
     Effect(crate::rack::Edit),
+    BassPreset(wavegraph_303::FactoryPreset, u8),
     /// Sequenced 303 note reached with the preceding step's gate still open.
     Slide(Note),
     /// A controller from a playing clip, retired when that clip is left.

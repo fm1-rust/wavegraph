@@ -83,6 +83,11 @@ pub struct SceneLane {
 )]
 pub(crate) enum Command {
     Effect(u8, crate::rack::Edit),
+    BassPreset {
+        nodes: [u8; 3],
+        input: u8,
+        preset: wavegraph_303::FactoryPreset,
+    },
     BankSteps(Vec<BankStep>, Option<(u32, Arrangement)>),
     Scene(Scene, u64),
     Arrangement(u32, Arrangement),
@@ -228,6 +233,50 @@ impl Editor {
     #[must_use]
     pub fn control(&self) -> &Control {
         &self.control
+    }
+
+    /// Recall a factory 303 sound on a voice, its strip, and one mixer input.
+    /// All three nodes receive the same selection at the next block boundary.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an incompatible node or mixer input, WouldBlock
+    /// for a full command queue, and BrokenPipe after shutdown.
+    pub fn load_303_preset(
+        &self,
+        voice: &str,
+        strip: &str,
+        mixer: &str,
+        input: u8,
+        preset: wavegraph_303::FactoryPreset,
+    ) -> io::Result<()> {
+        let node = |alias, kinds: &[&str]| {
+            self.nodes
+                .iter()
+                .position(|n| n.alias == alias && kinds.contains(&n.kind.as_str()))
+                .and_then(|i| u8::try_from(i).ok())
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("invalid preset target {alias}"),
+                    )
+                })
+        };
+        if input >= 4 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid mixer input",
+            ));
+        }
+        let nodes = [
+            node(voice, &["tb303"])?,
+            node(strip, &["strip", "strip4"])?,
+            node(mixer, &["mixer4"])?,
+        ];
+        self.control.enqueue(Command::BassPreset {
+            nodes,
+            input,
+            preset,
+        })
     }
 
     /// Queue a native effect edit for a patch alias, including while paused.

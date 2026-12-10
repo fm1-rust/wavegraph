@@ -1,20 +1,15 @@
-//! Original 303 voice and insert patches; these do not replace sequence notes.
-//!
-//! The additional patches explore Reason/ReBirth-style acid, hollow square bass,
-//! and driven 303 sounds. Pump Panel is an approximation inspired by Confusion,
-//! not a transcription of the artists' settings or a model of their unknown pedal.
+//! Compile the instrument's factory sounds into panel snapshots.
 
 use super::Controls;
-use crate::fx::{BassFx, INSERT_SLOTS, Insert};
-use crate::instrument::Part;
+use crate::fx::{BassFx, INSERT_SLOTS, Insert, KeySource};
 #[cfg(any(test, target_os = "none"))]
 use crate::{fx::Fx, mixer::Mixer, panel::Channel};
-use wavegraph_fx::{PhaserControls, SaturatorControls, SlicerControls, StepPattern};
+use wavegraph_303::{FactoryPreset, Waveform, presets::rack::SecondInsert};
+use wavegraph_fx::{SlicerControls, StepPattern};
 
-/// A complete sound, including both channel inserts and channel-owned Beat FX.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Preset {
-    pub name: &'static str,
+    pub program: FactoryPreset,
     pub controls: Controls,
     pub waveform: u8,
     pub inserts: [Insert; INSERT_SLOTS],
@@ -26,7 +21,31 @@ pub(crate) struct Preset {
 }
 
 impl Preset {
-    /// Do not change the shared beat clock, Echo return, or another strip's Flanger.
+    const fn new(program: FactoryPreset) -> Self {
+        let rack = program.rack();
+        let second = match rack.second_insert {
+            SecondInsert::None => Insert::None,
+            SecondInsert::KickSidechain { depth, split_hz } => Insert::Compressor(BassFx {
+                key: KeySource::Kick,
+                depth,
+                split_hz,
+                enabled: true,
+            }),
+            SecondInsert::Phaser(controls) => Insert::Phaser(controls),
+        };
+        Self {
+            program,
+            controls: Controls::from_preset(program),
+            waveform: matches!(program.patch().waveform, Waveform::Square) as u8,
+            inserts: [Insert::Saturator(rack.saturator), second],
+            echo_send: rack.echo_send,
+            spatial: rack.spatial,
+            echo_steps: rack.echo_steps,
+            slicer: rack.slicer,
+            slicer_steps: rack.slicer_steps,
+        }
+    }
+
     #[cfg(any(test, target_os = "none"))]
     pub(crate) fn apply_beat_fx(self, channel: Channel, fx: &mut Fx, mixer: &mut Mixer) {
         let i = channel.index();
@@ -38,133 +57,15 @@ impl Preset {
     }
 }
 
-const fn saturation(drive: u8, mix: u8, level: u8, shape: u8) -> Insert {
-    Insert::Saturator(SaturatorControls {
-        drive,
-        mix,
-        level,
-        shape,
-        enabled: true,
-    })
-}
-
-const SIDECHAIN: Insert = Insert::Compressor(BassFx::INITIAL);
-
-/// Factory tracks first, followed by original sound-design starting points.
-pub(crate) const PRESETS: [Preset; 7] = [
-    Preset {
-        name: "ACID HOUSE",
-        spatial: false,
-        echo_send: 104,
-        echo_steps: StepPattern::ALL,
-        slicer: SlicerControls::INITIAL,
-        slicer_steps: StepPattern::FIRST_HALF,
-        controls: Controls::ACID_HOUSE,
-        waveform: 0,
-        inserts: Insert::factory(Part::Bass),
-    },
-    Preset {
-        name: "HARMONY",
-        spatial: false,
-        echo_send: 112,
-        echo_steps: StepPattern::ALL,
-        slicer: SlicerControls::INITIAL,
-        slicer_steps: StepPattern::FIRST_HALF,
-        controls: Controls::HARMONY,
-        waveform: 1,
-        inserts: Insert::factory(Part::Bass),
-    },
-    Preset {
-        name: "PUMP PANEL",
-        spatial: true,
-        echo_send: 0,
-        echo_steps: StepPattern::ALL,
-        slicer: SlicerControls::INITIAL,
-        slicer_steps: StepPattern::FIRST_HALF,
-        controls: Controls {
-            // The post-VCA overdrive retains the resonant filter's sweep before clipping.
-            // 500 Hz, 86% resonance, 3 octaves, 450 ms, 92% accent, 67% OD.
-            values: [18, 86, 36, 45, 120, 5, 92, 24],
-            ..Controls::INITIAL
-        },
-        waveform: 1,
-        // Drive the centered bass into a hard knee. The stereo send taps the overdriven signal earlier.
-        inserts: [saturation(120, 128, 88, 128), Insert::None],
-    },
-    Preset {
-        name: "REBIRTH BITE",
-        spatial: false,
-        echo_send: 72,
-        echo_steps: StepPattern::ALL,
-        slicer: SlicerControls::INITIAL,
-        slicer_steps: StepPattern::FIRST_HALF,
-        controls: Controls {
-            // 397 Hz, 78% resonance, 3 octaves, 400 ms, 80% accent, 28% OD.
-            values: [16, 78, 36, 40, 120, 5, 80, 10],
-            ..Controls::INITIAL
-        },
-        waveform: 0,
-        inserts: [saturation(112, 128, 80, 128), SIDECHAIN],
-    },
-    Preset {
-        name: "RUBBER SQR",
-        spatial: false,
-        echo_send: 48,
-        echo_steps: StepPattern::ALL,
-        slicer: SlicerControls::INITIAL,
-        slicer_steps: StepPattern::FIRST_HALF,
-        controls: Controls {
-            // 250 Hz, 48% resonance, 20 semitones, 260 ms, 65% accent, 8% OD.
-            values: [12, 48, 20, 26, 120, 5, 65, 3],
-            ..Controls::INITIAL
-        },
-        waveform: 1,
-        inserts: [saturation(96, 128, 96, 0), SIDECHAIN],
-    },
-    Preset {
-        name: "ACID PLUCK",
-        spatial: false,
-        echo_send: 100,
-        echo_steps: StepPattern::from_bits(0x1111),
-        slicer: SlicerControls::INITIAL,
-        slicer_steps: StepPattern::FIRST_HALF,
-        controls: Controls {
-            // 354 Hz, 86% resonance, 3.5 octaves, 140 ms, 0.75 ms attack, 17% OD.
-            values: [15, 86, 42, 14, 120, 3, 90, 6],
-            ..Controls::INITIAL
-        },
-        waveform: 1,
-        inserts: [
-            saturation(80, 128, 96, 8),
-            Insert::Phaser(PhaserControls {
-                rate: 10,
-                depth: 80,
-                feedback: 32,
-                mix: 40,
-                ..PhaserControls::INITIAL
-            }),
-        ],
-    },
-    Preset {
-        name: "DEVIL DRIVE",
-        spatial: false,
-        echo_send: 48,
-        echo_steps: StepPattern::from_bits(0x1111),
-        slicer: SlicerControls {
-            depth: 56,
-            enabled: true,
-        },
-        slicer_steps: StepPattern::from_bits(0x3f3f),
-        controls: Controls {
-            // 445 Hz, 76% resonance, 32 semitones, 420 ms, 88% accent, 78% OD.
-            values: [17, 76, 32, 42, 120, 5, 88, 28],
-            muffler: wavegraph_303::Muffler::Two,
-            ..Controls::INITIAL
-        },
-        waveform: 0,
-        inserts: [saturation(128, 128, 128, 128), SIDECHAIN],
-    },
-];
+pub(crate) const PRESETS: [Preset; FactoryPreset::ALL.len()] = {
+    let mut bank = [Preset::new(FactoryPreset::AcidHouse); FactoryPreset::ALL.len()];
+    let mut i = 0;
+    while i < bank.len() {
+        bank[i] = Preset::new(FactoryPreset::ALL[i]);
+        i += 1;
+    }
+    bank
+};
 
 /// Wrap an encoder movement around the bank, including batched negative turns.
 pub(crate) fn turn(index: u8, detents: i8) -> u8 {
@@ -179,17 +80,19 @@ mod tests {
     use super::*;
     use crate::bass::Knob;
     use crate::fx::InsertKind;
+    use crate::instrument::Part;
+    use wavegraph_core::Preset as _;
 
     #[test]
     fn first_presets_retain_both_factory_voices_and_restore_sidechain() {
-        assert_eq!(PRESETS[0].controls, Controls::ACID_HOUSE);
-        assert_eq!(PRESETS[1].controls, Controls::HARMONY);
+        assert_eq!(PRESETS[0].controls.values, [14, 82, 36, 33, 120, 5, 85, 18]);
+        assert_eq!(PRESETS[1].controls.values, [21, 72, 26, 21, 120, 4, 68, 16]);
         assert_eq!(PRESETS[0].waveform, 0);
         assert_eq!(PRESETS[1].waveform, 1);
-        assert_eq!(PRESETS[2].name, "PUMP PANEL");
+        assert_eq!(PRESETS[2].program.name(), "PUMP PANEL");
         for preset in &PRESETS[..2] {
             assert_eq!(preset.inserts, Insert::factory(Part::Bass));
-            assert_eq!(preset.inserts[1], SIDECHAIN);
+            assert_eq!(preset.inserts[1], Insert::Compressor(BassFx::INITIAL));
         }
     }
 

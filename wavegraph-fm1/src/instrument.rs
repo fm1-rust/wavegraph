@@ -573,22 +573,25 @@ impl Track {
     }
 
     pub(super) const fn factory(channel: Channel, assignment: Assignment) -> Self {
-        let harmony = matches!((channel, assignment.part), (Channel::Two, Part::Bass));
+        let bass = matches!(assignment.part, Part::Bass);
+        let selection = if bass && matches!(channel, Channel::Two) {
+            PresetSelection::SECOND
+        } else {
+            PresetSelection::FIRST
+        };
+        let sound = &PRESETS[selection.index as usize];
         let organ = matches!(assignment.part, Part::Organ);
         let track = Self::new(assignment);
         Self {
-            bass_preset: if harmony {
-                PresetSelection::SECOND
-            } else {
-                PresetSelection::FIRST
-            },
-            bass: if harmony {
-                Controls::HARMONY
-            } else {
-                Controls::ACID_HOUSE
-            },
+            bass_preset: selection,
+            bass: sound.controls,
+            inserts: if bass { sound.inserts } else { track.inserts },
             voice: Voice {
-                waveform: if harmony { 1 } else { track.voice.waveform },
+                waveform: if bass {
+                    sound.waveform
+                } else {
+                    track.voice.waveform
+                },
                 transpose: if organ { -12 } else { track.voice.transpose },
                 ..track.voice
             },
@@ -4154,7 +4157,7 @@ mod tests {
         nav.turn_algorithm(1);
         track.sync_panel(nav.bass_presets[0], nav.insert_kinds[0]);
         track.turn_algorithm(nav.view, nav.bass_control(), 1);
-        assert_eq!(track.bass, Controls::HARMONY);
+        assert_eq!(track.bass, PRESETS[1].controls);
         assert_eq!(track.bass_preset.index, 1);
         assert_eq!(track.voice, before.voice);
         assert_eq!(track.inserts, PRESETS[1].inserts);

@@ -314,6 +314,7 @@ impl Panel {
         self.draw_bank(c, t, editor);
         if t < 2 {
             self.bass_dials(c, t);
+            self.draw_preset_button(c, t);
         } else {
             for (k, knob) in self.track_knobs(t).enumerate() {
                 let (x, y) = art.knob_center(t, k);
@@ -338,7 +339,11 @@ impl Panel {
         );
         c.rect(f.x, fy - 1., f.width, 2., face.seam);
         if folded {
-            c.text(36., base + 7., 18., TITLES[t], face.ink);
+            if t < 2 {
+                c.text(35., base + 2., 16., TITLES[t], face.ink);
+            } else {
+                c.text(36., base + 7., 18., TITLES[t], face.ink);
+            }
             self.draw_overview(c, t, editor);
             return;
         }

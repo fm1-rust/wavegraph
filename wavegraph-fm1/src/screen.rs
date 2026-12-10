@@ -27,6 +27,7 @@ use fm1_rticx::{
     time::Clock,
 };
 use static_cell::{ConstStaticCell, StaticCell};
+use wavegraph_core::Preset as _;
 use wavegraph_polysynth::VoiceMode;
 use wavegraph_ui::{embedded::rgb565, palette::rack};
 
@@ -486,7 +487,10 @@ impl Screen {
             self.text.text(
                 2,
                 13,
-                PRESETS[usize::from(labels.bass_preset)].name.as_bytes(),
+                PRESETS[usize::from(labels.bass_preset)]
+                    .program
+                    .name()
+                    .as_bytes(),
                 ink,
             );
             return;

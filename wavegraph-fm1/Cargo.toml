@@ -33,7 +33,7 @@ heapless.workspace = true
 micromath = "2.2"
 wavegraph-core.workspace = true
 wavegraph-dsp = { workspace = true, features = ["async"] }
-wavegraph-303.workspace = true
+wavegraph-303 = { workspace = true, features = ["rack-presets"] }
 wavegraph-808.workspace = true
 wavegraph-909.workspace = true
 wavegraph-arp.workspace = true

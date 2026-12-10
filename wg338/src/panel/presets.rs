@@ -1,4 +1,4 @@
-//! Each bass line owns its last recalled sound. The open menu captures input.
+//! The open menu browses sounds. A selected, closed picker auditions them directly.
 
 use super::{Bounds, Canvas, Editor, Panel, RackLayout, midi};
 use wavegraph_303::{FactoryPreset, Waveform};
@@ -8,6 +8,27 @@ use winit::keyboard::KeyCode;
 
 const WIDTH: f32 = 348.;
 const ROW: f32 = 34.;
+
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub(crate) enum PresetPicker {
+    #[default]
+    Idle,
+    Open(PresetMenu),
+    Selected(usize),
+}
+
+impl PresetPicker {
+    pub(crate) fn menu(self) -> Option<PresetMenu> {
+        match self {
+            Self::Open(menu) => Some(menu),
+            _ => None,
+        }
+    }
+
+    pub(super) fn selected(self, track: usize) -> bool {
+        self == Self::Selected(track)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct PresetMenu {
@@ -24,6 +45,26 @@ impl RackLayout {
 }
 
 impl PresetMenu {
+    fn new(track: usize, selected: Option<FactoryPreset>) -> Self {
+        let cursor = FactoryPreset::ALL
+            .iter()
+            .position(|&p| Some(p) == selected)
+            .unwrap_or(0);
+        Self {
+            track,
+            cursor,
+            selected,
+        }
+    }
+
+    fn move_cursor(&mut self, down: bool) {
+        self.cursor = if down {
+            (self.cursor + 1).min(FactoryPreset::ALL.len() - 1)
+        } else {
+            self.cursor.saturating_sub(1)
+        };
+    }
+
     pub(crate) fn bounds(self, panel: &Panel) -> Bounds {
         let b = panel.artwork.preset_button(self.track);
         let fit = panel.layout.face_fit(self.track);
@@ -81,28 +122,39 @@ impl Panel {
             .preset
             .as_ref()
             .map_or("PRESETS", Preset::name);
-        c.rect(b.x, b.y, b.width, b.height, rack::BACK);
-        c.text(b.x + 4., b.y + 1., 10., label, rack::TEXT);
+        let (fill, ink, arrow) = if self.preset_picker.selected(track) {
+            c.text(
+                b.x + b.width + 2.,
+                b.y + b.height - 10.,
+                9.,
+                "SELECTED",
+                rack::BACK,
+            );
+            (rack::LEVEL, rack::BACK, rack::BACK)
+        } else {
+            (rack::BACK, rack::TEXT, rack::LEVEL)
+        };
+        c.rect(b.x, b.y, b.width, b.height, fill);
+        c.text(b.x + 4., b.y + 1., 10., label, ink);
         let x = b.x + b.width - 9.;
         let y = b.y + 6.;
-        c.triangle((x - 3., y), (x + 3., y), (x, y + 4.), rack::LEVEL);
+        c.triangle((x - 3., y), (x + 3., y), (x, y + 4.), arrow);
     }
 
     pub(super) fn open_preset_menu(&mut self, track: usize) {
-        let selected = self.bass[track].preset;
-        let cursor = FactoryPreset::ALL
-            .iter()
-            .position(|&p| Some(p) == selected)
-            .unwrap_or(0);
-        self.preset_menu = Some(PresetMenu {
-            track,
-            cursor,
-            selected,
-        });
+        self.preset_picker = PresetPicker::Open(PresetMenu::new(track, self.bass[track].preset));
+    }
+
+    /// Return whether a faceplate's selected indicator needs repainting.
+    pub(crate) fn blur_preset_picker(&mut self) -> bool {
+        matches!(
+            core::mem::take(&mut self.preset_picker),
+            PresetPicker::Selected(_)
+        )
     }
 
     pub(crate) fn hover_preset(&mut self, x: f32, y: f32) -> bool {
-        let Some(mut menu) = self.preset_menu else {
+        let PresetPicker::Open(mut menu) = self.preset_picker else {
             return false;
         };
         let Some(i) = menu.hit(self, x, y) else {
@@ -112,39 +164,76 @@ impl Panel {
             return false;
         }
         menu.cursor = i;
-        self.preset_menu = Some(menu);
+        self.preset_picker = PresetPicker::Open(menu);
         true
     }
 
-    pub(super) fn press_preset_menu(&mut self, x: f32, y: f32, editor: &Editor) -> bool {
-        let menu = self.preset_menu.take().expect("open preset menu");
+    pub(super) fn press_preset_menu(
+        &mut self,
+        menu: PresetMenu,
+        x: f32,
+        y: f32,
+        editor: &Editor,
+    ) -> bool {
         if let Some(i) = menu.hit(self, x, y) {
             self.recall_preset(menu.track, FactoryPreset::ALL[i], editor);
             return true;
         }
+        self.preset_picker = PresetPicker::Idle;
         false
     }
 
-    pub(super) fn preset_key(&mut self, key: KeyCode, editor: &Editor) -> bool {
-        let Some(menu) = self.preset_menu.as_mut() else {
-            if key == KeyCode::KeyP && self.selected.track < 2 {
-                self.open_preset_menu(self.selected.track);
-                return true;
-            }
-            return false;
+    /// A handled key requests either a faceplate repaint or just an overlay redraw.
+    pub(super) fn preset_key(&mut self, key: KeyCode, editor: &Editor) -> Option<bool> {
+        use KeyCode::{
+            ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyP, NumpadEnter, Space, Tab,
         };
-        match key {
-            KeyCode::ArrowUp => menu.cursor = menu.cursor.saturating_sub(1),
-            KeyCode::ArrowDown => menu.cursor = (menu.cursor + 1).min(FactoryPreset::ALL.len() - 1),
-            KeyCode::Enter | KeyCode::NumpadEnter => {
-                let (t, preset) = (menu.track, FactoryPreset::ALL[menu.cursor]);
-                self.preset_menu = None;
-                self.recall_preset(t, preset, editor);
+        use PresetPicker::{Idle, Open, Selected};
+        let dirty = match (self.preset_picker, key) {
+            (Idle, KeyP) if self.selected.track < 2 => {
+                self.open_preset_menu(self.selected.track);
+                false
             }
-            KeyCode::Escape => self.preset_menu = None,
-            _ => (),
-        }
-        true
+            (Idle, _) | (Selected(_), Space) => return None,
+            (Open(mut menu), ArrowUp | ArrowDown) => {
+                menu.move_cursor(key == ArrowDown);
+                self.preset_picker = Open(menu);
+                false
+            }
+            (Open(menu), Enter | NumpadEnter) => {
+                self.recall_preset(menu.track, FactoryPreset::ALL[menu.cursor], editor);
+                true
+            }
+            (Open(menu), Escape) => {
+                self.preset_picker = if menu.selected.is_some() {
+                    Selected(menu.track)
+                } else {
+                    Idle
+                };
+                menu.selected.is_some()
+            }
+            (Selected(track), ArrowUp | ArrowDown) => {
+                let mut menu = PresetMenu::new(track, self.bass[track].preset);
+                menu.move_cursor(key == ArrowDown);
+                let next = FactoryPreset::ALL[menu.cursor];
+                if Some(next) == menu.selected {
+                    return Some(false);
+                }
+                self.recall_preset(track, next, editor);
+                true
+            }
+            (Selected(track), KeyP | Enter | NumpadEnter) => {
+                self.open_preset_menu(track);
+                true
+            }
+            (Selected(_), Escape) => self.blur_preset_picker(),
+            (Selected(_), Tab | ArrowLeft | ArrowRight) => {
+                self.blur_preset_picker();
+                return None;
+            }
+            _ => false,
+        };
+        Some(dirty)
     }
 
     fn recall_preset(&mut self, t: usize, preset: FactoryPreset, editor: &Editor) {
@@ -172,6 +261,7 @@ impl Panel {
             knob.value = value;
         }
         self.bass[t].preset = Some(preset);
+        self.preset_picker = PresetPicker::Selected(t);
         self.error = None;
     }
 }
@@ -195,22 +285,42 @@ mod tests {
             .face_fit(1)
             .to_surface((button.x + 2.).into(), (button.y + 2.).into());
         panel.press(x as f32, y as f32, false, &mut editor);
-        let b = panel.preset_menu.expect("second bass menu").bounds(&panel);
+        let b = panel
+            .preset_picker
+            .menu()
+            .expect("second bass menu")
+            .bounds(&panel);
         let row = FactoryPreset::ALL
             .iter()
             .position(|p| *p == FactoryPreset::DevilDrive)
             .expect("factory sound");
         panel.press(b.x + 8., b.y + ROW * (row as f32 + 0.5), false, &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
+        assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
         assert_eq!(panel.tracks[1].muffler, 2);
         assert!(!panel.tracks[1].square);
         assert_eq!(panel.tracks[1].knobs[6].value, midi(28. / 36.));
         assert_eq!(panel.bass[0].preset, None);
         assert_eq!(panel.tracks[0].knobs[1].value, untouched);
 
-        panel.press(x as f32, y as f32, false, &mut editor);
+        assert!(!panel.key(KeyCode::ArrowDown, false, &mut editor)); // Last sound.
+        panel.key(KeyCode::ArrowUp, true, &mut editor);
+        assert_eq!(panel.bass[1].preset, Some(FactoryPreset::AcidPluck));
+        assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
+        assert!(panel.tracks[1].square);
+        panel.key(KeyCode::ArrowDown, false, &mut editor);
+        assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
+        assert_eq!(panel.tracks[0].knobs[1].value, untouched);
+        assert_eq!(editor.patterns(), before);
+
+        panel.key(KeyCode::Enter, false, &mut editor);
+        assert_eq!(
+            panel.preset_picker.menu().expect("reopened picker").track,
+            1
+        );
         panel.key(KeyCode::ArrowUp, false, &mut editor);
         panel.key(KeyCode::Escape, false, &mut editor);
+        assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
         panel.press(x as f32, y as f32, false, &mut editor);
         panel.key(KeyCode::ArrowUp, false, &mut editor);
@@ -220,7 +330,7 @@ mod tests {
         assert_eq!(editor.patterns(), before);
         panel.open_preset_menu(0);
         panel.press(3., 3., false, &mut editor);
-        assert!(panel.preset_menu.is_none());
+        assert_eq!(panel.preset_picker, PresetPicker::Idle);
         assert_eq!(panel.bass[0].preset, None);
         panel.key(KeyCode::KeyP, false, &mut editor);
         panel.key(KeyCode::ArrowDown, false, &mut editor);
@@ -228,6 +338,54 @@ mod tests {
         assert_eq!(panel.bass[0].preset, Some(FactoryPreset::Harmony));
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::AcidPluck));
         assert_eq!(editor.patterns(), before);
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn closed_picker_releases_the_arrows_back_to_the_sequencer()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
+        let mut panel = Panel::new(&editor)?;
+        let at = panel.selected;
+        let pitch = panel.note(&editor, at).expect("first acid note").number;
+
+        panel.key(KeyCode::KeyP, false, &mut editor);
+        panel.key(KeyCode::Enter, false, &mut editor);
+        assert!(!panel.key(KeyCode::ArrowUp, false, &mut editor)); // First sound.
+        panel.key(KeyCode::ArrowDown, false, &mut editor);
+        assert_eq!(panel.bass[0].preset, Some(FactoryPreset::Harmony));
+        assert_eq!(panel.note(&editor, at).expect("acid note").number, pitch);
+        assert_eq!(panel.preset_picker, PresetPicker::Selected(0));
+        let focused_face = panel.face_state(&editor, 0);
+
+        assert!(panel.key(KeyCode::Escape, false, &mut editor));
+        assert_eq!(panel.preset_picker, PresetPicker::Idle);
+        assert!(panel.face_state(&editor, 0) != focused_face);
+        panel.key(KeyCode::ArrowUp, false, &mut editor);
+        assert_eq!(
+            panel.note(&editor, at).expect("transposed note").number,
+            pitch + 1
+        );
+        assert_eq!(panel.bass[0].preset, Some(FactoryPreset::Harmony));
+
+        panel.key(KeyCode::KeyP, false, &mut editor);
+        panel.key(KeyCode::Enter, false, &mut editor);
+        panel.key(KeyCode::Tab, false, &mut editor);
+        assert_eq!(panel.preset_picker, PresetPicker::Idle);
+        assert_eq!(panel.selected.track, 1);
+        panel.key(KeyCode::KeyP, false, &mut editor);
+        panel.key(KeyCode::Enter, false, &mut editor);
+        panel.key(KeyCode::Space, false, &mut editor);
+        assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
+        let fold = panel.artwork.fold_button(0);
+        let (x, y) = panel
+            .layout
+            .face_fit(0)
+            .to_surface((fold.x + 2.).into(), (fold.y + 2.).into());
+        panel.press(x as f32, y as f32, false, &mut editor);
+        assert!(panel.layout.collapsed(0));
+        assert_eq!(panel.preset_picker, PresetPicker::Idle);
         host.shutdown()?;
         Ok(())
     }

@@ -7,9 +7,11 @@ pub mod envelopes;
 mod instrument;
 mod muffler;
 mod overdrive;
+pub mod presets;
 pub mod reverb;
 mod voice;
 
 pub use instrument::{Destination, Message, Tb303, Waveform};
 pub use muffler::Muffler;
+pub use presets::FactoryPreset;
 pub use voice::VoiceParams;

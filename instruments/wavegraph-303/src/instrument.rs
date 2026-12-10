@@ -239,6 +239,12 @@ impl Tb303 {
         self
     }
 
+    /// Selected Muffler position, including during a switch crossfade.
+    #[must_use]
+    pub fn muffler(&self) -> Muffler {
+        self.muffler.mode
+    }
+
     /// Stored post-VCA overdrive amount, before any modulation offset.
     #[must_use]
     pub fn overdrive(&self) -> f32 {

@@ -191,8 +191,8 @@ impl Panel {
         let first_step = self.view_bar(t) * STEPS;
         let note = self.bass_note(editor, t);
         let pattern = self.pattern(editor, t);
-        c.text(34., y + 3., 18., "Bass Line", BASS.ink);
-        c.text(35., y + 24., 12., TITLES[t], BASS.ink);
+        c.text(34., y + 3., 16., "Bass Line", BASS.ink);
+        c.text(105., y + 6., 11., if t == 0 { "A" } else { "B" }, BASS.ink);
         wave_switch(c, self.artwork.waveform(t), track.square);
         muffler(c, self.artwork, t, track.muffler);
         c.rect(

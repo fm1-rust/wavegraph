@@ -285,11 +285,11 @@ impl App {
         }
     }
 
-    fn redraw_layout(&mut self) {
+    fn redraw_layout(&mut self, base_changed: bool) {
         if let Some(display) = &mut self.display {
             display.renderer.invalidate_geometry();
-            display.window.request_redraw();
         }
+        self.redraw(base_changed);
     }
 
     fn wait_for_audio(&mut self, paused_step: Option<u64>) {
@@ -399,12 +399,13 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             WindowEvent::Focused(false) => {
+                let deselected = self.panel.blur_preset_picker();
                 self.pressed = false;
                 self.cursor = None;
                 self.modifiers = ModifiersState::empty();
                 self.panel.release();
                 self.update_cursor();
-                self.redraw(false);
+                self.redraw(deselected);
             }
             WindowEvent::CursorLeft { .. } if !self.pressed => {
                 self.cursor = None;
@@ -433,7 +434,7 @@ impl ApplicationHandler<AppEvent> for App {
                 };
                 self.update_cursor();
                 if folds != self.panel.manual_folds() {
-                    self.redraw_layout();
+                    self.redraw_layout(base_changed);
                 } else {
                     self.redraw(base_changed);
                 }
@@ -454,6 +455,13 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = Some(position);
+                if !self.pressed
+                    && self.panel.preset_picker.menu().is_some()
+                    && let Some((x, y)) = self.cursor_position()
+                    && self.panel.hover_preset(x, y)
+                {
+                    self.redraw(false);
+                }
                 if self.pressed
                     && let Some((x, y)) = self.cursor_position()
                 {
@@ -464,17 +472,21 @@ impl ApplicationHandler<AppEvent> for App {
                         self.panel
                             .drag(x, y, self.modifiers.shift_key(), &mut self.editor);
                     if base_changed && self.panel.dragging_divider() {
-                        self.redraw_layout();
+                        self.redraw_layout(false);
                     } else {
                         self.redraw(base_changed);
                     }
                 }
                 self.update_cursor();
             }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !event.repeat =>
-            {
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    let picker_active = self.panel.preset_picker != panel::PresetPicker::Idle;
+                    if event.repeat
+                        && !(picker_active && matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown))
+                    {
+                        return;
+                    }
                     if let Some(display) = &self.display {
                         let window = &display.window;
                         if code == KeyCode::F11 {
@@ -485,7 +497,10 @@ impl ApplicationHandler<AppEvent> for App {
                             window.set_fullscreen(fullscreen);
                             return;
                         }
-                        if code == KeyCode::Escape && window.fullscreen().is_some() {
+                        if code == KeyCode::Escape
+                            && !picker_active
+                            && window.fullscreen().is_some()
+                        {
                             window.set_fullscreen(None);
                             return;
                         }
@@ -493,9 +508,10 @@ impl ApplicationHandler<AppEvent> for App {
                     if let Some(timing) = &mut self.timings {
                         timing.input();
                     }
-                    self.panel
+                    let dirty = self
+                        .panel
                         .key(code, self.modifiers.shift_key(), &mut self.editor);
-                    self.redraw(code != KeyCode::Space);
+                    self.redraw(dirty);
                 }
             }
             WindowEvent::RedrawRequested if !self.occluded => {

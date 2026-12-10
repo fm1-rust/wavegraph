@@ -28,6 +28,11 @@ Oscillators can share a `Tuning` with MIDI phase increments and the output sampl
 The core crate has no dependencies. The scalar implementations and interpreter
 live in `wavegraph-dsp`.
 
+An instrument can implement `PresetBank` alongside `Process`. Its associated
+preset type implements `Preset`, which supplies a panel name and a description.
+A host borrows the ordered bank with `presets()`, clones its selection, and
+passes it to `load_preset()`. Each instrument owns its sounds and recall behavior.
+
 ## Components
 
 WaveGraph borrows its component model from entity-component-system (ECS)
