@@ -9,8 +9,10 @@ Allocation-free instrument controls for WaveGraph. The FM-1 uses the shared
 dial for its 303 faceplate and the same 17-position pointer sweep for its mixer
 knobs. The rectangular `Led` draws the rim, lens and optional bright core
 used by the FM-1 and WG-338 drum machines. A host supplies the panel layout,
-colors and scale. The `palette` module supplies the WG-338, FM-1 and VIBEFM
-faceplates, scope glass and rack control colors. See the
+colors and scale. Enable an instrument's `ui` feature and import
+`Colorable` to read its panel, selection and scope colors through
+`InstrumentType::COLOR_SCHEME`. The `palette` module supplies the WG-338,
+FM-1 and VIBEFM faceplates, scope glass and rack control colors. See the
 [instrument design guide](DESIGN.md#carry-the-rack-from-one-display-to-another)
 for conventions shared by the three apps.
 

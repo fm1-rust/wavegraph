@@ -31,6 +31,11 @@ pub struct Polysynth<'a, const VOICES: usize> {
     bank: VoiceBank<Slot, VOICES>,
 }
 
+#[cfg(feature = "ui")]
+impl<const VOICES: usize> wavegraph_ui::Colorable for Polysynth<'_, VOICES> {
+    const COLOR_SCHEME: wavegraph_ui::ColorScheme = Monosynth::COLOR_SCHEME;
+}
+
 impl<'a, const VOICES: usize> Polysynth<'a, VOICES> {
     /// Create silent voices borrowing the same tuning table.
     #[must_use]

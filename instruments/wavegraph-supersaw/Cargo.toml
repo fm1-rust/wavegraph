@@ -10,6 +10,7 @@ edition = "2024"
 rust-version.workspace = true
 
 [features]
+ui = ["dep:wavegraph-ui"]
 pi32v2-simd = []
 
 [dependencies]
@@ -18,6 +19,7 @@ wavegraph-core.workspace = true
 wavegraph-envelope.workspace = true
 wavegraph-polysynth.workspace = true
 wavegraph-sample.workspace = true
+wavegraph-ui = { workspace = true, optional = true }
 
 [lints]
 workspace = true

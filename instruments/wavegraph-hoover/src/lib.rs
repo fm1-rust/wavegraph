@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+#[cfg(feature = "ui")]
+mod ui;
 mod voice;
 use voice::{Frame, Modulation, Tone, Voice};
 pub use wavegraph_core::Tuning;

@@ -3,7 +3,7 @@
 use super::rgb565;
 use crate::{
     DialColors,
-    palette::{TB303, TB303_DIAL, scope},
+    palette::{TB303, TB303_DIAL, bass, scope},
 };
 use embedded_graphics::pixelcolor::Rgb565;
 
@@ -16,17 +16,17 @@ pub const GRAPHITE: Rgb565 = rgb565(TB303.ink);
 /// Bevels and secondary markings.
 pub const SHADOW: Rgb565 = rgb565(TB303_DIAL.skirt);
 /// Oxide-red ink for legends and automation marks on silver.
-pub const OXIDE: Rgb565 = rgb565(0x80251E);
+pub const OXIDE: Rgb565 = rgb565(bass::OXIDE);
 /// Light switch actuators and readout legends.
 pub const IVORY: Rgb565 = rgb565(TB303.edge);
 /// Lit readout digits and highlights on graphite.
 pub const LAMP: Rgb565 = rgb565(scope::TB303.trace);
 /// Unlit red lens.
-pub const LAMP_OFF: Rgb565 = rgb565(0x672824);
+pub const LAMP_OFF: Rgb565 = rgb565(bass::LAMP_OFF);
 /// Background for the selected control.
 pub const SELECTED: Rgb565 = LAMP_OFF;
 /// Peak on the dark oscilloscope glass.
-pub const PEAK: Rgb565 = rgb565(0xFFE6BA);
+pub const PEAK: Rgb565 = rgb565(bass::PEAK);
 
 /// Silver dial with printed graduations and a dark pointer.
 pub const DIAL: DialColors<Rgb565> = DialColors {
@@ -43,6 +43,6 @@ pub const SCOPE_BACKGROUND: Rgb565 = rgb565(scope::TB303.glass);
 /// Oscilloscope grid lines.
 pub const SCOPE_GRID: Rgb565 = rgb565(scope::TB303.grid);
 /// Oscilloscope zero line.
-pub const SCOPE_CENTER: Rgb565 = rgb565(0x774447);
+pub const SCOPE_CENTER: Rgb565 = rgb565(bass::SCOPE_CENTER);
 /// Oscilloscope waveform.
 pub const SCOPE_TRACE: Rgb565 = rgb565(scope::TB303.trace);

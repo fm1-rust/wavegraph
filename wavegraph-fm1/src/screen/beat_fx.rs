@@ -1,5 +1,5 @@
 //! One BEATS display and control layout for every beat effect.
-use super::{BAND, InstrumentStyle, WIDTH, lettering::GRID as FACE, mixer::Band};
+use super::{BAND, PanelColors, WIDTH, lettering::GRID as FACE, mixer::Band};
 use crate::{
     firmware::{Labels, Motion},
     fx::{BeatEffect, FilterSettings},
@@ -94,7 +94,7 @@ impl Panel {
         lcd: &mut Display,
         clock: &mut Clock,
         pixels: &mut [[u8; 2]; BAND * WIDTH],
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
         previous: Option<Self>,
     ) -> Result<(), Error> {
         let mut lcd = lcd.as_async(clock)?;
@@ -314,7 +314,7 @@ impl Panel {
         lcd.flush().await
     }
 
-    fn filter_panel(&self, band: &mut Band<'_>, y: u16, theme: &InstrumentStyle) {
+    fn filter_panel(&self, band: &mut Band<'_>, y: u16, theme: &PanelColors) {
         let f = self.filter;
         match y {
             104..128 => {
@@ -394,12 +394,7 @@ impl Panel {
         (if active { 127 } else { 0 }, current)
     }
 
-    fn step_key(
-        &self,
-        band: &mut Band<'_>,
-        theme: &InstrumentStyle,
-        (strength, current): (u8, bool),
-    ) {
+    fn step_key(&self, band: &mut Band<'_>, theme: &PanelColors, (strength, current): (u8, bool)) {
         let active = strength != 0;
         let accent = self.effect_ink();
         let cap = if active { accent } else { theme.surface };

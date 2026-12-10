@@ -7,6 +7,8 @@ mod pitched;
 mod stereo;
 #[cfg(feature = "stereo")]
 mod stretch;
+#[cfg(feature = "ui")]
+mod ui;
 
 #[cfg(feature = "stereo")]
 pub use stereo::StereoSampler;

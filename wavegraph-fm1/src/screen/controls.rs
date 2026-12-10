@@ -1,5 +1,5 @@
 //! Physical controls drawn into the same small DMA strips as the scope faceplate.
-use super::{InstrumentStyle, Labels, PanelDisplay, Selector, mixer::Band};
+use super::{InstrumentStyle, Labels, PanelColors, PanelDisplay, Selector, mixer::Band};
 use crate::{instrument::Part, panel::View};
 use core::fmt::Write;
 use fm1_graphics::{
@@ -97,7 +97,7 @@ impl Band<'_> {
         setting: u8,
         max: u8,
         travel: u8,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
     ) {
         let recess = Rgb565::new(1, 2, 2);
         let length = u32::from(travel);
@@ -128,7 +128,7 @@ impl Band<'_> {
         center: Point,
         setting: u8,
         max: u8,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
     ) {
         let travel = 30;
         self.rect(
@@ -161,7 +161,7 @@ impl Strip {
         labels: &Labels,
         controls: &[Control],
     ) -> Result<(), Error> {
-        let theme = InstrumentStyle::for_part(labels.focus);
+        let theme = InstrumentStyle::for_part(labels.focus).colors;
         let top = if labels.view == View::Envelope {
             TOP
         } else {

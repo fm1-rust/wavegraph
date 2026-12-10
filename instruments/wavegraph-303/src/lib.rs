@@ -9,6 +9,8 @@ mod muffler;
 mod overdrive;
 pub mod presets;
 pub mod reverb;
+#[cfg(feature = "ui")]
+mod ui;
 mod voice;
 
 pub use instrument::{Destination, Message, Tb303, Waveform};

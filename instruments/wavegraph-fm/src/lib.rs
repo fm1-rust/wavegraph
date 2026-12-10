@@ -3,6 +3,8 @@
 #![doc = include_str!("../README.md")]
 
 mod patch;
+#[cfg(feature = "ui")]
+mod ui;
 
 pub use patch::{Patch, Ratio};
 pub use wavegraph_core::Tuning;

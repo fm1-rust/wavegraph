@@ -5,6 +5,8 @@
 mod analog;
 mod clap;
 mod pattern;
+#[cfg(feature = "ui")]
+mod ui;
 
 pub use analog::{BassDrum, SnareDrum};
 pub use clap::HandClap;

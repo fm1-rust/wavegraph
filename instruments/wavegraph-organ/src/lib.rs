@@ -2,6 +2,9 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+#[cfg(feature = "ui")]
+mod ui;
+
 use wavegraph_core::{Port, Process, ProcessContext, Tuning, midi::Note};
 pub use wavegraph_envelope::adsr::Adsr;
 use wavegraph_envelope::adsr::{Envelope, Timing};

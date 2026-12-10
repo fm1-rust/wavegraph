@@ -45,7 +45,7 @@ impl Panel {
         entering: bool,
     ) -> Result<(), Error> {
         let organ = labels.focus == Part::Organ;
-        let theme = InstrumentStyle::for_part(labels.focus);
+        let theme = InstrumentStyle::for_part(labels.focus).colors;
         let voice = labels.voice;
         let patch = voice.waveform;
         let voices = if labels.focus == Part::Mono {

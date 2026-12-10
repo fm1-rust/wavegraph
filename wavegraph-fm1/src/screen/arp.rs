@@ -1,6 +1,6 @@
 //! Per-instrument arpeggiator panel and a one-octave monitor of outgoing notes.
 
-use super::{BAND, InstrumentStyle, WIDTH, mixer::Band};
+use super::{BAND, PanelColors, WIDTH, mixer::Band};
 use crate::{arp::Controls, firmware::Labels, panel::Channel};
 use core::fmt::Write;
 use fm1_graphics::embedded_graphics::{
@@ -32,7 +32,7 @@ impl Panel {
         pixels: &mut [[u8; 2]; BAND * WIDTH],
         labels: &Labels,
         note: Option<u8>,
-        (colors, entering): (&InstrumentStyle, bool),
+        (colors, entering): (&PanelColors, bool),
     ) -> Result<(), Error> {
         let state = State {
             channel: labels.channel,
@@ -174,7 +174,7 @@ impl Panel {
     }
 }
 
-fn keyboard(band: &mut Band<'_>, note: Option<u8>, colors: &InstrumentStyle) {
+fn keyboard(band: &mut Band<'_>, note: Option<u8>, colors: &PanelColors) {
     let pitch = note.map(|n| n % 12);
     let mut keycap = |key, x, width, height, idle| {
         let down = pitch == Some(key);

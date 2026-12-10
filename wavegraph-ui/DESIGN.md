@@ -100,9 +100,13 @@ right. Tuning and Accent sit outside it. A thin seam catches the light above
 the brighter lower panel. The rail stays readable as edit focus and sequencer
 automation move independently.
 
-Use the shared faceplates, dial colors, drum lamps and scope colors from
-`wavegraph_ui::palette`. Other instruments can have their own printed
-colors and displays. The JP-8080 blue panel and the sampler's green LCD
+Define an instrument's colors in its own crate by implementing
+`wavegraph_ui::Colorable` under its optional `ui` feature. Hosts
+can read `Tb303::COLOR_SCHEME` with the trait in scope, before creating
+a voice. Use the shared faceplates, dial colors, drum lamps and scope colors
+from `wavegraph_ui::palette` where they match the instrument. Keep display
+choices such as LCD redraw width or a second channel's trace tint in the host.
+The JP-8080 blue panel and the sampler's green LCD
 are part of their identities. The Monosynth and Polysynth use the rack's
 neutral chassis around a green phosphor scope. Keep legends readable on
 each material. A bright lamp on dark glass and a small printed legend on

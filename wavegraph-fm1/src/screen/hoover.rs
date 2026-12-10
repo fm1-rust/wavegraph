@@ -1,7 +1,7 @@
 //! Graphite rack face with a blue stripe and a luminous Alpha-style readout.
 use super::*;
 use crate::instrument::HooverPage;
-const STYLE: WaveformStyle = style::HOOVER.scope;
+const STYLE: WaveformStyle = style::waveform(&style::HOOVER);
 const LCD: Rgb565 = STYLE.trace;
 const STRIPE: Rgb565 = style::HOOVER.accent;
 impl Screen {

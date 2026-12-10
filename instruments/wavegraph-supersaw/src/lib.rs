@@ -8,6 +8,8 @@ mod decimator;
 mod filter;
 #[cfg(pi32v2_simd)]
 mod pi32v2;
+#[cfg(feature = "ui")]
+mod ui;
 
 pub use wavegraph_core::Tuning;
 pub use wavegraph_envelope::adsr::Adsr;

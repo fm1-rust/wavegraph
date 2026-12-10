@@ -22,7 +22,7 @@ pub(super) const FACE: Rgb565 = super::style::SAMPLER.face;
 pub(super) const PRINT: Rgb565 = super::style::SAMPLER.ink;
 pub(super) const LCD: Rgb565 = Rgb565::new(22, 48, 12);
 const INK: Rgb565 = Rgb565::new(3, 8, 3);
-const RECESS: Rgb565 = super::style::SAMPLER.scope.background;
+const RECESS: Rgb565 = super::style::SAMPLER.scope.glass;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Header {

@@ -2,7 +2,9 @@
 
 pub mod tb303;
 
-use crate::{NativePainter, Painter, Point, Rect, Surface};
+use crate::{
+    ColorPair, ColorScheme, NativePainter, Painter, Point, Rect, Surface, palette::ScopeColors,
+};
 use embedded_graphics::{
     geometry::{Point as EgPoint, Size},
     pixelcolor::Rgb565,
@@ -15,6 +17,28 @@ use embedded_graphics::{
 pub const fn rgb565(rgb: u32) -> Rgb565 {
     let [_, r, g, b] = rgb.to_be_bytes();
     Rgb565::new(r >> 3, g >> 2, b >> 3)
+}
+
+impl ColorScheme {
+    /// Quantize the instrument's complete scheme for a 16-bit display.
+    #[must_use]
+    pub const fn to_rgb565(self) -> ColorScheme<Rgb565> {
+        ColorScheme {
+            face: rgb565(self.face),
+            surface: rgb565(self.surface),
+            ink: rgb565(self.ink),
+            muted: rgb565(self.muted),
+            accent: rgb565(self.accent),
+            selected: ColorPair::new(rgb565(self.selected.fill), rgb565(self.selected.ink)),
+            scope: ScopeColors {
+                glass: rgb565(self.scope.glass),
+                grid: rgb565(self.scope.grid),
+                trace: rgb565(self.scope.trace),
+            },
+            scope_center: rgb565(self.scope_center),
+            scope_peak: rgb565(self.scope_peak),
+        }
+    }
 }
 
 /// A painter that borrows a target, including its color type and clip region.

@@ -1,6 +1,6 @@
 //! Drum faceplates and per-voice activity beneath the live kit scope.
 
-use super::{InstrumentStyle, mixer::Band, selector::Selector, tr808};
+use super::{PanelColors, mixer::Band, selector::Selector, tr808};
 use crate::{
     instrument::{DrumPage, Part},
     panel::Channel,
@@ -49,7 +49,7 @@ impl Panel {
         strip: &mut [[u8; 2]],
         selector: &mut Selector,
         part: Part,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
     ) -> Result<(), Error> {
         // The 808 controls repaint independently. Keep the title tile to their left.
         let mask = if part == Part::Tr808 {
@@ -139,7 +139,7 @@ impl Panel {
         strip: &mut [[u8; 2]],
         selector: &mut Selector,
         entering: bool,
-        (part, theme): (Part, &InstrumentStyle),
+        (part, theme): (Part, &PanelColors),
         lamps: [DrumLamp; 6],
     ) -> Result<(), Error> {
         if !entering && self.previous == Some(lamps) {
@@ -247,7 +247,7 @@ impl Envelope {
         lcd: &mut super::PanelDisplay<'_>,
         pixels: &mut [[u8; 2]],
         labels: &crate::firmware::Labels,
-        theme: &InstrumentStyle,
+        theme: &PanelColors,
         old: Option<Self>,
     ) -> Result<(), Error> {
         if old == Some(self) {

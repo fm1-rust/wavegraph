@@ -19,7 +19,7 @@ use wavegraph_polysynth::VoiceMode;
 pub(super) const FACE: Rgb565 = super::style::FM.face;
 pub(super) const GREEN: Rgb565 = super::style::FM.accent;
 pub(super) const PRINT: Rgb565 = super::style::FM.ink;
-const LCD: Rgb565 = super::style::FM.scope.background;
+const LCD: Rgb565 = super::style::FM.scope.glass;
 const INK: Rgb565 = super::style::FM.scope.trace;
 // Leave the overload indicator at the right edge of the header visible.
 const HEADER_WIDTH: u16 = 228;
