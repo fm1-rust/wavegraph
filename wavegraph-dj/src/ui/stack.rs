@@ -12,7 +12,7 @@ use gpui::{
 };
 use wavegraph_media::waveform::Waveform;
 
-use super::{INK, MUTED, deck::COLORS};
+use super::{INK, MUTED, deck::COLORS, envelope::paint_first_transient};
 pub(super) use strips::Detail;
 
 const HALF_WINDOW: usize = wavegraph::SAMPLE_RATE as usize * 2;
@@ -22,6 +22,7 @@ pub(super) struct Lane {
     pub(super) detail: Rc<RefCell<Detail>>,
     pub(super) frame: usize,
     pub(super) frames: usize,
+    pub(super) first_transient: Option<usize>,
     pub(super) pitch: Pitch,
 }
 
@@ -157,6 +158,13 @@ pub(super) fn waveforms(lanes: [Lane; 2]) -> impl IntoElement {
                                     rgb(0x465058),
                                 ));
                                 lane.paint(lane_bounds, COLORS[i], window);
+                                if let Some(frame) = lane.first_transient
+                                    && lane.visible().contains(&frame)
+                                {
+                                    let x =
+                                        bounds.left() + bounds.size.width * lane.fraction(frame);
+                                    paint_first_transient(lane_bounds, x, window);
+                                }
                             }
                             window.paint_quad(fill(
                                 Bounds::new(
@@ -195,6 +203,7 @@ mod tests {
             detail: Rc::default(),
             frame,
             frames,
+            first_transient: None,
             pitch: Pitch::default(),
         }
     }

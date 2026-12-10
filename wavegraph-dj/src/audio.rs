@@ -54,10 +54,19 @@ struct Deck {
     stretcher: StereoStretcher,
     platter: platter::Platter,
     cue_point: usize,
+    auto_cue: AutoCue,
     cue_button: CueButton,
     playing: bool,
     // Output frames spent draining effects since the last dry sample.
     tail_frame: Option<usize>,
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum AutoCue {
+    #[default]
+    Off,
+    CueAndPlayhead,
+    CueOnly,
 }
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
@@ -69,6 +78,23 @@ enum CueButton {
 }
 
 impl Deck {
+    fn update_auto_cue(&mut self, extent: Extent) {
+        if self.auto_cue == AutoCue::Off || self.cue_button == CueButton::Preview {
+            return;
+        }
+        // A sidecar can know the onset before the decoder has published its samples.
+        if let Some(frame) = self.tempo.as_ref().and_then(|t| t.first_transient())
+            && frame < extent.frames
+        {
+            self.cue_point = frame;
+            if self.auto_cue == AutoCue::CueAndPlayhead {
+                // The deck is still paused exactly as load left it.
+                self.frame = frame;
+            }
+            self.auto_cue = AutoCue::Off;
+        }
+    }
+
     fn jump(&mut self, frame: usize, fx: &mut DeckFx<'_>) {
         self.platter = Default::default();
         self.stretcher.reset();
@@ -80,6 +106,19 @@ impl Deck {
 
     fn apply(&mut self, action: Transport, fx: &mut DeckFx<'_>) {
         let extent = self.pcm.extent();
+        if !matches!(
+            action,
+            Transport::Load(..)
+                | Transport::Cue(false)
+                | Transport::Jog(Jog::Touch(false) | Jog::Top(0) | Jog::Ring(0), _)
+        ) {
+            // Use an already playable onset for this gesture, even if its UI
+            // notification is still queued. Later analysis may only move the cue.
+            self.update_auto_cue(extent);
+            if self.auto_cue == AutoCue::CueAndPlayhead {
+                self.auto_cue = AutoCue::CueOnly;
+            }
+        }
         let at_end = extent.complete && self.frame >= extent.frames;
         match action {
             Transport::Load(pcm, tempo) => {
@@ -89,6 +128,7 @@ impl Deck {
                 self.cue_point = 0;
                 self.cue_button = CueButton::Up;
                 self.playing = false;
+                self.auto_cue = AutoCue::CueAndPlayhead;
             }
             Transport::TogglePlayback if self.cue_button == CueButton::Preview => {
                 // Play during a cue audition latches playback past the button release.
@@ -141,6 +181,7 @@ impl Deck {
                 } else {
                     self.jump(frame, fx);
                     self.cue_point = frame;
+                    self.auto_cue = AutoCue::Off;
                 }
             }
             Transport::Cue(false) => {
@@ -299,6 +340,7 @@ pub(super) enum Transport {
 
 enum Command {
     Deck(usize, Transport),
+    RefreshCue(usize),
     InstantDouble(usize),
     Fade(u8),
     Pitch(usize, Pitch),
@@ -338,6 +380,7 @@ impl<'storage> Graph<'storage> {
                 self.decks[id].apply(action, &mut self.fx[id]);
                 id
             }
+            Command::RefreshCue(id) => id,
             Command::InstantDouble(source) => {
                 if self.decks[source].pcm.available_frames() == 0 {
                     return;
@@ -376,9 +419,11 @@ impl<'storage> Graph<'storage> {
                 return;
             }
         };
-        let deck = &self.decks[changed];
+        let deck = &mut self.decks[changed];
+        let extent = deck.pcm.extent();
+        deck.update_auto_cue(extent);
         shared.cues[changed].store(
-            if deck.pcm.available_frames() == 0 {
+            if extent.frames == 0 {
                 0
             } else {
                 deck.cue_point.saturating_add(1)
@@ -521,6 +566,10 @@ impl Audio {
 
     pub(crate) fn transport(&self, deck: usize, action: Transport) {
         self.send(Command::Deck(deck, action));
+    }
+
+    pub(crate) fn refresh_cue(&self, deck: usize) {
+        self.send(Command::RefreshCue(deck));
     }
 
     pub(crate) fn set_crossfader(&self, position: f32) {
