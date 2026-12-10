@@ -34,10 +34,12 @@ use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_dsp::{bytecode::Program, dsp::Software};
 use wavegraph_media::{CHUNK_FRAMES, Clip, Extent, FRAME_BYTES};
 use wavegraph_sample::I24;
-use wavegraph_sampler::{Message, StereoSampler};
+use wavegraph_sampler::{Message, StereoSampler, StereoStretcher};
 
-// A single render can span at most two neighboring PCM chunks.
-const _: () = assert!(Pitch::WINDOW <= CHUNK_FRAMES);
+// Both playback paths can borrow one PCM page or join two neighboring pages.
+type PcmScratch = [u8; StereoStretcher::INPUT_FRAMES * FRAME_BYTES];
+const _: () = assert!(Pitch::WINDOW <= StereoStretcher::INPUT_FRAMES);
+const _: () = assert!(StereoStretcher::INPUT_FRAMES <= CHUNK_FRAMES);
 
 #[derive(Clone, Default)]
 struct Deck {
@@ -46,6 +48,8 @@ struct Deck {
     frame: usize,
     fraction: usize,
     pitch: Pitch,
+    key_lock: bool,
+    stretcher: StereoStretcher,
     playing: bool,
     // Output frames spent draining effects since the last dry sample.
     tail_frame: Option<usize>,
@@ -61,6 +65,7 @@ impl Deck {
         }
         match action {
             Transport::Load(pcm, tempo) => {
+                self.stretcher.reset();
                 self.pcm = pcm;
                 self.tempo = tempo;
                 self.frame = 0;
@@ -69,6 +74,7 @@ impl Deck {
             }
             Transport::Play => {
                 if at_end {
+                    self.stretcher.reset();
                     self.frame = 0;
                     self.fraction = 0;
                 }
@@ -76,11 +82,13 @@ impl Deck {
             }
             Transport::Pause => self.playing = false,
             Transport::Stop => {
+                self.stretcher.reset();
                 self.playing = false;
                 self.frame = 0;
                 self.fraction = 0;
             }
             Transport::Seek(frame) => {
+                self.stretcher.reset();
                 self.fraction = 0;
                 self.frame = if extent.complete {
                     frame.min(extent.frames)
@@ -110,7 +118,7 @@ impl Deck {
             meter,
             snapshot,
             extent,
-            scratch: [0; Pitch::WINDOW * FRAME_BYTES],
+            scratch: [0; StereoStretcher::INPUT_FRAMES * FRAME_BYTES],
         }
     }
 }
@@ -123,7 +131,7 @@ struct Voice<'a, 'storage> {
     meter: &'a AtomicU32,
     snapshot: &'a AtomicU64,
     extent: &'a Cell<Extent>,
-    scratch: [u8; Pitch::WINDOW * FRAME_BYTES],
+    scratch: PcmScratch,
 }
 
 impl Process<Message, I24> for Voice<'_, '_> {
@@ -207,6 +215,7 @@ enum Command {
     InstantDouble(usize),
     Fade(u8),
     Pitch(usize, Pitch),
+    KeyLock(usize, bool),
     Volume(Bus, u8),
     Fx(usize, FxSettings),
 }
@@ -262,6 +271,10 @@ impl<'storage> Graph<'storage> {
             }
             Command::Pitch(id, pitch) => {
                 self.decks[id].pitch = pitch;
+                return;
+            }
+            Command::KeyLock(id, enabled) => {
+                self.decks[id].key_lock = enabled;
                 return;
             }
             Command::Volume(bus, value) => {
@@ -390,6 +403,10 @@ impl Audio {
         self.send(Command::Pitch(deck, pitch));
     }
 
+    pub(crate) fn set_key_lock(&self, deck: usize, enabled: bool) {
+        self.send(Command::KeyLock(deck, enabled));
+    }
+
     pub(crate) fn set_volume(&self, bus: Bus, value: u8) {
         self.send(Command::Volume(bus, value));
     }
@@ -505,6 +522,8 @@ fn play(commands: Receiver<Command>, shared: &Shared, compiled: &CompiledPatch) 
 
 #[cfg(test)]
 mod tests {
+    mod key_lock;
+
     use super::*;
 
     fn render_block(graph: &mut Graph<'_>, state: &Shared) -> Block {

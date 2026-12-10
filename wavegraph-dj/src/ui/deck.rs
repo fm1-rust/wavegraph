@@ -322,8 +322,10 @@ impl Deck {
             return;
         }
         let source_index = source.index;
-        let pitch = source.fader.read(cx).value;
-        self.fader.update(cx, |fader, cx| fader.mirror(pitch, cx));
+        let fader = source.fader.read(cx);
+        let (pitch, key_lock) = (fader.value, fader.key_lock);
+        self.fader
+            .update(cx, |fader, cx| fader.mirror(pitch, key_lock, cx));
         // An older decode on the destination must not overwrite this double.
         self.pending = None;
         self.adopt(drag.load.clone(), cx);
