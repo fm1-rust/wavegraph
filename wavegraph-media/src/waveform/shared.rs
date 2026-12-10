@@ -19,6 +19,18 @@ pub struct Waveform {
 }
 
 impl Waveform {
+    /// Publish all resolutions of a restored recording in one operation.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a previous publisher panicked while holding the write lock.
+    pub fn replace(&self, pyramid: PeakPyramid) {
+        let mut current = self.pyramid.write().expect("single waveform publisher");
+        let frames = pyramid.frames();
+        *current = pyramid;
+        self.frames.store(frames, Ordering::Release);
+    }
+
     /// Number of analyzed frames. Does not acquire a lock.
     #[must_use]
     pub fn frames(&self) -> usize {

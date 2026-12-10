@@ -35,7 +35,7 @@ impl Load {
         let wake = pool.cloned();
         let (send, artwork) = Artwork::channel(cx);
         let mut send = Some(send);
-        let media = media::Load::open_with_events(path, move |event| match event {
+        let media = media::Load::open_with_events(path.clone(), move |event| match event {
             media::LoadEvent::Metadata(metadata) => {
                 if let Some(send) = send.take() {
                     let _ = send.send(metadata.cover_art);
@@ -48,7 +48,7 @@ impl Load {
             }
             _ => {}
         })?;
-        let analysis = pool.map(|pool| pool.track(media.clip().clone()));
+        let analysis = pool.map(|pool| pool.track_file(&media, path));
         Ok(Arc::new(Self {
             media,
             analysis,

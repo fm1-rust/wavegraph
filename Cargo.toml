@@ -16,6 +16,7 @@ members = [
     "wavegraph-fm1",
     "wavegraph-fm1-core",
     "wavegraph-patterns",
+    "wavegraph-rbox",
     "wavegraph-remote",
     "wavegraph-sample",
     "wavegraph-sequencer",
@@ -48,6 +49,7 @@ wavegraph-envelope = { version = "0.1", path = "wavegraph-envelope" }
 wavegraph-fm1-core = { version = "0.1.2", path = "wavegraph-fm1-core" }
 wavegraph-fx = { version = "0.1.2", path = "wavegraph-fx" }
 wavegraph-patterns = { version = "0.1", path = "wavegraph-patterns", default-features = false }
+wavegraph-rbox = { version = "0.1", path = "wavegraph-rbox", default-features = false }
 wavegraph-remote = { version = "0.1.3", path = "wavegraph-remote", default-features = false }
 wavegraph-sample = { version = "0.1.2", path = "wavegraph-sample", default-features = false }
 wavegraph-sequencer = { version = "0.1", path = "wavegraph-sequencer" }

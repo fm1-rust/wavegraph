@@ -135,13 +135,15 @@ fn cover_art(tags: &MetadataRevision) -> Option<CoverArt> {
 pub(super) fn open_track(
     path: &Path,
     include_art: bool,
-) -> Result<(TrackMetadata, PcmReader), Error> {
+) -> Result<(TrackMetadata, PcmReader, std::fs::Metadata), Error> {
     if !path.metadata()?.is_file() {
         return Err(Error::Unsupported("expected an MP3 file"));
     }
-    let mut stream = MediaSourceStream::new(Box::new(File::open(path)?), Default::default());
+    let file = File::open(path)?;
+    let source = file.metadata()?;
+    let mut stream = MediaSourceStream::new(Box::new(file), Default::default());
     let metadata = normalize(path, &read_id3(&mut stream)?, include_art);
-    Ok((metadata, PcmReader::open(stream)?))
+    Ok((metadata, PcmReader::open(stream)?, source))
 }
 
 #[cfg(test)]
@@ -212,7 +214,7 @@ mod tests {
             b"ID3\x03\x00\x00\x00\x00\x00\x10TIT2\x00\x00\x00\x06\x00\x00\x00Fresh".to_vec();
         tagged.extend(frames);
         fs::write(&path, tagged)?;
-        let (metadata, mut reader) = open_track(&path, true)?;
+        let (metadata, mut reader, _) = open_track(&path, true)?;
         assert_eq!(metadata.track.path, path);
         assert_eq!(metadata.track.title, "Fresh");
         assert!(!metadata.title_from_filename);
