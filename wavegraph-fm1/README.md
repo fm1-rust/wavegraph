@@ -819,7 +819,7 @@ pp. 19–21][rebirth] · [TB-03 owner's manual][tb03-manual]
 
 | Key | Pattern | Bars | Factory rack |
 | --- | --- | ---: | --- |
-| F | 1 · Original | 4 | Sliding low 303 and high square answer over the four-on-the-floor 909. The 808 fills the gaps. |
+| F | 1 · Acid Groove | 4 | Sliding low 303 and high square answer over the four-on-the-floor 909. The 808 fills the gaps. |
 | G | 2 · Undertow | 2 | Low fifth-to-seventh slides answer the high line. Backbeat claps alternate with snares and an open-hat pickup. |
 | A | 3 · Jack Track | 1 | Octave bass stabs, a climbing upper voice and an extra 909 kick just before beat four. |
 | B | 4 · Negative Space | 2 | An off-downbeat bass leaves room for syncopated hats and a sparser backbeat. |

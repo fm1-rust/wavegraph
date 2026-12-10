@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(panel.visible_slot(0), 1);
         click(&mut panel, &mut editor, layout.bank_key(0, 0));
         assert_eq!(editor.selected_slot(low), Some(0));
-        // The 909's Original clip is four bars. Browse the final bar.
+        // The 909's Acid Groove clip is four bars. Browse the final bar.
         for _ in 0..4 {
             click(&mut panel, &mut editor, layout.bank_arrow(3, true));
         }
