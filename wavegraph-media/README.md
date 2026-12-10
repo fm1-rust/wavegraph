@@ -18,3 +18,29 @@ of playback. Enable the host crate's `media` feature to use the same API
 through `wavegraph::media`.
 
 See the [crate documentation](https://docs.rs/wavegraph-media/).
+
+## Tempo analysis
+
+`tempo::TempoDetector` estimates the predominant pulse between 60 and 200 BPM.
+Supply the sample rate of the decoded stereo PCM16LE stream. The first estimate
+can appear after six seconds of audio. It updates during analysis and at EOF.
+An estimate belongs to the recording and can be shared by decks playing it at
+different positions. A break with strong alternating accents can still suggest
+half or double its intended tempo.
+
+`cursor::AnalysisCursor::step` feeds the same detector from three sources.
+
+| PCM source | Storage | Read behavior |
+| --- | --- | --- |
+| `Clip::cursor()` (`std`) | Immutable, shared decoder pages | Borrows a page in place and yields if the decoder has yet to publish the next one. |
+| `Vec<Frame>` (`alloc`) | A fully decoded track | Moves the buffer into the cursor and borrows a slice on each step. |
+| `DecoderBlocks` (core only) | One caller-owned output block | Refills from a sequential decoder after the previous block has been consumed. |
+
+For an FM-2 idle task, keep the detector, cursor, and analysis decoder alive
+between wakes. Give that decoder its own file position on microSD. It can open
+the track a second time and decode sequentially while playback owns its own
+decoder. The task can consume, for example, 128 PCM frames per wake even if
+one codec packet produces 1,152 frames. The cursor retains the unread tail.
+Use `Pending` to yield while an SD request is outstanding or playback needs the
+bus. The frame budget bounds detector input. The driver and codec must also
+bound their own work per refill.

@@ -3,6 +3,8 @@
 //! Analysis does not require an allocator or executor. The host owns clip
 //! identities, component storage, and scheduling. An analyzer can run on a
 //! background thread or in bounded steps on an embedded device.
+//! [`cursor::AnalysisCursor`] feeds either a retained recording or a
+//! sequential decoder to the same [`tempo::TempoDetector`].
 //!
 //! With `alloc`, `waveform::PeakPyramid` retains multiple resolutions.
 //! With `std`, `Clip` exposes immutable, progressively published PCM pages
@@ -19,6 +21,8 @@
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+pub mod cursor;
+pub mod tempo;
 pub mod waveform;
 
 #[cfg(feature = "std")]
@@ -31,7 +35,7 @@ mod pcm;
 mod track;
 
 #[cfg(feature = "std")]
-pub use clip::{Clip, ClipWriter, Extent};
+pub use clip::{Clip, ClipPages, ClipWriter, Extent};
 #[cfg(feature = "mp3")]
 pub use load::{Load, LoadEvent};
 #[cfg(feature = "mp3")]

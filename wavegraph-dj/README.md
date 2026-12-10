@@ -57,10 +57,15 @@ and combines neighboring bins into coarser levels for the overview. GPUI
 reads the visible range at screen resolution and draws the analyzed prefix
 as an antialiased path. Unanalyzed time stays blank.
 
+The BPM pass reads those pages with its own cursor on a separate background
+worker. Each deck shows the recording's estimated tempo beside its overview
+when enough rhythmic audio has been decoded. Instant doubles share the same
+estimate. A short or unpulsed recording can finish with the BPM field blank.
+
 To add a detector, implement `wavegraph_media::Analyzer` and register its factory
 with `AnalysisPool::with_background`. Each pass receives consecutive pages
 of interleaved stereo PCM16LE and an end-of-input notification. Keep its
 state and publish its component on the clip revision so both decks can use
 the result. Background passes share up to two additional workers. A slow
 pass can occupy its worker while playback, waveform drawing and decoding
-continue. The spike ships with waveform analysis enabled.
+continue.

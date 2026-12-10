@@ -1,5 +1,5 @@
 //! Both decks can share the same file load and its analysis results.
-use crate::analysis::{Analysis, AnalysisPool};
+use crate::analysis::{Analysis, AnalysisPool, DetectedTempo};
 use crate::artwork::Artwork;
 use alloc::sync::Arc;
 use gpui::{App, Entity};
@@ -16,6 +16,10 @@ pub(crate) struct Load {
 impl Load {
     /// Get the component for this load's clip, not the analysis task.
     pub(crate) fn waveform(&self) -> Option<&Arc<Waveform>> {
+        self.analysis.as_ref()?.get(self.media.clip().as_ref())
+    }
+
+    pub(crate) fn tempo(&self) -> Option<&Arc<DetectedTempo>> {
         self.analysis.as_ref()?.get(self.media.clip().as_ref())
     }
 
