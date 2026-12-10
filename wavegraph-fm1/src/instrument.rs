@@ -2272,6 +2272,11 @@ impl Instrument<'_> {
         )
     }
 
+    #[cfg(target_os = "none")]
+    pub(super) fn mixer(&self) -> Mixer {
+        self.mixer
+    }
+
     pub(super) fn set_mixer(&mut self, mixer: Mixer) {
         self.mixer = mixer;
     }
@@ -4902,7 +4907,8 @@ mod tests {
     }
 
     #[test]
-    fn strip_activators_gate_live_and_sequenced_audio_and_both_sends() -> Result<(), Error> {
+    fn strip_activators_and_solo_gate_live_and_sequenced_audio_and_both_sends() -> Result<(), Error>
+    {
         with_instrument(32_000, |rack| {
             let mut tracks = Track::TEST_TRACKS;
             tracks[0].voice.gate.note = Some(note(69, 100));
@@ -4912,24 +4918,38 @@ mod tests {
             mixer.0[3].delay = 128;
             let mut buses = [[I24::default(); 128]; BUS_COUNT];
             rack.transport.toggle();
-            for enabled in [true, false, true] {
+            for (enabled, solo) in [
+                (true, None),
+                (false, None),
+                (false, Some(Channel::Four)),
+                (true, Some(Channel::One)),
+                (true, None),
+            ] {
                 mixer.0[0].enabled = enabled;
                 mixer.0[3].enabled = enabled;
-                rack.set_mixer(mixer);
+                rack.set_mixer(mixer.with_solo(solo));
                 rack.render(tracks, &mut buses)?;
                 for (channel, send) in [(Channel::One, REVERB_SEND), (Channel::Four, DELAY_SEND)] {
                     let source = buses[channel.source_bus()];
                     assert!(source.iter().any(|s| s.inner() != 0));
                     assert_eq!(
                         buses[send],
-                        if enabled {
+                        if solo.map_or(enabled, |c| c == channel) {
                             source
                         } else {
                             [I24::default(); 128]
                         }
                     );
                 }
-                assert_eq!(buses[DRY_BUS].iter().any(|s| s.inner() != 0), enabled);
+                if let Some(channel) = solo {
+                    let stem = buses[STRIP_BUS..][channel.index()];
+                    assert_eq!(
+                        buses[DRY_BUS].map(I24::inner),
+                        stem.map(|s| s.inner() >> DRY_HEADROOM)
+                    );
+                } else {
+                    assert_eq!(buses[DRY_BUS].iter().any(|s| s.inner() != 0), enabled);
+                }
             }
             Ok(())
         })

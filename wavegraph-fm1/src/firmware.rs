@@ -132,6 +132,7 @@ impl Settings {
             inserts: track.inserts,
             insert_slot: self.nav.insert_slot(),
             mixer: self.mixer,
+            solo: self.nav.solo,
             seq: self.seq,
             fx: self.fx,
             envelope: if matches!(track.assignment.part, Part::Mono | Part::Polysynth)
@@ -240,6 +241,7 @@ pub(super) struct Labels {
     pub(super) inserts: [Insert; INSERT_SLOTS],
     pub(super) insert_slot: Option<u8>,
     pub(super) mixer: Mixer,
+    pub(super) solo: Option<Channel>,
     pub(super) seq: Sequencer,
     pub(super) fx: Fx,
     pub(super) envelope: EnvelopeControls,
@@ -355,8 +357,8 @@ mod app {
         mixer::Mixer,
         overload::Overloads,
         panel::{
-            CHANNELS, Channel, EditButton, Navigation, PageButton, SaveButton, SceneKey, View,
-            pattern_press_lamp,
+            CHANNELS, Channel, EditButton, Navigation, PageButton, SaveButton, SceneKey, SelButton,
+            View, pattern_press_lamp,
         },
         quick_mix::{self, HoldButton, MUTE_KEYS},
         remote::{self, Responder, Snapshot, TransportCommand, TransportInbox},
@@ -404,6 +406,7 @@ mod app {
     const PIANO_KEYS: usize = PianoKey::COUNT as usize;
 
     pub struct PanelFrame {
+        sel: bool,
         echo_step_edited: bool,
         quick_mix: bool,
         faders: [(bool, u8); CHANNELS],
@@ -720,6 +723,7 @@ mod app {
                     leds,
                     octave_since: None,
                     edit_button: EditButton::default(),
+                    sel_button: SelButton::default(),
                     home_button: HoldButton::Idle,
                     save_button: SaveButton::default(),
                     quick_mix: HoldButton::Idle,
@@ -792,6 +796,7 @@ mod app {
         leds: Leds,
         octave_since: Option<u32>,
         edit_button: EditButton,
+        sel_button: SelButton,
         home_button: HoldButton,
         save_button: SaveButton,
         quick_mix: HoldButton,
@@ -912,10 +917,6 @@ mod app {
                 !home && !quick_mix && presets != 0,
                 !home && !quick_mix && algorithm != 0,
             );
-            // Retain absolute faders and mutes even if the input task misses this scan.
-            if quick_mix || self.nav.view.is_mixer() {
-                self.mix(&scan, quick_mix);
-            }
             if self.nav.view == View::Clipboard {
                 self.clipboard_knobs(&scan);
             }
@@ -925,6 +926,15 @@ mod app {
             if rec && self.nav.view != View::Sequencer {
                 self.nav.press(PageButton::Seq);
             }
+            let sel = if quick_mix
+                || self.nav.view.is_mixer()
+                || scan.is_down(Button::Sel)
+                || scan.released(Button::Sel)
+            {
+                self.select_and_mix(&scan, quick_mix, tick)
+            } else {
+                false
+            };
             if (self.nav.view == View::Sequencer) != self.seq.page.is_some() {
                 self.seq.toggle_page();
             }
@@ -964,9 +974,15 @@ mod app {
                     || self.seq.page == Some(SeqPage::Record)
                     || (self.seq.jam.recording && (song.recording || tick & 16 == 0)),
             );
+            let blink = tick & 32 == 0;
+            if (quick_mix || self.nav.view.has_solo_button())
+                && self.nav.solo == Some(self.nav.focus)
+            {
+                self.leds.set(Button::Sel, blink);
+            }
             self.leds.set(
                 Button::Edit,
-                (self.nav.instrument_swap.is_some() && tick & 32 == 0)
+                (self.nav.instrument_swap.is_some() && blink)
                     || matches!(self.seq.page, Some(SeqPage::Step | SeqPage::Generate))
                     || matches!(
                         self.nav.view,
@@ -1119,6 +1135,7 @@ mod app {
             }
             if !self.scans.is_full() {
                 let _ = self.scans.try_send(PanelFrame {
+                    sel,
                     echo_step_edited: core::mem::take(&mut self.echo_step_edited),
                     quick_mix,
                     faders: self.faders.0.map(|strip| (strip.enabled, strip.level)),
@@ -1538,7 +1555,12 @@ mod app {
         }
 
         #[inline(never)]
-        fn mix(&mut self, scan: &Scan, momentary: bool) {
+        fn select_and_mix(&mut self, scan: &Scan, momentary: bool, tick: u32) -> bool {
+            let view = if momentary {
+                View::Mixer
+            } else {
+                self.nav.view
+            };
             let focus = self.nav.focus;
             let mute_edges = if momentary {
                 MUTE_KEYS
@@ -1546,13 +1568,24 @@ mod app {
             } else {
                 [false; CHANNELS]
             };
-            quick_mix::mutes(
-                &mut self.faders,
-                focus,
-                scan.pressed(Button::Sel),
-                mute_edges,
+            let down = scan.is_down(Button::Sel);
+            // A white mute key acts on its edge. Consume a simultaneous SEL on that strip.
+            let mute_chord = mute_edges[focus.index()] && down;
+            if mute_chord {
+                self.sel_button = SelButton::default();
+            }
+            let sel = self.sel_button.select(
+                &mut self.nav,
+                view,
+                scan.pressed(Button::Sel) && !mute_chord,
+                down && !(momentary && scan.released(Button::Glo)),
+                tick,
             );
-            if !momentary && self.nav.view == View::Channel {
+            if !view.is_mixer() {
+                return sel;
+            }
+            quick_mix::mutes(&mut self.faders, focus, sel, mute_edges);
+            if view == View::Channel {
                 self.faders
                     .turn_knobs(focus, [scan.encoder_delta(Encoder::Knob1), 0, 0, 0]);
             } else {
@@ -1566,6 +1599,7 @@ mod app {
                     .map(|encoder| scan.encoder_delta(encoder)),
                 );
             }
+            false
         }
 
         #[inline(never)]
@@ -1692,6 +1726,7 @@ mod app {
     impl Input {
         fn apply_panel(&mut self, frame: PanelFrame) {
             let PanelFrame {
+                sel,
                 echo_step_edited,
                 quick_mix,
                 faders,
@@ -1746,7 +1781,6 @@ mod app {
             .map(|encoder| scan.encoder_delta(encoder));
             let select = scan.encoder_delta(Encoder::Select);
             let algorithm = scan.encoder_delta(Encoder::Algorithm);
-            let sel = scan.pressed(Button::Sel);
             match view {
                 View::Clipboard => {
                     if sel && !nav.clip_request.options.tape && nav.part() == Part::Sampler {
