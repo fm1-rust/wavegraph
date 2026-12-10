@@ -145,19 +145,30 @@ fn read_tables(db: &Connection) -> io::Result<OneLibrary> {
     db.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)
         .map_err(invalid)?;
     // Views and virtual tables from untrusted media must not become executable schema.
-    for name in ["content", "artist", "album", "playlist", "playlist_content"] {
-        let ordinary: bool = db.query_row(
+    let ordinary = |name: &str| -> io::Result<bool> {
+        db.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_list WHERE schema='main' AND name=?1 AND type='table')",
             [name],
             |r| r.get(0),
-        ).map_err(invalid)?;
-        if !ordinary {
+        ).map_err(invalid)
+    };
+    for name in ["content", "artist", "album", "playlist", "playlist_content"] {
+        if !ordinary(name)? {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "missing OneLibrary table",
             ));
         }
     }
+    let has_keys = ordinary("key")?
+        && db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('content') WHERE name='key_id')
+            AND (SELECT count(*) FROM pragma_table_info('key') WHERE name IN ('key_id','name'))=2",
+                [],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(invalid)?;
     let start = Instant::now();
     db.progress_handler(
         10_000,
@@ -173,6 +184,7 @@ fn read_tables(db: &Connection) -> io::Result<OneLibrary> {
                         table_name: "content"
                             | "artist"
                             | "album"
+                            | "key"
                             | "playlist"
                             | "playlist_content",
                         ..
@@ -188,12 +200,17 @@ fn read_tables(db: &Connection) -> io::Result<OneLibrary> {
 
     let mut text_budget = MAX_INDEX_BYTES;
     let mut tracks = Vec::new();
+    let key_name = if has_keys {
+        "(SELECT k.name FROM \"key\" AS k WHERE k.key_id=c.key_id)"
+    } else {
+        "NULL"
+    };
     let mut query = db
-        .prepare(
-            "SELECT c.content_id,c.path,c.title,a.name,b.name,c.bpmx100,c.analysisDataFilePath
+        .prepare(&format!(
+            "SELECT c.content_id,c.path,c.title,a.name,b.name,c.bpmx100,c.analysisDataFilePath,{key_name}
         FROM content AS c LEFT JOIN artist AS a ON a.artist_id=c.artist_id_artist
-        LEFT JOIN album AS b ON b.album_id=c.album_id ORDER BY c.content_id",
-        )
+        LEFT JOIN album AS b ON b.album_id=c.album_id ORDER BY c.content_id"
+        ))
         .map_err(invalid)?;
     let mut rows = query.query([]).map_err(invalid)?;
     while let Some(row) = rows.next().map_err(invalid)? {
@@ -216,7 +233,12 @@ fn read_tables(db: &Connection) -> io::Result<OneLibrary> {
             title: string(2)?,
             artist: string(3)?,
             album: string(4)?,
-            bpm_centi: row.get(5).map_err(invalid)?,
+            bpm_centi: row
+                .get::<_, Option<i64>>(5)
+                .ok()
+                .flatten()
+                .and_then(|v| v.try_into().ok()),
+            key_name: row.get(7).map_err(invalid)?,
             analysis_path: analysis,
         };
         for n in [
@@ -224,6 +246,7 @@ fn read_tables(db: &Connection) -> io::Result<OneLibrary> {
             track.title.len(),
             track.artist.len(),
             track.album.len(),
+            track.key_name.as_ref().map_or(0, String::len),
             track.analysis_path.as_ref().map_or(0, String::len),
         ] {
             text_budget = text_budget.checked_sub(n).ok_or_else(limit)?;

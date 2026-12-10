@@ -16,7 +16,7 @@ use std::{
 };
 use wavegraph_core::component::ComponentStore;
 use wavegraph_media::{
-    Analyzer, CHUNK_FRAMES, Clip, ClipPages,
+    Analyzer, CHUNK_FRAMES, Clip, ClipPages, MusicalMetadata,
     cursor::{AnalysisCursor, PcmStep},
     key::{Key, KeyDetector},
     tempo::TempoDetector,
@@ -102,7 +102,7 @@ pub(crate) struct BeatTiming {
 #[derive(Default)]
 pub(crate) struct DetectedTempo {
     state: AtomicU16,
-    imported: Option<NonZeroU16>,
+    imported: Arc<OnceLock<MusicalMetadata>>,
     first_transient: OnceLock<usize>,
 }
 
@@ -130,6 +130,8 @@ impl DetectedTempo {
         let raw = self.state.load(Ordering::Acquire);
         let timing = self
             .imported
+            .get()
+            .and_then(|m| m.bpm_tenths)
             .or_else(|| NonZeroU16::new(raw & !Self::FINAL))
             .map(|bpm| BeatTiming {
                 bpm,
@@ -177,8 +179,7 @@ type Factory = Arc<dyn Fn(&Analysis) -> Box<dyn Analyzer> + Send + Sync>;
 #[derive(Clone)]
 struct PassFactory {
     build: Factory,
-    /// Both the result and its completed state are represented in WG01.
-    in_sidecar: bool,
+    cached: Option<cache::Part>,
 }
 
 #[derive(Clone)]
@@ -188,7 +189,7 @@ impl AnalysisPool {
     pub(crate) fn new() -> io::Result<Self> {
         Self::with_background(vec![
             PassFactory {
-                in_sidecar: true,
+                cached: Some(cache::Part::WaveformOrTempo),
                 build: Arc::new(|a| {
                     Box::new(TempoPass {
                         detector: TempoDetector::default(),
@@ -197,7 +198,7 @@ impl AnalysisPool {
                 }),
             },
             PassFactory {
-                in_sidecar: false,
+                cached: Some(cache::Part::Key),
                 build: Arc::new(|a| {
                     Box::new(KeyPass {
                         detector: KeyDetector::default(),
@@ -213,7 +214,7 @@ impl AnalysisPool {
     /// waveform worker. Each lane rotates between its active clips by page.
     fn with_background(background: Vec<PassFactory>) -> io::Result<Self> {
         let waveform = PassFactory {
-            in_sidecar: true,
+            cached: Some(cache::Part::WaveformOrTempo),
             build: Arc::new(|a| Box::new(a.waveform.clone())),
         };
         let mut lanes = vec![Lane::new("wavegraph-dj waveforms", vec![waveform])?];
@@ -233,28 +234,34 @@ impl AnalysisPool {
         &self,
         load: &Arc<wavegraph_media::Load>,
         files: Option<wavegraph_media::analysis_files::AnalysisFiles>,
+        imported: Arc<OnceLock<MusicalMetadata>>,
     ) -> Arc<Analysis> {
         let passes = self
             .0
             .iter()
             .flat_map(|lane| &lane.factories)
-            .filter(|pass| pass.in_sidecar)
+            .filter(|pass| pass.cached.is_some())
             .count();
         let cache = files.map(|files| cache::Cache::new(files, Arc::downgrade(load), passes));
-        self.submit(load.clip().clone(), cache)
+        self.submit(load.clip().clone(), cache, imported)
     }
 
     #[cfg(test)]
     pub(crate) fn track(&self, clip: Arc<Clip>) -> Arc<Analysis> {
-        self.submit(clip, None)
+        self.submit(clip, None, Arc::default())
     }
 
-    fn submit(&self, clip: Arc<Clip>, cache: Option<cache::Cache>) -> Arc<Analysis> {
+    fn submit(
+        &self,
+        clip: Arc<Clip>,
+        cache: Option<cache::Cache>,
+        imported: Arc<OnceLock<MusicalMetadata>>,
+    ) -> Arc<Analysis> {
         let analysis = Arc::new(Analysis {
             clip,
             waveform: Arc::default(),
             tempo: Arc::new(DetectedTempo {
-                imported: cache.as_ref().and_then(|c| c.files.bpm_tenths()),
+                imported,
                 ..DetectedTempo::default()
             }),
             key: Arc::default(),
@@ -334,11 +341,11 @@ impl Job {
         let Some(owner) = self.owner.upgrade() else {
             return PcmStep::End;
         };
-        if self.factory.in_sidecar
+        if let Some(part) = self.factory.cached
             && self.pass.is_none()
             && let Some(cache) = &owner.cache
         {
-            match cache.start(&owner) {
+            match cache.start(&owner, part) {
                 cache::Start::Waiting => return PcmStep::Pending,
                 cache::Start::Cached => return PcmStep::End,
                 cache::Start::Analyze => (),
@@ -354,12 +361,12 @@ impl Job {
             .cursor
             .step(pass.as_mut(), BUDGET)
             .expect("infallible clip reader");
-        if self.factory.in_sidecar
+        if let Some(part) = self.factory.cached
             && step == PcmStep::End
             && let Some(owner) = self.owner.upgrade()
             && let Some(cache) = &owner.cache
         {
-            cache.finished(&owner);
+            cache.finished(&owner, part);
         }
         step
     }
@@ -568,7 +575,7 @@ mod tests {
         });
         let pool = AnalysisPool::with_background(vec![PassFactory {
             build: factory,
-            in_sidecar: false,
+            cached: None,
         }])
         .expect("start analysis workers");
         let (mut writer, clip) = Clip::channel();

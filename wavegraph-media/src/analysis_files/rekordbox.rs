@@ -162,7 +162,7 @@ pub(crate) fn associate(entries: &mut [crate::LibraryEntry]) {
     }
     for entry in entries {
         let mut files = AnalysisFiles::adjacent(entry.source());
-        files.catalog_tempo = entry.catalog_tempo;
+        files.tagged_tempo = entry.metadata().musical.bpm_tenths;
         files.rekordbox = if let Some(expected) = &entry.vendor_analysis {
             from_reference(&root, &entry.track().path, expected).map(Arc::new)
         } else {

@@ -7,7 +7,7 @@ use gpui::{
     StyleRefinement, Subscription, WeakEntity, Window, canvas, div, fill, point, prelude::*, px,
     relative, rgb, size,
 };
-use wavegraph_media::{key::Key, waveform::Waveform};
+use wavegraph_media::{MusicalMetadata, waveform::Waveform};
 
 use super::{
     BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button,
@@ -19,11 +19,11 @@ use super::{
     stack,
 };
 use crate::{
-    analysis::AnalysisPool,
+    analysis::{AnalysisPool, BeatTiming},
     audio::{Audio, Bus, DeckPosition, Transport},
     hot_cues::CueStore,
     loader::Load,
-    media::{self, LibraryEntry, TrackSource},
+    media::{self, LibraryTrack, RowId, TrackSource},
 };
 
 pub(super) const COLORS: [u32; 2] = [0x6edecb, 0xffaa66];
@@ -197,9 +197,12 @@ pub(super) struct Deck {
     frames: usize,
     status: String,
     settle_until: Instant,
-    key: Option<Key>,
+    musical: MusicalMetadata,
     analysis_watch: Option<gpui::Task<()>>,
 }
+
+pub(super) struct TrackUpdate(pub RowId, pub MusicalMetadata);
+impl gpui::EventEmitter<TrackUpdate> for Deck {}
 
 impl Deck {
     pub(super) fn new(
@@ -241,15 +244,25 @@ impl Deck {
             frames: 0,
             status: String::new(),
             settle_until: Instant::now(),
-            key: None,
+            musical: MusicalMetadata::default(),
             analysis_watch: None,
         }
     }
 
-    pub(super) fn load(
+    pub(super) fn load_track(&mut self, track: &LibraryTrack, cx: &mut Context<Self>) {
+        self.load(
+            track.entry.source(),
+            track.entry.analysis_files().cloned(),
+            Some(track.id),
+            cx,
+        );
+    }
+
+    fn load(
         &mut self,
         source: TrackSource,
         files: Option<wavegraph_media::analysis_files::AnalysisFiles>,
+        row: Option<RowId>,
         cx: &mut Context<Self>,
     ) {
         let path = source.name();
@@ -258,17 +271,23 @@ impl Deck {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        self.pending =
-            match Load::start(source, files, self.store.as_deref(), self.pool.as_ref(), cx) {
-                Ok(load) => {
-                    self.status = format!("Loading {name}…");
-                    Some(load)
-                }
-                Err(error) => {
-                    self.status = format!("Couldn’t load {name}: {error}");
-                    None
-                }
-            };
+        self.pending = match Load::start(
+            source,
+            files,
+            self.store.as_deref(),
+            row,
+            self.pool.as_ref(),
+            cx,
+        ) {
+            Ok(load) => {
+                self.status = format!("Loading {name}…");
+                Some(load)
+            }
+            Err(error) => {
+                self.status = format!("Couldn’t load {name}: {error}");
+                None
+            }
+        };
         cx.notify();
     }
 
@@ -281,6 +300,14 @@ impl Deck {
         // Wake a paused deck only when one of its analysis results changes.
         let tempo = load.tempo().cloned();
         let key = load.key().cloned();
+        let imported = load.imported.get().copied().unwrap_or_default();
+        let row = load.row;
+        let musical = move |timing: Option<BeatTiming>, key| {
+            imported.or(MusicalMetadata {
+                bpm_tenths: timing.map(|t| t.bpm),
+                key,
+            })
+        };
         let snapshot = move || {
             (
                 tempo.as_ref().map_or((None, true), |t| t.snapshot()),
@@ -289,7 +316,10 @@ impl Deck {
             )
         };
         let (mut timing, mut onset, mut tonality) = snapshot();
-        self.key = tonality.0;
+        self.musical = musical(timing.0, tonality.0);
+        if let Some(row) = row {
+            cx.emit(TrackUpdate(row, self.musical));
+        }
         self.effects
             .update(cx, |rack, cx| rack.set_tempo(timing.0, timing.1, cx));
         self.analysis_watch = if timing.1 && tonality.1 {
@@ -309,7 +339,13 @@ impl Deck {
                                         rack.set_tempo(new_timing.0, new_timing.1, cx)
                                     });
                                 }
-                                deck.key = new_key.0;
+                                let values = musical(new_timing.0, new_key.0);
+                                if deck.musical != values {
+                                    deck.musical = values;
+                                    if let Some(row) = row {
+                                        cx.emit(TrackUpdate(row, values));
+                                    }
+                                }
                                 cx.notify();
                             })
                             .is_err()
@@ -506,7 +542,7 @@ impl Deck {
         let digits = Readouts::snapshot(
             COLORS[self.index],
             self.active.as_deref(),
-            self.key,
+            self.musical.bpm_tenths,
             pitch,
             frame,
             self.frames,
@@ -703,7 +739,7 @@ impl Render for Deck {
             .bg(rgb(PANEL))
             .border_t_2()
             .border_color(rgb(color))
-            .drag_over::<LibraryEntry>(move |style, _, _, _| style.bg(drop_color))
+            .drag_over::<LibraryTrack>(move |style, _, _, _| style.bg(drop_color))
             .drag_over::<DeckDrag>(move |style, drag, _, _| {
                 if drag.source == target {
                     style
@@ -718,16 +754,14 @@ impl Render for Deck {
                     style
                 }
             })
-            .on_drop(cx.listener(|deck, track: &LibraryEntry, _, cx| {
-                deck.load(track.source(), track.analysis_files().cloned(), cx)
-            }))
+            .on_drop(cx.listener(|deck, track: &LibraryTrack, _, cx| deck.load_track(track, cx)))
             .on_drop(cx.listener(|deck, drag: &DeckDrag, _, cx| deck.instant_double(drag, cx)))
             .on_drop(cx.listener(|deck, files: &ExternalPaths, _, cx| {
                 if let Some(path) = media::dropped_track(files.paths()) {
                     let source = TrackSource::local(path);
                     let files =
                         wavegraph_media::analysis_files::AnalysisFiles::adjacent(source.clone());
-                    deck.load(source, Some(files), cx);
+                    deck.load(source, Some(files), None, cx);
                 } else {
                     deck.status = "Drop one supported audio file".into();
                     cx.notify();
@@ -800,10 +834,35 @@ impl Render for Deck {
                     .child(
                         div()
                             .h_5()
-                            .truncate()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
                             .text_sm()
                             .text_color(rgb(label_ink))
-                            .child(subtitle.to_string()),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(subtitle.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .bg(rgb(PANEL))
+                                    .px(px(4.))
+                                    .whitespace_nowrap()
+                                    .child(
+                                        div()
+                                            .text_size(px(10.))
+                                            .text_color(rgb(MUTED))
+                                            .child("KEY"),
+                                    )
+                                    .child(super::key_badge(self.musical.key)),
+                            ),
                     ),
             )
             .child(

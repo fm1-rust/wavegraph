@@ -17,3 +17,5 @@ numer = "numer"
 impl_froms = "impl_froms"
 # ID3v2 lead performer frame used by the MP3 metadata fixture.
 TPE1 = "TPE1"
+# ID3v2.2 initial key frame.
+TKE = "TKE"

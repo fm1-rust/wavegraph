@@ -175,3 +175,32 @@ fn silence_noise_a_drone_and_an_open_fifth_do_not_establish_a_mode() {
     short.finish();
     assert_eq!(short.estimate(), None);
 }
+#[test]
+fn imported_keys_match_the_detector_camelot_wheel() {
+    for mode in [Mode::Minor, Mode::Major] {
+        for tonic in 0..12 {
+            let key = Key::new(tonic, mode).expect("pitch class");
+            assert_eq!(Key::from_label(key.camelot()), Some(key));
+        }
+    }
+    for (tag, expected) in [
+        (" A minor ", "8A"),
+        ("aM", "11B"),
+        ("12b", "12B"),
+        ("1m", "8A"),
+        ("6d", "1B"),
+        ("D♭ minor", "12A"),
+        ("C#min", "12A"),
+        ("B♯", "8B"),
+        ("Cb major", "1B"),
+    ] {
+        assert_eq!(
+            Key::from_label(tag).map(Key::camelot),
+            Some(expected),
+            "{tag}"
+        );
+    }
+    for tag in ["", "0A", "13B", "0", "Am7", "A dorian", "Off Key"] {
+        assert_eq!(Key::from_label(tag), None);
+    }
+}
