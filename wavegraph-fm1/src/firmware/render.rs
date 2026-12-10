@@ -198,7 +198,7 @@ impl Renderer {
         }
         let peaks = if nav.view.is_mixer() {
             self.meter
-                .update(settings.mixer, &block.buses[STRIP_BUS..][..CHANNELS])
+                .update(graph.mixer(), &block.buses[STRIP_BUS..][..CHANNELS])
         } else {
             if settings_changed {
                 self.meter = Meter::default();
@@ -231,7 +231,7 @@ impl Renderer {
             let i = channel.index();
             graph.sync_chord(channel, &settings.tracks[i], &block.chords[i]);
         }
-        graph.set_mixer(settings.mixer);
+        graph.set_mixer(settings.mixer.with_solo(nav.solo));
         graph.set_fx(settings.fx);
         graph.beat_steps = nav.beat_steps;
         graph.slicer_steps = nav.slicer_steps;

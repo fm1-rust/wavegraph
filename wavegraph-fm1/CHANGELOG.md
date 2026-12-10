@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Hold SEL on an instrument or in the mixer to solo the focused channel. Tap SEL to restore the mix.
 - Use `wavegraph-sequencer` for clip playback, timing and JAM arrangements,
   preserving the compact saved bank format and frame-timed instrument routing.
 - Start the M1 Organ in one-key minor seventh chord mode, one octave lower, with house patterns and an on-panel playing guide.

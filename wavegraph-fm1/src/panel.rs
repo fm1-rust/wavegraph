@@ -122,6 +122,10 @@ impl View {
         matches!(self, Self::Mixer | Self::Channel)
     }
 
+    pub(super) fn has_solo_button(self) -> bool {
+        self == Self::Scope || self.is_mixer()
+    }
+
     fn is_fx_bank(self) -> bool {
         matches!(self, Self::BeatFx(_) | Self::Fx)
     }
@@ -251,11 +255,47 @@ impl SceneKey {
     }
 }
 
-/// On pages with a hold action, a tap is resolved on release.
-#[derive(Default)]
-pub(super) struct EditButton {
-    since: Option<u32>,
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Gesture {
+    Tap,
+    Hold,
 }
+
+/// A pending tap or hold belongs to the control that received the press.
+pub(super) struct TapHold<T> {
+    pending: Option<(T, u32)>,
+}
+
+impl<T> Default for TapHold<T> {
+    fn default() -> Self {
+        Self { pending: None }
+    }
+}
+
+impl<T: Copy + Eq> TapHold<T> {
+    fn poll(&mut self, target: Option<T>, pressed: bool, down: bool, tick: u32) -> Option<Gesture> {
+        let Some(target) = target else {
+            self.pending = None;
+            return pressed.then_some(Gesture::Tap);
+        };
+        if pressed {
+            self.pending = Some((target, tick));
+        }
+        let (owner, since) = self.pending?;
+        if owner != target {
+            self.pending = None;
+            return None;
+        }
+        let held = tick.wrapping_sub(since) >= 60; // 600 ms at 100 Hz
+        if down && !held {
+            return None;
+        }
+        self.pending = None;
+        Some(if held { Gesture::Hold } else { Gesture::Tap })
+    }
+}
+
+pub(super) type EditButton = TapHold<()>;
 
 impl EditButton {
     pub(super) fn update(
@@ -265,23 +305,35 @@ impl EditButton {
         down: bool,
         tick: u32,
     ) -> Option<PageButton> {
-        if !wait_for_hold {
-            self.since = None;
-            return pressed.then_some(PageButton::Edit);
+        self.poll(wait_for_hold.then_some(()), pressed, down, tick)
+            .map(|action| match action {
+                Gesture::Tap => PageButton::Edit,
+                Gesture::Hold => PageButton::HoldEdit,
+            })
+    }
+}
+
+pub(super) type SelButton = TapHold<(View, Channel)>;
+
+impl SelButton {
+    /// Return true when the current page should handle its ordinary SEL action.
+    pub(super) fn select(
+        &mut self,
+        nav: &mut Navigation,
+        view: View,
+        pressed: bool,
+        down: bool,
+        tick: u32,
+    ) -> bool {
+        let soloed = nav.solo == Some(nav.focus);
+        let target = (view.has_solo_button() && !soloed).then_some((view, nav.focus));
+        match self.poll(target, pressed, down, tick) {
+            Some(Gesture::Hold) => nav.solo = Some(nav.focus),
+            Some(Gesture::Tap) if view.has_solo_button() && soloed => nav.solo = None,
+            Some(Gesture::Tap) => return true,
+            None => (),
         }
-        if pressed {
-            self.since = Some(tick);
-        }
-        let held = tick.wrapping_sub(self.since?) >= 60; // 600 ms at 100 Hz
-        if down && !held {
-            return None;
-        }
-        self.since = None;
-        Some(if held {
-            PageButton::HoldEdit
-        } else {
-            PageButton::Edit
-        })
+        false
     }
 }
 
@@ -296,6 +348,7 @@ pub(super) struct Navigation {
     pub(super) clip_request: crate::clipboard::Request,
     pub(super) view: View,
     pub(super) focus: Channel,
+    pub(super) solo: Option<Channel>,
     pub(super) picker_feedback: Option<PickerFeedback>,
     /// Instrument shown in the swap header. The current assignment keeps playing until it settles.
     pub(super) instrument_swap: Option<Part>,
@@ -317,6 +370,7 @@ impl Navigation {
         clip_request: crate::clipboard::Request::INITIAL,
         view: View::Scope,
         focus: Channel::One,
+        solo: None,
         picker_feedback: None,
         instrument_swap: None,
         bass_slot: None,
@@ -708,6 +762,46 @@ mod tests {
         assert_eq!(edit.update(false, false, true, 51), None);
         assert_eq!(edit.update(true, false, true, 115), None);
         assert_eq!(edit.update(true, false, false, 116), None);
+    }
+
+    #[test]
+    fn sel_hold_solos_once_and_a_second_press_restores_the_mix() {
+        let mut nav = Navigation::INITIAL;
+        let mut sel = SelButton::default();
+        let view = View::Mixer;
+        let start = u32::MAX - 20;
+        assert!(!sel.select(&mut nav, view, true, true, start));
+        assert!(!sel.select(&mut nav, view, false, true, 38));
+        assert_eq!(nav.solo, None);
+        assert!(!sel.select(&mut nav, view, false, true, 39));
+        assert_eq!(nav.solo, Some(Channel::One));
+        assert!(!sel.select(&mut nav, view, false, false, 45));
+        nav.focus = Channel::Two;
+        assert!(!sel.select(&mut nav, view, true, true, 50));
+        assert!(!sel.select(&mut nav, view, false, false, 110));
+        assert_eq!(nav.solo, Some(Channel::Two));
+        assert!(!sel.select(&mut nav, view, true, true, 111));
+        assert_eq!(nav.solo, None);
+        assert!(!sel.select(&mut nav, view, false, true, 190));
+        assert!(!sel.select(&mut nav, view, false, false, 191));
+    }
+
+    #[test]
+    fn sel_tap_belongs_to_the_page_and_channel_where_it_started() {
+        let mut nav = Navigation::INITIAL;
+        let mut sel = SelButton::default();
+        for view in [View::Scope, View::Mixer, View::Channel] {
+            assert!(!sel.select(&mut nav, view, true, true, 0));
+            assert!(sel.select(&mut nav, view, false, false, 59));
+            assert!(!sel.select(&mut nav, view, false, false, 60));
+        }
+        assert!(!sel.select(&mut nav, View::Mixer, true, true, 70));
+        assert!(!sel.select(&mut nav, View::Scope, false, false, 72));
+        assert!(!sel.select(&mut nav, View::Scope, true, true, 75));
+        nav.focus = Channel::Three;
+        assert!(!sel.select(&mut nav, View::Scope, false, true, 135));
+        assert_eq!(nav.solo, None);
+        assert!(sel.select(&mut nav, View::Sequencer, true, true, 140));
     }
 
     #[test]

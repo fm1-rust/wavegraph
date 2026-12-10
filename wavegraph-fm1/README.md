@@ -163,7 +163,8 @@ to the same control. Put mix-wide edits on a visibly global page.
 | Hold GLO on a scope or supported editor | Open the [momentary mixer](#momentary-mixer). Knobs 1–4 set channel levels. The first four white keys toggle the corresponding strips. Release GLO to return. |
 | HOME | Tap to go back one level. Hold for 0.6 seconds to see the controls for the current page. Release to dismiss the guide and stay on the same page. |
 | Tap EDIT in GLO | Open [PCM CLIPBOARD](#sample-a-chord-into-the-clipboard). Knob 3 selects SAMPLE or [TAPE LOOP](#layer-a-live-tape-loop). REC arms capture. |
-| SEL in the GLO overview or channel edit | Toggle the focused channel’s audio. Each strip shows ON or OFF. SEL lights when the focused channel is enabled. |
+| Tap SEL in the GLO overview or channel edit | Toggle the focused channel’s audio, or clear its solo. Each strip shows its saved ON/OFF setting. |
+| Hold SEL on an instrument scope or in the mixer | Solo the focused strip after 600 ms. Its amber **S** lights in GLO and its SEL lamp blinks. Tap SEL on that strip to restore the mix. |
 | Knobs 1–4 in the GLO overview | Set channel faders 1–4 independently. |
 | SELECT in mixer | Open channel edit and move between the four strips. The selected strip is highlighted. |
 | Knobs 1–3 in channel edit | Set the fader, reverb send and delay send on the highlighted channel. |
@@ -179,7 +180,7 @@ to the same control. Put mix-wide edits on a visibly global page.
 | FX or GLO in the global rack | FX returns to the mixer, keeping the selected strip if you entered from channel edit. GLO returns to the FX bank that opened the rack, or Beat FX if you entered from the mixer. |
 | SEL in a global device or 303 insert | Toggle that device. The SEL lamp shows its enabled state. |
 | ALGORITHM on the master FX overview | Turn left for half output (−6 dB) or right for full output (0 dB). If a device is selected, tap HOME first. |
-| SEL button (instrument view) | Switch the scope between the selected voice (VCA for mono, ORG for organ, SRC for FM and 303, OSC for Super Saw and wavetable, KIT for either drum machine) and the post-MASTER DAC mix. |
+| Tap SEL on the instrument scope | Clear solo if this strip is soloed. Otherwise switch the scope between the selected voice (VCA for mono, ORG for organ, SRC for FM and 303, OSC for Super Saw and wavetable, KIT for either drum machine) and the post-MASTER DAC mix. |
 | Both OCTAVE buttons | Press together to return the piano roll to its default octave. Hold both for two seconds to enter USB download mode. |
 
 For **HOOVER**, turn PRESETS to the destination channel on the instrument screen. Hold EDIT until it blinks, turn PRESETS to **HOOVER**, then tap EDIT to play. Use the four knobs for cutoff, pitch sweep, PWM depth and chorus rate. Press ENV to see the shared pitch/filter/amp contour. Turn SELECT or press SEL to cycle through times T1–T4, levels L1–L3 plus resonance, DCO pulse/saw/sub waveforms plus sub level, and filter/PWM/noise settings. Dominator opens with a low wind-up and sweeps about five semitones above the played note. Hold the key to hear it settle onto pitch, or lift early to catch the rev on its way up. On the scope, ALGORITHM recalls Dominator, Fast Hoover, What The and Twin Peak in that order. To replay a Hoover chord or phrase at another pitch, [sample it into the clipboard](#sample-a-chord-into-the-clipboard).
@@ -1134,11 +1135,20 @@ The segments rise from green through amber at −12 dBFS to red at full scale.
 Each strip has a volume fader under its meter. The center tick marks unity.
 Knobs 1–4 move the four faders directly in the overview. PRESETS moves the
 keyboard between channels. A mint channel number and rule mark the focused strip.
-Press **SEL** to toggle its channel activator. All four start **ON** (mint).
+Tap **SEL** to toggle its channel activator. All four start **ON** (mint).
 An **OFF** strip mutes its live and sequenced audio along with both post-fader
 sends. Its pattern keeps time and existing effect tails ring out. Turning the
 strip back on uses its current fader and send settings, including edits made
-while muted. The SEL lamp follows the focused strip in both mixer views.
+while muted.
+
+Hold **SEL** for **600 ms** to hear the focused strip at its current fader
+level, even if its activator is OFF. An amber **S** beside ON/OFF marks
+the soloed strip. SEL blinks at the same rate as EDIT in assignment
+mode while that strip is focused on its instrument scope or in the mixer.
+Tap SEL there to clear solo, or focus another strip and hold SEL to move
+the solo. The other patterns keep playing in time. Clearing solo restores
+the current activator, fader and send settings for all four strips.
+
 Turn SELECT clockwise to edit that strip, then turn it either way to move
 between strips. The highlighted row shows which strip Knobs 1–3 will edit.
 All four strips use the same dark palette for every instrument assignment.
@@ -1172,7 +1182,7 @@ the mixer immediately, so a fader move or mute lands on the beat.
 | --- | --- |
 | Knobs 1–4 | Change the levels of channels 1–4. |
 | First four white keys (F, G, A, B) | Toggle channels 1–4. A lit key means that channel is on. |
-| SEL | Toggle the focused channel. Its lamp follows that strip’s on/off state. |
+| SEL | Hold to solo the focused channel. Tap to clear its solo or toggle its activator. |
 | Other piano keys | Play the focused instrument. Notes held before entering retain their original release. |
 | PLAY/STOP | Start or stop the transport while the mixer stays visible. |
 | Release GLO | Return to the same page, focused channel and selected control. |

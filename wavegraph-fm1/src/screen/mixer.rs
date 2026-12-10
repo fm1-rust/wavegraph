@@ -65,6 +65,7 @@ const CENTERS: [i32; 2] = [178, 210];
 struct ChannelStrip {
     part: crate::instrument::Part,
     controls: Strip,
+    soloed: bool,
     focused: bool,
     selected: bool,
 }
@@ -101,14 +102,17 @@ impl MixerMode {
         match self {
             Self::Overview => [
                 "K1-4 LEVELS   PRESETS CHANNEL",
-                "SELECT STRIP   SEL ON/OFF   HOLD HOME ?",
+                "SELECT STRIP  SEL ON/OFF  HOLD SEL SOLO",
             ],
             Self::Strip(_) => [
                 "K1 LEVEL  K2 REVERB  K3 DELAY",
                 "PRESETS CH   HOLD EDIT ASSIGN   HOME <",
             ],
             Self::Assign(_) => ["PRESETS INSTRUMENT   PAUSE TO AUDITION", "EDIT DONE"],
-            Self::Quick => ["K1-4 LEVELS   WHITE 1-4 MUTE", "RELEASE GLO TO RETURN"],
+            Self::Quick => [
+                "K1-4 LEVELS   WHITE 1-4 MUTE",
+                "HOLD SEL SOLO   RELEASE GLO TO RETURN",
+            ],
         }
     }
 }
@@ -172,6 +176,7 @@ impl Surface {
         let strips = core::array::from_fn(|i| ChannelStrip {
             part: labels.assignments[i],
             controls: labels.mixer.0[i],
+            soloed: labels.solo == Some(Channel::ALL[i]),
             focused: labels.channel.index() == i,
             selected: editing && labels.channel.index() == i,
         });
@@ -343,6 +348,13 @@ impl<'a> Band<'a> {
         self.rect(Point::new(93, y + 2), Size::new(26, 14), rgb565(rack::EDGE));
         self.rect(Point::new(94, y + 3), Size::new(24, 12), fill);
         self.label(state, Point::new(106, y + 4), Alignment::Center, ink);
+        let (lens, letter) = if strip.soloed {
+            (rgb565(rack::HOT), rgb565(rack::INK))
+        } else {
+            (rgb565(rack::EDGE), colors.label)
+        };
+        self.rect(Point::new(121, y + 2), Size::new(12, 14), lens);
+        self.label("S", Point::new(127, y + 4), Alignment::Center, letter);
         self.panel_text(
             strip.part.name(),
             Point::new(25, y + 3),
@@ -380,7 +392,7 @@ impl<'a> Band<'a> {
         self.rect(Point::new(thumb, y + 32), Size::new(1, 7), colors.surface);
         self.label(
             str::from_utf8(&decibels(level)).expect("ASCII fader"),
-            Point::new(151, y + 5),
+            Point::new(165, y + 5),
             Alignment::Right,
             colors.label,
         );

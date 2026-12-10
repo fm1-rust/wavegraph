@@ -62,6 +62,16 @@ impl Mixer {
         },
     ]);
 
+    /// Resolve the audio routing while retaining the panel's channel activators.
+    pub(super) fn with_solo(mut self, solo: Option<Channel>) -> Self {
+        if let Some(channel) = solo {
+            for (i, strip) in self.0.iter_mut().enumerate() {
+                strip.enabled = i == channel.index();
+            }
+        }
+        self
+    }
+
     pub(super) fn turn_knobs(&mut self, channel: Channel, [level, reverb, delay, _]: [i8; 4]) {
         let strip = &mut self.0[channel.index()];
         strip.level = turn(strip.level, level, MAX_LEVEL);
@@ -254,6 +264,36 @@ mod tests {
             })]
         );
         assert!(meter.update(mixer, &loud)[ch.index()] > 0);
+    }
+
+    #[test]
+    fn solo_auditions_a_disabled_strip_and_restores_live_fader_and_mute_edits() {
+        let mut mixer = Mixer::INITIAL;
+        mixer.0[1].enabled = false;
+        let solo = Some(Channel::Two);
+        let loud = [[I24::new_unchecked(1 << 22)]; CHANNELS];
+        let mut meter = Meter::default();
+        let _ = meter.update(mixer, &loud);
+        let audition = mixer.with_solo(solo);
+        assert_eq!(audition.0.map(Strip::output_level), [0, 104, 0, 0]);
+        let peaks = meter.update(audition, &loud);
+        assert!(peaks[1] > 0);
+        assert_eq!(peaks, [0, peaks[1], 0, 0]);
+
+        mixer.turn_faders([1, 2, 0, 0]);
+        mixer.0[3].enabled = false;
+        let edited = mixer.with_solo(solo);
+        assert_eq!(
+            edited.events(Some(audition)).as_slice(),
+            &[at(MixerMessage::Level {
+                track: 1,
+                level: 112
+            })]
+        );
+        assert_eq!(
+            mixer.with_solo(None).0.map(Strip::output_level),
+            [108, 0, 192, 0]
+        );
     }
 
     #[test]
