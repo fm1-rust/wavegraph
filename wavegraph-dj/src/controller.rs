@@ -23,7 +23,7 @@ pub(crate) fn listen(
         .name("wavegraph-dj MIDI".into())
         .spawn(move || {
             if let Err(error) = run(&send, feedback) {
-                eprintln!("MIDI controller input unavailable: {error}");
+                tracing::warn!(%error, "MIDI controller input unavailable");
             }
         })?;
     Ok(receive)
@@ -44,10 +44,10 @@ fn run(
         };
         match input.poll(move |_, bytes| buttons.receive(bytes)) {
             Ok(Some(change)) => {
-                eprintln!("{change}");
+                tracing::info!(%change, "MIDI controller connection changed");
                 lights = None;
             }
-            Err(error) => eprintln!("Could not open Mix Ultra MIDI input: {error}"),
+            Err(error) => tracing::warn!(%error, "could not open Mix Ultra MIDI input"),
             Ok(None) => {}
         }
         if input.is_connected() {

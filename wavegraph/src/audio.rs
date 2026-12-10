@@ -9,7 +9,7 @@ use tokio::{
 };
 use wavegraph_audio::{
     Block, DeviceHost as _, Playback, Submission,
-    cpal::{Host, Output, Route, Status},
+    cpal::{Host, Output, OutputMonitor, Route, Status},
 };
 
 /// The default desktop output for an application-owned WaveGraph patch.
@@ -47,9 +47,20 @@ impl SystemOutput {
         let devices = self.host.devices()?;
         let result = self.output.sync(&self.host, &devices, Route::Default);
         self.online = matches!(result, Ok(Status::Opened | Status::Running));
-        if let Ok(Status::Opened) = result {
+        if let Ok(Status::Opened) = result
+            && let Some(monitor) = self.monitor()
+        {
             let device = devices.default_output.as_deref().unwrap_or("default");
-            tracing::info!(device, "opened audio output");
+            tracing::info!(
+                device,
+                device_id = %monitor.device_id,
+                backend = ?self.host,
+                device_rate_hz = monitor.sample_rate,
+                channels = monitor.channels,
+                period_frames = ?monitor.period_frames,
+                queue_frames = monitor.queue_frames,
+                "opened audio output"
+            );
         }
         result
     }
@@ -58,6 +69,12 @@ impl SystemOutput {
     #[must_use]
     pub fn is_online(&self) -> bool {
         self.online
+    }
+
+    /// Observe device underruns for the current stream. Obtain a new reader on `Status::Opened`.
+    #[must_use]
+    pub fn monitor(&self) -> Option<OutputMonitor> {
+        self.output.monitor()
     }
 }
 

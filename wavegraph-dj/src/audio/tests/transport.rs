@@ -151,6 +151,7 @@ fn searching_a_progressive_clip_stays_on_published_pcm() {
         render_block(&mut g, &state);
     }
     assert_eq!(g.decks[0].frame, CHUNK_FRAMES);
+    assert_eq!(state.source_gaps[0].take_missing(), 0);
     writer
         .append(pack(&[[456, -456]; 64]))
         .expect("final PCM page");

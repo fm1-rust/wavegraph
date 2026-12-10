@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+mod diagnostics;
 mod level;
 mod pitch;
 mod platter;
@@ -16,6 +17,7 @@ use core::{
     sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
+use diagnostics::{Diagnostics, SourceGap};
 pub(crate) use level::UNITY;
 use level::{Channel, Gain};
 pub(crate) use pitch::{Pitch, SUBFRAMES};
@@ -160,8 +162,8 @@ impl Deck {
         fx: &'a mut DeckFx<'storage>,
         level: u8,
         channel: &'a mut Channel,
-        meter: &'a AtomicU32,
-        snapshot: &'a AtomicU64,
+        shared: &'a Shared,
+        index: usize,
         extent: &'a Cell<Extent>,
     ) -> Voice<'a, 'storage> {
         Voice {
@@ -169,8 +171,9 @@ impl Deck {
             fx,
             level: i32::from(level),
             channel,
-            meter,
-            snapshot,
+            meter: &shared.meters[index],
+            snapshot: &shared.positions[index],
+            source_gap: &shared.source_gaps[index],
             extent,
             scratch: [0; StereoStretcher::INPUT_FRAMES * FRAME_BYTES],
         }
@@ -184,6 +187,7 @@ struct Voice<'a, 'storage> {
     channel: &'a mut Channel,
     meter: &'a AtomicU32,
     snapshot: &'a AtomicU64,
+    source_gap: &'a SourceGap,
     extent: &'a Cell<Extent>,
     scratch: PcmScratch,
 }
@@ -209,7 +213,12 @@ impl Process<Message, I24> for Voice<'_, '_> {
         let count = if deck.platter.scrubbing() {
             deck.render_platter(extent, cx)
         } else {
-            deck.render_pcm(pitch, extent, &mut self.scratch, cx)
+            let count = deck.render_pcm(pitch, extent, &mut self.scratch, cx);
+            if deck.playing && !extent.complete && count < cx.frames {
+                self.source_gap
+                    .record(cx.frames.saturating_sub(count), deck.frame, extent.frames);
+            }
+            count
         };
         // A buffering deck freezes its musical clock. At a confirmed EOF the
         // sampler's zero-filled suffix lets the echo and reverb ring out.
@@ -261,6 +270,7 @@ struct Shared {
     // Zero means no loaded track. Otherwise store the cue frame plus one.
     cues: [AtomicUsize; 2],
     meters: [AtomicU32; 2],
+    source_gaps: [SourceGap; 2],
     error: Mutex<Option<String>>,
 }
 
@@ -278,6 +288,16 @@ impl DeckPosition {
 }
 
 impl Shared {
+    fn set_error(&self, error: Option<String>) {
+        let mut previous = self.error.lock().expect("audio status");
+        if *previous != error {
+            if let Some(detail) = &error {
+                tracing::warn!(%detail, "audio output error");
+            }
+            *previous = error;
+        }
+    }
+
     fn position(&self, deck: usize) -> DeckPosition {
         let head = self.positions[deck].load(Ordering::Relaxed);
         DeckPosition {
@@ -408,18 +428,11 @@ impl<'storage> Graph<'storage> {
             fx_a,
             128_u8.saturating_sub(self.fade),
             channel_a,
-            &shared.meters[0],
-            &shared.positions[0],
+            shared,
+            0,
             &extents[0],
         );
-        let mut b = b.voice(
-            fx_b,
-            self.fade,
-            channel_b,
-            &shared.meters[1],
-            &shared.positions[1],
-            &extents[1],
-        );
+        let mut b = b.voice(fx_b, self.fade, channel_b, shared, 1, &extents[1]);
         let mut nodes = [&mut a, &mut b];
         let mut patch = program
             .bind_nodes(&mut nodes)
@@ -473,7 +486,7 @@ impl Audio {
             .name("wavegraph-dj audio".into())
             .spawn(move || {
                 if let Err(error) = play(receive, &state, &compiled) {
-                    *state.error.lock().expect("audio status") = Some(error.to_string());
+                    state.set_error(Some(error.to_string()));
                 }
             })?;
         Ok(Self {
@@ -564,6 +577,7 @@ fn play(commands: Receiver<Command>, shared: &Shared, compiled: &CompiledPatch) 
     let mut storage = Default::default();
     let mut graph = Graph::new(&mut storage);
     let mut last_scan = None;
+    let mut diagnostics = Diagnostics::new();
     loop {
         // Drain pending transport changes in order before borrowing either clip.
         for command in commands.try_iter().take(64) {
@@ -579,19 +593,34 @@ fn play(commands: Receiver<Command>, shared: &Shared, compiled: &CompiledPatch) 
                 if (!cfg!(windows) || !output.is_online())
                     && last_scan.is_none_or(|at: Instant| at.elapsed() >= Duration::from_secs(1))
                 {
+                    let start = Instant::now();
                     let status = output.refresh();
-                    *shared.error.lock().expect("audio status") = match status {
+                    diagnostics.scanned(start.elapsed());
+                    if matches!(status, Ok(Status::Opened | Status::Offline)) {
+                        diagnostics.set_stream(output.monitor(), shared);
+                    } else if status.is_err() {
+                        diagnostics.report(shared);
+                    }
+                    shared.set_error(match status {
                         Ok(Status::Opened | Status::Running) => None,
                         Ok(Status::Offline) => Some("Waiting for a default audio output".into()),
                         Err(e) => Some(e.to_string()),
-                    };
+                    });
                     last_scan = Some(Instant::now());
                 }
                 if output.is_online() {
+                    let start = Instant::now();
                     match output.render(|out, ()| render(out)) {
-                        Ok(Submission::Written) => continue,
-                        Ok(Submission::WouldBlock | Submission::Late) => (),
-                        Err(e) => *shared.error.lock().expect("audio status") = Some(e.to_string()),
+                        Ok(submission) => {
+                            diagnostics.submitted(start, submission, shared);
+                            if submission == Submission::Written {
+                                continue;
+                            }
+                        }
+                        Err(e) => {
+                            diagnostics.report(shared);
+                            shared.set_error(Some(e.to_string()));
+                        }
                     }
                 }
                 let delay = if output.is_online() { 1 } else { 20 };
@@ -602,7 +631,11 @@ fn play(commands: Receiver<Command>, shared: &Shared, compiled: &CompiledPatch) 
                 }
             }
         });
-        let Some(command) = next else { return Ok(()) };
+        let Some(command) = next else {
+            drop(output);
+            diagnostics.report(shared);
+            return Ok(());
+        };
         graph.apply(command, shared);
     }
 }
@@ -694,6 +727,8 @@ mod tests {
         assert_eq!(first[0], [256000, -256000]);
         assert_eq!(first[1..], [[0; 2]; FRAMES - 1]);
         assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        assert_eq!(state.source_gaps[0].take_missing(), (2 * FRAMES - 1) as u64);
+        assert_eq!(state.source_gaps[1].take_missing(), 0);
         assert_eq!(
             (graph.decks[0].frame, graph.decks[0].fraction),
             (CHUNK_FRAMES - 1, 9200)
@@ -706,6 +741,7 @@ mod tests {
         assert!(last[2..].iter().all(|frame| *frame == [0; 2]));
         assert_eq!(graph.decks[0].frame, CHUNK_FRAMES + 1);
         assert!(!graph.decks[0].playing);
+        assert_eq!(state.source_gaps[0].take_missing(), 0);
     }
 
     #[test]

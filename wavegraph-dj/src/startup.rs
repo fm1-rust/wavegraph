@@ -23,7 +23,7 @@ pub(super) fn open(path: Option<PathBuf>, deck_options: WindowOptions, cx: &mut 
         let splash = match open.await {
             Ok(window) => Some(window),
             Err(error) => {
-                eprintln!("Could not open the WaveGraph DJ splash: {error}");
+                tracing::warn!(%error, "could not open the WaveGraph DJ splash");
                 None
             }
         };
@@ -63,7 +63,7 @@ pub(super) fn open(path: Option<PathBuf>, deck_options: WindowOptions, cx: &mut 
         let deck_window = match deck_window.await {
             Ok(window) => window,
             Err(error) => {
-                eprintln!("Could not open the WaveGraph DJ window: {error}");
+                tracing::error!(%error, "could not open the WaveGraph DJ window");
                 cx.update(|cx| cx.quit());
                 return;
             }
