@@ -14,8 +14,7 @@ mod startup;
 mod ui;
 
 use gpui::{
-    App, AppContext as _, Bounds, KeyBinding, Menu, MenuItem, WindowBounds, WindowOptions, actions,
-    px, size,
+    App, Bounds, KeyBinding, Menu, MenuItem, WindowBounds, WindowOptions, actions, px, size,
 };
 use std::path::PathBuf;
 
@@ -73,17 +72,6 @@ fn main() {
             app_owns_titlebar_drag: cfg!(target_os = "macos"),
             ..WindowOptions::default()
         };
-        let open = cx.open_window(options, move |window, cx| {
-            window.set_window_title("WaveGraph DJ");
-            cx.new(|cx| startup::Startup::new(initial_path, window, cx))
-        });
-        cx.spawn(async move |cx| match open.await {
-            Ok(_) => cx.update(|cx| cx.activate(true)),
-            Err(error) => {
-                eprintln!("Could not open the WaveGraph DJ window: {error}");
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
+        startup::open(initial_path, options, cx);
     });
 }
