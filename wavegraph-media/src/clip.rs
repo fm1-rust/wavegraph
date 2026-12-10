@@ -10,6 +10,39 @@ use std::{
 };
 
 use super::{CHUNK_FRAMES, FRAME_BYTES};
+use crate::cursor::{AnalysisCursor, Frame, PcmSource, PcmStep};
+
+/// A sequential source borrowing each published PCM page in place.
+#[derive(Debug)]
+pub struct ClipPages {
+    clip: Arc<Clip>,
+    next: usize,
+}
+
+impl PcmSource for ClipPages {
+    type Error = core::convert::Infallible;
+
+    fn block(&self) -> &[Frame] {
+        self.next
+            .checked_sub(1)
+            .and_then(|n| self.clip.chunk(n))
+            .map_or(&[], |bytes| bytes.as_chunks::<FRAME_BYTES>().0)
+    }
+
+    fn advance(&mut self) -> Result<PcmStep<()>, Self::Error> {
+        // Observe EOF first so a concurrent final append is visible before
+        // deciding that the tail is exhausted.
+        let complete = self.clip.is_complete();
+        if self.clip.chunk(self.next).is_some() {
+            self.next = self.next.saturating_add(1);
+            Ok(PcmStep::Ready(()))
+        } else if complete {
+            Ok(PcmStep::End)
+        } else {
+            Ok(PcmStep::Pending)
+        }
+    }
+}
 
 type Slots = Box<[OnceLock<Vec<u8>>]>;
 type Directory = [OnceLock<Slots>; usize::BITS as usize];
@@ -100,6 +133,15 @@ impl Drop for ClipWriter {
 }
 
 impl Clip {
+    /// Start an independent analysis pass over this clip's growing pages.
+    #[must_use]
+    pub fn cursor(self: &Arc<Self>) -> AnalysisCursor<ClipPages> {
+        AnalysisCursor::new(ClipPages {
+            clip: self.clone(),
+            next: 0,
+        })
+    }
+
     /// Create a writer and a shareable read handle for an in-memory PCM source.
     #[must_use]
     pub fn channel() -> (ClipWriter, Arc<Self>) {

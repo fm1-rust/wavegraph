@@ -1,17 +1,27 @@
 //! Progressive analysis of the same immutable PCM pages the sampler plays.
 use alloc::sync::{Arc, Weak};
+use core::{
+    num::{NonZeroU16, NonZeroUsize},
+    sync::atomic::{AtomicU16, Ordering},
+};
 use std::{
     io,
     sync::mpsc::{self, Sender, SyncSender},
     thread,
 };
 use wavegraph_core::component::ComponentStore;
-use wavegraph_media::{Analyzer, Clip, waveform::Waveform};
+use wavegraph_media::{
+    Analyzer, CHUNK_FRAMES, Clip, ClipPages,
+    cursor::{AnalysisCursor, PcmStep},
+    tempo::TempoDetector,
+    waveform::Waveform,
+};
 
 /// A clip revision owns its results. Instant doubles share this handle.
 pub(crate) struct Analysis {
     clip: Arc<Clip>,
     waveform: Arc<Waveform>,
+    tempo: Arc<DetectedTempo>,
     pool: AnalysisPool,
 }
 
@@ -29,6 +39,56 @@ impl ComponentStore<&Clip, Arc<Waveform>> for Analysis {
     }
 }
 
+impl ComponentStore<&Clip, Arc<DetectedTempo>> for Analysis {
+    fn get(&self, clip: &Clip) -> Option<&Arc<DetectedTempo>> {
+        core::ptr::eq(self.clip.as_ref(), clip).then_some(&self.tempo)
+    }
+}
+
+/// A single atomic snapshot for readers on either deck. Zero tempo means
+/// insufficient evidence. The high bit marks a final snapshot, including silence.
+#[derive(Default)]
+pub(crate) struct DetectedTempo(AtomicU16);
+
+impl DetectedTempo {
+    const FINAL: u16 = 1 << 15;
+
+    pub(crate) fn snapshot(&self) -> (Option<NonZeroU16>, bool) {
+        let raw = self.0.load(Ordering::Relaxed);
+        (NonZeroU16::new(raw & !Self::FINAL), raw & Self::FINAL != 0)
+    }
+}
+
+struct TempoPass {
+    detector: TempoDetector,
+    result: Arc<DetectedTempo>,
+}
+
+impl TempoPass {
+    fn publish(&self, flags: u16) {
+        let value = self
+            .detector
+            .estimate()
+            .map_or(0, |estimate| estimate.tenths())
+            | flags;
+        if self.result.0.load(Ordering::Relaxed) != value {
+            self.result.0.store(value, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Analyzer for TempoPass {
+    fn process(&mut self, pcm: &[u8]) {
+        self.detector.process(pcm);
+        self.publish(0);
+    }
+
+    fn finish(&mut self) {
+        self.detector.finish();
+        self.publish(DetectedTempo::FINAL);
+    }
+}
+
 type Factory = Arc<dyn Fn(&Analysis) -> Box<dyn Analyzer> + Send + Sync>;
 
 #[derive(Clone)]
@@ -36,7 +96,12 @@ pub(crate) struct AnalysisPool(Arc<[Lane]>);
 
 impl AnalysisPool {
     pub(crate) fn new() -> io::Result<Self> {
-        Self::with_background(Vec::new())
+        Self::with_background(vec![Arc::new(|a| {
+            Box::new(TempoPass {
+                detector: TempoDetector::default(),
+                result: a.tempo.clone(),
+            })
+        })])
     }
 
     /// Reserve a waveform worker and distribute additional passes over at
@@ -61,6 +126,7 @@ impl AnalysisPool {
         let analysis = Arc::new(Analysis {
             clip,
             waveform: Arc::default(),
+            tempo: Arc::default(),
             pool: self.clone(),
         });
         for lane in &*self.0 {
@@ -69,7 +135,7 @@ impl AnalysisPool {
                     owner: Arc::downgrade(&analysis),
                     factory: factory.clone(),
                     pass: None,
-                    next_page: 0,
+                    cursor: analysis.clip.cursor(),
                 });
             }
         }
@@ -102,9 +168,9 @@ impl Lane {
                     jobs.extend(incoming.try_iter());
                     let mut progressed = false;
                     jobs.retain_mut(|job| match job.step() {
-                        Step::Finished => false,
-                        Step::Waiting => true,
-                        Step::Progress => {
+                        PcmStep::End => false,
+                        PcmStep::Pending => true,
+                        PcmStep::Ready(_) => {
                             progressed = true;
                             true
                         }
@@ -127,36 +193,22 @@ struct Job {
     owner: Weak<Analysis>,
     factory: Factory,
     pass: Option<Box<dyn Analyzer>>,
-    next_page: usize,
-}
-
-enum Step {
-    Progress,
-    Waiting,
-    Finished,
+    cursor: AnalysisCursor<ClipPages>,
 }
 
 impl Job {
-    fn step(&mut self) -> Step {
+    fn step(&mut self) -> PcmStep<usize> {
+        const BUDGET: NonZeroUsize = NonZeroUsize::new(CHUNK_FRAMES).expect("nonempty page");
         let Some(owner) = self.owner.upgrade() else {
-            return Step::Finished;
+            return PcmStep::End;
         };
-        let clip = owner.clip.clone();
         let pass = self.pass.get_or_insert_with(|| (self.factory)(&owner));
         // A busy detector must not keep the clip's other jobs alive when the
         // DJ replaces the track. Only the page's backing storage is needed.
         drop(owner);
-        let complete = clip.is_complete();
-        if let Some(page) = clip.chunk(self.next_page) {
-            pass.process(page);
-            self.next_page = self.next_page.saturating_add(1);
-            Step::Progress
-        } else if complete {
-            pass.finish();
-            Step::Finished
-        } else {
-            Step::Waiting
-        }
+        self.cursor
+            .step(pass.as_mut(), BUDGET)
+            .expect("infallible clip reader")
     }
 }
 
@@ -173,8 +225,11 @@ mod tests {
         let (_writer, clip) = Clip::channel();
         let (_other_writer, other) = Clip::channel();
         let analysis = pool.track(clip.clone());
-        let component = analysis.get(clip.as_ref()).expect("waveform").clone();
-        assert!(analysis.get(other.as_ref()).is_none());
+        let component: &Arc<Waveform> = analysis.get(clip.as_ref()).expect("waveform");
+        let component = component.clone();
+        assert!(
+            ComponentStore::<_, Arc<Waveform>>::get(analysis.as_ref(), other.as_ref()).is_none()
+        );
         assert!(Arc::ptr_eq(
             &component,
             analysis.clone().get(clip.as_ref()).expect("same revision")
@@ -182,6 +237,49 @@ mod tests {
         // A consumer need not own the analysis job to retain its results.
         drop(analysis);
         assert_eq!(component.frames(), 0);
+    }
+
+    #[test]
+    fn both_readers_see_a_tempo_before_decoder_eof_and_a_replacement_starts_empty() {
+        let pool = AnalysisPool::new().expect("analysis workers");
+        let (mut writer, clip) = Clip::channel();
+        let (other_writer, other) = Clip::channel();
+        let analysis = pool.track(clip.clone());
+        let replacement = pool.track(other.clone());
+        let tempo: &Arc<DetectedTempo> = analysis.get(clip.as_ref()).expect("clip tempo");
+        assert!(ComponentStore::<_, Arc<DetectedTempo>>::get(&*analysis, &other).is_none());
+        let double = analysis.clone();
+        assert!(Arc::ptr_eq(
+            tempo,
+            double.get(clip.as_ref()).expect("same revision")
+        ));
+        // A 120 BPM kick with a short non-page-aligned tail.
+        let nframes = 44_100 * 9;
+        for start in (0..nframes).step_by(CHUNK_FRAMES) {
+            let mut pcm = Vec::new();
+            for frame in start..nframes.min(start + CHUNK_FRAMES) {
+                let sample: i16 = if frame % 22_050 < 800 { 20_000 } else { 0 };
+                let [a, b] = sample.to_le_bytes();
+                pcm.extend([a, b, a, b]);
+            }
+            writer.append(pcm).expect("PCM page");
+        }
+        pool.wake();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while tempo.snapshot().0.is_none() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(tempo.snapshot(), (NonZeroU16::new(1200), false));
+        drop(writer);
+        drop(other_writer);
+        pool.wake();
+        while !tempo.snapshot().1 || !replacement.tempo.snapshot().1 {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(tempo.snapshot(), (NonZeroU16::new(1200), true));
+        assert_eq!(replacement.tempo.snapshot(), (None, true));
     }
 
     #[test]

@@ -84,7 +84,7 @@ impl Render for Performance {
         let [(left, run_left), (right, run_right)] = self
             .decks
             .each_ref()
-            .map(|deck| deck.update(cx, |deck, _| deck.snapshot(self.online)));
+            .map(|deck| deck.update(cx, |deck, cx| deck.snapshot(self.online, cx)));
         if run_left || run_right {
             window.request_animation_frame();
         }

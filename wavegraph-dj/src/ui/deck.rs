@@ -147,6 +147,7 @@ pub(super) struct Deck {
     frames: usize,
     status: String,
     settle_until: Instant,
+    tempo_watch: Option<gpui::Task<()>>,
 }
 
 impl Deck {
@@ -163,6 +164,7 @@ impl Deck {
             frames: 0,
             status: String::new(),
             settle_until: Instant::now(),
+            tempo_watch: None,
         }
     }
 
@@ -185,10 +187,36 @@ impl Deck {
         cx.notify();
     }
 
-    fn adopt(&mut self, load: Arc<Load>) {
+    fn adopt(&mut self, load: Arc<Load>, cx: &mut Context<Self>) {
         self.frames = load.media.frames();
         self.trace = None;
         self.detail = Rc::default();
+        // A paused deck can sleep between tempo changes, including after EOF
+        // while the background worker is still reading the last PCM pages.
+        self.tempo_watch = load.tempo().and_then(|tempo| {
+            let (mut previous, complete) = tempo.snapshot();
+            if complete {
+                return None;
+            }
+            let tempo = tempo.clone();
+            Some(cx.spawn(async move |deck, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(200))
+                        .await;
+                    let (current, complete) = tempo.snapshot();
+                    if current != previous {
+                        if deck.update(cx, |_, cx| cx.notify()).is_err() {
+                            break;
+                        }
+                        previous = current;
+                    }
+                    if complete {
+                        break;
+                    }
+                }
+            }))
+        });
         self.active = Some(load);
         self.status.clear();
     }
@@ -214,7 +242,7 @@ impl Deck {
         }
     }
 
-    fn poll_load(&mut self) {
+    fn poll_load(&mut self, cx: &mut Context<Self>) {
         let Some(load) = &self.pending else { return };
         let error = load.media.error();
         if load.media.ready().is_some() {
@@ -223,7 +251,7 @@ impl Deck {
             }
             let load = load.clone();
             self.pending = None;
-            self.adopt(load);
+            self.adopt(load, cx);
             self.settle();
         } else if let Some(error) = error {
             self.status = format!("Couldn’t load track: {error}");
@@ -247,11 +275,12 @@ impl Deck {
         {
             return;
         }
+        let source_index = source.index;
         // An older decode on the destination must not overwrite this double.
         self.pending = None;
-        self.adopt(drag.load.clone());
+        self.adopt(drag.load.clone(), cx);
         if let Some(audio) = &self.audio {
-            audio.instant_double(source.index);
+            audio.instant_double(source_index);
         }
         self.changed(cx);
     }
@@ -270,8 +299,8 @@ impl Deck {
 
     /// Sample once per display frame. The detail lane, overview and clock then show
     /// the same position, including the audio engine's final frame at end-of-track.
-    pub(super) fn snapshot(&mut self, online: bool) -> (stack::Lane, bool) {
-        self.poll_load();
+    pub(super) fn snapshot(&mut self, online: bool, cx: &mut Context<Self>) -> (stack::Lane, bool) {
+        self.poll_load(cx);
         // Read completion before duration so the last idle frame uses the final
         // sample count even if EOF arrives during this snapshot.
         let loading = self.pending.is_some()
@@ -495,9 +524,24 @@ impl Render for Deck {
             .child(
                 div()
                     .mt_auto()
+                    .flex()
+                    .justify_between()
                     .text_xs()
                     .text_color(rgb(label_ink))
-                    .child(overview),
+                    .child(div().min_w_0().truncate().child(overview))
+                    .when_some(
+                        self.active
+                            .as_ref()
+                            .and_then(|load| load.tempo()?.snapshot().0),
+                        |row, tempo| {
+                            let bpm = tempo.get();
+                            row.child(div().flex_shrink_0().text_color(rgb(INK)).child(format!(
+                                "{}.{} BPM",
+                                bpm / 10,
+                                bpm % 10
+                            )))
+                        },
+                    ),
             )
             .child(
                 div()
