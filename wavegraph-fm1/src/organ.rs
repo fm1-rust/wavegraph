@@ -181,9 +181,9 @@ mod tests {
         panel.envelope.turn_organ([i8::MIN; 4]);
         assert_eq!(
             panel.envelope.adsr(),
-            wavegraph_envelope::adsr::Adsr {
+            wavegraph_envelopes::adsr::Adsr {
                 sustain_percent: 0,
-                ..wavegraph_envelope::adsr::Adsr::GATE
+                ..wavegraph_envelopes::adsr::Adsr::GATE
             }
         );
         let trace = panel.envelope.trace();

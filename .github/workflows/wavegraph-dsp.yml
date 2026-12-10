@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: &wavegraph-dsp-paths
       - 'wavegraph-dsp/**'
-      - 'wavegraph-envelope/**'
+      - 'wavegraph-envelopes/**'
       - 'wavegraph-core/**'
       - 'instruments/wavegraph-monosynth/**'
       - 'wavegraph-sample/**'

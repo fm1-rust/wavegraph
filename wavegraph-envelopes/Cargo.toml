@@ -1,5 +1,5 @@
 [package]
-name = "wavegraph-envelope"
+name = "wavegraph-envelopes"
 description = "Sample-clocked ADSR and multistage linear envelopes for WaveGraph"
 version = "0.1.0"
 edition = "2024"

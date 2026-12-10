@@ -14,7 +14,7 @@ pub enum VoiceState {
 impl VoiceState {
     /// Classify a pitched voice by its amplitude envelope.
     #[must_use]
-    pub fn from_envelope(note: u8, envelope: &wavegraph_envelope::adsr::Envelope) -> Self {
+    pub fn from_envelope(note: u8, envelope: &wavegraph_envelopes::adsr::Envelope) -> Self {
         if envelope.is_idle() {
             Self::Idle
         } else if envelope.is_gated() {

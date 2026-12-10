@@ -35,7 +35,7 @@ For example, chord voicing and voice allocation belong in
 `wavegraph-polysynth`. If those same instruments share an oscillator
 operation that also makes sense for a single voice, consider
 `wavegraph-monosynth`. When a dedicated crate already owns the behavior,
-use it. Shared envelope logic, for example, belongs in `wavegraph-envelope`.
+use it. Shared envelope logic, for example, belongs in `wavegraph-envelopes`.
 
 Use `wavegraph-core` sparingly. Reserve it for contracts that apply to
 WaveGraph as a whole, primarily traits such as `Process` and the small

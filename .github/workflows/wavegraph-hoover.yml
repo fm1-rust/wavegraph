@@ -6,7 +6,7 @@ on:
       - 'instruments/wavegraph-hoover/**'
       - 'instruments/wavegraph-monosynth/**'
       - 'instruments/wavegraph-polysynth/**'
-      - 'wavegraph-envelope/**'
+      - 'wavegraph-envelopes/**'
       - 'wavegraph-core/**'
       - 'wavegraph-fx/**'
       - 'wavegraph-sample/**'

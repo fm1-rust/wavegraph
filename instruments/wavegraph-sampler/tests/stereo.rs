@@ -2,7 +2,7 @@
 #![cfg(feature = "stereo")]
 
 use wavegraph_core::{Event, Port, Process, ProcessContext, midi::Note};
-use wavegraph_envelope::adsr::Shape;
+use wavegraph_envelopes::adsr::Shape;
 use wavegraph_sampler::{
     Clip, Message, PitchedMessage as Msg, PitchedSampler, Playback, PlaybackMode, Slice,
     StereoClip, StereoPitchedSampler, StereoSampler, Timbre,

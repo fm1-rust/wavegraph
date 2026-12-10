@@ -12,7 +12,7 @@ members = [
     "wavegraph-core",
     "wavegraph-dj",
     "wavegraph-dsp",
-    "wavegraph-envelope",
+    "wavegraph-envelopes",
     "wavegraph-fx",
     "wavegraph-fm1",
     "wavegraph-fm1-core",
@@ -47,7 +47,7 @@ wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
 wavegraph-media = { version = "0.1", path = "wavegraph-media", default-features = false }
 wavegraph-core = { version = "0.1.1", path = "wavegraph-core" }
 wavegraph-dsp = { version = "0.1.1", path = "wavegraph-dsp" }
-wavegraph-envelope = { version = "0.1", path = "wavegraph-envelope" }
+wavegraph-envelopes = { version = "0.1", path = "wavegraph-envelopes" }
 wavegraph-fm1-core = { version = "0.1.2", path = "wavegraph-fm1-core" }
 wavegraph-fx = { version = "0.1.2", path = "wavegraph-fx" }
 wavegraph-patterns = { version = "0.1", path = "wavegraph-patterns", default-features = false }

@@ -37,7 +37,7 @@ wavegraph-303 = { workspace = true, features = ["rack-presets"] }
 wavegraph-808.workspace = true
 wavegraph-909.workspace = true
 wavegraph-arp.workspace = true
-wavegraph-envelope.workspace = true
+wavegraph-envelopes.workspace = true
 wavegraph-lfo.workspace = true
 wavegraph-hoover.workspace = true
 wavegraph-fm.workspace = true

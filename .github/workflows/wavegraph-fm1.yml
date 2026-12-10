@@ -12,7 +12,7 @@ on:
       - 'wavegraph-compiler/src/**'
       - 'wavegraph-dsp/**'
       - 'instruments/wavegraph-*/**'
-      - 'wavegraph-envelope/**'
+      - 'wavegraph-envelopes/**'
       - 'wavegraph-arp/**'
       - 'wavegraph-lfo/**'
       - 'wavegraph-core/**'

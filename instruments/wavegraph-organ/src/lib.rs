@@ -3,8 +3,8 @@
 #![doc = include_str!("../README.md")]
 
 use wavegraph_core::{Port, Process, ProcessContext, Tuning, midi::Note};
-pub use wavegraph_envelope::adsr::Adsr;
-use wavegraph_envelope::adsr::{Envelope, Timing};
+pub use wavegraph_envelopes::adsr::Adsr;
+use wavegraph_envelopes::adsr::{Envelope, Timing};
 use wavegraph_monosynth::sine_q15;
 use wavegraph_polysynth::Keyboard;
 pub use wavegraph_polysynth::{Chord, VoiceMode};

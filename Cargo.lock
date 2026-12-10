@@ -7750,7 +7750,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "wavegraph-envelope"
+name = "wavegraph-envelopes"
 version = "0.1.0"
 
 [[package]]
@@ -7758,7 +7758,7 @@ name = "wavegraph-fm"
 version = "0.1.1"
 dependencies = [
  "wavegraph-core",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
@@ -7786,7 +7786,7 @@ dependencies = [
  "wavegraph-compiler",
  "wavegraph-core",
  "wavegraph-dsp",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-fm",
  "wavegraph-fm1-core",
  "wavegraph-fx",
@@ -7837,7 +7837,7 @@ name = "wavegraph-hoover"
 version = "0.1.1"
 dependencies = [
  "wavegraph-core",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-fx",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
@@ -7874,7 +7874,7 @@ version = "0.1.2"
 dependencies = [
  "micromath",
  "wavegraph-core",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-sample 0.1.2",
 ]
 
@@ -7883,7 +7883,7 @@ name = "wavegraph-organ"
 version = "0.1.0"
 dependencies = [
  "wavegraph-core",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-monosynth",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
@@ -7904,7 +7904,7 @@ name = "wavegraph-polysynth"
 version = "0.1.0"
 dependencies = [
  "wavegraph-core",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-monosynth",
  "wavegraph-sample 0.1.2",
 ]
@@ -7945,7 +7945,7 @@ dependencies = [
  "micromath",
  "wavegraph-core",
  "wavegraph-dsp",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-sample 0.1.2",
 ]
 
@@ -7962,7 +7962,7 @@ version = "0.1.2"
 dependencies = [
  "micromath",
  "wavegraph-core",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
 ]
@@ -7992,7 +7992,7 @@ name = "wavegraph-wavetable"
 version = "0.1.1"
 dependencies = [
  "wavegraph-core",
- "wavegraph-envelope",
+ "wavegraph-envelopes",
  "wavegraph-polysynth",
  "wavegraph-sample 0.1.2",
 ]

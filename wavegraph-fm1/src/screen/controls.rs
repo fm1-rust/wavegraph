@@ -241,8 +241,8 @@ impl Strip {
     }
 }
 
-pub(super) fn envelope(part: Part, adsr: wavegraph_envelope::adsr::Adsr) -> [Control; 4] {
-    use wavegraph_envelope::adsr::TIMES_US as TIMES;
+pub(super) fn envelope(part: Part, adsr: wavegraph_envelopes::adsr::Adsr) -> [Control; 4] {
+    use wavegraph_envelopes::adsr::TIMES_US as TIMES;
     // The FM and sampler programs use the full shared time table. The SH
     // controls stop at four seconds on attack, and the M1 release is linear.
     let (attack, decay): (&[u32], &[u32]) = match part {

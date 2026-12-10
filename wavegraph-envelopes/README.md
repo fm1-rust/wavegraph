@@ -1,4 +1,4 @@
-# wavegraph-envelope
+# wavegraph-envelopes
 
 [![crates.io][crate-badge]][crate]
 [![docs.rs][docs-badge]][docs]
@@ -15,7 +15,7 @@ Attack is linear. Decay and release use quadratic curves that reach their
 targets on the final frame.
 
 ```rust
-use wavegraph_envelope::adsr::{Adsr, Envelope};
+use wavegraph_envelopes::adsr::{Adsr, Envelope};
 
 let patch = Adsr { attack_us: 2_000, decay_us: 0, sustain_percent: 100, release_us: 2_000 };
 let timing = patch.at_sample_period(1.0 / 1000.0);
@@ -47,7 +47,7 @@ of the Alpha Juno / MKS-50 into this format. T1, T2, and T3 reach L1, L2,
 and L3. T4 releases from the current level, even halfway through a sweep.
 
 ```rust
-use wavegraph_envelope::linear::{Envelope, Timing};
+use wavegraph_envelopes::linear::{Envelope, Timing};
 
 let timing = Timing::mks50([0, 0, 0, 127], [32, 96, 127], 1.0 / 48_000.0);
 let mut voice = Envelope::IDLE;
@@ -72,13 +72,13 @@ Unless you explicitly state otherwise, you license any contribution you
 intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
-[crate-badge]: https://img.shields.io/crates/v/wavegraph-envelope?logo=rust
-[crate]: https://crates.io/crates/wavegraph-envelope
-[docs-badge]: https://docs.rs/wavegraph-envelope/badge.svg
-[docs]: https://docs.rs/wavegraph-envelope/
-[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-envelope.yml/badge.svg?branch=main&event=push
-[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-envelope.yml
+[crate-badge]: https://img.shields.io/crates/v/wavegraph-envelopes?logo=rust
+[crate]: https://crates.io/crates/wavegraph-envelopes
+[docs-badge]: https://docs.rs/wavegraph-envelopes/badge.svg
+[docs]: https://docs.rs/wavegraph-envelopes/
+[ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-envelopes.yml/badge.svg?branch=main&event=push
+[ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-envelopes.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
 [chat-link]: https://discord.gg/bq8NYQWzm5
-[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-envelope/LICENSE-APACHE
-[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-envelope/LICENSE-MIT
+[apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-envelopes/LICENSE-APACHE
+[mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-envelopes/LICENSE-MIT
