@@ -23,6 +23,7 @@ pub enum LoadEvent {
 pub struct Load {
     clip: Arc<Clip>,
     header: OnceLock<(Track, Option<usize>)>,
+    source: OnceLock<std::fs::Metadata>,
     error: OnceLock<String>,
 }
 
@@ -31,6 +32,7 @@ impl Load {
         Arc::new(Self {
             clip,
             header: OnceLock::new(),
+            source: OnceLock::new(),
             error: OnceLock::new(),
         })
     }
@@ -87,8 +89,11 @@ impl Load {
             .name("wavegraph media decoder".into())
             .spawn(move || {
                 if owner.strong_count() != 0 {
-                    let result =
-                        open_track(&path, include_art).and_then(|(metadata, mut reader)| {
+                    let result = open_track(&path, include_art).and_then(
+                        |(metadata, mut reader, source)| {
+                            if let Some(load) = owner.upgrade() {
+                                let _ = load.source.set(source);
+                            }
                             publish(
                                 &owner,
                                 &mut writer,
@@ -97,7 +102,8 @@ impl Load {
                                 &mut notify,
                                 || reader.next_chunk(),
                             )
-                        });
+                        },
+                    );
                     if let Some(load) = owner.upgrade() {
                         match result {
                             Err(error) => {
@@ -123,6 +129,12 @@ impl Load {
     #[must_use]
     pub fn clip(&self) -> &Arc<Clip> {
         &self.clip
+    }
+
+    /// Snapshot of the opened audio file's metadata, captured on the decoder worker.
+    #[must_use]
+    pub fn source_metadata(&self) -> Option<&std::fs::Metadata> {
+        self.source.get()
     }
 
     /// Display metadata once the first page is playable.

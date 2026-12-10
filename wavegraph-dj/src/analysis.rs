@@ -1,4 +1,6 @@
 //! Progressive analysis of the same immutable PCM pages the sampler plays.
+mod cache;
+
 use alloc::sync::{Arc, Weak};
 use core::{
     num::{NonZeroU16, NonZeroUsize},
@@ -28,6 +30,7 @@ pub(crate) struct Analysis {
     tempo: Arc<DetectedTempo>,
     key: Arc<DetectedKey>,
     pool: AnalysisPool,
+    cache: Option<cache::Cache>,
 }
 
 impl Drop for Analysis {
@@ -163,31 +166,47 @@ impl Analyzer for TempoPass {
 type Factory = Arc<dyn Fn(&Analysis) -> Box<dyn Analyzer> + Send + Sync>;
 
 #[derive(Clone)]
+struct PassFactory {
+    build: Factory,
+    /// Both the result and its completed state are represented in WG01.
+    in_sidecar: bool,
+}
+
+#[derive(Clone)]
 pub(crate) struct AnalysisPool(Arc<[Lane]>);
 
 impl AnalysisPool {
     pub(crate) fn new() -> io::Result<Self> {
         Self::with_background(vec![
-            Arc::new(|a| {
-                Box::new(TempoPass {
-                    detector: TempoDetector::default(),
-                    result: a.tempo.clone(),
-                })
-            }),
-            Arc::new(|a| {
-                Box::new(KeyPass {
-                    detector: KeyDetector::default(),
-                    result: a.key.clone(),
-                })
-            }),
+            PassFactory {
+                in_sidecar: true,
+                build: Arc::new(|a| {
+                    Box::new(TempoPass {
+                        detector: TempoDetector::default(),
+                        result: a.tempo.clone(),
+                    })
+                }),
+            },
+            PassFactory {
+                in_sidecar: false,
+                build: Arc::new(|a| {
+                    Box::new(KeyPass {
+                        detector: KeyDetector::default(),
+                        result: a.key.clone(),
+                    })
+                }),
+            },
         ])
     }
 
     /// Reserve a waveform worker and distribute additional passes over at
     /// most two background workers. Long-running detectors cannot occupy the
     /// waveform worker. Each lane rotates between its active clips by page.
-    pub(crate) fn with_background(background: Vec<Factory>) -> io::Result<Self> {
-        let waveform: Factory = Arc::new(|a| Box::new(a.waveform.clone()));
+    fn with_background(background: Vec<PassFactory>) -> io::Result<Self> {
+        let waveform = PassFactory {
+            in_sidecar: true,
+            build: Arc::new(|a| Box::new(a.waveform.clone())),
+        };
         let mut lanes = vec![Lane::new("wavegraph-dj waveforms", vec![waveform])?];
         let mut queues = [Vec::new(), Vec::new()];
         for (i, factory) in background.into_iter().enumerate() {
@@ -201,13 +220,34 @@ impl AnalysisPool {
         Ok(Self(lanes.into()))
     }
 
-    pub(crate) fn track(&self, clip: Arc<Clip>) -> Arc<Analysis> {
+    pub(crate) fn track_file(
+        &self,
+        load: &Arc<wavegraph_media::Load>,
+        path: std::path::PathBuf,
+    ) -> Arc<Analysis> {
+        let passes = self
+            .0
+            .iter()
+            .flat_map(|lane| &lane.factories)
+            .filter(|pass| pass.in_sidecar)
+            .count();
+        let cache = cache::Cache::new(path, Arc::downgrade(load), passes);
+        self.submit(load.clip().clone(), Some(cache))
+    }
+
+    #[cfg(test)]
+    fn track(&self, clip: Arc<Clip>) -> Arc<Analysis> {
+        self.submit(clip, None)
+    }
+
+    fn submit(&self, clip: Arc<Clip>, cache: Option<cache::Cache>) -> Arc<Analysis> {
         let analysis = Arc::new(Analysis {
             clip,
             waveform: Arc::default(),
             tempo: Arc::default(),
             key: Arc::default(),
             pool: self.clone(),
+            cache,
         });
         for lane in &*self.0 {
             for factory in &lane.factories {
@@ -234,11 +274,11 @@ impl AnalysisPool {
 struct Lane {
     submissions: Sender<Job>,
     wake: SyncSender<()>,
-    factories: Vec<Factory>,
+    factories: Vec<PassFactory>,
 }
 
 impl Lane {
-    fn new(name: &str, factories: Vec<Factory>) -> io::Result<Self> {
+    fn new(name: &str, factories: Vec<PassFactory>) -> io::Result<Self> {
         let (submissions, incoming) = mpsc::channel();
         let (wake, signals) = mpsc::sync_channel(1);
         thread::Builder::new().name(name.into()).spawn(move || {
@@ -271,7 +311,7 @@ impl Lane {
 
 struct Job {
     owner: Weak<Analysis>,
-    factory: Factory,
+    factory: PassFactory,
     pass: Option<Box<dyn Analyzer>>,
     cursor: AnalysisCursor<ClipPages>,
 }
@@ -282,13 +322,34 @@ impl Job {
         let Some(owner) = self.owner.upgrade() else {
             return PcmStep::End;
         };
-        let pass = self.pass.get_or_insert_with(|| (self.factory)(&owner));
+        if self.factory.in_sidecar
+            && self.pass.is_none()
+            && let Some(cache) = &owner.cache
+        {
+            match cache.start(&owner) {
+                cache::Start::Waiting => return PcmStep::Pending,
+                cache::Start::Cached => return PcmStep::End,
+                cache::Start::Analyze => (),
+            }
+        }
+        let pass = self
+            .pass
+            .get_or_insert_with(|| (self.factory.build)(&owner));
         // A busy detector must not keep the clip's other jobs alive when the
         // DJ replaces the track. Only the page's backing storage is needed.
         drop(owner);
-        self.cursor
+        let step = self
+            .cursor
             .step(pass.as_mut(), BUDGET)
-            .expect("infallible clip reader")
+            .expect("infallible clip reader");
+        if self.factory.in_sidecar
+            && step == PcmStep::End
+            && let Some(owner) = self.owner.upgrade()
+            && let Some(cache) = &owner.cache
+        {
+            cache.finished(&owner);
+        }
+        step
     }
 }
 
@@ -493,7 +554,11 @@ mod tests {
                 frames: 0,
             })
         });
-        let pool = AnalysisPool::with_background(vec![factory]).expect("start analysis workers");
+        let pool = AnalysisPool::with_background(vec![PassFactory {
+            build: factory,
+            in_sidecar: false,
+        }])
+        .expect("start analysis workers");
         let (mut writer, clip) = Clip::channel();
         let analysis = pool.track(clip.clone());
         writer

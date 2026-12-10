@@ -116,3 +116,18 @@ state and publish its component on the clip revision so both decks can use
 the result. Background passes share up to two additional workers. A slow
 pass can occupy its worker while playback, waveform drawing and decoding
 continue.
+
+## Saved analysis
+
+On the first load, the analysis workers save the final tempo, first transient
+in decoded frames, and signed minimum/maximum waveform bins alongside the
+audio file as `track.mp3.wg-anlz`. On subsequent loads, the workers restore
+these results and rebuild the waveform resolutions from the saved finest bins.
+Audio playback opens the MP3 normally. A read-only music folder supports
+playback and analysis in memory.
+
+The sidecar uses the ANLZ container with a private `WG01` section. Its source
+size and modification time, analyzer revision, decoded sample rate, peak
+resolution, and CRC-32 govern reuse. New data is published by renaming a
+completed temporary file in the same directory. Pioneer exports keep their
+own analysis files and beat-grid timing.

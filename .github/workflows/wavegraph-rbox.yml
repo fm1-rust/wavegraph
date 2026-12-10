@@ -1,0 +1,41 @@
+name: wavegraph-rbox
+
+on:
+  pull_request:
+    paths: &rbox-paths
+      - 'wavegraph-rbox/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/wavegraph-rbox.yml'
+  push:
+    branches: [main]
+    paths: *rbox-paths
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.88.0
+          targets: thumbv7em-none-eabihf
+      - run: cargo test --locked -p wavegraph-rbox --no-default-features
+      - run: cargo test --locked -p wavegraph-rbox --features std
+      - run: cargo build --locked -p wavegraph-rbox --lib --target thumbv7em-none-eabihf
+  rticx:
+    uses: fm1-rust/fm1-rust/.github/workflows/pi32v2-build.yml@c7ca320a36bb0e4c50cc504a0248ad83213f1cbc
+    with:
+      args: |
+        --locked
+        -p
+        wavegraph-rbox
+        --example
+        rticx

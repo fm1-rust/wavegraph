@@ -7408,10 +7408,12 @@ version = "0.1.1"
 name = "wavegraph-dj"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
  "futures-channel",
  "gpui",
  "gpui_platform",
  "image",
+ "tempfile",
  "tiny-skia 0.12.0",
  "wavegraph",
  "wavegraph-audio",
@@ -7420,6 +7422,7 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-fx",
  "wavegraph-media",
+ "wavegraph-rbox",
  "wavegraph-sample 0.1.2",
  "wavegraph-sampler",
  "wavegraph-ui",
@@ -7584,6 +7587,13 @@ dependencies = [
  "wavegraph-envelope",
  "wavegraph-monosynth",
  "wavegraph-sample 0.1.2",
+]
+
+[[package]]
+name = "wavegraph-rbox"
+version = "0.1.0"
+dependencies = [
+ "fm1-rticx",
 ]
 
 [[package]]

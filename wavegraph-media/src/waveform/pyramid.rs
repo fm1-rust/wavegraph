@@ -32,6 +32,31 @@ impl Default for PeakPyramid {
 }
 
 impl PeakPyramid {
+    /// Restore the finest bins and reconstruct the coarser resolutions. A
+    /// partially filled final bin can subsequently receive more PCM frames.
+    #[must_use]
+    pub fn from_peaks(
+        frames_per_peak: NonZeroUsize,
+        frames: usize,
+        peaks: Vec<Peak>,
+    ) -> Option<Self> {
+        if peaks.len() != frames.div_ceil(frames_per_peak.get()) || peaks.iter().any(|p| p.0 > p.1)
+        {
+            return None;
+        }
+        let mut pyramid = Self::new(frames_per_peak);
+        if !peaks.is_empty() {
+            pyramid.frames = frames;
+            pyramid.accumulator.pending = frames % frames_per_peak;
+            if pyramid.accumulator.pending != 0 {
+                pyramid.accumulator.peak = peaks.last().copied();
+            }
+            pyramid.levels.push(peaks);
+            pyramid.update_parents(0);
+        }
+        Some(pyramid)
+    }
+
     /// Create an empty pyramid with the chosen finest resolution.
     #[must_use]
     pub const fn new(frames_per_peak: NonZeroUsize) -> Self {
@@ -58,7 +83,7 @@ impl PeakPyramid {
             self.levels.push(Vec::new());
         }
         let base = &mut self.levels[0];
-        let mut first = base
+        let first = base
             .len()
             .saturating_sub(if self.accumulator.partial().is_some() {
                 1
@@ -72,6 +97,11 @@ impl PeakPyramid {
         );
         base.extend(self.accumulator.partial());
 
+        self.update_parents(first);
+        self.frames = self.frames.saturating_add(pcm.len());
+    }
+
+    fn update_parents(&mut self, mut first: usize) {
         let mut level = 0;
         while self.levels[level].len() > 1 {
             let next = level.saturating_add(1);
@@ -89,7 +119,6 @@ impl PeakPyramid {
             );
             level = next;
         }
-        self.frames = self.frames.saturating_add(pcm.len());
     }
 
     /// Copy the analyzed part of a range at a resolution suitable for `columns`.
@@ -120,6 +149,23 @@ impl PeakPyramid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_partial_bin_accepts_more_frames() {
+        let stride = NonZeroUsize::new(4).expect("nonzero");
+        let mut reference = PeakPyramid::new(stride);
+        reference.append(&[[0, 1, 0, 2]; 5]);
+        let base = reference.read(0..5, 5).expect("base").peaks;
+        let mut restored = PeakPyramid::from_peaks(stride, 5, base).expect("valid bins");
+        let suffix = [[0, 255, 0, 3]; 4];
+        reference.append(&suffix);
+        restored.append(&suffix);
+        for columns in [1, 2, 9] {
+            assert_eq!(restored.read(0..9, columns), reference.read(0..9, columns));
+        }
+        assert!(PeakPyramid::from_peaks(stride, 5, alloc::vec![(0, 1)]).is_none());
+        assert!(PeakPyramid::from_peaks(stride, 4, alloc::vec![(2, 1)]).is_none());
+    }
 
     #[test]
     fn arbitrary_chunking_matches_one_pass_at_every_resolution() {
