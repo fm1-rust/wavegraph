@@ -3,11 +3,6 @@ name: Release WaveGraph DJ
 on:
   push:
     tags: ['wavegraph-dj/v*']
-  pull_request:
-    paths:
-      - '.github/workflows/release-wavegraph-dj.yml'
-      - 'wavegraph-dj/Cargo.toml'
-      - 'assets/wavegraph-icon.png'
   workflow_dispatch:
     inputs:
       registry_check:

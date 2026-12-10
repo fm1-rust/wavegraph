@@ -8,6 +8,7 @@ on:
 permissions:
   actions: write
   checks: read
+  contents: read
 
 jobs:
   report:
@@ -16,6 +17,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       # After merging, create ci/macos once from an up-to-date origin/main:
       #   anchor=$(git commit-tree 'origin/main^{tree}' -m 'Anchor native macOS CI')
       #   git push origin "$anchor:refs/heads/ci/macos"
@@ -42,15 +47,9 @@ jobs:
             exit 0
           fi
 
-          # A manual cancellation can also leave a job with no runner and no steps.
-          if [[ "$conclusion" == failure || "$conclusion" == cancelled ]] &&
-            jq -e '(.conclusion == "failure" or .conclusion == "cancelled") and
-              (.labels | index("macos-latest") != null) and (.runner_id // 0) == 0 and
-              (.runner_name // "") == "" and .steps == []' <<< "$job" > /dev/null; then
-            job_id=$(jq -r .id <<< "$job")
-            if gh api --paginate "repos/$GH_REPO/check-runs/$job_id/annotations?per_page=100" | jq -es '
-                [.[][] | select(.annotation_level == "failure") | .message] |
-                length > 0 and all(.[]; startswith("The job was not acquired by Runner of type hosted"))' > /dev/null; then
+          if [[ "$conclusion" == failure || "$conclusion" == cancelled ]]; then
+            job_id=$(.github/scripts/unacquired-macos-job.sh macos-latest <<< "$job")
+            if [[ -n "$job_id" ]]; then
               echo "::warning::macOS untested. GitHub could not allocate a runner for $url"
               echo 'Untested. GitHub could not allocate a macOS runner.' >> "$GITHUB_STEP_SUMMARY"
               exit 0
