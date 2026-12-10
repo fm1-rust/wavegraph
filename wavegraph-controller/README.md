@@ -1,0 +1,52 @@
+# wavegraph-controller
+
+Allocation-free protocols for external WaveGraph control surfaces. Controller
+mappings consume complete MIDI messages and produce actions for the player.
+The host opens MIDI ports, delivers actions and sends feedback from the
+player's actual state. The default build uses `no_std` and requires no
+allocator. The optional `midir` feature opens native desktop MIDI ports.
+
+## Monitor a Hercules over USB
+
+From the workspace root, start the monitor with the controller plugged in or
+unplugged. No music folder or audio device is needed.
+
+```sh
+cargo run --locked -p wavegraph-controller --features midir --example hercules-monitor
+```
+
+Switch on the **DJControl Mix Ultra** and connect it with a USB data cable.
+Use one connection to the controller at a time. The monitor prints its port
+name on connect and disconnect and keeps listening after it is unplugged.
+While waiting, it lists the MIDI inputs macOS can see whenever that list changes.
+Press Play and turn or touch either jog wheel. Each line contains the MIDI
+timestamp in microseconds and all the message bytes in hexadecimal. Known
+controls also get a label. For example, `[B2, 09, 7F]  Deck B jog ring -1`
+is one backward tick on the right deck's outer ring. Ctrl-C exits.
+
+## Hercules DJControl Mix Ultra
+
+The player mapping covers the browser encoder, both Load and Play buttons,
+the crossfader and both Play LEDs. Crossfader values run from 0 (deck A) to
+127 (deck B). The encoder reports signed relative steps. Button releases
+produce no action.
+
+A desktop or mobile MIDI callback can pass its message directly to
+`mix_ultra::decode`. A USB-MIDI 1.0 host first unwraps the four-byte event
+packets in a bulk transfer. Route by device and virtual cable before updating
+the player. This example routes a deck A Play press and encodes the LED response.
+
+```rust
+use wavegraph_controller::{Control, Deck, mix_ultra, usb_midi};
+
+let (cable, message) = usb_midi::decode([0x09, 0x91, 0x07, 0x7f]).unwrap();
+assert_eq!(mix_ultra::decode(&message), Some(Control::PlayPause(Deck::A)));
+
+// After playback starts, send this on the matching output cable.
+let led = mix_ultra::play_led(Deck::A, true);
+assert_eq!(usb_midi::encode(cable, led), Some([0x09, 0x91, 0x07, 0x7f]));
+```
+
+The FM-1 needs a BSP USB host driver to enumerate the controller and transfer
+these packets. Its existing USB-MIDI device driver exposes the FM-1 to a computer.
+See the [desktop app](https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-dj) for the system MIDI adapter.

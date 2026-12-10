@@ -13,13 +13,16 @@ use std::path::PathBuf;
 
 use gpui::{
     Bounds, Context, Div, ElementId, Entity, FontWeight, IntoElement, MouseButton,
-    PathPromptOptions, Pixels, Point, Render, SharedString, Stateful, StyleRefinement,
-    Subscription, Window, canvas, div, fill, point, prelude::*, px, rgb, size, uniform_list,
+    PathPromptOptions, Pixels, Point, Render, ScrollStrategy, SharedString, Stateful,
+    StyleRefinement, Subscription, Task, UniformListScrollHandle, Window, canvas, div, fill, point,
+    prelude::*, px, rgb, size, uniform_list,
 };
+use wavegraph_controller::Control;
 
 use crate::{
     analysis::AnalysisPool,
     audio::Audio,
+    controller,
     media::{self, Track},
 };
 use deck::{COLORS, Deck};
@@ -146,6 +149,7 @@ struct Library {
     decks: [Entity<Deck>; 2],
     tracks: Vec<Track>,
     selected: Option<usize>,
+    scroll: UniformListScrollHandle,
     scan_id: u64,
     library_status: String,
 }
@@ -157,6 +161,7 @@ pub(crate) struct DjApp {
     library: Entity<Library>,
     audio: Option<Rc<Audio>>,
     audio_error: Option<String>,
+    _controller: Option<Task<()>>,
 }
 
 impl DjApp {
@@ -186,6 +191,21 @@ impl DjApp {
         });
         let performance = cx.new(|cx| Performance::new(decks.clone(), audio.clone(), cx));
         let library = cx.new(|cx| Library::new(decks, initial_path, cx));
+        let playing = audio.as_ref().map(|audio| audio.playing_snapshot());
+        let snapshot = move || playing.as_ref().map_or([false; 2], |read| read());
+        let controller = match controller::listen(snapshot) {
+            Ok(events) => Some(cx.spawn(async move |app, cx| {
+                while let Ok(control) = events.recv().await {
+                    if app.update(cx, |app, cx| app.control(control, cx)).is_err() {
+                        break;
+                    }
+                }
+            })),
+            Err(error) => {
+                eprintln!("Could not start MIDI controller input: {error}");
+                None
+            }
+        };
         let app = Self {
             performance,
             master,
@@ -193,6 +213,7 @@ impl DjApp {
             library,
             audio,
             audio_error,
+            _controller: controller,
         };
         // The desktop audio backend follows the default device even while both decks are idle.
         // Redraw on disconnect/reconnect without continuously animating a stopped deck.
@@ -223,6 +244,25 @@ impl DjApp {
         }
         app
     }
+
+    fn control(&mut self, control: Control, cx: &mut Context<Self>) {
+        match control {
+            Control::PlayPause(deck) => {
+                let deck = self.performance.read(cx).decks[deck.index()].clone();
+                deck.update(cx, |deck, cx| deck.toggle_playback(cx));
+            }
+            Control::Load(deck) => self
+                .library
+                .update(cx, |library, cx| library.load_selected(deck.index(), cx)),
+            Control::Crossfader(value) => self.performance.update(cx, |performance, cx| {
+                performance.set_crossfader(f32::from(value) / 127., cx);
+            }),
+            Control::Browse(detents) => self
+                .library
+                .update(cx, |library, cx| library.browse(detents, cx)),
+            _ => {}
+        }
+    }
 }
 
 impl Library {
@@ -235,6 +275,7 @@ impl Library {
             decks,
             tracks: Vec::new(),
             selected: None,
+            scroll: UniformListScrollHandle::new(),
             scan_id: 0,
             library_status: "Choose a folder of MP3 tracks".into(),
         };
@@ -303,6 +344,21 @@ impl Library {
             self.decks[index].update(cx, |deck, cx| deck.load(track.path.clone(), cx));
         }
     }
+
+    fn browse(&mut self, detents: i8, cx: &mut Context<Self>) {
+        let Some(last) = self.tracks.len().checked_sub(1) else {
+            return;
+        };
+        let index = match self.selected {
+            Some(current) => current.saturating_add_signed(isize::from(detents)),
+            // With no selection, the first clockwise detent selects the first track.
+            None => usize::try_from(detents.saturating_sub(1)).unwrap_or(0),
+        }
+        .min(last);
+        self.selected = Some(index);
+        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        cx.notify();
+    }
 }
 
 impl Performance {
@@ -315,7 +371,11 @@ impl Performance {
         if bounds.size.width <= px(0.) {
             return;
         }
-        self.crossfade = ((x - bounds.left()) / bounds.size.width).clamp(0., 1.);
+        self.set_crossfader(((x - bounds.left()) / bounds.size.width).clamp(0., 1.), cx);
+    }
+
+    fn set_crossfader(&mut self, position: f32, cx: &mut Context<Self>) {
+        self.crossfade = position;
         if let Some(audio) = &self.audio {
             audio.set_crossfader(self.crossfade);
         }
@@ -482,7 +542,8 @@ impl Render for Library {
         )
         .w_full()
         .flex_1()
-        .min_h_0();
+        .min_h_0()
+        .track_scroll(&self.scroll);
         div()
             .flex()
             .flex_col()

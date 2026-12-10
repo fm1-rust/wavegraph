@@ -1,0 +1,38 @@
+name: wavegraph-controller
+
+on:
+  pull_request:
+    paths: &wavegraph-controller-paths
+      - 'wavegraph-controller/**'
+      - 'wavegraph-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/wavegraph-controller.yml'
+  push:
+    branches: [main]
+    paths: *wavegraph-controller-paths
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - name: Host tests
+        run: |
+          cargo +stable test -p wavegraph-controller --all-features --locked
+          cargo +stable test -p wavegraph-controller --features midir --example hercules-monitor --locked
+      - name: no_std build
+        run: cargo +stable build -p wavegraph-controller --lib --release --no-default-features --target thumbv7em-none-eabihf --locked

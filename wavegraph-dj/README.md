@@ -76,6 +76,26 @@ offset. A double copies the playback speed, key lock, fractional sample
 position, and buffered stretch audio so the two decks play in phase.
 Each deck keeps its own volume and FX settings.
 
+## Hercules DJControl Mix Ultra
+
+Connect the powered-on controller with a USB data cable and open a music folder.
+WaveGraph DJ looks for its MIDI ports at startup and while the app is running.
+Turn **Browser** to select a track, press **Load** on either deck, then press
+**Play**. A second press stops at the current playhead, just like the onscreen
+transport. The hardware crossfader follows the same mixer path as the
+onscreen fader. Each Play LED follows its deck, including mouse actions and
+the end of the track. Audio plays through the selected system output.
+
+On macOS, a wired unit appears as **DJControl Mix Ultra** in Audio MIDI
+Setup → Window → Show MIDI Studio. The [wired Mac capture][mix-ultra-mac]
+shows one MIDI input and one output, with USB vendor/product ID `06f8:b131`.
+Use the USB connection on its own for the first test.
+
+To watch raw button and jog-wheel events independently of playback, run the
+[standalone MIDI monitor](../wavegraph-controller/README.md#monitor-a-hercules-over-usb).
+
+[mix-ultra-mac]: https://community.algoriddim.com/t/hercules-djcontrol-mix-ultra/33012/42
+
 ## Playback and analysis
 
 Dropping a track starts the shared `wavegraph-media` MP3 loader. The deck becomes playable when

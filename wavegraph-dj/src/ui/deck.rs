@@ -335,6 +335,20 @@ impl Deck {
         self.changed(cx);
     }
 
+    fn playable_audio(&self) -> Option<&Audio> {
+        self.active.as_ref()?;
+        self.audio
+            .as_deref()
+            .filter(|audio| audio.error().is_none())
+    }
+
+    pub(super) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
+        if let Some(audio) = self.playable_audio() {
+            audio.toggle_playback(self.index);
+            self.changed(cx);
+        }
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.settle();
         cx.notify();
@@ -433,8 +447,7 @@ impl Render for Deck {
         let color = COLORS[self.index];
         let (frame, playing) = self.position;
         let frames = self.frames;
-        let output_error = self.audio.as_ref().and_then(|audio| audio.error());
-        let ready = self.active.is_some() && self.audio.is_some() && output_error.is_none();
+        let ready = self.playable_audio().is_some();
         let labels = if playing {
             ["Stop deck A", "Stop deck B"]
         } else {
@@ -461,12 +474,7 @@ impl Render for Deck {
             el.focusable()
                 .tab_stop(true)
                 .focus_visible(|s| s.border_color(rgb(INK)))
-                .on_click(cx.listener(|deck, _, _, cx| {
-                    if let Some(audio) = &deck.audio {
-                        audio.toggle_playback(deck.index);
-                        deck.changed(cx);
-                    }
-                }))
+                .on_click(cx.listener(|deck, _, _, cx| deck.toggle_playback(cx)))
         });
         // Keep small labels legible even over a white record sleeve.
         let label_ink = if self

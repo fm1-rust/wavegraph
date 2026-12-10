@@ -33,6 +33,7 @@ on screen with a step editor for each and a live master oscilloscope.
 | [`wavegraph-arp`](wavegraph-arp/) | Frame-clocked MIDI arpeggiator | [![crates.io][arp-version]][arp-crate] | [![docs.rs][arp-docs-badge]][arp-docs] |
 | [`wavegraph-audio`](wavegraph-audio/) | Routed audio I/O for desktop hosts and the FM-1 | [![crates.io][audio-version]][audio-crate] | [![docs.rs][audio-docs-badge]][audio-docs] |
 | [`wavegraph-compiler`](wavegraph-compiler/) | Compile named signal connections to patch bytecode | [![crates.io][compiler-version]][compiler-crate] | [![docs.rs][compiler-docs-badge]][compiler-docs] |
+| [`wavegraph-controller`](wavegraph-controller/) | Allocation-free external controller protocols | In development | [Controller mappings](wavegraph-controller/README.md) |
 | [`wavegraph-core`](wavegraph-core/) | Patch objects, events and bytecode instructions | [![crates.io][core-version]][core-crate] | [![docs.rs][core-docs-badge]][core-docs] |
 | [`wavegraph-dsp`](wavegraph-dsp/) | DSP and bytecode interpreter | [![crates.io][dsp-version]][dsp-crate] | [![docs.rs][dsp-docs-badge]][dsp-docs] |
 | [`wavegraph-envelope`](wavegraph-envelope/) | Sample-clocked ADSR and multistage envelopes, including Hoover’s MKS-50 contour | [![crates.io][envelope-version]][envelope-crate] | [![docs.rs][envelope-docs-badge]][envelope-docs] |

@@ -8,6 +8,7 @@ members = [
     "wavegraph-media",
     "wavegraph-audio",
     "wavegraph-compiler",
+    "wavegraph-controller",
     "wavegraph-core",
     "wavegraph-dj",
     "wavegraph-dsp",
@@ -41,6 +42,7 @@ wavegraph = { version = "0.1.5", path = "wavegraph", default-features = false }
 wavegraph-arp = { version = "0.1", path = "wavegraph-arp" }
 wavegraph-audio = { version = "0.1.1", path = "wavegraph-audio" }
 wavegraph-compiler = { version = "0.1.1", path = "wavegraph-compiler" }
+wavegraph-controller = { version = "0.1", path = "wavegraph-controller" }
 wavegraph-lfo = { version = "0.1", path = "wavegraph-lfo" }
 wavegraph-media = { version = "0.1", path = "wavegraph-media", default-features = false }
 wavegraph-core = { version = "0.1.1", path = "wavegraph-core" }
