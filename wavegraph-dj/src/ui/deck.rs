@@ -9,7 +9,10 @@ use gpui::{
 };
 use wavegraph_media::waveform::Waveform;
 
-use super::{BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button, envelope::Envelope, stack};
+use super::{
+    BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button, effects::Effects,
+    envelope::Envelope, stack,
+};
 use crate::{
     analysis::AnalysisPool,
     audio::Audio,
@@ -138,6 +141,7 @@ struct DeckDrag {
 pub(super) struct Deck {
     index: usize,
     audio: Option<Rc<Audio>>,
+    effects: Entity<Effects>,
     pool: Option<AnalysisPool>,
     active: Option<Arc<Load>>,
     pending: Option<Arc<Load>>,
@@ -151,10 +155,16 @@ pub(super) struct Deck {
 }
 
 impl Deck {
-    pub(super) fn new(index: usize, audio: Option<Rc<Audio>>, pool: Option<AnalysisPool>) -> Self {
+    pub(super) fn new(
+        index: usize,
+        audio: Option<Rc<Audio>>,
+        pool: Option<AnalysisPool>,
+        effects: Entity<Effects>,
+    ) -> Self {
         Self {
             index,
             audio,
+            effects,
             pool,
             active: None,
             pending: None,
@@ -193,8 +203,10 @@ impl Deck {
         self.detail = Rc::default();
         // A paused deck can sleep between tempo changes, including after EOF
         // while the background worker is still reading the last PCM pages.
+        let (mut previous, complete) = load.tempo().map_or((None, true), |tempo| tempo.snapshot());
+        self.effects
+            .update(cx, |rack, cx| rack.set_tempo(previous, complete, cx));
         self.tempo_watch = load.tempo().and_then(|tempo| {
-            let (mut previous, complete) = tempo.snapshot();
             if complete {
                 return None;
             }
@@ -205,8 +217,15 @@ impl Deck {
                         .timer(Duration::from_millis(200))
                         .await;
                     let (current, complete) = tempo.snapshot();
-                    if current != previous {
-                        if deck.update(cx, |_, cx| cx.notify()).is_err() {
+                    if current != previous || complete {
+                        if deck
+                            .update(cx, |deck, cx| {
+                                deck.effects
+                                    .update(cx, |rack, cx| rack.set_tempo(current, complete, cx));
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
                             break;
                         }
                         previous = current;
@@ -247,7 +266,7 @@ impl Deck {
         let error = load.media.error();
         if load.media.ready().is_some() {
             if let Some(audio) = &self.audio {
-                audio.load(self.index, load.media.clip().clone());
+                audio.load(self.index, load.media.clip().clone(), load.tempo().cloned());
             }
             let load = load.clone();
             self.pending = None;
@@ -534,7 +553,7 @@ impl Render for Deck {
                             .as_ref()
                             .and_then(|load| load.tempo()?.snapshot().0),
                         |row, tempo| {
-                            let bpm = tempo.get();
+                            let bpm = tempo.bpm.get();
                             row.child(div().flex_shrink_0().text_color(rgb(INK)).child(format!(
                                 "{}.{} BPM",
                                 bpm / 10,

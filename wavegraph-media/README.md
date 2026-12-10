@@ -28,6 +28,13 @@ An estimate belongs to the recording and can be shared by decks playing it at
 different positions. A break with strong alternating accents can still suggest
 half or double its intended tempo.
 
+`first_transient_frame()` supplies a stable cue point on the same PCM frame
+clock. It looks for a short rise above the background in either channel and
+uses eight milliseconds of lookahead to locate the leading edge of that attack.
+Quiet noise and codec pre-echo below the attack threshold are skipped. The
+cue can arrive before the first BPM estimate. A recording with a pickup
+can place this cue before the first musical downbeat.
+
 `cursor::AnalysisCursor::step` feeds the same detector from three sources.
 
 | PCM source | Storage | Read behavior |

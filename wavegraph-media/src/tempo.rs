@@ -3,9 +3,13 @@
 //! A 100 Hz onset envelope records positive changes in bass and low-midrange
 //! amplitude. Running autocorrelations at one, two, and three beat intervals
 //! distinguish repeated pulses from isolated transients. Only three seconds
-//! of envelope history and fixed-size correlation sums are retained.
+//! of envelope history and fixed-size correlation sums are retained. A separate
+//! attack detector timestamps the first transient on the original PCM clock.
+
+mod transient;
 
 use crate::{Analyzer, FRAME_BYTES, SAMPLE_RATE};
+use transient::FirstTransient;
 
 const TICK_HZ: u32 = 100;
 // 30..=100 envelope ticks per beat covers 200 down to 60 BPM.
@@ -31,6 +35,7 @@ impl TempoEstimate {
 /// All storage is inline, including when the `alloc` feature is enabled.
 #[derive(Debug)]
 pub struct TempoDetector {
+    transient: FirstTransient,
     rate: u32,
     phase: u32,
     filter_shift: u32,
@@ -65,6 +70,7 @@ impl TempoDetector {
             return None;
         }
         Some(Self {
+            transient: FirstTransient::new(rate),
             rate,
             phase: 0,
             filter_shift: (rate / 600).ilog2(),
@@ -88,9 +94,24 @@ impl TempoDetector {
         self.estimate
     }
 
+    /// Frame of the first significant attack in the decoded stereo stream.
+    /// Available after up to eight milliseconds of lookahead or at EOF. Once
+    /// published, the anchor stays fixed. A quiet recording can have no anchor.
+    #[must_use]
+    pub const fn first_transient_frame(&self) -> Option<usize> {
+        self.transient.anchor
+    }
+
     /// Consume one stereo frame. Rectify each channel before combining them
     /// so hard-panned and opposite-polarity drums retain their transients.
     pub fn push_frame(&mut self, samples: [i16; 2]) {
+        if self.transient.anchor.is_none() {
+            self.transient.push(samples);
+        }
+        self.push_pulse(samples);
+    }
+
+    fn push_pulse(&mut self, samples: [i16; 2]) {
         for ((bass, mid), sample) in self.bass.iter_mut().zip(&mut self.mid).zip(samples) {
             let x = i32::from(sample);
             *bass += (x - *bass) >> self.filter_shift;
@@ -220,12 +241,21 @@ impl Analyzer for TempoDetector {
     fn process(&mut self, pcm: &[u8]) {
         let (frames, tail) = pcm.as_chunks::<FRAME_BYTES>();
         debug_assert!(tail.is_empty(), "analysis requires complete stereo frames");
-        for &[a, b, c, d] in frames {
-            self.push_frame([i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])]);
+        let mut samples = frames
+            .iter()
+            .map(|&[a, b, c, d]| [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])]);
+        while self.transient.anchor.is_none() {
+            let Some(next) = samples.next() else { return };
+            self.push_frame(next);
+        }
+        // The fixed anchor needs no further work while estimating tempo.
+        for frame in samples {
+            self.push_pulse(frame);
         }
     }
 
     fn finish(&mut self) {
+        self.transient.finish();
         // The final partial 10 ms bin is too short for a comparable onset.
         self.estimate = self.score();
     }

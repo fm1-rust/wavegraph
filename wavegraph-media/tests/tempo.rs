@@ -185,3 +185,111 @@ fn decoder_cursor_preserves_frames_across_yields_errors_and_short_tail() {
     assert_eq!(pass.ends, 1);
     assert_eq!(calls, 5);
 }
+
+#[test]
+fn first_transient_finds_the_attack_in_stereo_across_analysis_chunks() {
+    for rate in [8_000, 44_100, 192_000] {
+        let mut detector = TempoDetector::new(rate).expect("valid rate");
+        let anchor = 2301;
+        for i in 0..anchor {
+            // Low-level noise followed by a quiet precursor to the loud attack.
+            let level = if i >= anchor - 5 { 950 } else { 115 };
+            detector.push_frame(if i % 2 == 0 {
+                [level, -level]
+            } else {
+                [-level, level]
+            });
+        }
+        assert_eq!(detector.first_transient_frame(), None);
+        // The first attack is hard-panned. Its strongest samples arrive later
+        // and have opposite channel polarities.
+        detector.push_frame([0, 18_000]);
+        let stereo = [0x20, 0x4e, 0xe0, 0xb1];
+        for block in [stereo; 1600].chunks(7) {
+            detector.process(block.as_flattened());
+        }
+        assert_eq!(detector.first_transient_frame(), Some(anchor));
+        for _ in 0..1000 {
+            detector.push_frame([i16::MIN, i16::MAX]);
+        }
+        detector.finish();
+        assert_eq!(detector.first_transient_frame(), Some(anchor));
+    }
+}
+
+#[test]
+fn first_transient_can_start_at_zero_or_in_the_last_frame() {
+    let mut detector = TempoDetector::new(44_100).expect("valid rate");
+    for _ in 0..17 {
+        detector.push_frame([i16::MIN, i16::MAX]);
+    }
+    // The last short block at EOF can end before the lookahead does.
+    detector.finish();
+    assert_eq!(detector.first_transient_frame(), Some(0));
+
+    let mut detector = TempoDetector::new(44_100).expect("valid rate");
+    for _ in 0..10_003 {
+        detector.push_frame([0; 2]);
+    }
+    detector.push_frame([10_000, 0]);
+    detector.finish();
+    assert_eq!(detector.first_transient_frame(), Some(10_003));
+}
+
+#[test]
+fn quiet_background_without_an_attack_has_no_grid_origin() {
+    let mut detector = TempoDetector::new(44_100).expect("valid rate");
+    for i in 0..10_003 {
+        detector.push_frame(if i % 2 == 0 { [500, -450] } else { [-360, 600] });
+    }
+    detector.finish();
+    assert_eq!(detector.first_transient_frame(), None);
+    assert_eq!(detector.estimate(), None);
+}
+
+#[test]
+fn first_transient_is_stable_across_clean_drum_levels() {
+    for level in [328_i16, 585, 3_277, 20_000] {
+        let mut d = TempoDetector::default();
+        for _ in 0..2000 {
+            d.push_frame([0, 0]);
+        }
+        for i in 0..500 {
+            let sample = if i < 48 { level } else { 0 };
+            d.push_frame([sample, -sample]);
+        }
+        assert_eq!(d.first_transient_frame(), Some(2000), "peak {level}");
+    }
+}
+
+#[test]
+fn a_quiet_hit_can_lead_over_modest_background_noise() {
+    let mut d = TempoDetector::default();
+    for i in 0..4096 {
+        let noise = if i % 3 == 0 { 95 } else { -85 };
+        d.push_frame([noise, -noise]);
+    }
+    for i in 0..500 {
+        let sample = if i < 36 { -360 } else { -85 };
+        d.push_frame([sample, 90]);
+    }
+    assert_eq!(d.first_transient_frame(), Some(4096));
+}
+
+#[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The ramped sine fixture stays inside PCM16."
+)]
+fn a_gradual_fade_does_not_supply_a_first_attack() {
+    for hz in [55., 220., 440.] {
+        let mut d = TempoDetector::default();
+        for i in 0..44_100 {
+            let x = f64::from(i);
+            let sample = (x * 0.4 * (x * hz * TAU / 44_100.).sin()) as i16;
+            d.push_frame([sample, -sample]);
+        }
+        d.finish();
+        assert_eq!(d.first_transient_frame(), None, "{hz} Hz fade");
+    }
+}

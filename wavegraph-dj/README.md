@@ -36,6 +36,31 @@ the required ALSA, font and window-system development packages.
 4. Drag the crossfader to blend the decks. The system default audio output
    receives the stereo mix.
 
+## Deck effects
+
+Each deck has two FX rows before the crossfader. In **Channel FX**, turn
+**Filter** left from center to cut highs or right to cut lows. The center
+passes the original signal. **Reverb** adds room sound to that deck. Drag
+a dial vertically to adjust it, or double-click to restore its default.
+
+In **Beat FX**, select **Echo**, **Flanger**, or **Slicer**, choose a beat
+division, set **Depth**, and switch the effect on. In a narrow window,
+click the effect name to cycle through the choices. The division sets the
+interval between echoes, the length of a flanger sweep cycle, or the
+duration of a slicer gate cycle. One beat is a quarter note. At half a
+beat, a 120 BPM track echoes every 250 ms while a 100 BPM track on the
+other deck echoes every 300 ms.
+
+Each deck takes its beat timing from its loaded track. Echo can start as soon
+as analysis finds the BPM. Flanger and Slicer also use the first detected
+transient as the start of their cycle. If a track opens with silence, the
+first hit opens the slicer gate. Seeking back to the same hit puts the gate
+in the same place. A pickup or an opening clap can be that first transient.
+
+You can arm Beat FX during analysis. Channel FX work as soon as the deck
+can play. Instant doubles share the track, its BPM and its first-transient
+offset. Each deck keeps its own FX settings.
+
 ## Playback and analysis
 
 Dropping a track starts the shared `wavegraph-media` MP3 loader. The deck becomes playable when

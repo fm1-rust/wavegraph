@@ -91,7 +91,23 @@ impl<'a> Delay<'a> {
         Some(self)
     }
 
-    fn set_time(&mut self, frames: u64) {
+    /// Discard prior audio, retaining the selected repeat time, feedback and level.
+    pub fn clear(&mut self) {
+        if self.tail != 0 {
+            self.line.fill(0);
+        }
+        if let Some((mid, long)) = &mut self.extended {
+            mid.clear();
+            long.clear();
+        }
+        self.tail = 0;
+        self.time = self.target;
+        self.fade_frame = 0;
+    }
+
+    /// Set the repeat interval in audio frames, clamped to the available history.
+    /// A running echo crossfades to the new tap.
+    pub fn set_time(&mut self, frames: u64) {
         self.target = usize::try_from(frames)
             .unwrap_or(usize::MAX)
             .clamp(1, self.capacity);

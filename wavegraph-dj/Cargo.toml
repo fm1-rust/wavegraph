@@ -19,9 +19,11 @@ wavegraph-audio = { workspace = true, features = ["cpal"] }
 wavegraph-compiler.workspace = true
 wavegraph-core.workspace = true
 wavegraph-dsp.workspace = true
+wavegraph-fx.workspace = true
 wavegraph-media = { workspace = true, features = ["mp3"] }
 wavegraph-sample.workspace = true
 wavegraph-sampler = { workspace = true, features = ["stereo"] }
+wavegraph-ui.workspace = true
 
 [lints]
 workspace = true

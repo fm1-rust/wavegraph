@@ -3,6 +3,10 @@
 extern crate alloc;
 
 use self::alloc::sync::Arc;
+use crate::{
+    analysis::DetectedTempo,
+    fx::{DeckFx, FxSettings, FxStorage},
+};
 use core::{
     cell::Cell,
     num::NonZeroU32,
@@ -30,37 +34,33 @@ use wavegraph_sampler::{Message, StereoSampler};
 // A single render can span at most two neighboring PCM chunks.
 const _: () = assert!(FRAMES <= CHUNK_FRAMES);
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Deck {
     pcm: Arc<Clip>,
+    tempo: Option<Arc<DetectedTempo>>,
     frame: usize,
     playing: bool,
-}
-
-impl Default for Deck {
-    fn default() -> Self {
-        let pcm = Arc::<Clip>::default();
-        Self {
-            pcm,
-            frame: 0,
-            playing: false,
-        }
-    }
+    // At natural EOF, clock the effect tails without advancing the playhead.
+    tail_frame: Option<usize>,
 }
 
 impl Deck {
-    fn apply(&mut self, action: Transport) {
+    fn apply(&mut self, action: Transport, fx: &mut DeckFx<'_>) {
         let extent = self.pcm.extent();
+        let at_end = extent.complete && self.frame >= extent.frames;
+        if !matches!(action, Transport::Play) || at_end {
+            fx.reset();
+            self.tail_frame = None;
+        }
         match action {
-            Transport::Load(pcm) => {
-                *self = Self {
-                    pcm,
-                    frame: 0,
-                    playing: false,
-                };
+            Transport::Load(pcm, tempo) => {
+                self.pcm = pcm;
+                self.tempo = tempo;
+                self.frame = 0;
+                self.playing = false;
             }
             Transport::Play => {
-                if extent.complete && self.frame >= extent.frames {
+                if at_end {
                     self.frame = 0;
                 }
                 self.playing = !extent.complete || extent.frames != 0;
@@ -81,14 +81,16 @@ impl Deck {
         }
     }
 
-    fn voice<'a>(
+    fn voice<'a, 'storage>(
         &'a mut self,
+        fx: &'a mut DeckFx<'storage>,
         level: u8,
         snapshot: &'a AtomicU64,
         extent: &'a Cell<Extent>,
-    ) -> Voice<'a> {
+    ) -> Voice<'a, 'storage> {
         Voice {
             deck: self,
+            fx,
             level: i32::from(level),
             snapshot,
             extent,
@@ -97,15 +99,16 @@ impl Deck {
     }
 }
 
-struct Voice<'a> {
+struct Voice<'a, 'storage> {
     deck: &'a mut Deck,
+    fx: &'a mut DeckFx<'storage>,
     level: i32,
     snapshot: &'a AtomicU64,
     extent: &'a Cell<Extent>,
     scratch: [u8; FRAMES * FRAME_BYTES],
 }
 
-impl Process<Message, I24> for Voice<'_> {
+impl Process<Message, I24> for Voice<'_, '_> {
     fn inlets(&self) -> &[Port] {
         &[]
     }
@@ -130,17 +133,42 @@ impl Process<Message, I24> for Voice<'_> {
         let mut sampler = StereoSampler::from_pcm16le(pcm).expect("complete stereo PCM frames");
         sampler.trigger();
         sampler.process(cx); // The sampler zero-fills any unavailable suffix.
-        if count != 0 && self.level != 128 {
+        // A buffering deck freezes its musical clock. At a confirmed EOF the
+        // sampler's zero-filled suffix lets the echo and reverb ring out.
+        let next = deck.frame.saturating_add(count);
+        let eof = extent.complete && next >= extent.frames;
+        let position = deck.tail_frame.unwrap_or(deck.frame);
+        let frames = if eof && count != 0 {
+            cx.frames
+        } else if eof && (deck.playing || deck.tail_frame.is_some()) {
+            let elapsed = position.saturating_sub(extent.frames);
+            self.fx.remaining_tail(elapsed).min(cx.frames)
+        } else {
+            count
+        };
+        if frames != 0 {
+            let [left, right] = &mut *cx.outputs else {
+                unreachable!("stereo deck outlets")
+            };
+            let timing = deck.tempo.as_ref().and_then(|tempo| tempo.snapshot().0);
+            self.fx
+                .process(&mut left[..frames], &mut right[..frames], timing, position);
+        }
+        if frames != 0 && self.level != 128 {
             for channel in &mut *cx.outputs {
-                for sample in &mut channel[..count] {
+                for sample in &mut channel[..frames] {
                     // Levels are 0..=128, so the scaled value stays in Q23.
                     *sample = I24::new_unchecked(sample.inner().saturating_mul(self.level) >> 7);
                 }
             }
         }
-        deck.frame = deck.frame.saturating_add(count);
+        deck.frame = next;
         // A streaming frontier can move. Only a confirmed EOF stops transport.
-        if extent.complete && deck.frame >= extent.frames {
+        if eof {
+            let next_fx = position.saturating_add(frames);
+            let elapsed = next_fx.saturating_sub(extent.frames);
+            deck.tail_frame =
+                (frames != 0 && self.fx.remaining_tail(elapsed) != 0).then_some(next_fx);
             deck.frame = extent.frames;
             deck.playing = false;
         }
@@ -161,7 +189,7 @@ struct Shared {
 }
 
 enum Transport {
-    Load(Arc<Clip>),
+    Load(Arc<Clip>, Option<Arc<DetectedTempo>>),
     Play,
     Pause,
     Stop,
@@ -172,27 +200,28 @@ enum Command {
     Deck(usize, Transport),
     InstantDouble(usize),
     Fade(u8),
+    Fx(usize, FxSettings),
 }
 
-struct Graph {
+struct Graph<'storage> {
     decks: [Deck; 2],
+    fx: [DeckFx<'storage>; 2],
     fade: u8,
 }
 
-impl Default for Graph {
-    fn default() -> Self {
+impl<'storage> Graph<'storage> {
+    fn new(storage: &'storage mut [FxStorage; 2]) -> Self {
         Self {
             decks: Default::default(),
+            fx: storage.each_mut().map(DeckFx::new),
             fade: 64,
         }
     }
-}
 
-impl Graph {
     fn apply(&mut self, command: Command, shared: &Shared) {
         let changed = match command {
             Command::Deck(id, action) => {
-                self.decks[id].apply(action);
+                self.decks[id].apply(action, &mut self.fx[id]);
                 id
             }
             Command::InstantDouble(source) => {
@@ -201,10 +230,16 @@ impl Graph {
                 }
                 let target = source ^ 1;
                 self.decks[target] = self.decks[source].clone();
+                self.decks[target].tail_frame = None;
+                self.fx[target].reset();
                 target
             }
             Command::Fade(level) => {
                 self.fade = level;
+                return;
+            }
+            Command::Fx(id, settings) => {
+                self.fx[id].set_settings(settings);
                 return;
             }
         };
@@ -226,12 +261,14 @@ impl Graph {
         let doubled = Arc::ptr_eq(&clips[0], &clips[1]);
         let extents = clips.each_ref().map(|clip| Cell::new(clip.extent()));
         let [a, b] = &mut self.decks;
+        let [fx_a, fx_b] = &mut self.fx;
         let mut a = a.voice(
+            fx_a,
             128_u8.saturating_sub(self.fade),
             &shared.positions[0],
             &extents[0],
         );
-        let mut b = b.voice(self.fade, &shared.positions[1], &extents[1]);
+        let mut b = b.voice(fx_b, self.fade, &shared.positions[1], &extents[1]);
         let mut nodes = [&mut a, &mut b];
         let mut patch = program
             .bind_nodes(&mut nodes)
@@ -295,8 +332,12 @@ impl Audio {
         }
     }
 
-    pub(crate) fn load(&self, deck: usize, clip: Arc<Clip>) {
-        self.send(Command::Deck(deck, Transport::Load(clip)));
+    pub(crate) fn load(&self, deck: usize, clip: Arc<Clip>, tempo: Option<Arc<DetectedTempo>>) {
+        self.send(Command::Deck(deck, Transport::Load(clip, tempo)));
+    }
+
+    pub(crate) fn set_fx(&self, deck: usize, settings: FxSettings) {
+        self.send(Command::Fx(deck, settings));
     }
 
     /// Copy the source track and transport to the other deck at the next block
@@ -358,7 +399,8 @@ fn play(commands: Receiver<Command>, shared: &Shared, compiled: &CompiledPatch) 
     let mut output = SystemOutput::new(rate)?;
     let program = Program::decode(&compiled.bytecode)
         .map_err(|e| io::Error::other(format!("deck patch: {e:?}")))?;
-    let mut graph = Graph::default();
+    let mut storage = Default::default();
+    let mut graph = Graph::new(&mut storage);
     let mut last_scan = None;
     loop {
         // Drain pending transport changes in order before borrowing either clip.
@@ -407,7 +449,7 @@ fn play(commands: Receiver<Command>, shared: &Shared, compiled: &CompiledPatch) 
 mod tests {
     use super::*;
 
-    fn render_block(graph: &mut Graph, state: &Shared) -> Block {
+    fn render_block(graph: &mut Graph<'_>, state: &Shared) -> Block {
         let patch = compile_decks().expect("compile decks");
         let program = Program::decode(&patch.bytecode).expect("valid bytecode");
         let mut block = [[0; 2]; FRAMES];
@@ -433,15 +475,183 @@ mod tests {
     }
 
     #[test]
+    fn deck_echoes_follow_their_own_tempos_and_survive_natural_eof() {
+        use core::num::NonZeroU16;
+        use wavegraph_fx::BeatDivision;
+
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
+        let state = Shared::default();
+        let division = BeatDivision::from_ratio(1, 4).expect("quarter beat");
+        let impulse = 8192;
+        let (mut writer, streaming) = Clip::channel();
+        writer
+            .append(pack(&[[0, impulse]]))
+            .expect("publish impulse");
+        for (id, (clip, bpm, depth)) in
+            [(fixture(&[[impulse, 0]]), 1000, 64), (streaming, 1250, 128)]
+                .into_iter()
+                .enumerate()
+        {
+            // Echo only needs the interval; B also has a transient anchor.
+            let tempo = Arc::new(DetectedTempo::fixed(
+                NonZeroU16::new(bpm).expect("tempo"),
+                (id == 1).then_some(0),
+            ));
+            graph.apply(
+                Command::Deck(id, Transport::Load(clip, Some(tempo))),
+                &state,
+            );
+            graph.apply(
+                Command::Fx(
+                    id,
+                    FxSettings {
+                        enabled: true,
+                        division,
+                        depth,
+                        ..Default::default()
+                    },
+                ),
+                &state,
+            );
+            graph.apply(Command::Deck(id, Transport::Play), &state);
+        }
+        let patch = compile_decks().expect("compile decks");
+        let program = Program::decode(&patch.bytecode).expect("valid bytecode");
+        let capture = |graph: &mut Graph<'_>| -> Vec<[i32; 2]> {
+            graph.with_renderer(&state, &program, patch.outputs, |render| {
+                (0..7000_usize.div_ceil(FRAMES))
+                    .flat_map(|_| {
+                        let mut block = [[0; 2]; FRAMES];
+                        render(&mut block);
+                        block
+                    })
+                    .collect()
+            })
+        };
+        assert_eq!(render_block(&mut graph, &state)[0], [1 << 20, 1 << 20]);
+        assert!(graph.decks[1].playing); // B has reached a streaming frontier.
+        assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
+        drop(writer);
+        let mix = capture(&mut graph);
+        // 44.1 kHz, quarter of a beat. A ran for two blocks. B consumed one
+        // sample, then froze until EOF confirmed its remaining input was silence.
+        assert!(mix[..5292 - 1].iter().all(|&v| v == [0, 0]));
+        assert_eq!(mix[5292 - 1], [0, 1 << 20]);
+        assert_eq!(mix[6615 - 2 * FRAMES], [1 << 19, 0]);
+        assert!(graph.decks.iter().all(|d| d.frame == 1 && !d.playing));
+
+        // A double replaces the clip and clears B's old right-channel echo.
+        // B keeps its full-depth setting as it plays A's 100 BPM left impulse.
+        graph.apply(Command::InstantDouble(0), &state);
+        graph.apply(Command::Fade(128), &state);
+        graph.apply(Command::Deck(1, Transport::Play), &state);
+        let doubled = capture(&mut graph);
+        assert!(doubled[1..6615].iter().all(|&v| v == [0, 0]));
+        assert_eq!(doubled[6615], [1 << 21, 0]);
+    }
+
+    #[test]
+    fn seeking_and_doubling_take_the_slicer_phase_from_the_loaded_clip() {
+        use crate::fx::BeatEffect;
+        use core::num::NonZeroU16;
+        use wavegraph_fx::BeatDivision;
+
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
+        let shared = Shared::default();
+        let settings = FxSettings {
+            beat: BeatEffect::Slicer,
+            enabled: true,
+            depth: 128,
+            division: BeatDivision::from_ratio(1, 8).expect("eighth beat"),
+            ..Default::default()
+        };
+        // Both decks run at 120 BPM. A's first transient is just behind the
+        // seek position. B's earlier anchor puts the seek in its closed half.
+        for (id, (frame, stereo)) in [(4_000, [4096, 0]), (2_610, [0, 4096])]
+            .into_iter()
+            .enumerate()
+        {
+            let tempo = DetectedTempo::fixed(NonZeroU16::new(1200).expect("tempo"), Some(frame));
+            let clip = fixture(&[stereo; 5_000]);
+            for command in [
+                Command::Deck(id, Transport::Load(clip, Some(Arc::new(tempo)))),
+                Command::Fx(id, settings),
+                Command::Deck(id, Transport::Seek(4_010)),
+                Command::Deck(id, Transport::Play),
+            ] {
+                graph.apply(command, &shared);
+            }
+        }
+        assert_eq!(
+            render_block(&mut graph, &shared).last(),
+            Some(&[4096 << 7, 0])
+        );
+        graph.apply(Command::InstantDouble(0), &shared);
+        graph.apply(Command::Fade(128), &shared);
+        // The destination now plays A's clip, with A's open half-cycle.
+        assert_eq!(render_block(&mut graph, &shared), [[4096 << 8, 0]; FRAMES]);
+    }
+
+    #[test]
+    fn switching_off_a_ringing_echo_finishes_its_bypass_fade() {
+        use core::num::NonZeroU16;
+        use wavegraph_fx::BeatDivision;
+
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
+        let shared = Shared::default();
+        let tempo = DetectedTempo::fixed(NonZeroU16::new(1250).expect("tempo"), None);
+        let clip = fixture(&[[4096, 0]; 2 * FRAMES]);
+        let settings = FxSettings {
+            enabled: true,
+            depth: 128,
+            division: BeatDivision::from_ratio(1, 16).expect("sixteenth beat"),
+            ..Default::default()
+        };
+        graph.apply(Command::Fade(0), &shared);
+        graph.apply(
+            Command::Deck(0, Transport::Load(clip, Some(Arc::new(tempo)))),
+            &shared,
+        );
+        graph.apply(Command::Fx(0, settings), &shared);
+        graph.apply(Command::Deck(0, Transport::Play), &shared);
+
+        // The first repeat begins at frame 1323, over a thousand frames
+        // after EOF. Bypass it while its level is still constant.
+        for _ in 0..(1323 / FRAMES) {
+            render_block(&mut graph, &shared);
+        }
+        let ringing = render_block(&mut graph, &shared);
+        assert_eq!(ringing.last(), Some(&[4096 << 8, 0]));
+        graph.apply(
+            Command::Fx(
+                0,
+                FxSettings {
+                    enabled: false,
+                    ..settings
+                },
+            ),
+            &shared,
+        );
+        let release = render_block(&mut graph, &shared);
+        assert!(release[0][0] > 0);
+        assert_eq!(release.last(), Some(&[0, 0]));
+        assert_eq!(graph.decks[0].tail_frame, None);
+    }
+
+    #[test]
     fn doubles_resume_together_after_starvation_without_rebinding() {
         let (mut writer, clip) = Clip::channel();
         writer
             .append(pack(&[[100, -40]; CHUNK_FRAMES]))
             .expect("publish PCM");
         let state = Shared::default();
-        let mut graph = Graph::default();
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
         for cmd in [
-            Command::Deck(0, Transport::Load(clip.clone())),
+            Command::Deck(0, Transport::Load(clip.clone(), None)),
             Command::Deck(0, Transport::Seek(CHUNK_FRAMES - 3)),
             Command::Deck(0, Transport::Play),
             Command::InstantDouble(0),
@@ -489,9 +699,13 @@ mod tests {
     #[test]
     fn unavailable_seek_preserves_intent_until_paused_or_finished() {
         let state = Shared::default();
-        let mut graph = Graph::default();
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
         let (mut writer, clip) = Clip::channel();
-        graph.apply(Command::Deck(0, Transport::Load(clip.clone())), &state);
+        graph.apply(
+            Command::Deck(0, Transport::Load(clip.clone(), None)),
+            &state,
+        );
         graph.apply(Command::Deck(0, Transport::Play), &state);
         graph.apply(Command::Deck(0, Transport::Seek(CHUNK_FRAMES + 4)), &state);
         assert_eq!(render_block(&mut graph, &state), [[0; 2]; FRAMES]);
@@ -518,12 +732,16 @@ mod tests {
     #[test]
     fn independent_decks_seek_rebind_and_mix_on_the_real_patch() {
         let state = Shared::default();
-        let render = |g: &mut Graph| render_block(g, &state);
-        let mut graph = Graph::default();
+        let render = |g: &mut Graph<'_>| render_block(g, &state);
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
         let samples_a = (0..256).map(|i| [i, -i]).collect();
         let samples_b = vec![[1000, 2000]; 400];
         for (id, pcm) in [samples_a, samples_b].into_iter().enumerate() {
-            graph.apply(Command::Deck(id, Transport::Load(fixture(&pcm))), &state);
+            graph.apply(
+                Command::Deck(id, Transport::Load(fixture(&pcm), None)),
+                &state,
+            );
             graph.apply(Command::Deck(id, Transport::Play), &state);
         }
         let first = render(&mut graph);
@@ -547,21 +765,25 @@ mod tests {
         assert_eq!(graph.decks[1].frame, 2 * FRAMES);
         graph.apply(Command::Deck(1, Transport::Stop), &state);
         assert_eq!(graph.decks[1].frame, 0);
-        graph.apply(Command::Deck(0, Transport::Load(Arc::default())), &state);
+        graph.apply(
+            Command::Deck(0, Transport::Load(Arc::default(), None)),
+            &state,
+        );
         assert!(!graph.decks[0].playing);
         assert_eq!(render(&mut graph)[0], [0, 0]);
     }
 
     #[test]
     fn playing_double_shares_pcm_and_renders_the_same_next_sample() {
-        let mut graph = Graph::default();
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
         let state = Shared::default();
         let ramp: Vec<_> = (0..1024).map(|n| [n, -n]).collect();
         let source = fixture(&ramp);
         let previous = fixture(&[[5000, 3000]; 1024]);
         for command in [
-            Command::Deck(0, Transport::Load(source.clone())),
-            Command::Deck(1, Transport::Load(previous)),
+            Command::Deck(0, Transport::Load(source.clone(), None)),
+            Command::Deck(1, Transport::Load(previous, None)),
             Command::Deck(0, Transport::Play),
             Command::Deck(1, Transport::Play),
         ] {
@@ -601,11 +823,12 @@ mod tests {
 
     #[test]
     fn paused_double_in_either_direction_preserves_pause_and_zero() {
-        let mut graph = Graph::default();
+        let mut storage = Default::default();
+        let mut graph = Graph::new(&mut storage);
         let state = Shared::default();
         let source = fixture(&[[1, 2]; 800]);
         for command in [
-            Command::Deck(1, Transport::Load(source.clone())),
+            Command::Deck(1, Transport::Load(source.clone(), None)),
             Command::Deck(1, Transport::Play),
             Command::Deck(1, Transport::Seek(313)),
             Command::InstantDouble(0), // Empty source leaves the target playing.
@@ -624,7 +847,10 @@ mod tests {
         graph.apply(Command::InstantDouble(0), &state);
         assert!(graph.decks.iter().all(|d| !d.playing && d.frame == 0));
         assert_eq!(state.positions[1].load(Ordering::Relaxed), 0);
-        graph.apply(Command::Deck(0, Transport::Load(Arc::default())), &state);
+        graph.apply(
+            Command::Deck(0, Transport::Load(Arc::default(), None)),
+            &state,
+        );
         assert!(Arc::ptr_eq(&graph.decks[1].pcm, &source));
         graph.apply(Command::Deck(1, Transport::Play), &state);
         graph.apply(Command::Fade(128), &state);

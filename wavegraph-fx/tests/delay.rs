@@ -242,3 +242,35 @@ fn extended_taps_keep_their_phase_through_silence() {
         assert_eq!(response::<16>(time), reference);
     }
 }
+
+#[test]
+fn clearing_during_a_retime_keeps_the_new_interval_and_discards_old_audio() {
+    fn response(frames: u64, replace: bool) -> [i32; 192] {
+        let (mut native, mut mid, mut long) = ([0; 16], [0; 12], [0; 5]);
+        let mut delay = Delay::new(&mut native, 1000)
+            .and_then(|d| d.with_long_taps(&mut mid, &mut long))
+            .expect("three ascending tap lengths");
+        render(
+            &mut delay,
+            [],
+            &[at(0, Message::Wet(96)), at(0, Message::Feedback(20))],
+        );
+        if replace {
+            delay.set_time(5);
+            render(&mut delay, [1 << 20; 83], &[]);
+        }
+        delay.set_time(frames);
+        if replace {
+            render(&mut delay, [1 << 20; 3], &[]);
+            delay.clear();
+        }
+        let mut input = [0; 192];
+        input[..16].fill(-(1 << 20));
+        render(&mut delay, input, &[])
+    }
+    for interval in [6, 32, 64] {
+        let fresh = response(interval, false);
+        assert!(fresh.iter().any(|&sample| sample < 0));
+        assert_eq!(response(interval, true), fresh);
+    }
+}
