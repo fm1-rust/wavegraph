@@ -2,14 +2,14 @@
 
 use crate::SAMPLE_RATE;
 use core::mem;
-use std::io;
+use std::{io, path::Path, sync::LazyLock};
 use symphonia::core::{
     audio::SampleBuffer,
-    codecs::{CODEC_TYPE_MP3, Decoder},
+    codecs::{self, CodecType, Decoder},
     errors::Error,
-    formats::{FormatReader, util::trim_packet},
+    formats::{FormatReader, Track, util::trim_packet},
     io::MediaSourceStream,
-    probe::Hint,
+    probe::{Hint, Probe, ProbeResult},
 };
 
 use super::CHUNK_FRAMES;
@@ -22,53 +22,144 @@ pub(super) struct PcmReader {
     track_id: u32,
     delay: Option<u32>,
     source_frames: Option<u64>,
-    resampler: Resampler,
+    aiff_frames_left: Option<u64>,
+    estimate: Option<usize>,
+    resampler: Option<Resampler>,
     converted: Option<SampleBuffer<i16>>,
     pcm: Vec<u8>,
     eof: bool,
 }
 
-impl PcmReader {
-    pub(super) fn open(stream: MediaSourceStream) -> Result<Self, Error> {
-        let mut hint = Hint::new();
-        hint.with_extension("mp3");
-        // Apply gapless trim ourselves only when the MP3 has encoder delay
-        // metadata. Headerless VBR duration estimates can be shorter than
-        // the recording and must not truncate playback.
-        let format = symphonia::default::get_probe()
-            .format(&hint, stream, &Default::default(), &Default::default())?
-            .format;
-        let track = format
-            .tracks()
+// Register the containers selected by WaveGraph even if another dependency
+// enables additional Symphonia features in the same binary.
+static FORMATS: LazyLock<Probe> = LazyLock::new(|| {
+    let mut probe = Probe::default();
+    probe.register_all::<symphonia_metadata::id3v2::Id3v2Reader>();
+    #[cfg(feature = "mp3")]
+    probe.register_all::<symphonia::default::formats::MpaReader>();
+    #[cfg(feature = "wav")]
+    probe.register_all::<symphonia::default::formats::WavReader>();
+    #[cfg(feature = "aiff")]
+    probe.register_all::<symphonia::default::formats::AiffReader>();
+    #[cfg(feature = "flac")]
+    probe.register_all::<symphonia::default::formats::FlacReader>();
+    #[cfg(feature = "vorbis")]
+    probe.register_all::<symphonia::default::formats::OggReader>();
+    #[cfg(any(feature = "aac", feature = "alac"))]
+    probe.register_all::<symphonia::default::formats::IsoMp4Reader>();
+    #[cfg(feature = "aac")]
+    {
+        use symphonia::core::{
+            io::ReadOnlySource,
+            probe::{Instantiate, QueryDescriptor},
+        };
+        use symphonia::default::formats::AdtsReader;
+        // Raw AAC has no duration header. Symphonia 0.5's seek-based estimate
+        // can underflow when leading tags take up most of the file. Stream
+        // from the first ADTS frame; the clip publishes its duration at EOF.
+        for descriptor in AdtsReader::query() {
+            let mut adts = *descriptor;
+            adts.inst = Instantiate::Format(|stream, opts| {
+                let source = MediaSourceStream::new(
+                    Box::new(ReadOnlySource::new(stream)),
+                    Default::default(),
+                );
+                Ok(Box::new(AdtsReader::try_new(source, opts)?))
+            });
+            probe.register(&adts);
+        }
+    }
+    probe
+});
+
+pub(super) fn probe(path: &Path, stream: MediaSourceStream) -> Result<ProbeResult, Error> {
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|ext| ext.to_str()) {
+        hint.with_extension(extension);
+    }
+    FORMATS.format(&hint, stream, &Default::default(), &Default::default())
+}
+
+fn codec_enabled(codec: CodecType) -> bool {
+    match codec {
+        codecs::CODEC_TYPE_MP3 => cfg!(feature = "mp3"),
+        codecs::CODEC_TYPE_FLAC => cfg!(feature = "flac"),
+        codecs::CODEC_TYPE_VORBIS => cfg!(feature = "vorbis"),
+        codecs::CODEC_TYPE_AAC => cfg!(feature = "aac"),
+        codecs::CODEC_TYPE_ALAC => cfg!(feature = "alac"),
+        #[cfg(any(feature = "wav", feature = "aiff"))]
+        _ => symphonia::default::codecs::PcmDecoder::supported_codecs()
             .iter()
-            .find(|track| track.codec_params.codec == CODEC_TYPE_MP3)
-            .ok_or(Error::Unsupported("no MP3 audio track"))?;
+            .any(|descriptor| descriptor.codec == codec),
+        #[cfg(not(any(feature = "wav", feature = "aiff")))]
+        _ => false,
+    }
+}
+
+/// An MP4 can also contain video, subtitles, or audio with a disabled codec.
+pub(super) fn audio_track(format: &dyn FormatReader) -> Result<&Track, Error> {
+    format
+        .tracks()
+        .iter()
+        .find(|track| {
+            let params = &track.codec_params;
+            codec_enabled(params.codec)
+                && params
+                    .channels
+                    .is_none_or(|channels| (1..=2).contains(&channels.count()))
+        })
+        .ok_or(Error::Unsupported(
+            "no supported mono or stereo audio track",
+        ))
+}
+
+impl PcmReader {
+    pub(super) fn open(
+        format: Box<dyn FormatReader>,
+        aiff_frames: Option<u64>,
+    ) -> Result<Self, Error> {
+        let track = audio_track(format.as_ref())?;
         let params = &track.codec_params;
-        let rate = params
-            .sample_rate
-            .filter(|&rate| rate != 0)
-            .ok_or(Error::DecodeError("missing MP3 sample rate"))?;
-        let source_frames = params.n_frames.and_then(|n| {
+        // Only an explicit delay or padding justifies clipping packet data.
+        // A headerless VBR MP3 may report an estimate shorter than the track.
+        let delay = params.delay.or(params.padding.map(|_| 0));
+        let source_frames = aiff_frames.or(params.n_frames).and_then(|n| {
             n.checked_sub(u64::from(params.delay.unwrap_or(0)))?
                 .checked_sub(u64::from(params.padding.unwrap_or(0)))
+        });
+        // In MP4, packet timestamps use the track timescale, which can differ
+        // from the sample rate encoded in the audio stream.
+        let estimate = source_frames.and_then(|frames| {
+            let (numer, denom) = match params.time_base {
+                Some(base) => (base.numer, base.denom),
+                None => (1, params.sample_rate?),
+            };
+            let count = frames
+                .checked_mul(u64::from(numer))?
+                .checked_mul(u64::from(SAMPLE_RATE))?;
+            if denom == 0 {
+                return None;
+            }
+            usize::try_from(count.div_ceil(u64::from(denom))).ok()
         });
         Ok(Self {
             decoder: symphonia::default::get_codecs().make(params, &Default::default())?,
             track_id: track.id,
-            delay: params.delay,
+            delay,
             source_frames,
+            aiff_frames_left: aiff_frames,
+            estimate,
             format,
-            resampler: Resampler::new(rate),
+            resampler: None,
             converted: None,
             pcm: Vec::new(),
             eof: false,
         })
     }
 
-    /// MP3 headers may supply an exact duration, a bitrate estimate, or neither.
+    /// Headers may supply an exact duration, a bitrate estimate, or neither.
     pub(super) fn estimated_frames(&self) -> Option<usize> {
-        let count = self.source_frames?.checked_mul(u64::from(SAMPLE_RATE))?;
-        usize::try_from(count.div_ceil(u64::from(self.resampler.source_rate))).ok()
+        self.estimate
     }
 
     /// Return a full page, a short final page, or EOF. The caller can publish
@@ -89,7 +180,9 @@ impl PcmReader {
     fn read_packet(&mut self) -> Result<(), Error> {
         let mut packet = match self.format.next_packet() {
             Err(Error::IoError(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                self.resampler.finish(&mut self.pcm);
+                if let Some(resampler) = &mut self.resampler {
+                    resampler.finish(&mut self.pcm);
+                }
                 self.eof = true;
                 return Ok(());
             }
@@ -103,28 +196,43 @@ impl PcmReader {
         }
         let audio = self.decoder.decode(&packet)?;
         let spec = *audio.spec();
-        if spec.rate != self.resampler.source_rate {
+        if spec.rate == 0 {
+            return Err(Error::DecodeError("missing audio sample rate"));
+        }
+        let resampler = self
+            .resampler
+            .get_or_insert_with(|| Resampler::new(spec.rate));
+        if spec.rate != resampler.source_rate {
             return Err(Error::Unsupported("sample rate changed during track"));
         }
         let channels = spec.channels.count();
         if !(1..=2).contains(&channels) {
-            return Err(Error::Unsupported("expected mono or stereo MP3"));
+            return Err(Error::Unsupported("expected mono or stereo audio"));
         }
         let buffer = self
             .converted
             .get_or_insert_with(|| SampleBuffer::new(audio.capacity() as u64, spec));
-        if buffer.capacity() < audio.frames().saturating_mul(channels) {
+        let decoded_frames = audio.frames();
+        if buffer.capacity() < decoded_frames.saturating_mul(channels) {
             *buffer = SampleBuffer::new(audio.capacity() as u64, spec);
         }
         buffer.copy_interleaved_ref(audio);
+        // Symphonia 0.5 counts the eight SSND header bytes as extra audio.
+        // Respect COMM's exact frame count when another chunk follows SSND.
+        let mut samples = buffer.samples();
+        if let Some(remaining) = &mut self.aiff_frames_left {
+            let frames = decoded_frames.min(usize::try_from(*remaining).unwrap_or(usize::MAX));
+            samples = &samples[..frames.saturating_mul(channels)];
+            *remaining = remaining.saturating_sub(frames as u64);
+        }
         if channels == 1 {
-            self.resampler
-                .push(buffer.samples().iter().map(|&s| [s, s]), &mut self.pcm);
+            resampler.push(samples.iter().map(|&s| [s, s]), &mut self.pcm);
         } else {
-            self.resampler.push(
-                buffer.samples().as_chunks::<2>().0.iter().copied(),
-                &mut self.pcm,
-            );
+            resampler.push(samples.as_chunks::<2>().0.iter().copied(), &mut self.pcm);
+        }
+        if self.aiff_frames_left == Some(0) {
+            resampler.finish(&mut self.pcm);
+            self.eof = true;
         }
         Ok(())
     }
@@ -189,6 +297,21 @@ impl Resampler {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "aac")]
+    #[test]
+    fn adts_after_a_large_leading_tag_streams_without_a_duration_estimate() -> Result<(), Error> {
+        // An ID3v2.3 tag containing 16 KiB of padding precedes a much shorter song.
+        let mut tagged = b"ID3\x03\0\0\x00\x01\x00\x00".to_vec();
+        tagged.resize(10 + 16_384, 0);
+        tagged.extend_from_slice(include_bytes!("../tests/fixtures/raw.aac"));
+        let stream = MediaSourceStream::new(Box::new(io::Cursor::new(tagged)), Default::default());
+        let mut reader = PcmReader::open(probe(Path::new("short.aac"), stream)?.format, None)?;
+        assert!(reader.estimated_frames().is_none());
+        assert!(reader.next_chunk()?.is_some());
+        Ok(())
+    }
+
+    #[cfg(feature = "mp3")]
     #[test]
     fn first_playable_page_does_not_require_duration_or_the_rest_of_the_file() -> Result<(), Error>
     {
@@ -206,8 +329,8 @@ mod tests {
         let mut frame = [0_u8; 417];
         frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x00]);
         let source = ReadOnlySource::new(io::Cursor::new(frame.repeat(32)).chain(Unavailable));
-        let mut reader =
-            PcmReader::open(MediaSourceStream::new(Box::new(source), Default::default()))?;
+        let stream = MediaSourceStream::new(Box::new(source), Default::default());
+        let mut reader = PcmReader::open(probe(Path::new("set.mp3"), stream)?.format, None)?;
         assert!(reader.estimated_frames().is_none());
         let first = reader
             .next_chunk()?
@@ -248,6 +371,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "mp3")]
     #[test]
     fn duration_estimate_does_not_trim_a_headerless_vbr_recording() -> Result<(), Error> {
         let mut mp3 = Vec::new();
@@ -259,7 +383,7 @@ mod tests {
             }
         }
         let stream = MediaSourceStream::new(Box::new(io::Cursor::new(mp3)), Default::default());
-        let mut reader = PcmReader::open(stream)?;
+        let mut reader = PcmReader::open(probe(Path::new("vbr.mp3"), stream)?.format, None)?;
         let expected = 100 * 1152;
         assert!(reader.estimated_frames().is_some_and(|n| n < expected));
         let mut count = 0;

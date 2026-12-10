@@ -31,5 +31,12 @@ pub(crate) enum Message {
 
 /// Named signal ports used by the compiler. MIDI and transport share inlet zero.
 pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
+    #[cfg(feature = "media-player")]
+    if kind == "media" {
+        return Some(NodeSpec {
+            inputs: &[],
+            outputs: &["left", "right"],
+        });
+    }
     voices::spec(kind).or_else(|| effects::spec(kind))
 }

@@ -26,7 +26,7 @@ pub(super) struct Args {
     #[arg(long, short, global = true, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=16))]
     pub channel: u8,
 
-    /// Seconds to wait for a graph response.
+    /// Seconds to wait for a graph or media response.
     #[arg(long, global = true, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..=60))]
     pub timeout: u64,
 
@@ -89,6 +89,19 @@ pub(super) enum Command {
         /// MIDI channel, numbered 1 through 16.
         #[arg(value_parser = clap::value_parser!(u8).range(1..=16))]
         number: Option<u8>,
+    },
+    /// List the tracks exported by the connected target.
+    Library,
+    /// Show tags for a library track.
+    Metadata {
+        id: wavegraph_remote::media::TrackId,
+        #[arg(long)]
+        artwork: bool,
+    },
+    /// Play a track on the named target node.
+    PlayMedia {
+        alias: String,
+        id: wavegraph_remote::media::TrackId,
     },
     /// Start playback from the beginning using MIDI Start.
     Play,

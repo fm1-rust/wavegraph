@@ -4,6 +4,7 @@ on:
   pull_request:
     paths: &media-paths
       - 'wavegraph-media/**'
+      - 'wavegraph-rbox/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/wavegraph-media.yml'
@@ -32,5 +33,12 @@ jobs:
       - run: cargo +stable test -p wavegraph-media --locked --no-default-features --features alloc
       - run: cargo +stable test -p wavegraph-media --locked --no-default-features --features std
       - run: cargo +stable test -p wavegraph-media --locked --all-features
+      - name: Test each format independently
+        run: |
+          for format in mp3 wav aiff vorbis flac aac alac; do
+            cargo +stable test -p wavegraph-media --locked --no-default-features --features "$format" --test formats
+          done
       - run: cargo +stable build -p wavegraph-media --locked --release --no-default-features --target thumbv7em-none-eabihf
       - run: cargo +stable build -p wavegraph-media --locked --release --no-default-features --features alloc --target thumbv7em-none-eabihf
+      - run: cargo +stable build -p wavegraph-media --locked --release --no-default-features --features anlz --target thumbv7em-none-eabihf
+      - run: cargo +stable build -p wavegraph-media --locked --release --no-default-features --features anlz,onelibrary --target thumbv7em-none-eabihf

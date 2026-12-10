@@ -239,3 +239,31 @@ license) under both licenses above, without additional terms or conditions.
 [chat-link]: https://discord.gg/bq8NYQWzm5
 [apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-remote/LICENSE-APACHE
 [mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-remote/LICENSE-MIT
+
+## Media catalog
+
+`wr library` prints a target's library-relative filenames and track IDs.
+`wr metadata ID` displays normalized tags. Add `--artwork` to retrieve the
+embedded cover and report its format and size. `wr play-media ALIAS ID`
+plays the selected recording on that graph node. The [host player
+guide](../wavegraph/src/guide/player.md) shows how to export a directory.
+
+`Client::library_entry` reads one filename per call. Start at
+`media::TrackId::FIRST` and advance with the returned ID's `next()`.
+`Client::track_metadata` returns the same `TrackMetadata` type as the
+decoder. The caller chooses whether to include artwork and sets the time
+budget for the whole transfer. Each text field is limited to 64 KiB and
+the embedded cover to 8 MiB. An oversized field returns an error.
+
+The `media` module encodes and decodes bounded SysEx records with
+caller-owned buffers. A USB MIDI device can use the same records against
+a mounted card. It chooses a new nonzero catalog generation at each mount,
+serves metadata by index and byte offset, and accepts playback once the
+first page is ready locally. Observing an ID grants no filesystem authority.
+Stock FM-1 firmware requires a card storage and playback backend to serve
+these requests.
+
+Enable `library` to use `media::resolve` on a target without an allocator.
+It validates the mount generation and resolves a decoded request against
+`wavegraph_media::Library<S>`. The host and firmware can share this lookup
+while returning their own metadata and decoder handles.

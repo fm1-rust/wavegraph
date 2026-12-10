@@ -99,6 +99,52 @@ impl Control {
             })
     }
 
+    /// Decode a chosen recording on a worker and queue playback on a stereo
+    /// `media` node once its first page is available. Existing audio continues
+    /// while the file is opening. Dropping this future cancels a pending load.
+    ///
+    /// # Errors
+    /// Reports an invalid node, file or decoder failure, or an unavailable DSP.
+    #[cfg(feature = "media-player")]
+    pub async fn play_media(
+        &self,
+        node: u8,
+        source: wavegraph_media::TrackSource,
+    ) -> io::Result<()> {
+        use wavegraph_media::{Load, LoadEvent};
+        if !self
+            .graph()
+            .nodes
+            .iter()
+            .any(|n| n.id == node && n.kind == "media")
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected a media node",
+            ));
+        }
+        let (ready, wait) = tokio::sync::oneshot::channel();
+        let mut ready = Some(ready);
+        let load = Load::start(source, false, move |event| {
+            if matches!(event, LoadEvent::PageReady | LoadEvent::Finished)
+                && let Some(ready) = ready.take()
+            {
+                let _ = ready.send(());
+            }
+        })?;
+        wait.await.map_err(io::Error::other)?;
+        if load.ready().is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                load.error().unwrap_or("empty recording").to_owned(),
+            ));
+        }
+        self.enqueue(Command::PlayMedia(
+            node,
+            crate::media_player::Recording(load),
+        ))
+    }
+
     /// Create a protocol endpoint for streams supplied by the application.
     ///
     /// [`Self::graph`] is available immediately. Remote graph queries return
@@ -755,6 +801,86 @@ mod tests {
     use super::*;
 
     const PATCH: &str = "node acid tb303 ch=1\noutput left acid.out\noutput right acid.out";
+
+    #[cfg(all(unix, feature = "wav", feature = "flac"))]
+    #[tokio::test]
+    async fn remote_catalog_returns_metadata_and_plays_on_the_dsp() -> io::Result<()> {
+        use std::{os::unix::net::UnixStream, path::Path};
+        use wavegraph_remote::{Client, UnixTransport, media::TrackId};
+        let mut session = Session::new(
+            crate::compile(crate::MEDIA_PLAYER)?,
+            122,
+            OutputMode::Headless,
+        )?;
+        let first = session.blocks.recv().await.expect("running DSP");
+        assert_eq!(first.samples, [[0; 2]; FRAMES]);
+        session.publisher.submit(&first);
+        let library = wavegraph_media::SongLibrary::open(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../wavegraph-media/tests/fixtures"),
+        )?;
+        let rpc = session.control().rpc()?.with_media_library(library.into());
+        let (peer, server) = UnixStream::pair()?;
+        let serve = tokio::spawn(async move { rpc.serve_unix_fd(server.into()).await });
+        let mut client = tokio::task::spawn_blocking(move || -> io::Result<_> {
+            let mut client = Client::new(UnixTransport::from(peer));
+            let timeout = Duration::from_secs(5);
+            let node = client.graph(timeout)?.node("song").expect("media node").id;
+            let mut cursor = TrackId::FIRST;
+            let mut wav = None;
+            let mut cover = false;
+            while let Some((id, name)) = client.library_entry(cursor, timeout)? {
+                if name == "tone.flac" {
+                    let tags = client.track_metadata(id, false, timeout)?;
+                    assert!(tags.cover_art.is_none());
+                    assert_eq!(
+                        (&*tags.track.title, &*tags.track.artist, &*tags.track.album),
+                        ("Test Tone", "WaveGraph", "Codec Tests")
+                    );
+                    assert!(!tags.title_from_filename);
+                    assert_eq!(tags.track.path, Path::new("tone.flac"));
+                    let image = client
+                        .track_metadata(id, true, timeout)?
+                        .cover_art
+                        .expect("FLAC cover");
+                    assert_eq!(image.media_type, "image/png");
+                    assert_eq!(
+                        image.data,
+                        include_bytes!("../../wavegraph-media/tests/fixtures/cover.png")
+                    );
+                    cover = true;
+                } else if name == "tone.wav" {
+                    wav = Some(id);
+                }
+                cursor = id.next().expect("fixture index fits");
+            }
+            assert!(cover);
+            let id = wav.expect("WAV entry");
+            let stale = TrackId {
+                catalog: (id.catalog ^ 1).max(1),
+                ..id
+            };
+            if stale != id {
+                assert!(client.play_media(stale, node, timeout).is_err());
+            }
+            assert!(client.play_media(cursor, node, timeout).is_err());
+            assert!(client.play_media(id, u8::MAX, timeout).is_err());
+            client.play_media(id, node, timeout)?;
+            Ok(client)
+        })
+        .await??;
+        let mut heard = false;
+        for _ in 0..16 {
+            let block = session.blocks.recv().await.expect("running DSP");
+            heard = block.samples.iter().any(|&[l, r]| l > 0 && r < 0);
+            if heard {
+                break;
+            }
+        }
+        assert!(heard, "selected WAV reached the two native output buses");
+        tokio::task::spawn_blocking(move || client.send(MidiCommand::Stop)).await??;
+        serve.await??;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn editor_submits_silence_until_play_and_reports_the_first_downbeat() -> io::Result<()> {

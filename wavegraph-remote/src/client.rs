@@ -1,3 +1,4 @@
+mod media;
 use crate::{
     Channel, Graph, MidiCommand, Node, PortKind,
     graph::invalid,

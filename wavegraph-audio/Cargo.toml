@@ -12,9 +12,18 @@ categories = ["embedded", "multimedia::audio", "no-std"]
 cpal = ["dep:cpal", "dep:rtrb", "dep:rubato"]
 coreaudio = ["cpal"]
 fm1 = ["dep:fm1-audio"]
+media = ["dep:wavegraph-media", "wavegraph-media/decode"]
+mp3 = ["media", "wavegraph-media/mp3"]
+wav = ["media", "wavegraph-media/wav"]
+aiff = ["media", "wavegraph-media/aiff"]
+vorbis = ["media", "wavegraph-media/vorbis"]
+flac = ["media", "wavegraph-media/flac"]
+aac = ["media", "wavegraph-media/aac"]
+alac = ["media", "wavegraph-media/alac"]
 
 [dependencies]
 fm1-audio = { workspace = true, optional = true }
+wavegraph-media = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64"), windows))'.dependencies]
 cpal = { version = "0.18.2", optional = true }

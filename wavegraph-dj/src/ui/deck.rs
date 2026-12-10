@@ -1,6 +1,6 @@
 use alloc::{rc::Rc, sync::Arc};
 use core::{cell::RefCell, time::Duration};
-use std::{path::PathBuf, time::Instant};
+use std::time::Instant;
 
 use gpui::{
     Bounds, Context, Entity, ExternalPaths, IntoElement, MouseButton, Path, Pixels, Render,
@@ -21,7 +21,7 @@ use crate::{
     analysis::AnalysisPool,
     audio::{Audio, Bus},
     loader::Load,
-    media::{self, Track},
+    media::{self, LibraryEntry, TrackSource},
 };
 
 pub(super) const COLORS: [u32; 2] = [0x6edecb, 0xffaa66];
@@ -197,13 +197,19 @@ impl Deck {
         }
     }
 
-    pub(super) fn load(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn load(
+        &mut self,
+        source: TrackSource,
+        files: Option<wavegraph_media::analysis_files::AnalysisFiles>,
+        cx: &mut Context<Self>,
+    ) {
+        let path = source.name();
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        self.pending = match Load::start(path, self.pool.as_ref(), cx) {
+        self.pending = match Load::start(source, files, self.pool.as_ref(), cx) {
             Ok(load) => {
                 self.status = format!("Loading {name}…");
                 Some(load)
@@ -487,7 +493,7 @@ impl Render for Deck {
             MUTED
         };
         let track = self.active.as_ref().and_then(|load| load.media.ready());
-        let title = track.map_or("Drop an MP3 here", |track| track.title.as_str());
+        let title = track.map_or("Drop a track here", |track| track.title.as_str());
         let subtitle = if self.status.is_empty() {
             self.active
                 .as_ref()
@@ -530,7 +536,7 @@ impl Render for Deck {
             .bg(rgb(PANEL))
             .border_t_2()
             .border_color(rgb(color))
-            .drag_over::<Track>(move |style, _, _, _| style.bg(drop_color))
+            .drag_over::<LibraryEntry>(move |style, _, _, _| style.bg(drop_color))
             .drag_over::<DeckDrag>(move |style, drag, _, _| {
                 if drag.source == target {
                     style
@@ -539,19 +545,24 @@ impl Render for Deck {
                 }
             })
             .drag_over::<ExternalPaths>(move |style, paths, _, _| {
-                if media::dropped_mp3(paths.paths()).is_some() {
+                if media::dropped_track(paths.paths()).is_some() {
                     style.bg(drop_color)
                 } else {
                     style
                 }
             })
-            .on_drop(cx.listener(|deck, track: &Track, _, cx| deck.load(track.path.clone(), cx)))
+            .on_drop(cx.listener(|deck, track: &LibraryEntry, _, cx| {
+                deck.load(track.source(), track.analysis_files().cloned(), cx)
+            }))
             .on_drop(cx.listener(|deck, drag: &DeckDrag, _, cx| deck.instant_double(drag, cx)))
             .on_drop(cx.listener(|deck, files: &ExternalPaths, _, cx| {
-                if let Some(path) = media::dropped_mp3(files.paths()) {
-                    deck.load(path.to_owned(), cx);
+                if let Some(path) = media::dropped_track(files.paths()) {
+                    let source = TrackSource::local(path);
+                    let files =
+                        wavegraph_media::analysis_files::AnalysisFiles::adjacent(source.clone());
+                    deck.load(source, Some(files), cx);
                 } else {
-                    deck.status = "Drop one MP3 file".into();
+                    deck.status = "Drop one supported audio file".into();
                     cx.notify();
                 }
             }))

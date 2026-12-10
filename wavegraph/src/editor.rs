@@ -82,6 +82,8 @@ pub struct SceneLane {
     reason = "Bounded scene snapshots stay inline so consuming a command never frees scene storage on the audio thread."
 )]
 pub(crate) enum Command {
+    #[cfg(feature = "media-player")]
+    PlayMedia(u8, crate::media_player::Recording),
     Effect(u8, crate::rack::Edit),
     BassPreset {
         nodes: [u8; 3],

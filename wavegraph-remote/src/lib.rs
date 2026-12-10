@@ -6,6 +6,7 @@
 extern crate alloc;
 
 pub mod bank;
+pub mod media;
 pub mod protocol;
 
 #[cfg(feature = "std")]
@@ -29,3 +30,5 @@ pub use midi::{Channel, MidiCommand};
 pub use unix::{UnixTransport, socket_path};
 #[cfg(feature = "usb")]
 pub use usb::UsbTransport;
+#[cfg(feature = "std")]
+pub use wavegraph_media::TrackMetadata;

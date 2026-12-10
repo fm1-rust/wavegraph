@@ -34,11 +34,11 @@ fn main() {
         .as_deref()
         .is_some_and(|arg| arg == "--help" || arg == "-h")
     {
-        println!("Usage: wavegraph-dj [MUSIC_FOLDER | TRACK.mp3]");
+        println!("Usage: wavegraph-dj [MUSIC_FOLDER | AUDIO_FILE]");
         return;
     }
     if args.next().is_some() {
-        eprintln!("Usage: wavegraph-dj [MUSIC_FOLDER | TRACK.mp3]");
+        eprintln!("Usage: wavegraph-dj [MUSIC_FOLDER | AUDIO_FILE]");
         std::process::exit(2);
     }
     let initial_path = initial_path.map(PathBuf::from);

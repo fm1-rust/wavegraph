@@ -1,7 +1,7 @@
 # WaveGraph DJ
 
-A single-window desktop MP3 player with deck A on the left, deck B on the
-right and the track library underneath. Between the decks, A’s waveform
+A single-window desktop DJ player with deck A on the left, deck B on the
+right, and the track library underneath. Between the decks, A’s waveform
 scrolls directly above B’s. The white line marks the current position on
 both decks. The two seconds to its right show what is coming up, so kicks
 that will hit together line up vertically.
@@ -12,15 +12,29 @@ With Rust 1.100 or later, start the app from the repository root.
 cargo run --locked -p wavegraph-dj -- ~/Music
 ```
 
-The path is optional. **Open folder** scans a directory and its subdirectories
-for MP3s. The library displays the ID3 title, artist and album, with the
-filename as a fallback title. You can also pass an individual MP3 on the
-command line.
+The path is optional. **Open folder** scans a directory and its subdirectories.
+You can also pass an individual audio file on the command line. The library
+reads each track’s title, artist, and album from its tags and uses the
+filename stem when the title is missing.
+
+The browser uses `wavegraph_media::SongLibrary`, the same directory-backed
+catalog a WaveGraph host can export. Loading a row on either deck keeps its
+directory handle through decoding. A music folder scan skips symlinks.
+
+The default build opens MP3, PCM WAV and AIFF, Ogg Vorbis, FLAC, AAC-LC,
+and Apple Lossless (ALAC). Both AAC and ALAC can use the same `.m4a` or
+`.mp4` extension. AAC-LC also opens as an ADTS stream (`.aac`). Each
+format has a [Cargo feature](../wavegraph-media/README.md). For example,
+this builds the player with just MP3 and FLAC.
+
+```sh
+cargo run --locked -p wavegraph-dj --no-default-features --features mp3,flac -- ~/Music
+```
 
 The [Linux build workflow](../.github/workflows/wavegraph-dj.yml) lists
 the required ALSA, font and window-system development packages.
 
-1. Drag an MP3 from your file manager or a track from the library onto the
+1. Drag an audio file from your file manager or a track from the library onto the
    left deck (A) or right deck (B). You can also select a row and click
    **Load A** or **Load B**. The track loads at the beginning, ready to play.
    An embedded cover fills the deck behind its controls. Without
@@ -98,7 +112,7 @@ To watch raw button and jog-wheel events independently of playback, run the
 
 ## Playback and analysis
 
-Dropping a track starts the shared `wavegraph-media` MP3 loader. The deck becomes playable when
+Dropping a track starts the shared `wavegraph-media` loader. The deck becomes playable when
 the first page of stereo PCM is ready. The decoder publishes 2,048 frames
 at a time on WaveGraph's 44.1 kHz clock and keeps the decoded pages in
 memory. Seeking into a decoded page is immediate. If you seek ahead of
@@ -143,11 +157,22 @@ On the first load, the analysis workers save the final tempo, first transient
 in decoded frames, and signed minimum/maximum waveform bins alongside the
 audio file as `track.mp3.wg-anlz`. On subsequent loads, the workers restore
 these results and rebuild the waveform resolutions from the saved finest bins.
-Audio playback opens the MP3 normally. A read-only music folder supports
+Audio playback opens the recording normally. A read-only music folder supports
 playback and analysis in memory.
 
 The sidecar uses the ANLZ container with a private `WG01` section. Its source
 size and modification time, analyzer revision, decoded sample rate, peak
 resolution, and CRC-32 govern reuse. New data is published by renaming a
-completed temporary file in the same directory. Pioneer exports keep their
-own analysis files and beat-grid timing.
+completed temporary file in the same directory.
+
+Opening an exported volume uses the shared library's OneLibrary track list
+and tags when the database is readable. For encrypted volumes, set
+`WAVEGRAPH_ONELIBRARY_KEY` in the environment that launches DJ. The browser
+reports a database error when it falls back to the selected folder. A valid
+empty catalog displays zero tracks.
+
+The library also opens rekordbox analysis companions. A constant exported
+beat grid supplies the deck's tempo. The deck falls back to the catalog BPM
+then the native detector. Variable-tempo grids remain available beat by beat
+through the media API. The first transient remains the onset measured from
+the audio.

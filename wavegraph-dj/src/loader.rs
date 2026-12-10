@@ -3,7 +3,7 @@ use crate::analysis::{Analysis, AnalysisPool, DetectedKey, DetectedTempo};
 use crate::artwork::Artwork;
 use alloc::sync::Arc;
 use gpui::{App, Entity};
-use std::{io, path::PathBuf};
+use std::io;
 use wavegraph_core::component::ComponentStore;
 use wavegraph_media::{self as media, waveform::Waveform};
 
@@ -28,14 +28,15 @@ impl Load {
     }
 
     pub(crate) fn start(
-        path: PathBuf,
+        source: media::TrackSource,
+        files: Option<media::analysis_files::AnalysisFiles>,
         pool: Option<&AnalysisPool>,
         cx: &mut App,
     ) -> io::Result<Arc<Self>> {
         let wake = pool.cloned();
         let (send, artwork) = Artwork::channel(cx);
         let mut send = Some(send);
-        let media = media::Load::open_with_events(path.clone(), move |event| match event {
+        let media = media::Load::start(source, true, move |event| match event {
             media::LoadEvent::Metadata(metadata) => {
                 if let Some(send) = send.take() {
                     let _ = send.send(metadata.cover_art);
@@ -48,7 +49,7 @@ impl Load {
             }
             _ => {}
         })?;
-        let analysis = pool.map(|pool| pool.track_file(&media, path));
+        let analysis = pool.map(|pool| pool.track_file(&media, files));
         Ok(Arc::new(Self {
             media,
             analysis,

@@ -53,3 +53,40 @@ Use `-q` to suppress remote traffic while keeping playback status and warnings.
 can drop lines if stderr falls behind.
 
 [wr]: https://docs.rs/wavegraph-remote/latest/wavegraph_remote/#cli
+
+## Play a recording from a remote client
+
+On Unix, build the host with the `media` feature and name the directory to
+export. With no patch argument this starts a silent stereo node named `song`.
+
+```sh
+cargo run --locked -p wavegraph --features media -- --media-library "$HOME/Music"
+```
+
+In a second terminal, run `wr library`. Copy a track ID from its output into
+these commands (the ID below is an example).
+
+```sh
+wr metadata 4c870d27-0
+wr play-media song 4c870d27-0
+wr stop
+```
+
+To route through other effects or a mixer, supply your own patch with one or
+more `media` nodes. Each node exposes stereo signal outlets named `left` and
+`right`. `play-media` starts the selected node at the beginning, even when
+the sequencer is stopped. MIDI Stop stops all nodes. MIDI Start restarts the
+loaded tracks along with the sequencer. Choose individual Cargo features
+such as `wav,flac` to build a smaller host.
+
+An embedding application can give `Rpc::with_media_library` an
+`Arc<SongLibrary>` or call `Control::play_media` directly. Each export has
+its own catalog generation. On reconnect or a card change, enumerate again
+if the target rejects an old ID. A connected client can read filenames,
+tags and optional embedded pictures from the export and cue its tracks.
+The application controls who can connect to that endpoint.
+
+Build with `--features media,onelibrary` to give a readable rekordbox
+OneLibrary catalog precedence over directory discovery. The host reads
+`WAVEGRAPH_ONELIBRARY_KEY` for an encrypted database and logs a fallback
+to folder browsing. Clients use the same track IDs and metadata requests.

@@ -10,6 +10,10 @@ use std::{fs, io, path::PathBuf, process::ExitCode};
 struct Args {
     /// Patch source (.wg).
     patch: Option<PathBuf>,
+    /// Export a read-only song library to wr. With no patch, route a media node named song to stereo out.
+    #[cfg(all(unix, feature = "media-player"))]
+    #[arg(long, conflicts_with_all = ["no_socket", "check", "list_outputs"])]
+    media_library: Option<PathBuf>,
     /// Clock tempo in beats per minute.
     #[arg(long, default_value_t = 122, value_parser = clap::value_parser!(u16).range(30..=300))]
     tempo: u16,
@@ -72,11 +76,18 @@ fn run(args: Args) -> io::Result<()> {
     }
 
     let path = args.patch.as_deref();
-    let label = path.map_or_else(|| "3389.wg".into(), |p| p.display().to_string());
+    let default_patch = ("3389.wg", wavegraph::RACK_3389);
+    #[cfg(all(unix, feature = "media-player"))]
+    let default_patch = if args.media_library.is_some() {
+        ("media.wg", wavegraph::MEDIA_PLAYER)
+    } else {
+        default_patch
+    };
+    let label = path.map_or_else(|| default_patch.0.into(), |p| p.display().to_string());
     let file_error = |e: io::Error| io::Error::new(e.kind(), format!("{label}: {e}"));
     let source = match path {
         Some(path) => fs::read_to_string(path).map_err(file_error)?,
-        None => wavegraph::RACK_3389.into(),
+        None => default_patch.1.into(),
     };
     let patch = wavegraph::compile(&source).map_err(file_error)?;
     if args.check {
@@ -112,6 +123,31 @@ fn run(args: Args) -> io::Result<()> {
         } else {
             wavegraph::OutputMode::Device
         };
+        #[cfg(all(unix, feature = "media-player"))]
+        let library = args
+            .media_library
+            .as_deref()
+            .map(|path| {
+                #[cfg(feature = "onelibrary")]
+                {
+                    wavegraph::media::SongLibrary::open_with_key(
+                        path,
+                        std::env::var("WAVEGRAPH_ONELIBRARY_KEY").ok().as_deref(),
+                    )
+                }
+                #[cfg(not(feature = "onelibrary"))]
+                {
+                    wavegraph::media::SongLibrary::open(path)
+                }
+            })
+            .transpose()?;
+        #[cfg(all(unix, feature = "media-player"))]
+        if let Some(notice) = library
+            .as_ref()
+            .and_then(wavegraph::media::SongLibrary::notice)
+        {
+            tracing::warn!("{notice}");
+        }
         let session = wavegraph::Session::new(patch, args.tempo, mode)?;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -123,8 +159,13 @@ fn run(args: Args) -> io::Result<()> {
                         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
                     let server = match socket {
                         Some(path) => {
-                            let server =
-                                wavegraph::UnixServer::bind(&path, session.control().rpc()?)?;
+                            let rpc = session.control().rpc()?;
+                            #[cfg(feature = "media-player")]
+                            let rpc = match library {
+                                Some(library) => rpc.with_media_library(library.into()),
+                                None => rpc,
+                            };
+                            let server = wavegraph::UnixServer::bind(&path, rpc)?;
                             tracing::info!(socket = %path.display(), "listening for wr clients");
                             Some(server)
                         }

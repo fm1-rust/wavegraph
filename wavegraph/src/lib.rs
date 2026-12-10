@@ -66,6 +66,8 @@ mod ffi;
 pub mod guide;
 #[cfg(any(unix, windows))]
 mod host;
+#[cfg(feature = "media-player")]
+mod media_player;
 mod nodes;
 pub mod rack;
 #[cfg(any(unix, windows))]
@@ -98,12 +100,16 @@ pub use sequencer::{ClipEvent, Pattern, PatternBank, PatternClip, Step};
 use std::io;
 pub use wavegraph_compiler::CompiledPatch;
 pub use wavegraph_core::midi::{MidiMessage, Note};
-#[cfg(feature = "media")]
+#[cfg(feature = "media-player")]
 pub use wavegraph_media as media;
 pub use wavegraph_remote::{Channel, Graph, MidiCommand};
 
-#[cfg(feature = "media")]
+#[cfg(feature = "media-player")]
 const _: () = assert!(SAMPLE_RATE == media::SAMPLE_RATE);
+
+/// A single remotely selectable media node routed to the stereo output.
+#[cfg(feature = "media-player")]
+pub const MEDIA_PLAYER: &str = "node song media\noutput left song.left\noutput right song.right";
 
 /// Factory rack with two bass lines, an 808, a 909 and their effects.
 ///
