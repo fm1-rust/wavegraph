@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Select patterns from larger, adjoining numbered keys in each instrument's
+  colors. Enable Pattern Keys to launch all four instruments from the keyboard.
 - Record and loop scene-launch takes with the same `wavegraph-sequencer`
   arrangement engine used by the FM-1.
 - Keep unchanged instrument faceplates, control positions, and transport

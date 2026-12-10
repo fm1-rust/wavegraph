@@ -22,7 +22,9 @@ use vello_gpu::{
 use wavegraph::{Editor, Playback, telemetry::SignalTap};
 use wavegraph_ui::{NativePainter, Painter, PathElement, PathPainter, Point, Surface};
 
-use crate::panel::{Bounds, Canvas, Control, ControlValues, Panel, RackLayout, RackView, WIDTH};
+use crate::panel::{
+    Bounds, Canvas, ChromeState, Control, ControlValues, Panel, RackLayout, RackView, WIDTH,
+};
 use wavegraph_ui::layout::PanelTransform;
 
 /// Smallest full editor in desktop points per rack unit.
@@ -421,7 +423,7 @@ pub(crate) struct RackRenderer {
     controls: RackImage,
     preset_menu: Option<(Option<crate::panel::PresetMenu>, RackImage)>,
     values: Option<ControlValues>,
-    chrome_state: (bool, u64),
+    chrome_state: ChromeState,
     damage: Damage,
     content_changed: bool,
     viewport: Viewport,
@@ -466,7 +468,7 @@ impl RackRenderer {
             controls: RackImage::new(device, format, 1, 1),
             preset_menu: None,
             values: None,
-            chrome_state: (false, 0),
+            chrome_state: ChromeState::default(),
             damage: Damage::default(),
             content_changed: true,
             viewport: Viewport::new(width, height, density, [false; 4]),

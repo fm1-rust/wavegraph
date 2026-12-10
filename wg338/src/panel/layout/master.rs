@@ -142,6 +142,11 @@ impl RackLayout {
         let slot = self.header.fx;
         Bounds::new(slot.start, 8., slot.extent(), 31.)
     }
+
+    pub(in crate::panel) fn pattern_keys_button(&self) -> Bounds {
+        let slot = self.header.fx;
+        Bounds::new(slot.start, 43., slot.extent(), 21.)
+    }
 }
 
 #[cfg(test)]

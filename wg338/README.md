@@ -89,7 +89,9 @@ its cue from Live's track Device View. [ReBirth operation manual, p. 58](https:/
 
 ## Pattern banks
 
-Each instrument has its own sixteen pattern buttons at the right of its panel.
+Each instrument has a two-row grid of sixteen numbered buttons on the right.
+The filled highlight marks the sounding pattern and an underline marks a queued
+one. With the transport stopped, the highlight follows the pattern open for editing.
 All four start on **1 · Acid Groove**. Before the first Play, a selection opens
 for editing and will sound on the first downbeat. While playing, choose a
 number to queue that clip for the next bar. The changed instrument starts at
@@ -98,6 +100,23 @@ number to replace the queued clip, or the sounding number to cancel. While pause
 opens for editing immediately. The arrows let you edit any bar. Resuming
 keeps queued launches on the next bar. Restarting plays the selected clips
 together from their first step.
+
+Turn on **PATTERN KEYS** beneath **MASTER FX** to launch patterns from the
+keyboard. **⌘G** on macOS or **Ctrl+G** on Windows and Linux toggles the same
+button. Each instrument has a physical keyboard row, independent of which
+step you last edited. These are the key positions on a US keyboard, from
+slot 1 through slot 8. Hold **Shift** on any row for slots 9 through 16.
+
+| Instrument | Keys for patterns 1–8 |
+| --- | --- |
+| TB-303 A | `1 2 3 4 5 6 7 8` |
+| TB-303 B | `Q W E R T Y U I` |
+| TR-808 | `A S D F G H J K` |
+| TR-909 | `Z X C V B N M ,` |
+
+For example, **S** selects 808 pattern 2 and **Shift+S** selects pattern 10.
+Pattern Keys starts off so **A** and **S** are available for accent and slide
+when editing steps. The four keyboard rows come from ReBirth. [ReBirth RB-338 Operation Manual, pp. 223–224](https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=224)
 
 | Slot | FM-1 pattern | Bars |
 | --- | --- | ---: |
@@ -223,8 +242,8 @@ requires compositor feedback or an external measurement.
 | Tab / Shift-Tab, Left / Right | Select an instrument and a step |
 | Up / Down | Transpose a bass step by a semitone, or select a drum lane. Shift transposes by an octave. |
 | Enter or Delete | Toggle or clear the selected note or hit |
-| A or Shift-click | Change accent on a 303 or 808 step. On the 808, a brighter amber LED marks an accented hit. |
-| S | Slide into the following 303 step when it has a note, including from step 16 to step 1 |
+| Shift-click, or A with Pattern Keys off | Change accent on a 303 or 808 step. On the 808, a brighter amber LED marks an accented hit. |
+| S with Pattern Keys off | Slide into the following 303 step when it has a note, including from step 16 to step 1 |
 
 Pattern and mixer edits last for the session. Relaunching loads the factory rack.
 

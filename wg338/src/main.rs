@@ -479,7 +479,11 @@ impl ApplicationHandler<AppEvent> for App {
                 }
                 self.update_cursor();
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let picker_active = self.panel.preset_picker != panel::PresetPicker::Idle;
                     if event.repeat
@@ -508,9 +512,7 @@ impl ApplicationHandler<AppEvent> for App {
                     if let Some(timing) = &mut self.timings {
                         timing.input();
                     }
-                    let dirty = self
-                        .panel
-                        .key(code, self.modifiers.shift_key(), &mut self.editor);
+                    let dirty = self.panel.key(code, self.modifiers, &mut self.editor);
                     self.redraw(dirty);
                 }
             }

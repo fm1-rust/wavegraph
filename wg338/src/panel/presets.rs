@@ -270,6 +270,7 @@ impl Panel {
 mod tests {
     use super::*;
     use wavegraph::{Host, OutputMode, RACK_3389};
+    use winit::keyboard::ModifiersState;
 
     #[test]
     fn picker_targets_the_clicked_face_after_resize_and_consumes_modal_input()
@@ -303,28 +304,28 @@ mod tests {
         assert_eq!(panel.bass[0].preset, None);
         assert_eq!(panel.tracks[0].knobs[1].value, untouched);
 
-        assert!(!panel.key(KeyCode::ArrowDown, false, &mut editor)); // Last sound.
-        panel.key(KeyCode::ArrowUp, true, &mut editor);
+        assert!(!panel.key(KeyCode::ArrowDown, ModifiersState::empty(), &mut editor)); // Last sound.
+        panel.key(KeyCode::ArrowUp, ModifiersState::SHIFT, &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::AcidPluck));
         assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
         assert!(panel.tracks[1].square);
-        panel.key(KeyCode::ArrowDown, false, &mut editor);
+        panel.key(KeyCode::ArrowDown, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
         assert_eq!(panel.tracks[0].knobs[1].value, untouched);
         assert_eq!(editor.patterns(), before);
 
-        panel.key(KeyCode::Enter, false, &mut editor);
+        panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
         assert_eq!(
             panel.preset_picker.menu().expect("reopened picker").track,
             1
         );
-        panel.key(KeyCode::ArrowUp, false, &mut editor);
-        panel.key(KeyCode::Escape, false, &mut editor);
+        panel.key(KeyCode::ArrowUp, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Escape, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
         panel.press(x as f32, y as f32, false, &mut editor);
-        panel.key(KeyCode::ArrowUp, false, &mut editor);
-        panel.key(KeyCode::Enter, false, &mut editor);
+        panel.key(KeyCode::ArrowUp, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::AcidPluck));
         assert!(panel.tracks[1].square);
         assert_eq!(editor.patterns(), before);
@@ -332,9 +333,9 @@ mod tests {
         panel.press(3., 3., false, &mut editor);
         assert_eq!(panel.preset_picker, PresetPicker::Idle);
         assert_eq!(panel.bass[0].preset, None);
-        panel.key(KeyCode::KeyP, false, &mut editor);
-        panel.key(KeyCode::ArrowDown, false, &mut editor);
-        panel.key(KeyCode::Enter, false, &mut editor);
+        panel.key(KeyCode::KeyP, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::ArrowDown, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.bass[0].preset, Some(FactoryPreset::Harmony));
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::AcidPluck));
         assert_eq!(editor.patterns(), before);
@@ -350,33 +351,33 @@ mod tests {
         let at = panel.selected;
         let pitch = panel.note(&editor, at).expect("first acid note").number;
 
-        panel.key(KeyCode::KeyP, false, &mut editor);
-        panel.key(KeyCode::Enter, false, &mut editor);
-        assert!(!panel.key(KeyCode::ArrowUp, false, &mut editor)); // First sound.
-        panel.key(KeyCode::ArrowDown, false, &mut editor);
+        panel.key(KeyCode::KeyP, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
+        assert!(!panel.key(KeyCode::ArrowUp, ModifiersState::empty(), &mut editor)); // First sound.
+        panel.key(KeyCode::ArrowDown, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.bass[0].preset, Some(FactoryPreset::Harmony));
         assert_eq!(panel.note(&editor, at).expect("acid note").number, pitch);
         assert_eq!(panel.preset_picker, PresetPicker::Selected(0));
         let focused_face = panel.face_state(&editor, 0);
 
-        assert!(panel.key(KeyCode::Escape, false, &mut editor));
+        assert!(panel.key(KeyCode::Escape, ModifiersState::empty(), &mut editor));
         assert_eq!(panel.preset_picker, PresetPicker::Idle);
         assert!(panel.face_state(&editor, 0) != focused_face);
-        panel.key(KeyCode::ArrowUp, false, &mut editor);
+        panel.key(KeyCode::ArrowUp, ModifiersState::empty(), &mut editor);
         assert_eq!(
             panel.note(&editor, at).expect("transposed note").number,
             pitch + 1
         );
         assert_eq!(panel.bass[0].preset, Some(FactoryPreset::Harmony));
 
-        panel.key(KeyCode::KeyP, false, &mut editor);
-        panel.key(KeyCode::Enter, false, &mut editor);
-        panel.key(KeyCode::Tab, false, &mut editor);
+        panel.key(KeyCode::KeyP, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Tab, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.preset_picker, PresetPicker::Idle);
         assert_eq!(panel.selected.track, 1);
-        panel.key(KeyCode::KeyP, false, &mut editor);
-        panel.key(KeyCode::Enter, false, &mut editor);
-        panel.key(KeyCode::Space, false, &mut editor);
+        panel.key(KeyCode::KeyP, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Space, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.preset_picker, PresetPicker::Selected(1));
         let fold = panel.artwork.fold_button(0);
         let (x, y) = panel
