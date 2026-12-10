@@ -114,6 +114,7 @@ pub(super) struct Fader {
     deck: usize,
     audio: Option<Rc<Audio>>,
     pub(super) value: Pitch,
+    pub(super) key_lock: bool,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     start: (Pixels, Pitch),
 }
@@ -126,14 +127,16 @@ impl Fader {
             deck,
             audio,
             value: Pitch::default(),
+            key_lock: false,
             bounds: Rc::default(),
             start: (px(0.), Pitch::default()),
         }
     }
 
-    pub(super) fn mirror(&mut self, pitch: Pitch, cx: &mut Context<Self>) {
-        if self.value != pitch {
+    pub(super) fn mirror(&mut self, pitch: Pitch, key_lock: bool, cx: &mut Context<Self>) {
+        if self.value != pitch || self.key_lock != key_lock {
             self.value = pitch;
+            self.key_lock = key_lock;
             cx.notify();
         }
     }
@@ -143,7 +146,7 @@ impl Fader {
             if let Some(audio) = &self.audio {
                 audio.set_pitch(self.deck, pitch);
             }
-            self.mirror(pitch, cx);
+            self.mirror(pitch, self.key_lock, cx);
         }
     }
 
@@ -276,6 +279,32 @@ impl Render for Fader {
                     ),
             )
             .child("+")
+            .child(
+                div()
+                    .id("key-lock")
+                    .w(px(32.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .border_1()
+                    .border_color(rgb(if self.key_lock { accent } else { rack::EDGE }))
+                    .bg(rgb(if self.key_lock { accent } else { rack::INK }))
+                    .text_color(rgb(if self.key_lock {
+                        rack::INK
+                    } else {
+                        rack::MUTED
+                    }))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.key_lock = !this.key_lock;
+                        if let Some(audio) = &this.audio {
+                            audio.set_key_lock(this.deck, this.key_lock);
+                        }
+                        cx.notify();
+                    }))
+                    .child("KEY")
+                    .child("LOCK"),
+            )
     }
 }
 

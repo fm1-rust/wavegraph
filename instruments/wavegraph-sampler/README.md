@@ -150,6 +150,20 @@ slice. A host can publish one take to multiple players with `replace_recording`.
 The final bank entry is the recording slot. Changing its contents retires
 voices on that slot while other bank entries keep sounding.
 
+### Stereo time stretching
+
+With the `stereo` feature, `StereoStretcher` plays short sections of
+44.1 kHz PCM at their original pitch and overlaps them to follow the host's
+tempo. Give each deck its own stretcher. Advance its source clock by the
+number of output frames returned times the tempo ratio, retaining the
+fraction across calls. Reset the stretcher when seeking or replacing PCM.
+
+The reader supplies bounded windows of interleaved stereo PCM16LE. A
+microSD-backed player can predecode into a fixed buffer and yield an empty
+slice while waiting for the requested range. A window covers at most 2,048
+frames (8 KiB). The stretcher uses integer arithmetic and owns its overlap
+and queued output in fixed arrays.
+
 ## License
 
 The Rust code is licensed under either of

@@ -5,9 +5,13 @@
 mod pitched;
 #[cfg(feature = "stereo")]
 mod stereo;
+#[cfg(feature = "stereo")]
+mod stretch;
 
 #[cfg(feature = "stereo")]
 pub use stereo::StereoSampler;
+#[cfg(feature = "stereo")]
+pub use stretch::StereoStretcher;
 
 pub use pitched::{
     ChannelClip, ChannelSampler, Clip, FULL_SLICES, POLYPHONY, PitchedMessage, PitchedSampler,

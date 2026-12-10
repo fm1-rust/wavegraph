@@ -34,7 +34,11 @@ the required ALSA, font and window-system development packages.
    A paused track copies its cue position. You can then seek, pause, or stop
    either deck independently.
 4. Move either deck’s outer **Tempo** fader down to speed up or up to slow
-   down. Its ±8% range changes pitch and tempo together. Hold Shift while
+   down. Its ±8% range changes pitch and tempo together by default. Click
+   **Key Lock** below the fader to keep that deck in the recording's original
+   key as you change tempo. The button lights in the deck's color while
+   locked. The **Pitch** percentage shows the fader position in either mode.
+   Key Lock works as soon as the deck has audio to play. Hold Shift while
    dragging for fine adjustment, or double-click to return to the center.
    The BPM display follows the fader. **Elapsed** is the position in the
    recording. **Remain** counts down playback time at the selected speed.
@@ -68,7 +72,8 @@ in the same place. A pickup or an opening clap can be that first transient.
 
 You can arm Beat FX during analysis. Channel FX work as soon as the deck
 can play. Instant doubles share the track, its BPM and its first-transient
-offset. A double copies the playback speed and fractional sample position.
+offset. A double copies the playback speed, key lock, fractional sample
+position, and buffered stretch audio so the two decks play in phase.
 Each deck keeps its own volume and FX settings.
 
 ## Playback and analysis
