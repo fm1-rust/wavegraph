@@ -34,6 +34,15 @@ cargo run --locked -p wavegraph-dj --no-default-features --features mp3,flac -- 
 The [Linux build workflow](../.github/workflows/wavegraph-dj.yml) lists
 the required ALSA, font and window-system development packages.
 
+With `wavegraph-dj` on your PATH, install the Linux launcher and its icon
+from the repository root. Wayland uses the launcher to identify the decks.
+
+```sh
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm644 wavegraph-dj/assets/icon/wavegraph-dj.svg "$data_dir/icons/hicolor/scalable/apps/org.wavegraph.dj.svg"
+install -Dm644 wavegraph-dj/assets/icon/org.wavegraph.dj.desktop "$data_dir/applications/org.wavegraph.dj.desktop"
+```
+
 1. Drag an audio file from your file manager or a track from the library onto the
    left deck (A) or right deck (B). You can also select a row and click
    **Load A** or **Load B**. The track loads at the beginning, ready to play.

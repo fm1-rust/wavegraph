@@ -1,10 +1,21 @@
-//! Embed the desktop boot screen and the rack's outlined model lettering.
+//! Embed the desktop boot screen, model lettering and Windows application icon.
 
 use std::{env, fs, path::PathBuf};
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     println!("cargo:rerun-if-changed=build.rs");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-changed=assets/icon/wavegraph-dj.rc");
+        println!("cargo:rerun-if-changed=assets/icon/wavegraph-dj.ico");
+        embed_resource::compile_for(
+            "assets/icon/wavegraph-dj.rc",
+            ["wavegraph-dj"],
+            embed_resource::ParamsIncludeDirs(["assets/icon"]),
+        )
+        .manifest_required()
+        .expect("compile the WaveGraph DJ icon resource");
+    }
     wavegraph_ui::splash::build::write(&out, "DJ", env!("CARGO_PKG_VERSION"), "Loading decks…")
         .expect("write splash artwork");
     let wavegraph = wavegraph_ui::lettering::RACK_WORDMARK;

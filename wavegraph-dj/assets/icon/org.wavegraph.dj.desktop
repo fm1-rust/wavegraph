@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WaveGraph DJ
+GenericName=DJ Mixer
+Exec=wavegraph-dj %f
+Icon=org.wavegraph.dj
+StartupWMClass=org.wavegraph.dj
+Categories=AudioVideo;Audio;Music;
+Terminal=false

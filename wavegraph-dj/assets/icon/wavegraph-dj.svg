@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256"
+     role="img" aria-labelledby="title description">
+  <title id="title">WaveGraph DJ</title>
+  <desc id="description">A green oscilloscope trace crosses the grooves of a black vinyl record behind a mint label reading DJ.</desc>
+  <defs>
+    <linearGradient id="vinyl" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0" stop-color="#0b141a"/>
+      <stop offset=".36" stop-color="#080f15"/>
+      <stop offset=".445" stop-color="#131e27"/>
+      <stop offset=".49" stop-color="#3a4651"/>
+      <stop offset=".52" stop-color="#28343f"/>
+      <stop offset=".60" stop-color="#0a131a"/>
+      <stop offset="1" stop-color="#070e14"/>
+    </linearGradient>
+    <clipPath id="pressing">
+      <!-- The outer edge and the punched spindle hole share a center. -->
+      <path clip-rule="evenodd" d="M128 12a116 116 0 1 1 0 232 116 116 0 1 1 0-232Z
+                                    M128 125.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 1 1 0-5Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#pressing)">
+    <circle cx="128" cy="128" r="116" fill="url(#vinyl)" stroke="#57636a" stroke-width="1.5"/>
+    <g fill="none" stroke="#748594" stroke-width=".7" opacity=".54">
+      <circle cx="128" cy="128" r="107"/>
+      <circle cx="128" cy="128" r="104.5"/>
+      <circle cx="128" cy="128" r="102"/>
+      <circle cx="128" cy="128" r="99.5"/>
+      <circle cx="128" cy="128" r="84"/>
+      <circle cx="128" cy="128" r="81.5"/>
+      <circle cx="128" cy="128" r="79"/>
+      <circle cx="128" cy="128" r="76.5"/>
+    </g>
+    <path fill="none" stroke="#00ff3c" stroke-width="5" stroke-linecap="round"
+          d="M8 136c14 0 16-28 26-28 10 0 11 38 22 38 8 0 10-28 20-28
+             C105 118 155 134 188 134c10 0 13-31 23-31 11 0 12 43 22 43 7 0 9-19 16-19"/>
+    <circle cx="128" cy="128" r="62" fill="#a7f5ac"/>
+    <!-- Outlined capitals keep the label independent of installed fonts. -->
+    <path fill="#07140e" fill-rule="evenodd"
+          d="M79 97h25c14.5 0 21 7.5 21 22v18c0 14.5-6.5 22-21 22H79Z
+             M96 113v30h7c4 0 6-2.5 6-7.5v-15c0-5-2-7.5-6-7.5Z
+             M158 97h18v41c0 14.5-8.5 22-24 22-14.5 0-23-7.5-23-21.5V135h17v3
+             c0 4.5 2 6.5 6 6.5s6-2 6-7Z"/>
+    <circle cx="128" cy="128" r="2.9" fill="none" stroke="#263c30" stroke-width="1.2"/>
+  </g>
+</svg>
