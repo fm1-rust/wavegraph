@@ -9,85 +9,28 @@ use core::ops::{Deref, DerefMut};
 use wavegraph_sequencer::song as shared;
 
 pub(crate) use shared::MAX_BARS;
-pub(crate) type Song = shared::Song<Scene>;
+pub(crate) use wavegraph_patterns::fm1::{Scene, Song};
 pub(crate) type Jam = shared::Jam<Scene>;
 pub(crate) type Progress = shared::Progress<Scene>;
-type Take = shared::Take<Scene>;
 
-/// Four three-bit clip indices and the four sequencer lane enables.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Scene(u16);
-
-impl Scene {
-    pub(crate) fn new(slots: [Slot; CHANNELS], enabled: [bool; CHANNELS]) -> Self {
-        let mut bits = 0;
-        for c in Channel::ALL {
-            let i = c.index();
-            bits |= u16::from(slots[i].number().saturating_sub(1)) << (i * 3);
-            bits |= u16::from(enabled[i]) << (12 + i);
-        }
-        Self(bits)
-    }
-
-    pub(crate) fn slots(self) -> [Slot; CHANNELS] {
-        Channel::ALL.map(|c| Slot::KEYS[usize::from((self.0 >> (3 * c.index())) & 7)].1)
-    }
-
-    pub(crate) fn enabled(self) -> [bool; CHANNELS] {
-        Channel::ALL.map(|c| self.0 & (1 << (12 + c.index())) != 0)
-    }
+pub(super) fn scene(slots: [Slot; CHANNELS], enabled: [bool; CHANNELS]) -> Scene {
+    Scene::new(slots.map(Slot::index), enabled).expect("valid FM-1 slots")
 }
 
-impl shared::Scene for Scene {
-    const INITIAL: [Self; shared::SCENES] =
-        [Self(0xf000), Self(0xf249), Self(0xf492), Self(0xf6db)];
-}
-
-/// The FM-1 bank retains its existing packed scene and take representation.
-pub(super) trait SongCodec: Sized {
-    fn encode(&self, out: &mut [u8]) -> Option<usize>;
-    fn decode(bytes: &[u8]) -> Option<Self>;
-}
-
-impl SongCodec for Song {
-    fn encode(&self, out: &mut [u8]) -> Option<usize> {
-        let bars = self.take.bars;
-        if bars > MAX_BARS {
-            return None;
-        }
-        let size = 11 + usize::from(bars.div_ceil(2));
-        let out = out.get_mut(..size)?;
-        for (bytes, scene) in out[..8].as_chunks_mut::<2>().0.iter_mut().zip(self.scenes) {
-            *bytes = scene.0.to_le_bytes();
-        }
-        out[8..10].copy_from_slice(&self.take.initial.0.to_le_bytes());
-        out[10] = bars;
-        self.take.encode_launches(&mut out[11..])?;
-        Some(size)
-    }
-
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        let bars = *bytes.get(10)?;
-        let mut song = Self::INITIAL;
-        for (scene, &pair) in song.scenes.iter_mut().zip(bytes[..8].as_chunks::<2>().0) {
-            *scene = Scene(u16::from_le_bytes(pair));
-        }
-        let initial = Scene(u16::from_le_bytes([bytes[8], bytes[9]]));
-        song.take = Take::from_launches(initial, bars, &bytes[11..])?;
-        Some(song)
-    }
+pub(super) fn slots(scene: Scene) -> [Slot; CHANNELS] {
+    scene.slots().map(Slot::at)
 }
 
 impl Sequencer {
     fn scene(&self, assignments: [Assignment; CHANNELS]) -> Scene {
-        Scene::new(
+        scene(
             Channel::ALL.map(|c| self.slot(c, assignments[c.index()].part)),
             self.enabled,
         )
     }
 
     fn apply_scene(&mut self, scene: Scene, assignments: [Assignment; CHANNELS]) {
-        let slots = scene.slots();
+        let slots = slots(scene);
         for channel in Channel::ALL {
             self.selected[assignments[channel.index()].part as usize]
                 .set(channel, slots[channel.index()]);
@@ -173,7 +116,7 @@ impl Player {
         slots: [Slot; CHANNELS],
         enabled: [bool; CHANNELS],
     ) {
-        self.0.verify_active(jam, Scene::new(slots, enabled));
+        self.0.verify_active(jam, scene(slots, enabled));
     }
 }
 
@@ -190,7 +133,7 @@ mod tests {
         let mut seq = Sequencer::INITIAL;
         seq.transport.bpm = 120;
         // Two lanes switch. Lane two is muted. Lane four keeps its phrase.
-        let desired = Scene::new(
+        let desired = scene(
             [Slot::KEYS[5].1, Slot::FIRST, Slot::KEYS[7].1, Slot::FIRST],
             [true, false, true, true],
         );
@@ -224,7 +167,7 @@ mod tests {
         assert!(muted.is_none());
         render(&mut player, &seq, 2, &mut muted);
         assert_eq!(muted, Some(1));
-        assert_eq!(player.banks().map(|p| p.slot), desired.slots());
+        assert_eq!(player.banks().map(|p| p.slot), slots(desired));
         assert_eq!(player.banks().map(|p| p.bar), [0, 1, 0, 1]);
         assert_eq!(player.enabled, [true, false, false, true]);
         seq.follow_song(player.song_progress(), assignments);
@@ -328,7 +271,7 @@ mod tests {
         let mut seq = Sequencer::INITIAL;
         let assignments = Navigation::INITIAL.assignments;
         let opening = seq.jam.song.scenes[0];
-        seq.jam.song.take = Take::new(opening);
+        seq.jam.song.take = shared::Take::new(opening);
         seq.jam.song.take.bars = 4;
         seq.jam.song.take.set_launch(1, Some(1));
         seq.jam.song.take.set_launch(3, Some(2));
@@ -351,43 +294,5 @@ mod tests {
         player.setup(&seq.jam, seq.transport, false);
         player.downbeat(&seq.jam, || opening);
         assert_eq!(player.progress.active, Some(0));
-    }
-
-    #[test]
-    fn song_encoding_checks_every_nibble_and_byte_count() {
-        let mut song = Song::INITIAL;
-        // Existing WGS1 song payload: four little-endian packed scenes,
-        // opening snapshot, bar count, then two launch nibbles per byte.
-        let mut empty = [0; 11];
-        assert_eq!(song.encode(&mut empty), Some(11));
-        assert_eq!(
-            empty,
-            [
-                0x00, 0xf0, 0x49, 0xf2, 0x92, 0xf4, 0xdb, 0xf6, 0x00, 0xf0, 0
-            ]
-        );
-        song.scenes[2] = Scene::new(
-            [Slot::KEYS[5].1, Slot::FIRST, Slot::KEYS[7].1, Slot::FIRST],
-            [true, false, true, true],
-        );
-        song.take.initial = Scene(0x8421);
-        song.take.bars = 3;
-        song.take.set_launch(0, Some(1));
-        song.take.set_launch(2, Some(3));
-        let mut bytes = [0; 27];
-        let n = song.encode(&mut bytes).expect("song buffer");
-        let legacy = [
-            0x00, 0xf0, 0x49, 0xf2, 0xc5, 0xd1, 0xdb, 0xf6, 0x21, 0x84, 3, 0xf1, 0xf3,
-        ];
-        assert_eq!(&bytes[..n], &legacy);
-        assert_eq!(Song::decode(&legacy), Some(song));
-        assert_eq!(Song::decode(&bytes[..n]), Some(song));
-        assert_eq!(Song::decode(&bytes[..n - 1]), None);
-        bytes[n - 1] = 0x03; // contains an event past the final bar
-        assert_eq!(Song::decode(&bytes[..n]), None);
-        bytes[n - 1] = 0xf4;
-        assert_eq!(Song::decode(&bytes[..n]), None);
-        bytes[10] = 33;
-        assert_eq!(Song::decode(&bytes), None);
     }
 }

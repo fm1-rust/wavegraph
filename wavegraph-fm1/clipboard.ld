@@ -1,6 +1,6 @@
 /* Define geometry before the BSP computes its storage boundary. */
 __fm1_storage_slots = 1;
-__fm1_storage_copy_sectors = 5;
+__fm1_storage_copy_sectors = 3;
 __wavegraph_job_reserve = 4928;
 INCLUDE wavegraph-fm1.ld
 
@@ -46,4 +46,3 @@ ASSERT(SIZEOF(.wavegraph_patterns) <= LENGTH(seqram), "SEQ bank exceeds its RAM"
 SECTIONS {
     .wavegraph_factory 0 (INFO) : { KEEP(*(.wavegraph.factory)) }
 }
-__wavegraph_seed_xip = __fm1_storage_limit + 256;

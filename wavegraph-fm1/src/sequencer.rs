@@ -808,7 +808,7 @@ impl PatternPlayer {
         let restart = self.transport_changed(transport);
         self.song_player.setup(&self.jam, transport, restart);
         let scene = self.song_player.override_scene(&self.jam);
-        let mut requested = scene.map_or(self.requested, song::Scene::slots);
+        let mut requested = scene.map_or(self.requested, song::slots);
         let mut mask = scene.map_or(self.panel_enabled, song::Scene::enabled);
         let mut enabled = available;
         for (lane, on) in enabled.iter_mut().zip(mask) {
@@ -865,10 +865,10 @@ impl PatternPlayer {
                 let downbeat = tick.is_multiple_of(usize::from(BAR));
                 if downbeat
                     && let Some(next) = self.song_player.downbeat(&self.jam, || {
-                        song::Scene::new(self.requested, self.panel_enabled)
+                        song::scene(self.requested, self.panel_enabled)
                     })
                 {
-                    requested = next.slots();
+                    requested = song::slots(next);
                     mask = next.enabled();
                 }
                 for channel in Channel::ALL {
@@ -1991,10 +1991,10 @@ mod tests {
     #[test]
     fn every_bank_key_has_a_distinct_clip_and_reassignment_recalls_the_slot() {
         let mut seq = Sequencer::INITIAL;
-        assert_eq!(Slot::KEYS.map(|(key, _)| key), [0, 2, 4, 6, 7, 9, 11, 12]);
+        assert_eq!(Slot::KEYS.map(|(key, _)| key), crate::fx::STEP_KEYS);
         assert_eq!(
             Slot::KEYS.map(|(_, slot)| slot.number()),
-            [1, 2, 3, 4, 5, 6, 7, 8]
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
         );
         for (part, channel) in Part::ALL
             .into_iter()

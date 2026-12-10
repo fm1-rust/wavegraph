@@ -47,3 +47,68 @@ fn read_validates_record_boundaries_and_ignores_the_saved_tail() {
     image[4] = 22; // First saved byte would spill into the event records.
     assert!(Clip::read(&image, 0).is_none());
 }
+
+#[cfg(feature = "fm1-sync")]
+#[test]
+fn saved_slot_and_bar_ids_are_sorted_unique_and_keep_older_edits() {
+    let mut last = 0;
+    for slot in 0..16 {
+        for bar in 0..4 {
+            let key = fm1::bar_key(slot, bar).expect("valid slot and bar");
+            assert!(key > last);
+            if slot < 8 {
+                assert_eq!(key, (slot + 1) << 4 | bar);
+            }
+            assert_eq!(fm1::slot_bar(key), Some((slot, bar)));
+            last = key;
+        }
+    }
+    for key in 0..=255 {
+        if let Some((slot, bar)) = fm1::slot_bar(key) {
+            assert_eq!(fm1::bar_key(slot, bar), Some(key));
+        }
+    }
+    assert_eq!(fm1::slot_bar(0), None);
+    assert_eq!(fm1::bar_key(16, 0), None);
+    assert_eq!(fm1::bar_key(0, 4), None);
+}
+
+#[cfg(feature = "fm1-sync")]
+#[test]
+fn legacy_and_sixteen_slot_songs_round_trip_with_takes_and_following_edits() {
+    // Captured S1 payload from the eight-slot firmware plus one untouched edit.
+    let legacy = *b"\0\0S1\x0d\0\x00\xf0\x49\xf2\xc5\xd1\xdb\xf6\x21\x84\x03\xf1\xf3\x10\x02";
+    let (mut song, steps) = fm1::read_song(&legacy).expect("legacy song");
+    assert_eq!(steps, &[0x10, 2]);
+    assert_eq!(song.scenes[2].slots(), [5, 0, 7, 0]);
+    assert_eq!(song.scenes[2].enabled(), [true, false, true, true]);
+    assert_eq!(song.take.launch(0), Some(1));
+    assert_eq!(song.take.launch(2), Some(3));
+    let mut bytes = [0; fm1::MAX_SONG_LEN + 2];
+    let len = fm1::write_song(&song, &mut bytes).expect("encode legacy song");
+    assert_eq!(&bytes[..len], &legacy[..legacy.len() - 2]);
+
+    let high = fm1::Scene::new([15, 8, 14, 0], [false, true, false, true]).expect("valid scene");
+    song.scenes[3] = high;
+    song.take.initial = high;
+    song.take.bars = 32;
+    song.take.set_launch(31, Some(2));
+    let len = fm1::write_song(&song, &mut bytes).expect("encode extended song");
+    assert_eq!(len, fm1::MAX_SONG_LEN);
+    assert_eq!(&bytes[..4], b"\0\0S2");
+    bytes[len..].copy_from_slice(steps);
+    assert_eq!(fm1::read_song(&bytes), Some((song, steps)));
+    assert!(fm1::write_song(&song, &mut bytes[..len - 1]).is_none());
+    assert!(fm1::read_song(&bytes[..len - 1]).is_none());
+    bytes[8] = 0x10; // Only four enable bits exist.
+    assert!(fm1::read_song(&bytes).is_none());
+
+    let mut invalid = legacy;
+    invalid[18] = 0x03; // Launch past bar three.
+    assert!(fm1::read_song(&invalid).is_none());
+    invalid[18] = 0xf4; // No fifth scene.
+    assert!(fm1::read_song(&invalid).is_none());
+    invalid[18] = legacy[18];
+    invalid[16] = 33;
+    assert!(fm1::read_song(&invalid).is_none());
+}

@@ -1,4 +1,4 @@
-//! Factory MIDI clips for WaveGraph instruments. Each instrument feature enables eight slots.
+//! Factory MIDI clips for WaveGraph instruments. Each instrument feature enables sixteen slots.
 //! The `wg338` feature selects both 303 lines and both drum kits. The `fm1` feature selects
 //! all ten banks in their on-flash order. Clips borrow their timed events directly from the image.
 #![no_std]
@@ -12,7 +12,7 @@ pub use catalog::{Bank, FM1_BANKS};
 pub use format::{SLOTS, TICKS_PER_BAR, TICKS_PER_BEAT};
 use wavegraph_core::midi::MidiMessage;
 
-/// Display names of the eight factory slots, in playback order.
+/// Display names of the factory slots, in playback order.
 pub const SLOT_NAMES: [&str; SLOTS] = [
     "Acid Groove",
     "Undertow",
@@ -22,6 +22,14 @@ pub const SLOT_NAMES: [&str; SLOTS] = [
     "Acid Trip – Full Kit",
     "Acid Trip – Break",
     "Devil Fish",
+    "Cold Start",
+    "Fourth Floor",
+    "Half Step",
+    "Snare Pressure",
+    "Ride In",
+    "Side Street",
+    "Back Room",
+    "Last Train",
 ];
 
 /// Credits and license for the AfterBirth arrangements in the factory clips.
@@ -36,19 +44,7 @@ const _: () = assert!(Bank::ALL.len() == FM1_BANKS.len());
 
 /// Identity of the complete FM-1 seed, independent of the selected playback banks.
 #[cfg(feature = "fm1-sync")]
-pub mod fm1 {
-    pub(super) const SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fm1.bin"));
-
-    /// Byte length of the complete WGS1 image, excluding saved edits.
-    pub const LEN: usize = SEED.len();
-
-    /// Fingerprint exchanged when opening an FM-1 bank transfer.
-    pub const FINGERPRINT: u32 = wavegraph_remote::bank::fingerprint(SEED);
-
-    /// Complete WGS1 seed for installation in the FM-1 factory section.
-    #[cfg(feature = "fm1")]
-    pub const IMAGE: &[u8; LEN] = include_bytes!(concat!(env!("OUT_DIR"), "/fm1.bin"));
-}
+pub mod fm1;
 
 impl Bank {
     /// Read a zero-based slot, including its original note-offs and controller changes.

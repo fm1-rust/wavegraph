@@ -31,17 +31,25 @@ const _: () = assert!(crate::panel::CHANNELS <= 4 && SLOTS <= 16);
 
 impl Slot {
     pub(crate) const FIRST: Self = Self(0);
-    /// First eight white keys, F3 through F4, independent of the octave setting.
-    pub(crate) const KEYS: [(u8, Self); SLOTS] = [
-        (0, Self(0)),
-        (2, Self(1)),
-        (4, Self(2)),
-        (6, Self(3)),
-        (7, Self(4)),
-        (9, Self(5)),
-        (11, Self(6)),
-        (12, Self(7)),
-    ];
+    /// Physical white keys in ascending pitch, shared with the sixteen-step editor.
+    pub(crate) const KEYS: [(u8, Self); SLOTS] = {
+        let mut keys = [(0, Self::FIRST); SLOTS];
+        let mut slot = 0u8;
+        while (slot as usize) < SLOTS {
+            let i = slot as usize;
+            keys[i] = (crate::fx::STEP_KEYS[i], Self(slot));
+            slot = slot.saturating_add(1);
+        }
+        keys
+    };
+
+    pub(crate) const fn index(self) -> u8 {
+        self.0
+    }
+
+    pub(crate) fn at(index: u8) -> Self {
+        Self::KEYS[usize::from(index)].1
+    }
 
     pub(crate) fn number(self) -> u8 {
         self.0.saturating_add(1)
@@ -54,7 +62,7 @@ impl Slot {
 
     #[allow(
         clippy::arithmetic_side_effects,
-        reason = "Ten banks of eight slots fit the directory."
+        reason = "All bank and slot indices fit the factory directory."
     )]
     pub(crate) fn factory_clip(self, part: Part, channel: Channel, house_m7: bool) -> Clip {
         let bank = match part {

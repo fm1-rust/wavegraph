@@ -224,8 +224,8 @@ mod tests {
         assert_eq!(panel.selected.track, 3);
         assert_eq!(panel.selected.step, 48);
         // A selection on the other drum leaves this page in place.
-        click(&mut panel, &mut editor, layout.bank_key(2, 7));
-        assert_eq!(panel.visible_slot(2), 7);
+        click(&mut panel, &mut editor, layout.bank_key(2, 15));
+        assert_eq!(panel.visible_slot(2), 15);
         assert_eq!(panel.pattern(&editor, 2).steps.len(), 16);
         assert_eq!(panel.view_bar(3), 3);
         click(&mut panel, &mut editor, layout.bank_key(3, 6));

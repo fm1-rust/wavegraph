@@ -1,117 +1,62 @@
-//! A self-contained SEQ bank. The first 80 clips carry the original MIDI timing,
-//! pitches and automation. The tail holds the current step replacements by strip,
-//! instrument and slot, including rests, chords and generated ties, plus an
-//! optional song in the same flash transaction.
+//! Atomic SEQ saves contain only the factory fingerprint, song and edited steps.
+//! CPU0 copies the immutable factory clips into SRAM once before audio starts.
 #![allow(
     clippy::arithmetic_side_effects,
-    reason = "The directory has 80 entries, each bank is under 32 KiB, and address fields are validated before indexing."
+    reason = "The edit bank is under 16 KiB and address fields are validated before indexing."
 )]
 use super::{
     edit::{Address, Edits, HOUSE_M7_BANK, Step},
     pattern::{Clip, SLOTS},
-    song::{Song, SongCodec},
+    song::Song,
 };
 use crate::{instrument::Part, panel::Channel};
 pub(crate) mod transfer;
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 use wavegraph_patterns::fm1 as factory;
 
+#[cfg(target_os = "none")]
 const CLIPS: usize = wavegraph_patterns::Bank::ALL.len() * SLOTS;
-const DIRECTORY: usize = 6 + CLIPS * 2;
-pub(super) const SECTORS: usize = 5;
-pub(super) const CAPACITY: usize = 4096 * SECTORS - 512;
-#[cfg_attr(target_os = "none", unsafe(link_section = ".wavegraph.factory"))]
-#[used]
+const CAPACITY: usize = factory::EDIT_HEADER.len() + factory::EDIT_CAPACITY;
+const TAIL: usize = factory::EDIT_CAPACITY;
+#[cfg_attr(target_os = "none", unsafe(link_section = ".fm1_assets"))]
 static WAVEGRAPH_FACTORY_BANK: [u8; factory::LEN] = *factory::IMAGE;
-const TAIL: usize = CAPACITY - factory::LEN;
+
+#[cfg(target_os = "none")]
+#[unsafe(link_section = ".wavegraph.factory")]
+#[used]
+static EDIT_SEED: [u8; factory::EDIT_HEADER.len()] = factory::EDIT_HEADER;
+
 const PACKED_BAR: u16 = 0x8000;
-// Zero is never a bar ID. Existing banks start directly with their first edit.
-const SONG_PREFIX: &[u8; 4] = b"\0\0S1";
 const EDIT_BANKS: usize = Part::BANK_ORDER.len() + 1;
 const BARS: usize = crate::panel::CHANNELS * EDIT_BANKS * SLOTS * 4;
 const _: () = assert!(EDIT_BANKS <= 16);
 const _: () = assert!(TAIL < PACKED_BAR as usize && TAIL > 0);
 
-fn word(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(usize::from(u16::from_le_bytes(
-        bytes.get(at..at.checked_add(2)?)?.try_into().ok()?,
-    )))
-}
-
-/// Validate before making any slice available to the renderer. An invalid bank
-/// is left untouched; a later firmware may understand it.
-fn split(bytes: &[u8]) -> Option<(&[u8], &[u8], Song)> {
-    if bytes.get(..4)? != b"WGS1" || word(bytes, 6)? != DIRECTORY {
-        return None;
-    }
-    let (base, tail) = bytes.split_at_checked(word(bytes, 4)?)?;
+fn split(bytes: &[u8]) -> Option<(&[u8], Song)> {
+    let tail = bytes.strip_prefix(factory::EDIT_HEADER.as_slice())?;
     if tail.len() > TAIL {
         return None;
     }
-    for index in 0..CLIPS {
-        wavegraph_patterns::Clip::read(base, index)?;
-    }
-    let (song, steps) = split_song(tail)?;
+    let (song, steps) = factory::read_song(tail)?;
     index_bars(steps, None)?;
-    Some((base, steps, song))
-}
-
-/// Skip the versioned song prefix before indexing the edit data. A reserved
-/// bar ID with an unknown version or incomplete payload invalidates the bank.
-fn split_song(tail: &[u8]) -> Option<(Song, &[u8])> {
-    if !tail.starts_with(&[0, 0]) {
-        return Some((Song::INITIAL, tail));
-    }
-    let record = tail.strip_prefix(SONG_PREFIX.as_slice())?;
-    let (data, steps) = record.get(2..)?.split_at_checked(word(record, 0)?)?;
-    Some((Song::decode(data)?, steps))
-}
-
-#[cfg(target_os = "none")]
-static MOUNTED: core::sync::atomic::AtomicPtr<u8> =
-    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
-
-fn base() -> &'static [u8] {
-    #[cfg(target_os = "none")]
-    {
-        let ptr = MOUNTED.load(Ordering::Acquire);
-        if !ptr.is_null() {
-            // SAFETY: boot publishes one validated, permanently immutable CAPACITY-byte buffer.
-            let storage = unsafe { core::slice::from_raw_parts(ptr, CAPACITY) };
-            return &storage[..word(storage, 4).expect("mounted bank length")];
-        }
-    }
-    #[cfg(not(target_os = "none"))]
-    return &WAVEGRAPH_FACTORY_BANK;
-    #[cfg(target_os = "none")]
-    &[]
-}
-
-pub(super) fn clip(index: usize) -> Clip {
-    #[cfg(target_os = "none")]
-    {
-        let clips = CLIPS_IN_RAM.load(Ordering::Acquire);
-        if !clips.is_null() {
-            // SAFETY: mount publishes the complete immutable directory before DSP.connect.
-            return unsafe { (*clips)[index] };
-        }
-    }
-    decode_clip(index)
+    Some((steps, song))
 }
 
 #[cfg(target_os = "none")]
 static CLIPS_IN_RAM: core::sync::atomic::AtomicPtr<[Clip; CLIPS]> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 
-fn decode_clip(index: usize) -> Clip {
-    if base().is_empty() {
-        return Clip {
-            bars: 1,
-            pitches: &[],
-            events: &[],
-        };
+pub(super) fn clip(index: usize) -> Clip {
+    #[cfg(target_os = "none")]
+    {
+        let clips = CLIPS_IN_RAM.load(Ordering::Acquire);
+        // All callers run after mount publishes the SRAM directory.
+        assert!(!clips.is_null(), "factory directory not mounted");
+        // SAFETY: mount initializes the immutable table and its backing bytes once.
+        unsafe { (*clips)[index] }
     }
-    Clip::read(base(), index).expect("mounted clip")
+    #[cfg(not(target_os = "none"))]
+    Clip::read(&WAVEGRAPH_FACTORY_BANK, index).expect("compiled factory clip")
 }
 
 /// Decode the instrument nibble in ascending order when writing or mounting a bank.
@@ -127,10 +72,8 @@ fn bank_part(index: usize) -> Option<(Part, bool)> {
 fn address(id: u16) -> Option<Address> {
     let channel = *Channel::ALL.get(usize::from(id >> 12))?;
     let (part, house_m7) = bank_part(usize::from((id >> 8) & 15))?;
-    let slot = super::pattern::Slot::KEYS
-        .get(usize::from(((id >> 4) & 15).checked_sub(1)?))?
-        .1;
-    let bar = u8::try_from(id & 15).ok().filter(|&bar| bar < 4)?;
+    let (slot, bar) = factory::slot_bar(id.to_le_bytes()[0])?;
+    let slot = super::pattern::Slot::at(slot);
     Some(Address {
         house_m7,
         channel,
@@ -309,15 +252,7 @@ impl Output<'_> {
 }
 
 fn write_song(output: &mut Output<'_>, song: &Song) -> Option<()> {
-    if *song != Song::INITIAL {
-        output.push(SONG_PREFIX)?;
-        let length_at = output.pos;
-        output.push(&[0; 2])?;
-        let length = song.encode(&mut output.bytes[output.pos..])?;
-        output.bytes[length_at..length_at + 2]
-            .copy_from_slice(&u16::try_from(length).ok()?.to_le_bytes());
-        output.pos += length;
-    }
+    output.pos += factory::write_song(song, &mut output.bytes[output.pos..])?;
     Some(())
 }
 
@@ -326,7 +261,7 @@ fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
         bytes: buffer,
         pos: 0,
     };
-    output.push(base())?;
+    output.push(&factory::EDIT_HEADER)?;
     let start = output.pos;
     write_song(&mut output, song)?;
     for channel in Channel::ALL {
@@ -400,11 +335,10 @@ pub(crate) mod flash {
         edit::{EDITS, SAVED},
         save::SaveStatus,
     };
-    use core::mem::MaybeUninit;
     use fm1_rticx::bsp::storage::{Error, StoragePort};
     use static_cell::StaticCell;
     use transfer::{Import, Transfer};
-    use wavegraph_remote::bank::{self, Failure, Record, fingerprint};
+    use wavegraph_remote::bank::{self, Failure, Record};
 
     fn retry_busy<T>(mut attempt: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
         match attempt() {
@@ -417,23 +351,41 @@ pub(crate) mod flash {
         mounted: bool,
         work: &'static mut [u8; CAPACITY],
         transfer: Transfer,
-        seed: u32,
         saved_song: Song,
         steps_len: usize,
     }
 
     pub(crate) fn mount(port: &mut StoragePort) -> (Writer, Song) {
+        use core::mem::MaybeUninit;
         static TAKEN: StaticCell<()> = StaticCell::new();
         #[unsafe(link_section = ".wavegraph.patterns")]
-        static mut RAM: MaybeUninit<[[u8; CAPACITY]; 2]> = MaybeUninit::uninit();
+        static mut WORK: MaybeUninit<[u8; CAPACITY]> = MaybeUninit::uninit();
+        #[unsafe(link_section = ".wavegraph.patterns")]
+        static mut FACTORY: MaybeUninit<[u8; factory::LEN]> = MaybeUninit::uninit();
+        #[unsafe(link_section = ".wavegraph.patterns")]
+        static mut DIRECTORY: MaybeUninit<[Clip; CLIPS]> = MaybeUninit::uninit();
+
         TAKEN.init(());
-        let ptr = (&raw mut RAM).cast::<[[u8; CAPACITY]; 2]>();
-        // SAFETY: the XIP app owns the loader's two scratch slots until reset.
-        // This is the sole borrow. Boot initializes both buffers before sharing.
-        let [initial, work] = unsafe {
-            ptr.write_bytes(0, 1);
-            &mut *ptr
+        // The loader's scratch memory is uninitialized. Initialize these buffers
+        // in place before sharing them with the panel or the audio worker.
+        let work = (&raw mut WORK).cast::<[u8; CAPACITY]>();
+        let ram = (&raw mut FACTORY).cast::<[u8; factory::LEN]>();
+        let directory = (&raw mut DIRECTORY).cast::<[Clip; CLIPS]>();
+        // SAFETY: TAKEN grants CPU0 exclusive access at boot. The three statics
+        // are disjoint and have the exact layout of their initialized contents.
+        let (work, image) = unsafe {
+            work.write_bytes(0, 1);
+            ram.copy_from_nonoverlapping(&raw const WAVEGRAPH_FACTORY_BANK, 1);
+            (&mut *work, &*ram)
         };
+        for i in 0..CLIPS {
+            let clip = Clip::read(image, i).expect("compiled factory clip");
+            // SAFETY: each in-bounds directory entry is initialized exactly once.
+            unsafe {
+                directory.cast::<Clip>().add(i).write(clip);
+            }
+        }
+        CLIPS_IN_RAM.store(directory, Ordering::Release);
         SAVED.install(&[]);
         let song = (|| {
             // SAFETY: the app links fm1-storage.x, both CPU1 loops checkpoint, and
@@ -443,59 +395,22 @@ pub(crate) mod flash {
                 if store.slot_count() != 1 || store.max_len() != CAPACITY {
                     return Err(Error::OutOfRange);
                 }
-                store.load(0, initial)
+                store.load(0, work)
             })
             .ok()??;
-            let (_, steps, song) = split(&initial[..len])?;
+            let (steps, song) = split(&work[..len])?;
             SAVED.install(steps);
             let steps_len = steps.len();
-            MOUNTED.store(initial.as_mut_ptr(), Ordering::Release);
             Some((song, steps_len))
         })();
         let mounted = song.is_some();
-        if !mounted {
-            // Raw-image emulators have an XIP window but can lack the raw NOR
-            // controller. Copy only the build's exact factory seed, before any
-            // renderer or DMA starts. A failed probe never enables flash writes.
-            unsafe extern "C" {
-                static __wavegraph_seed_xip: [u8; SECTORS * 8192 - 256];
-            }
-            let first = (&raw const __wavegraph_seed_xip).cast::<u8>();
-            for offset in [0, SECTORS * 4096] {
-                let dst = &mut initial[..factory::LEN];
-                // SAFETY: both linker-reserved copies are inside the 1 MiB XIP window.
-                // At boot no agent modifies them, and dst is disjoint initialized SRAM.
-                unsafe {
-                    core::ptr::copy_nonoverlapping(
-                        first.wrapping_add(offset),
-                        dst.as_mut_ptr(),
-                        dst.len(),
-                    );
-                }
-                if fingerprint(dst) == factory::FINGERPRINT && split(dst).is_some() {
-                    MOUNTED.store(initial.as_mut_ptr(), Ordering::Release);
-                    break;
-                }
-            }
-        }
         super::super::edit::init_live();
-        #[unsafe(link_section = ".wavegraph.patterns")]
-        static mut CLIP_RAM: MaybeUninit<[Clip; CLIPS]> = MaybeUninit::uninit();
-        let table = (&raw mut CLIP_RAM).cast::<[Clip; CLIPS]>();
-        for i in 0..CLIPS {
-            // SAFETY: TAKEN grants exclusive initialization of each directory entry.
-            unsafe {
-                table.cast::<Clip>().add(i).write(decode_clip(i));
-            }
-        }
-        CLIPS_IN_RAM.store(table, Ordering::Release);
         let (song, steps_len) = song.unwrap_or((Song::INITIAL, 0));
         (
             Writer {
                 mounted,
                 work,
                 transfer: Transfer::Idle,
-                seed: fingerprint(base()),
                 saved_song: song,
                 steps_len,
             },
@@ -516,8 +431,7 @@ pub(crate) mod flash {
             import: &mut Import,
             out: &mut [u8],
         ) -> usize {
-            let start = base().len();
-            let tail = &mut self.work[start..CAPACITY.min(start + TAIL)];
+            let tail = &mut self.work[factory::EDIT_HEADER.len()..];
             let reply = if !self.mounted {
                 Record::Error(Failure::Storage)
             } else if record == Record::Open && !import.busy() {
@@ -530,7 +444,8 @@ pub(crate) mod flash {
                 for (to, from) in output.bytes[output.pos..end].iter_mut().zip(&SAVED.bytes) {
                     *to = from.load(Ordering::Relaxed);
                 }
-                self.transfer.open(id, self.seed, &output.bytes[..end])
+                self.transfer
+                    .open(id, factory::FINGERPRINT, &output.bytes[..end])
             } else {
                 self.transfer.handle(id, record, tail, import)
             };
@@ -559,9 +474,8 @@ pub(crate) mod flash {
             if id != staged {
                 return (SaveStatus::Failed, self.saved_song);
             }
-            let base = base();
-            self.work[..base.len()].copy_from_slice(base);
-            let status = self.persist(port, base.len() + usize::from(len));
+            self.work[..factory::EDIT_HEADER.len()].copy_from_slice(&factory::EDIT_HEADER);
+            let status = self.persist(port, factory::EDIT_HEADER.len() + usize::from(len));
             (status, self.saved_song)
         }
 
@@ -585,7 +499,8 @@ pub(crate) mod flash {
             if result.is_err() {
                 return SaveStatus::Failed;
             }
-            let (song, steps) = split_song(&self.work[base().len()..len]).expect("validated song");
+            let (song, steps) = factory::read_song(&self.work[factory::EDIT_HEADER.len()..len])
+                .expect("validated song");
             SAVED.install(steps);
             EDITS.saved();
             self.steps_len = steps.len();
@@ -603,8 +518,7 @@ mod tests {
 
     fn commit(pool: &Edits, saved: &SavedSteps, bytes: &mut [u8]) -> usize {
         let len = encode(pool, &Song::INITIAL, bytes).expect("fits the bank");
-        let (base, tail, song) = split(&bytes[..len]).expect("valid complete record");
-        assert_eq!(base, &WAVEGRAPH_FACTORY_BANK);
+        let (tail, song) = split(&bytes[..len]).expect("valid complete record");
         assert_eq!(song, Song::INITIAL);
         saved.install(tail);
         pool.saved();
@@ -655,7 +569,7 @@ mod tests {
         assert!(pool.write(at, note, false));
         let mut buffer = vec![0; CAPACITY];
         let legacy = commit(&pool, saved, &mut buffer);
-        let old_edits = buffer[base().len()..legacy].to_vec();
+        let old_edits = buffer[factory::EDIT_HEADER.len()..legacy].to_vec();
 
         let mut song = Song::INITIAL;
         song.scenes[3] = song.scenes[1];
@@ -663,7 +577,7 @@ mod tests {
         song.take.bars = 5;
         song.take.set_launch(4, Some(3));
         let length = encode(&pool, &song, &mut buffer).expect("room for song and edits");
-        let (_, steps, restored) = split(&buffer[..length]).expect("cold mount");
+        let (steps, restored) = split(&buffer[..length]).expect("cold mount");
         assert_eq!(restored, song);
         assert_eq!(steps, &old_edits);
         saved.install(steps);
@@ -671,10 +585,10 @@ mod tests {
         assert!(encode(&pool, &song, &mut buffer[..length - 1]).is_none());
         assert_eq!(saved.step(at).notes().count(), 1);
 
-        let tail = base().len();
+        let tail = factory::EDIT_HEADER.len();
         let prefix_length = 6;
         assert!(split(&buffer[..tail + prefix_length]).is_none());
-        buffer[tail + 3] = b'2';
+        buffer[tail + 3] = b'3';
         assert!(split(&buffer[..length]).is_none());
         buffer[tail + 3] = b'1';
         buffer[tail + 4..tail + prefix_length].fill(0xff);
@@ -726,7 +640,7 @@ mod tests {
             }
         }
         let cold = Box::leak(Box::new(SavedSteps::new()));
-        cold.install(split(&bytes[..len]).expect("last save").1);
+        cold.install(split(&bytes[..len]).expect("last save").0);
         let after = Edits::with_saved(cold);
         for (at, mask, notes, slide, tied) in expected {
             let data = after.step(at);
@@ -786,7 +700,7 @@ mod tests {
         ));
         assert_eq!(saved.step(at).notes().count(), 3);
         assert_eq!(pool.step(at).notes().count(), 4);
-        assert!(encode(&pool, &Song::INITIAL, &mut [0; DIRECTORY]).is_none());
+        assert!(encode(&pool, &Song::INITIAL, &mut [0; factory::EDIT_HEADER.len()]).is_none());
         assert_eq!(saved.step(at).notes().count(), 3);
         assert!(pool.restore(at));
         let mut roll = Roll::new(

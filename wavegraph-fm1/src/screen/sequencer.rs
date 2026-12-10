@@ -460,7 +460,9 @@ impl Grid {
         next: Slot,
         pressed_off: bool,
     ) -> Result<(), Error> {
-        const LABELS: [&str; SLOTS] = ["1 F", "2 G", "3 A", "4 B", "5 C", "6 D", "7 E", "8 F"];
+        const LABELS: [&str; SLOTS] = [
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+        ];
         const WIDTH: u16 = 240 / SLOTS as u16;
         for (i, label) in LABELS.into_iter().enumerate() {
             let number = i as u8 + 1;
@@ -479,7 +481,7 @@ impl Grid {
                 let row = theme.row(state.selected);
                 button.rect(
                     Point::new(1, 2),
-                    Size::new(u32::from(WIDTH - 4), 14),
+                    Size::new(u32::from(WIDTH - 2), 14),
                     row.fill,
                 );
                 button.label(
@@ -616,7 +618,7 @@ impl Grid {
             .await?;
         } else {
             text.text(0, 13, b"P", theme.ink);
-            text.number(1, 13, 1, u32::from(slot.number()), theme.ink);
+            text.number(1, 13, 2, u32::from(slot.number()), theme.ink);
             text.text(
                 4,
                 13,
@@ -645,7 +647,7 @@ impl Grid {
             text.text(0, 14, b"REC AGAIN TO FINISH ", theme.ink);
         } else if slot != next {
             text.text(0, 14, b"QUEUED   / NEXT BAR ", theme.ink);
-            text.number(7, 14, 1, u32::from(next.number()), theme.ink);
+            text.number(6, 14, 2, u32::from(next.number()), theme.ink);
         } else {
             text.text(0, 14, b"HOLD EDIT: GENERATE ", theme.ink);
         }
@@ -729,7 +731,7 @@ pub(super) fn generator(text: &mut TextGrid, labels: &super::Labels, theme: &Ins
     let ink = theme.ink;
     text.text(0, 3, "GENERATE", ink);
     text.text(11, 3, "PATTERN", theme.muted);
-    text.number(19, 3, 1, u32::from(slot.number()), ink);
+    text.number(18, 3, 2, u32::from(slot.number()), ink);
     let pitched = options.pitched(part);
     for (row, label, value) in [
         (4, "1 MODE", options.mode.name(part)),

@@ -16,7 +16,8 @@ pub(super) const HEADER: u16 = 80;
 pub(super) const FOOTER: u16 = 111;
 pub(super) const GAP: u16 = 8;
 pub(super) const RULER: u16 = 29;
-const BANK_ROWS: u16 = crate::patterns::NAMES.len().div_ceil(4) as u16;
+const BANK_COLUMNS: usize = 8;
+const BANK_ROWS: u16 = crate::patterns::NAMES.len().div_ceil(BANK_COLUMNS) as u16;
 const STRIP_BANK_TOP: u16 = 8;
 const STRIP_BANK_PITCH: u16 = 24;
 const STRIP_BANK_KEY: u16 = 21;
@@ -564,9 +565,9 @@ impl RackLayout {
             (23. - 3. * compact, 24. - 4. * compact, 21. - 3. * compact)
         };
         Bounds::new(
-            self.bank.start + 6. + 32. * (slot % 4) as f32,
-            self.top(track) + top + pitch * (slot / 4) as f32,
-            29.,
+            self.bank.start + 6. + 16. * (slot % BANK_COLUMNS) as f32,
+            self.top(track) + top + pitch * (slot / BANK_COLUMNS) as f32,
+            15.,
             height,
         )
     }
@@ -869,7 +870,7 @@ mod tests {
             for (track, request) in rack.editors.into_iter().enumerate() {
                 assert_eq!(frame.row_height(track), f32::from(request.minimum));
                 let end = rack.top(track) + rack.row_height(track);
-                let bank = rack.bank_key(track, 7);
+                let bank = rack.bank_key(track, 15);
                 let bar = rack.bank_arrow(track, true);
                 assert!(bank.y + bank.height + 14. <= bar.y); // room for queued slot
                 assert!(bar.y + bar.height < end);

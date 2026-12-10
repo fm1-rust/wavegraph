@@ -340,7 +340,7 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                 "PATTERN BANK",
                 &[
                     "PRESETS   Choose channel",
-                    "White 1-8 Choose pattern",
+                    "White 1-16 Choose pattern",
                     "SEL       Pattern mute",
                     "SELECT    Tempo page",
                     "EDIT      Steps / hold to generate",
