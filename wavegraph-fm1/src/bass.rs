@@ -2,7 +2,10 @@
 
 use crate::instrument::{EventBatch, Voice, push_control};
 pub(super) use wavegraph_303::ui::encoder::Knob;
-use wavegraph_303::{FactoryPreset, Message, Muffler, Parameter, Program, Waveform, ui::cutoff};
+use wavegraph_303::{
+    FactoryPreset, Message, Muffler, Parameter, Program, Waveform,
+    ui::{cutoff, resonance},
+};
 
 pub(super) mod envelope;
 pub(super) mod presets;
@@ -131,7 +134,7 @@ impl Controls {
         let value = f32::from(self.values[i]);
         match knob {
             Knob::Cutoff => cutoff::Change::from_encoder(self.values[i]).message(),
-            Knob::Resonance => Message::Resonance(value / 100.0),
+            Knob::Resonance => resonance::from_encoder(self.values[i]),
             Knob::EnvMod => Message::EnvOctaves(value / 12.0),
             Knob::Decay => Message::DecaySeconds(value / 100.0),
             Knob::Tuning => Message::TuningSemitones(f32::from(self.tuning_cents()) / 100.0),
@@ -422,5 +425,32 @@ mod tests {
         let change = cutoff::Change::from_encoder(detent.saturating_add(1));
         assert_eq!(controls.restore(cc, voice), Some(change.message()));
         assert_eq!(controls.program(voice).cutoff_hz, change.hz);
+    }
+
+    #[test]
+    fn the_second_encoder_edits_whole_percent_resonance_after_exact_cc71_readback() {
+        let mut controls = Controls::INITIAL;
+        let mut voice = Voice::INITIAL;
+        let cc = Parameter::Resonance.cc();
+        controls.set_midi(cc, 64, &mut voice);
+        assert_eq!(controls.detent(Knob::Resonance), 50);
+        assert_eq!(
+            controls.restore(cc, voice),
+            Some(Parameter::Resonance.message(64))
+        );
+        let before = controls.program(voice);
+        controls.turn_knobs([0, 1, 0, 0]);
+        assert_eq!(controls.restore(cc, voice), Some(Message::Resonance(0.51)));
+        assert_eq!(
+            controls.program(voice),
+            Program {
+                resonance: 0.51,
+                ..before
+            }
+        );
+        controls.turn_knobs([0, 127, 0, 0]);
+        assert_eq!(controls.restore(cc, voice), Some(Message::Resonance(1.0)));
+        controls.turn_knobs([0, -128, 0, 0]);
+        assert_eq!(controls.restore(cc, voice), Some(Message::Resonance(0.0)));
     }
 }

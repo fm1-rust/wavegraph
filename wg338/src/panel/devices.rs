@@ -122,10 +122,12 @@ impl Devices {
         let Device::Sends(levels) = self.rack.channels[t].sends else {
             unreachable!()
         };
-        core::array::from_fn(|i| Knob {
-            name: ["Reverb", "Delay"][i],
-            cc: 20 + 4 * i as u8 + self.rack.bindings[t].input,
-            value: midi(f32::from(levels[i]) / 128.),
+        core::array::from_fn(|i| {
+            Knob::from_midi(
+                ["Reverb", "Delay"][i],
+                20 + 4 * i as u8 + self.rack.bindings[t].input,
+                midi(f32::from(levels[i]) / 128.),
+            )
         })
     }
 

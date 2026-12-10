@@ -352,7 +352,7 @@ impl App {
             self.panel.release()
         };
         if let Some(edit) = edit {
-            self.panel.cutoff_edit(&self.editor, edit);
+            self.panel.dial_edit(&self.editor, edit);
         }
     }
 

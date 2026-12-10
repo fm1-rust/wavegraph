@@ -208,7 +208,11 @@ fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
     assert!(!panel.drag(x, y - 128., false, &mut editor));
     panel.release();
     assert_eq!(
-        panel.track_knobs(3).nth(2).expect("909 delay knob").value,
+        panel
+            .track_knobs(3)
+            .nth(2)
+            .expect("909 delay knob")
+            .midi_value(),
         127
     );
     let (x, y) = panel.layout.knob_center(3, 2);

@@ -174,7 +174,8 @@ impl Knob {
     pub const fn limits(self) -> (u8, u8) {
         match self {
             Self::Cutoff => (0, 42),
-            Self::Resonance | Self::Accent => (0, 100),
+            Self::Resonance => (0, super::resonance::MAX_PERCENT),
+            Self::Accent => (0, 100),
             Self::EnvMod => (0, 72),
             Self::Decay => (5, 200),
             Self::Tuning => (0, 240),

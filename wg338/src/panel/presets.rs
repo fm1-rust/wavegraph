@@ -273,10 +273,10 @@ mod tests {
             Host::start_with_track_banks(&source, 122, OutputMode::Headless, banks)?;
         let mut panel = Panel::new(&editor)?;
         // The two voices share a MIDI channel. A panel edit has one musical destination.
-        let other = panel.tracks[1].knobs[2].value;
+        let other = panel.tracks[1].knobs[2].midi_value();
         assert!(panel.cc(&editor, 0, Parameter::Resonance.cc(), 7));
-        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[2].value == 7);
-        assert_eq!(panel.tracks[1].knobs[2].value, other);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[2].midi_value() == 7);
+        assert_eq!(panel.tracks[1].knobs[2].midi_value(), other);
         for (alias, event) in [
             ("drums808", Message::Accent(0.25)),
             ("acid", Message::Reset),
@@ -291,7 +291,7 @@ mod tests {
             );
         }
         editor.control().send(MidiCommand::Play)?;
-        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value == 119);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].midi_value() == 119);
         editor.set_303_parameter("acid", Message::Waveform(Waveform::Square))?;
         editor.set_303_parameter("acid", Message::Accent(0.12345))?;
         panel.wait_for_controls(&editor, |p| p.bass[0].performance.base().accent == 0.12345);
@@ -311,10 +311,10 @@ mod tests {
 
         panel.recall_preset(0, FactoryPreset::DevilDrive, &editor);
         panel.wait_for_controls(&editor, |p| p.tracks[0].muffler == 2);
-        assert_eq!(panel.tracks[0].knobs[1].value, 119);
+        assert_eq!(panel.tracks[0].knobs[1].midi_value(), 119);
         editor.control().send(MidiCommand::Stop)?;
         let base = Program::from(FactoryPreset::DevilDrive).midi_value(Parameter::Cutoff);
-        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].value == base);
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].midi_value() == base);
         host.shutdown()?;
         Ok(())
     }
@@ -326,7 +326,7 @@ mod tests {
         let mut panel = Panel::new(&editor)?;
         panel.set_shell_size(1540., 980.);
         let before = editor.patterns().to_vec();
-        let untouched = panel.tracks[0].knobs[1].value;
+        let untouched = panel.tracks[0].knobs[1].midi_value();
         let button = panel.artwork.preset_button(1);
         let (x, y) = panel
             .layout
@@ -348,11 +348,11 @@ mod tests {
         panel.wait_for_controls(&editor, |p| p.tracks[1].muffler == 2);
         assert!(!panel.tracks[1].square);
         assert_eq!(
-            panel.tracks[1].knobs[6].value,
+            panel.tracks[1].knobs[6].midi_value(),
             crate::panel::midi(28. / 36.)
         );
         assert_eq!(panel.bass[0].preset, None);
-        assert_eq!(panel.tracks[0].knobs[1].value, untouched);
+        assert_eq!(panel.tracks[0].knobs[1].midi_value(), untouched);
 
         assert!(!panel.key(KeyCode::ArrowDown, ModifiersState::empty(), &mut editor)); // Last sound.
         panel.key(KeyCode::ArrowUp, ModifiersState::SHIFT, &mut editor);
@@ -361,7 +361,7 @@ mod tests {
         panel.wait_for_controls(&editor, |p| p.tracks[1].square);
         panel.key(KeyCode::ArrowDown, ModifiersState::empty(), &mut editor);
         assert_eq!(panel.bass[1].preset, Some(FactoryPreset::DevilDrive));
-        assert_eq!(panel.tracks[0].knobs[1].value, untouched);
+        assert_eq!(panel.tracks[0].knobs[1].midi_value(), untouched);
         assert_eq!(editor.patterns(), before);
 
         panel.key(KeyCode::Enter, ModifiersState::empty(), &mut editor);
