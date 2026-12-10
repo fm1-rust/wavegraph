@@ -5,6 +5,7 @@ on:
     paths: &firmware-paths
       - 'wavegraph-fm1/**'
       - 'wavegraph-patterns/**'
+      - 'wavegraph-sequencer/**'
       - 'wavegraph-fm1-core/**'
       - 'wavegraph-audio/**'
       - 'wavegraph-compiler/Cargo.toml'

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Share clip playback, rational clocking and scene/take arrangements through
+  `wavegraph-sequencer`; support playback feedback for more than four banks.
 - Add the optional `media` feature for progressive MP3 decoding and shared in-memory PCM pages.
 
 - Control individual 808 and 909 voice gains with MIDI CCs 20–25.

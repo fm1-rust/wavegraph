@@ -10,6 +10,7 @@ on:
       - 'wavegraph-remote/**'
       - 'wavegraph-ui/**'
       - 'wavegraph-patterns/**'
+      - 'wavegraph-sequencer/**'
       - 'wavegraph-audio/**'
       - Cargo.toml
       - Cargo.lock

@@ -26,6 +26,7 @@ on:
       - 'wavegraph-remote/v*'
       - 'wavegraph-sample/v*'
       - 'wavegraph-sampler/v*'
+      - 'wavegraph-sequencer/v*'
       - 'wavegraph-supersaw/v*'
       - 'wavegraph-ui/v*'
       - 'wavegraph-wavetable/v*'

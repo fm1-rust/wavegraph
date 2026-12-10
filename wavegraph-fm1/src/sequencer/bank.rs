@@ -9,7 +9,7 @@
 use super::{
     edit::{Address, Edits, HOUSE_M7_BANK, Step},
     pattern::{Clip, SLOTS},
-    song::Song,
+    song::{Song, SongCodec},
 };
 use crate::{instrument::Part, panel::Channel};
 pub(crate) mod transfer;

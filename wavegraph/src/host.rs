@@ -205,7 +205,7 @@ impl Session {
         Self::with_pattern_banks(patch, bpm, mode, Vec::new())
     }
 
-    /// Bind a stopped editor and up to four banks of timed clips. Slot zero
+    /// Bind a stopped editor with timed clip banks for its instruments. Slot zero
     /// replaces the source pattern. Banks can be selected before the first Play.
     ///
     /// # Errors
@@ -236,9 +236,6 @@ impl Session {
         additional: Vec<SignalTap>,
     ) -> io::Result<(Self, Editor)> {
         let invalid = |why| io::Error::new(io::ErrorKind::InvalidInput, why);
-        if banks.len() > 4 {
-            return Err(invalid("up to four instruments can have pattern banks"));
-        }
         let nodes = patch.nodes.clone();
         let mut clips = Vec::new();
         let mut snapshots = Vec::new();
@@ -362,6 +359,7 @@ impl Session {
                                     step: renderer.playhead(),
                                     paused_step: renderer.paused_step(),
                                     slots: renderer.slot_positions(),
+                                    arrangement: renderer.arrangement_playback(),
                                     mixer_peaks,
                                     master_reduction,
                                     peaks,

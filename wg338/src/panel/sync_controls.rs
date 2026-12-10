@@ -1,10 +1,12 @@
 use super::{Bounds, Panel};
-use crate::sync::{Bank, Direction, Job, Outcome};
+use crate::sync::{Bank, Direction, Job, Outcome, Song};
 use std::io;
 use wavegraph::{Editor, SceneLane};
 
 pub(super) const SEND: Bounds = Bounds::new(712., 752., 132., 27.);
 pub(super) const RECEIVE: Bounds = Bounds::new(850., 752., 163., 27.);
+pub(super) const RECORD: Bounds = Bounds::new(1029., 752., 54., 27.);
+pub(super) const LOOP: Bounds = Bounds::new(1090., 752., 58., 27.);
 pub(super) fn scene_key(i: usize) -> Bounds {
     Bounds::new(98. + 39. * i as f32, 752., 34., 27.)
 }
@@ -19,6 +21,7 @@ pub(super) struct SyncControls {
     pub(super) job: Option<Job>,
     pub(super) status: String,
     received_take: bool,
+    pub(super) performance: Option<wavegraph::ArrangementPlayback>,
 }
 impl Default for SyncControls {
     fn default() -> Self {
@@ -29,11 +32,44 @@ impl Default for SyncControls {
             job: None,
             status: String::new(),
             received_take: false,
+            performance: None,
         }
     }
 }
 
 impl Panel {
+    fn ensure_arrangement(&self, editor: &mut Editor) -> io::Result<()> {
+        if editor.arrangement().is_none() {
+            editor.set_arrangement(self.sync.bank.song.arrangement(self.nodes(editor))?)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn sync_arrangement(
+        &mut self,
+        editor: &mut Editor,
+        playback: &wavegraph::Playback,
+    ) -> bool {
+        let state = playback
+            .arrangement
+            .filter(|state| Some(state.generation) == editor.arrangement_generation());
+        let followed = editor.follow_arrangement(playback);
+        let changed = self.sync.performance != state || followed.is_some();
+        self.sync.performance = state;
+        if let Some(state) = state {
+            if let Some(scene) = followed {
+                for (i, node) in self.nodes(editor).into_iter().enumerate() {
+                    if let Some(lane) = scene.lanes().iter().find(|lane| lane.node == node) {
+                        self.sync.enabled[i] = lane.enabled;
+                    }
+                }
+            }
+            if state.progress.take().is_some() {
+                self.sync.received_take = true;
+            }
+        }
+        changed
+    }
     fn nodes(&self, editor: &Editor) -> [u8; 4] {
         core::array::from_fn(|i| editor.patterns()[self.tracks[i].pattern].node)
     }
@@ -47,7 +83,7 @@ impl Panel {
     }
     fn recall(&mut self, editor: &mut Editor, scene: u16) -> io::Result<()> {
         let nodes = self.nodes(editor);
-        let lanes = core::array::from_fn(|i| SceneLane {
+        let lanes: [_; 4] = core::array::from_fn(|i| SceneLane {
             node: nodes[i],
             slot: ((scene >> (3 * i)) & 7) as u8,
             enabled: scene & (1 << (12 + i)) != 0,
@@ -66,15 +102,47 @@ impl Panel {
             return true;
         }
         if let Some(i) = (0..4).find(|&i| self.layout.footer_bounds(scene_key(i)).contains(x, y)) {
-            if shift {
-                self.sync.bank.song.scenes[i] = self.current_scene(editor);
-            } else if let Err(e) = self.recall(editor, self.sync.bank.song.scenes[i]) {
+            let result = self.ensure_arrangement(editor).and_then(|()| {
+                if shift {
+                    let packed = self.current_scene(editor);
+                    editor.store_arrangement_scene(
+                        i as u8,
+                        Song::scene(self.nodes(editor), packed)?,
+                    )?;
+                    self.sync.bank.song.scenes[i] = packed;
+                } else {
+                    editor.launch_arrangement_scene(i as u8)?;
+                    let packed = self.sync.bank.song.scenes[i];
+                    self.sync.enabled =
+                        core::array::from_fn(|lane| packed & (1 << (12 + lane)) != 0);
+                }
+                Ok(())
+            });
+            if let Err(e) = result {
                 self.sync.status = e.to_string();
             }
             return true;
         }
         if let Some(i) = (0..4).find(|&i| self.layout.footer_bounds(lane_key(i)).contains(x, y)) {
             if let Err(e) = self.recall(editor, self.current_scene(editor) ^ (1 << (12 + i))) {
+                self.sync.status = e.to_string();
+            }
+            return true;
+        }
+        if self.layout.footer_right_bounds(RECORD).contains(x, y) {
+            if let Err(e) = self
+                .ensure_arrangement(editor)
+                .and_then(|()| editor.record_take())
+            {
+                self.sync.status = e.to_string();
+            }
+            return true;
+        }
+        if self.layout.footer_right_bounds(LOOP).contains(x, y) {
+            if let Err(e) = self
+                .ensure_arrangement(editor)
+                .and_then(|()| editor.toggle_take())
+            {
                 self.sync.status = e.to_string();
             }
             return true;
@@ -87,6 +155,10 @@ impl Panel {
             return false;
         };
         if self.sync.direction.is_some() {
+            return true;
+        }
+        if !editor.can_save_arrangement() {
+            self.sync.status = "Finish recording before transferring a bank".into();
             return true;
         }
         if direction == Direction::Receive && self.playing {
@@ -129,7 +201,7 @@ impl Panel {
                 } else {
                     self.sync.bank = bank;
                     self.sync.received_take = true;
-                    "Received 32 clips and 4 scenes".into()
+                    "Received 32 clips, 4 scenes, and the performance take".into()
                 }
             }
             Err(error) => error,

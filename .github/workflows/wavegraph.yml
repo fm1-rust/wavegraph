@@ -14,6 +14,7 @@ on:
       - 'wavegraph-media/**'
       - 'wavegraph-remote/**'
       - 'wavegraph-sample/**'
+      - 'wavegraph-sequencer/**'
       - 'instruments/wavegraph-303/**'
       - 'instruments/wavegraph-808/**'
       - 'instruments/wavegraph-909/**'

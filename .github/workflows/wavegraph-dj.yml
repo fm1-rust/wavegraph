@@ -12,6 +12,7 @@ on:
       - 'wavegraph-dsp/**'
       - 'wavegraph-media/**'
       - 'wavegraph-sample/**'
+      - 'wavegraph-sequencer/**'
       - 'wavegraph-ui/**'
       - Cargo.toml
       - Cargo.lock

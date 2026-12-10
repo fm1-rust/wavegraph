@@ -6,7 +6,7 @@
 )]
 use alloc::collections::BTreeMap;
 use std::io;
-use wavegraph::{BankStep, Editor, Note, Step};
+use wavegraph::{Arrangement, BankStep, Editor, Note, Scene, SceneLane, Step};
 use wavegraph_808::Voice as Drum808;
 use wavegraph_909::Voice as Drum909;
 
@@ -35,6 +35,65 @@ impl Default for Song {
 impl Song {
     pub(crate) fn bars(&self) -> u8 {
         self.take[2]
+    }
+
+    pub(crate) fn scene(nodes: [u8; 4], packed: u16) -> io::Result<Scene> {
+        Scene::new(nodes.into_iter().enumerate().map(|(i, node)| SceneLane {
+            node,
+            slot: ((packed >> (3 * i)) & 7) as u8,
+            enabled: packed & (1 << (12 + i)) != 0,
+        }))
+    }
+
+    fn packed(scene: &Scene, nodes: [u8; 4]) -> io::Result<u16> {
+        if scene.lanes().len() != nodes.len() {
+            return Err(invalid());
+        }
+        let mut packed = 0;
+        for (i, node) in nodes.into_iter().enumerate() {
+            let lane = scene
+                .lanes()
+                .iter()
+                .find(|lane| lane.node == node)
+                .filter(|lane| lane.slot < 8)
+                .ok_or_else(invalid)?;
+            packed |= u16::from(lane.slot) << (3 * i);
+            packed |= u16::from(lane.enabled) << (12 + i);
+        }
+        Ok(packed)
+    }
+
+    pub(crate) fn arrangement(&self, nodes: [u8; 4]) -> io::Result<Arrangement> {
+        let mut scenes = [Scene::EMPTY; 4];
+        for (out, packed) in scenes.iter_mut().zip(self.scenes) {
+            *out = Self::scene(nodes, packed)?;
+        }
+        let initial = Self::scene(nodes, u16::from_le_bytes([self.take[0], self.take[1]]))?;
+        let mut song = Arrangement::new(scenes, initial);
+        song.take =
+            wavegraph_sequencer::song::Take::from_launches(initial, self.bars(), &self.take[3..])
+                .ok_or_else(invalid)?;
+        Ok(song)
+    }
+
+    pub(crate) fn capture(&mut self, song: Arrangement, nodes: [u8; 4]) -> io::Result<()> {
+        let mut scenes = [0; 4];
+        for (out, scene) in scenes.iter_mut().zip(song.scenes) {
+            *out = Self::packed(&scene, nodes)?;
+        }
+        let initial = Self::packed(&song.take.initial, nodes)?;
+        let mut launches = [0; 16];
+        let n = song
+            .take
+            .encode_launches(&mut launches)
+            .ok_or_else(invalid)?;
+        let mut take = Vec::with_capacity(3 + n);
+        take.extend(initial.to_le_bytes());
+        take.push(song.take.bars);
+        take.extend_from_slice(&launches[..n]);
+        self.scenes = scenes;
+        self.take = take;
+        Ok(())
     }
     fn decode(bytes: &[u8]) -> Option<Self> {
         let bars = usize::from(*bytes.get(10)?);
@@ -366,11 +425,14 @@ impl Bank {
                 }
             }
         }
-        editor.apply_bank_steps(changes)
+        editor.apply_bank_steps_and_arrangement(changes, self.song.arrangement(nodes)?)
     }
 
     pub(crate) fn capture(&self, editor: &Editor, nodes: [u8; 4]) -> io::Result<Self> {
         let mut bank = self.clone();
+        if let Some(song) = editor.arrangement() {
+            bank.song.capture(song, nodes)?;
+        }
         for (track, (slots, node)) in self.slots()?.into_iter().zip(nodes).enumerate() {
             for (slot, grid) in slots.into_iter().enumerate() {
                 let live = editor
@@ -456,6 +518,25 @@ fn bar_id(track: usize, slot: usize, bar: usize) -> u16 {
 mod tests {
     use super::*;
     use wavegraph::{Host, OutputMode, RACK_3389};
+
+    #[test]
+    fn shared_arrangement_round_trip_preserves_the_compact_take() -> io::Result<()> {
+        let original = Song {
+            scenes: [0x1abc, 0x2def, 0x8123, 0x0000],
+            take: [vec![0x42, 0x81, 32], vec![0x1f; 16]].concat(),
+        };
+        let nodes = [18, 3, 72, 0];
+        let shared = original.arrangement(nodes)?;
+        assert_eq!(shared.take.bars, 32);
+        assert_eq!(
+            (shared.take.launch(0), shared.take.launch(1)),
+            (None, Some(1))
+        );
+        let mut restored = Song::default();
+        restored.capture(shared, nodes)?;
+        assert_eq!(restored, original);
+        Ok(())
+    }
 
     #[test]
     fn packed_808_bars_keep_old_hat_bits_and_round_trip_clap_and_cowbell() {

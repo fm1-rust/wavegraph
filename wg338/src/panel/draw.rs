@@ -393,7 +393,7 @@ impl Panel {
     }
 
     fn scene_strip(&self, c: &mut impl Canvas, editor: &Editor) {
-        use super::sync_controls::{RECEIVE, SEND, lane_key, scene_key};
+        use super::sync_controls::{LOOP, RECEIVE, RECORD, SEND, lane_key, scene_key};
         use crate::sync::Direction;
         let layout = self.layout;
         let y = layout.footer_y(740.);
@@ -450,17 +450,46 @@ impl Panel {
             self.sync.direction == Some(Direction::Receive),
             0x77ceaa,
         );
+        let performance = self.sync.performance;
+        button(
+            c,
+            layout.footer_right_bounds(RECORD),
+            "REC",
+            performance.is_some_and(|state| state.recording),
+            0xf07b72,
+        );
+        button(
+            c,
+            layout.footer_right_bounds(LOOP),
+            "LOOP",
+            performance.is_some_and(|state| state.locked),
+            0x77ceaa,
+        );
+        let bars = editor
+            .arrangement()
+            .map_or(self.sync.bank.song.bars(), |song| song.take.bars);
+        let position = performance.map_or(0, |state| {
+            if state.progress.recording || state.progress.playing_take {
+                state.progress.take_bar.saturating_add(1)
+            } else {
+                0
+            }
+        });
         c.text(
-            layout.footer_right_x(1031.),
+            layout.footer_right_x(1160.),
             label_y,
             12.,
-            &format!("TAKE   {} BARS", self.sync.bank.song.bars()),
-            MUTED,
+            &format!("{position:02} / {bars:02}"),
+            TEXT,
         );
-        let status = if self.sync.status.is_empty() {
-            "Receive the saved bank, or send this rack and its scenes."
-        } else {
+        let status = if !self.sync.status.is_empty() {
             &self.sync.status
+        } else if performance.is_some_and(|state| state.recording) {
+            "Recording scene launches. Click REC to finish; the take holds 32 bars."
+        } else if performance.is_some_and(|state| state.locked) {
+            "Looping the take. Turn LOOP off to record a new performance."
+        } else {
+            "REC records scene launches. LOOP replays the take."
         };
         c.text(layout.footer_right_x(560.), hint_y, 11., status, TEXT);
     }

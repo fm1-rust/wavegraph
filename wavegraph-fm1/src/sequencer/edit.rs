@@ -154,33 +154,22 @@ impl Step {
 
 /// Pair releases with the factory strikes they belong to, even across a step boundary.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Suppressed([u32; 4]);
+pub(crate) struct Suppressed(wavegraph_sequencer::clip::Suppressed);
 
 impl Suppressed {
-    pub(crate) const EMPTY: Self = Self([0; 4]);
+    pub(crate) const EMPTY: Self = Self(wavegraph_sequencer::clip::Suppressed::EMPTY);
 
     pub(crate) fn cut(&mut self, pitch: u8) {
-        self.0[usize::from(pitch / 32)] |= 1 << (pitch % 32);
+        self.0.cut(pitch);
     }
 
     pub(crate) fn factory(&mut self, step: Step, part: Part, msg: MidiMessage, phase: u16) -> bool {
-        match msg {
-            MidiMessage::On(n) if step.replaces(part, n.number) => {
-                self.cut(n.number);
-                false
-            }
-            MidiMessage::Off(n) => {
-                let word = &mut self.0[usize::from(n / 32)];
-                let bit = 1 << (n % 32);
-                let pass = *word & bit == 0;
-                *word &= !bit;
-                pass && !(phase > 0
-                    && (phase <= GATE || step.tied())
-                    && step.edited()
-                    && step.notes().any(|note| note.number == n))
-            }
-            _ => true,
-        }
+        let replace_on = matches!(msg, MidiMessage::On(n) if step.replaces(part, n.number));
+        let protect_off = matches!(msg, MidiMessage::Off(n) if phase > 0
+            && (phase <= GATE || step.tied())
+            && step.edited()
+            && step.notes().any(|note| note.number == n));
+        self.0.permits(msg, replace_on, protect_off)
     }
 }
 

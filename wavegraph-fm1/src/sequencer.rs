@@ -9,6 +9,7 @@ use pattern::{Automation, BAR, ChannelSlots, Clip, Slot};
 use wavegraph_909::{Tr909, Voice};
 use wavegraph_dsp::{Event, Port, Process, ProcessContext, bytecode::Error, midi::MidiMessage};
 use wavegraph_sample::I24;
+use wavegraph_sequencer::clip::{self, Cursor, HeldNote, Notes, Playback, Source};
 
 pub(super) mod bank;
 pub(super) mod edit;
@@ -23,32 +24,7 @@ const SUBSTEPS: usize = pattern::STEPS * 8;
 // Local clip modulation of the first channel insert's Saturator Shape.
 const CC_SATURATOR_SHAPE: u8 = 20;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct Transport {
-    pub(super) bpm: u16,
-    // Every edge advances the generation, so even a stop/start between audio
-    // blocks restarts the pattern. Odd generations are playing.
-    generation: u32,
-}
-
-impl Transport {
-    pub(super) const INITIAL: Self = Self {
-        bpm: 122,
-        generation: 0,
-    };
-
-    pub(super) fn playing(self) -> bool {
-        self.generation & 1 != 0
-    }
-
-    pub(super) fn same_run(self, other: Self) -> bool {
-        self.generation == other.generation
-    }
-
-    pub(super) fn toggle(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-    }
-}
+pub(super) use wavegraph_sequencer::Transport;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SeqPage {
@@ -273,111 +249,57 @@ pub struct Position {
     pub(super) beat_phase: u8,
 }
 
-// One tick is an eighth of a sixteenth, providing short gates without another
-// clock. The rational remainder survives tempo edits and DMA block boundaries.
+// The shared clock owns exact sample time. The FM-1 retains its display and
+// three-beat-effect cycle; clip and arrangement cursors have their own lengths.
 #[derive(Clone, Copy)]
 struct StepClock {
-    threshold: u32,
-    rate_denominator: u32,
-    phase: u32,
-    increment: u32,
+    clock: wavegraph_sequencer::Clock,
     next: usize,
 }
 
 impl StepClock {
-    #[allow(
-        clippy::arithmetic_side_effects,
-        reason = "Nonzero denominator is checked before division; two positive integers have nonzero gcd."
-    )]
     fn new(numerator: u32, denominator: u32) -> Self {
-        assert!(
-            denominator != 0 && numerator / denominator >= 1000,
-            "the sequencer requires an audio sample rate of at least 1 kHz"
-        );
-        // Reduce the rational clock before forming phase units. In particular,
-        // the FM-1's 24 MHz / 544 becomes 750,000 / 17 without losing precision.
-        // Keep the hot path on native-width arithmetic on this 32-bit target.
-        let divisor = gcd(numerator, denominator);
-        let rate_denominator = denominator / divisor;
-        let threshold = (numerator / divisor)
-            .checked_mul(15)
-            .expect("sequencer sample-rate numerator fits the 32-bit clock");
-        let maximum_increment = rate_denominator
-            .checked_mul(300 * 8)
-            .expect("sequencer sample-rate denominator fits the 32-bit clock");
-        assert!(
-            threshold.checked_add(maximum_increment).is_some(),
-            "sequencer phase plus one sample must fit the 32-bit clock"
-        );
         Self {
-            threshold,
-            rate_denominator,
-            phase: threshold,
-            increment: 0,
+            clock: wavegraph_sequencer::Clock::new(numerator, denominator),
             next: 0,
         }
     }
 
     fn restart(&mut self) {
-        self.phase = self.threshold;
+        self.clock.restart();
         self.next = 0;
     }
 
-    #[allow(
-        clippy::arithmetic_side_effects,
-        reason = "The constructor checked the maximum increment at 300 BPM."
-    )]
     fn set_tempo(&mut self, bpm: u16) {
-        self.increment = u32::from(bpm.clamp(30, 300)) * self.rate_denominator * 8;
+        self.clock.set_tempo(bpm);
     }
 
     #[allow(
         clippy::arithmetic_side_effects,
-        reason = "Subtraction is guarded and the next tick wraps within the pattern."
+        reason = "The tick wraps within the 48-beat display/effect cycle."
     )]
     fn take_tick(&mut self) -> Option<usize> {
-        if self.phase < self.threshold {
+        if !self.clock.take_tick() {
             return None;
         }
-        self.phase -= self.threshold;
         let tick = self.next;
-        // The pattern repeats every 16 beats. A three-beat FX sweep also
-        // needs its phase beyond that boundary; both grids repeat after 48.
         self.next = (tick + 1) % (3 * SUBSTEPS);
         Some(tick % SUBSTEPS)
     }
 
-    #[allow(
-        clippy::arithmetic_side_effects,
-        reason = "Every span ends at its next tick; the constructor bounded threshold + increment."
-    )]
     fn advance(&mut self, available: usize) -> usize {
-        debug_assert!(available != 0 && self.increment != 0);
-        let left = self.threshold - self.phase;
-        let frames = match u32::try_from(available)
-            .ok()
-            .and_then(|frames| frames.checked_mul(self.increment))
-        {
-            Some(advance) if advance <= left => available,
-            _ => {
-                usize::try_from(left.div_ceil(self.increment)).expect("bounded by available frames")
-            }
-        };
-        self.phase += u32::try_from(frames).expect("bounded by one tick") * self.increment;
-        frames
+        self.clock.advance(available)
     }
 
-    /// Loop position at the last rendered frame.
-    /// Quarter-note phase shares the same sub-frame remainder as drum triggers.
+    /// Position at the last rendered frame, including its fractional beat.
     #[allow(
         clippy::arithmetic_side_effects,
         clippy::cast_possible_truncation,
-        reason = "Normalized tick positions and their fractions stay within 0..256."
+        reason = "Normalized positions and their fractions stay within 0..256."
     )]
     fn position(&self) -> Position {
         let tick = self.next.wrapping_sub(1) % SUBSTEPS;
-        let fine = fraction_32(self.phase - self.increment, self.threshold);
-        let beat_phase = (tick % 32) * 8 + usize::from(fine >> 2);
+        let beat_phase = (tick % 32) * 8 + usize::from(self.clock.last_fraction() >> 2);
         Position {
             step: (tick / 8) as u8,
             beat_phase: beat_phase as u8,
@@ -392,42 +314,6 @@ impl StepClock {
     }
 }
 
-#[allow(
-    clippy::arithmetic_side_effects,
-    reason = "The remainder divisor is guarded by the loop condition."
-)]
-fn gcd(mut left: u32, mut right: u32) -> u32 {
-    while right != 0 {
-        let remainder = left % right;
-        left = right;
-        right = remainder;
-    }
-    left
-}
-
-/// Exact floor(32 * phase / threshold), without wide arithmetic. Real audio
-/// clocks use the fast path; the fallback also supports large reduced ratios.
-#[allow(
-    clippy::arithmetic_side_effects,
-    reason = "phase is below threshold, and each doubled remainder stays below threshold."
-)]
-fn fraction_32(mut phase: u32, threshold: u32) -> u8 {
-    if let Some(scaled) = phase.checked_mul(32) {
-        return u8::try_from(scaled / threshold).expect("one substep fraction");
-    }
-    let mut fraction = 0;
-    for _ in 0..5 {
-        fraction <<= 1;
-        if phase >= threshold - phase {
-            phase -= threshold - phase;
-            fraction |= 1;
-        } else {
-            phase += phase;
-        }
-    }
-    fraction
-}
-
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct BankPosition {
     pub(crate) slot: Slot,
@@ -436,21 +322,18 @@ pub(crate) struct BankPosition {
 }
 
 #[derive(Clone, Copy)]
-struct ClipNote {
-    written: u8,
-    sounding: u8,
+struct Lane {
+    position: BankPosition,
+    cursor: Cursor<Step>,
+    voice: LaneVoice,
+    waiting: bool,
 }
 
 #[derive(Clone, Copy)]
-struct Lane {
-    position: BankPosition,
-    tick: u16,
-    cursor: usize,
-    held: [Option<ClipNote>; 4],
+struct LaneVoice {
+    held: Notes<(), 4>,
     automation: Automation,
     slide: bool,
-    waiting: bool,
-    edited: Step,
     suppressed: Suppressed,
 }
 
@@ -461,14 +344,14 @@ impl Lane {
             bar: 0,
             house_m7: false,
         },
-        tick: 0,
-        cursor: 0,
-        held: [None; 4],
-        automation: Automation::EMPTY,
-        slide: false,
+        cursor: Cursor::new(Step::EMPTY),
+        voice: LaneVoice {
+            held: Notes::EMPTY,
+            automation: Automation::EMPTY,
+            slide: false,
+            suppressed: Suppressed::EMPTY,
+        },
         waiting: false,
-        edited: Step::EMPTY,
-        suppressed: Suppressed::EMPTY,
     };
 
     fn start(slot: Slot, house_m7: bool) -> Self {
@@ -483,6 +366,54 @@ impl Lane {
     }
 
     fn release(&mut self, route: &mut Route<'_>, cut_tails: bool) -> Result<(), Error> {
+        self.voice.release(*self.cursor.edit(), route, cut_tails)
+    }
+
+    fn restore(&self, route: &mut Route<'_>) -> Result<(), Error> {
+        self.voice.restore(route)
+    }
+
+    fn chase(&self, route: &mut Route<'_>) -> Result<(), Error> {
+        self.voice.chase(*self.cursor.edit(), route)
+    }
+
+    fn read(&mut self, clip: &Clip, enabled: bool, route: &mut Route<'_>) -> Result<(), Error> {
+        self.cursor.read(
+            &PatternSource { clip, edits: None },
+            &mut LanePlayback {
+                voice: &mut self.voice,
+                route,
+                enabled,
+                slide_from: None,
+            },
+        )
+    }
+
+    fn advance(
+        &mut self,
+        source: &PatternSource<'_>,
+        enabled: bool,
+        route: &mut Route<'_>,
+    ) -> Result<(), Error> {
+        self.cursor.advance(
+            source,
+            &mut LanePlayback {
+                voice: &mut self.voice,
+                route,
+                enabled,
+                slide_from: None,
+            },
+        )
+    }
+}
+
+impl LaneVoice {
+    fn release(
+        &mut self,
+        edited: Step,
+        route: &mut Route<'_>,
+        cut_tails: bool,
+    ) -> Result<(), Error> {
         let part = route.track.assignment.part;
         self.release_notes(route)?;
         if cut_tails && part.is_kit() {
@@ -490,7 +421,7 @@ impl Lane {
         } else if cut_tails && part == Part::Sampler {
             route.graph(Message::Sampler(wavegraph_sampler::PitchedMessage::Stop))?;
         }
-        if self.edited.slide().unwrap_or(self.slide) {
+        if edited.slide().unwrap_or(self.slide) {
             route.wire(MidiMessage::Control(CC_SLIDE, 0));
         }
         Ok(())
@@ -498,7 +429,7 @@ impl Lane {
 
     fn release_notes(&mut self, route: &mut Route<'_>) -> Result<(), Error> {
         let part = route.track.assignment.part;
-        for held in &mut self.held {
+        for held in self.held.iter_mut() {
             if let Some(n) = held.take() {
                 route.wire(MidiMessage::Off(n.written));
                 route.graph(part.note_off(n.sounding))?;
@@ -519,7 +450,7 @@ impl Lane {
         Ok(())
     }
 
-    fn chase(&self, route: &mut Route<'_>) -> Result<(), Error> {
+    fn chase(&self, edited: Step, route: &mut Route<'_>) -> Result<(), Error> {
         for (cc, value) in self.automation.values() {
             route.wire(MidiMessage::Control(cc, value));
             if let Some(message) = bass::midi_parameter(cc, value) {
@@ -529,7 +460,7 @@ impl Lane {
         if route.track.assignment.part == Part::Bass {
             route.wire(MidiMessage::Control(
                 CC_SLIDE,
-                if self.edited.slide().unwrap_or(self.slide) {
+                if edited.slide().unwrap_or(self.slide) {
                     127
                 } else {
                     0
@@ -542,6 +473,7 @@ impl Lane {
     fn dispatch(
         &mut self,
         midi: MidiMessage,
+        edited: Step,
         enabled: bool,
         route: &mut Route<'_>,
     ) -> Result<(), Error> {
@@ -557,7 +489,7 @@ impl Lane {
             }
             if cc == CC_SLIDE {
                 self.slide = value >= 64;
-                if self.edited.slide().is_some() {
+                if edited.slide().is_some() {
                     return Ok(()); // Chase the factory lane when the generated articulation ends.
                 }
             } else {
@@ -574,14 +506,10 @@ impl Lane {
                 .map(|v| Message::Drum(DrumMessage::Trigger(v, n.velocity))),
             MidiMessage::Off(_) if part.is_kit() => None,
             MidiMessage::On(n) => {
-                let legato = self.edited.slide().unwrap_or(self.slide)
-                    || self.held.iter().any(Option::is_some);
+                let legato =
+                    edited.slide().unwrap_or(self.slide) || self.held.iter().any(Option::is_some);
                 let slot = if part.is_polyphonic() {
-                    self.held
-                        .iter()
-                        .position(|s| s.is_some_and(|h| h.written == n.number))
-                        .or_else(|| self.held.iter().position(Option::is_none))
-                        .ok_or(Error::Capacity)?
+                    self.held.slot(n.number).ok_or(Error::Capacity)?
                 } else {
                     0
                 };
@@ -592,17 +520,21 @@ impl Lane {
                 } else {
                     n.number
                 };
-                if let Some(old) = self.held[slot]
+                if let Some(old) = self.held.get(slot)
                     && old.written == n.number
                     && old.sounding != sounding
-                    && let Some(pitch) = self.release_pitch(slot)
+                    && let Some(pitch) = self.held.release(slot)
                 {
                     route.graph(part.note_off(pitch))?;
                 }
-                self.held[slot] = Some(ClipNote {
-                    written: n.number,
-                    sounding,
-                });
+                self.held.set(
+                    slot,
+                    HeldNote {
+                        written: n.number,
+                        sounding,
+                        tag: (),
+                    },
+                );
                 Some(part.note_on(
                     Note {
                         number: sounding,
@@ -613,9 +545,8 @@ impl Lane {
             }
             MidiMessage::Off(n) => self
                 .held
-                .iter()
-                .position(|s| s.is_some_and(|h| h.written == n))
-                .and_then(|slot| self.release_pitch(slot))
+                .find(n)
+                .and_then(|slot| self.held.release(slot))
                 .map(|pitch| part.note_off(pitch)),
             MidiMessage::Control(cc, v) if part == Part::Bass => {
                 bass::midi_parameter(cc, v).map(Message::Bass)
@@ -627,27 +558,101 @@ impl Lane {
         }
         Ok(())
     }
+}
 
-    // A note-off uses the register at the strike, even if SELECT moved while
-    // the key was held. Two written notes can meet at the MIDI pitch limit.
-    fn release_pitch(&mut self, slot: usize) -> Option<u8> {
-        let pitch = self.held[slot].take()?.sounding;
-        (!self.held.iter().flatten().any(|n| n.sounding == pitch)).then_some(pitch)
+struct PatternSource<'a> {
+    clip: &'a Clip,
+    edits: Option<(&'a Edits, Address)>,
+}
+
+impl Source for PatternSource<'_> {
+    type Edit = Step;
+
+    fn event(&self, index: usize) -> Option<clip::Event> {
+        let event = self.clip.events.get(index)?;
+        Some(clip::Event {
+            tick: event.tick(),
+            message: event.message(),
+        })
     }
 
-    fn read(&mut self, clip: &Clip, enabled: bool, route: &mut Route<'_>) -> Result<(), Error> {
-        while let Some(e) = clip.events.get(self.cursor) {
-            if e.tick() != self.tick {
-                break;
+    fn edit(&self, step: u16) -> Step {
+        self.edits.map_or(Step::EMPTY, |(edits, at)| {
+            edits.step(Address {
+                bar: u8::try_from(step / 16).unwrap_or(0),
+                step: u8::try_from(step % 16).unwrap_or(0),
+                ..at
+            })
+        })
+    }
+}
+
+struct LanePlayback<'a, 'b> {
+    voice: &'a mut LaneVoice,
+    route: &'a mut Route<'b>,
+    enabled: bool,
+    slide_from: Option<u8>,
+}
+
+impl Playback<Step> for LanePlayback<'_, '_> {
+    type Error = Error;
+
+    fn begin_step(&mut self, _: clip::Position, previous: &Step, next: &Step) -> Result<(), Error> {
+        let part = self.route.track.assignment.part;
+        let old_slide = previous.slide().unwrap_or(self.voice.slide);
+        let slide = next.slide().unwrap_or(self.voice.slide);
+        if self.enabled && part == Part::Bass && old_slide != slide {
+            self.route
+                .wire(MidiMessage::Control(CC_SLIDE, if slide { 127 } else { 0 }));
+        }
+        if self.enabled && (next.edited() || previous.tied()) && !part.is_kit() {
+            if !previous.edited() {
+                for n in self.voice.held.iter().flatten() {
+                    self.voice.suppressed.cut(n.written);
+                }
             }
-            let msg = e.message();
-            if self
-                .suppressed
-                .factory(self.edited, route.track.assignment.part, msg, self.tick % 8)
+            if previous.tied()
+                && next.slide() == Some(true)
+                && self
+                    .voice
+                    .held
+                    .get(0)
+                    .is_some_and(|n| !next.notes().any(|next| next.number == n.written))
             {
-                self.dispatch(msg, enabled, route)?;
+                self.slide_from = self.voice.held.take(0).map(|n| n.written);
+            } else {
+                self.voice.release_notes(self.route)?;
             }
-            self.cursor = self.cursor.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    fn original(
+        &mut self,
+        at: clip::Position,
+        edit: &Step,
+        message: MidiMessage,
+    ) -> Result<(), Error> {
+        if self
+            .voice
+            .suppressed
+            .factory(*edit, self.route.track.assignment.part, message, at.phase)
+        {
+            self.voice
+                .dispatch(message, *edit, self.enabled, self.route)?;
+        }
+        Ok(())
+    }
+
+    fn edited(&mut self, at: clip::Position, edit: &Step) -> Result<(), Error> {
+        for message in edit.events(at.phase) {
+            self.voice
+                .dispatch(message, *edit, self.enabled, self.route)?;
+        }
+        if let Some(note) = self.slide_from.take() {
+            // Strike the new note while its gate is open, then pair the outgoing
+            // USB note without closing the new internal gate.
+            self.route.wire(MidiMessage::Off(note));
         }
         Ok(())
     }
@@ -743,7 +748,8 @@ impl PatternPlayer {
         }
         let c = &self.clock;
         let tick = (c.next + 3 * SUBSTEPS - 1) % (3 * SUBSTEPS);
-        let fine = (u64::from(c.phase) << 27) / u64::from(c.threshold);
+        let (phase, threshold) = c.clock.phase();
+        let fine = (u64::from(phase) << 27) / u64::from(threshold);
         let fraction = ((tick as u64 % 32) << 27) + fine;
         Some(clock.phase(
             (tick / 32) as u32 + (fraction >> 32) as u32,
@@ -762,7 +768,7 @@ impl PatternPlayer {
     pub(super) fn automation(&self, channel: Channel) -> Option<Automation> {
         let i = channel.index();
         (self.transport.playing() && self.enabled[i] && self.assignments[i].part == Part::Bass)
-            .then_some(self.lanes[i].automation)
+            .then_some(self.lanes[i].voice.automation)
     }
 
     pub(super) fn render(
@@ -896,7 +902,7 @@ impl PatternPlayer {
                         lane.position
                             .slot
                             .factory_clip(part, channel, lane.position.house_m7);
-                    let wrap = lane.tick == clip.length();
+                    let wrap = lane.cursor.tick() == clip.length();
                     let house_m7 = tracks[i].uses_house_patterns();
                     let switch = downbeat
                         && (lane.position.slot != requested[i]
@@ -919,66 +925,34 @@ impl PatternPlayer {
                         };
                         // Controllers latch across repeats of the same MIDI clip.
                         let controls = if wrap && !switch {
-                            lane.automation
+                            lane.voice.automation
                         } else {
                             Automation::EMPTY
                         };
                         *lane = Lane::start(slot, house_m7);
-                        lane.automation = controls;
+                        lane.voice.automation = controls;
                         clip =
                             lane.position
                                 .slot
                                 .factory_clip(part, channel, lane.position.house_m7);
                     }
                     lane.position.bar =
-                        u8::try_from(lane.tick / BAR).map_err(|_| Error::Capacity)?;
-                    let phase = lane.tick % 8;
-                    let mut slide_from = None;
-                    if phase == 0 {
-                        let from_factory = !lane.edited.edited();
-                        let tied = lane.edited.tied();
-                        let old_slide = lane.edited.slide().unwrap_or(lane.slide);
-                        lane.edited = self.edits.step(Address {
-                            house_m7: lane.position.house_m7,
-                            channel,
-                            part,
-                            slot: lane.position.slot,
-                            bar: lane.position.bar,
-                            step: u8::try_from(lane.tick % BAR / 8).map_err(|_| Error::Capacity)?,
-                        });
-                        let slide = lane.edited.slide().unwrap_or(lane.slide);
-                        if enabled[i] && part == Part::Bass && old_slide != slide {
-                            route.wire(MidiMessage::Control(CC_SLIDE, if slide { 127 } else { 0 }));
-                        }
-                        if enabled[i] && (lane.edited.edited() || tied) && !part.is_kit() {
-                            if from_factory {
-                                for &n in lane.held.iter().flatten() {
-                                    lane.suppressed.cut(n.written);
-                                }
-                            }
-                            if tied
-                                && lane.edited.slide() == Some(true)
-                                && lane.held[0].is_some_and(|n| {
-                                    !lane.edited.notes().any(|next| next.number == n.written)
-                                })
-                            {
-                                slide_from = lane.held[0].take().map(|n| n.written);
-                            } else {
-                                lane.release_notes(&mut route)?;
-                            }
-                        }
-                    }
-                    lane.read(&clip, enabled[i], &mut route)?;
-                    let step = lane.edited;
-                    for msg in step.events(phase) {
-                        lane.dispatch(msg, enabled[i], &mut route)?;
-                    }
-                    if let Some(n) = slide_from {
-                        // The new NoteOn reaches the 303 with its gate open. Pair the old
-                        // MIDI strike after it, without closing the new internal gate.
-                        route.wire(MidiMessage::Off(n));
-                    }
-                    lane.tick = lane.tick.saturating_add(1);
+                        u8::try_from(lane.cursor.tick() / BAR).map_err(|_| Error::Capacity)?;
+                    let source = PatternSource {
+                        clip: &clip,
+                        edits: Some((
+                            self.edits,
+                            Address {
+                                house_m7: lane.position.house_m7,
+                                channel,
+                                part,
+                                slot: lane.position.slot,
+                                bar: lane.position.bar,
+                                step: 0,
+                            },
+                        )),
+                    };
+                    lane.advance(&source, enabled[i], &mut route)?;
                 }
             }
             frame = frame.saturating_add(self.clock.advance(frames.saturating_sub(frame)));
@@ -1481,12 +1455,14 @@ mod tests {
         // edits on the other three voices leave every imported strike audible.
         for pitch in [35, 36, 38, 40, 42, 44] {
             let msg = MidiMessage::On(note(pitch));
-            if lane.suppressed.factory(step, Part::Tr909, msg, 0) {
-                lane.dispatch(msg, true, &mut route)?;
+            if lane.voice.suppressed.factory(step, Part::Tr909, msg, 0) {
+                lane.voice
+                    .dispatch(msg, *lane.cursor.edit(), true, &mut route)?;
             }
         }
         for msg in step.events(0) {
-            lane.dispatch(msg, true, &mut route)?;
+            lane.voice
+                .dispatch(msg, *lane.cursor.edit(), true, &mut route)?;
         }
         assert_eq!(events.len(), 49);
         Ok(())
@@ -1662,23 +1638,6 @@ mod tests {
             );
             frame += 1;
         }
-    }
-
-    #[test]
-    fn native_width_phase_fraction_matches_wide_reference_at_large_ratios() {
-        for threshold in [1, 3, 11_250_000, u32::MAX - 40_800, u32::MAX] {
-            for phase in [0, threshold / 3, threshold / 2, threshold - 1] {
-                assert_eq!(
-                    u64::from(fraction_32(phase, threshold)),
-                    u64::from(phase) * 32 / u64::from(threshold)
-                );
-            }
-        }
-        let mut clock = StepClock::new(24_000_000, 544);
-        clock.set_tempo(122);
-        assert_eq!(clock.threshold, 11_250_000);
-        assert_eq!(clock.rate_denominator, 17);
-        assert_eq!(clock.increment, 16_592);
     }
 
     #[test]
@@ -1934,7 +1893,12 @@ mod tests {
         };
         // A clip can change the same knob several times while the lane is parked.
         for (cc, value) in [(18, 10), (19, 20), (18, 42)] {
-            lane.dispatch(MidiMessage::Control(cc, value), false, &mut route)?;
+            lane.voice.dispatch(
+                MidiMessage::Control(cc, value),
+                *lane.cursor.edit(),
+                false,
+                &mut route,
+            )?;
         }
         lane.chase(&mut route)?;
         assert_eq!(

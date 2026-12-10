@@ -107,6 +107,28 @@ Slots 5–8 adapt **Acid Trip** and **Devil Fish** by verytired. The source
 notes and MIT notice accompany the factory clips. Run `wg338 --pattern-credits`
 to read the notice in the built application. [Factory MIDI sources](../wavegraph-patterns/midi/)
 
+## Scenes and performance takes
+
+Click the lit **MASTER FX** button to reveal the step and scene controls.
+Scenes **A–D** remember each lane's selected clip and sequencer enable.
+Click a scene to launch all changed lanes on the next bar; shift-click to
+store the current combination. Unchanged lanes keep their place in their
+own clips. The lane buttons mute the sequencers without changing mixer levels.
+
+Click **REC** to start a performance take. A stopped transport starts; a paused
+transport resumes. Recording begins at the next downbeat and stores the scene
+launches that actually sound, so several requests within a bar record only the
+last one. Click **REC** again to finish, or let the take fill its 32 bars.
+The opening clip and mute combination is preserved even when it differs from
+all four stored scenes.
+
+Click **LOOP** to play the take. A live scene launch overrides the current bar;
+playback rejoins the take at its next recorded launch and restores its opening
+combination on every wrap. Turn LOOP off before recording another take. Pause
+holds the arrangement position; restarting returns to its first bar. The
+readout beside LOOP shows the current bar and take length. These controls use
+the same `wavegraph-sequencer` arrangement player as the FM-1.
+
 ## Run
 
 Download the archive for your platform from the
@@ -282,9 +304,11 @@ Each scene stores a clip selection and a sequencer enable for each of the
 four lanes. Click a scene to launch it on the next bar, or shift-click to
 store the current combination. The lane buttons enable and mute sequencer
 lanes. Receiving also carries the FM-1's complete recorded take, including
-its opening scene and up to 32 bars of launches and holds. WG-338 returns
-that take on Send. A fresh desktop session preserves the device's take.
-Record and edit takes on the FM-1.
+its opening scene and up to 32 bars of launches and holds. WG-338 can replay
+that take or record a replacement; Send returns the received or newly recorded
+take to the FM-1. A fresh desktop session without a take preserves the device's
+take. Finish recording before transferring a bank. Individual arrangement
+bar editing remains available on the FM-1.
 
 Both builds must use the same factory clips. WG-338 discovers the MIDI
 port when a transfer starts. Set `WG338_FM1_PORT` to an exact MIDI port

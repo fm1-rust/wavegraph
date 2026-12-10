@@ -2,6 +2,7 @@
 mod native;
 use core::time::Duration;
 pub(crate) use native::Bank;
+pub(crate) use native::Song;
 use std::{
     io, thread,
     time::{Instant, SystemTime, UNIX_EPOCH},

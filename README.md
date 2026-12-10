@@ -43,6 +43,7 @@ on screen with a step editor for each and a live master oscilloscope.
 | [`wavegraph-patterns`](wavegraph-patterns/) | Factory MIDI clips for embedded and desktop sequencers | [![crates.io][patterns-version]][patterns-crate] | [![docs.rs][patterns-docs-badge]][patterns-docs] |
 | [`wavegraph-remote`](wavegraph-remote/) | MIDI client and `wr` CLI for live graph discovery and control | [![crates.io][remote-version]][remote-crate] | [![docs.rs][remote-docs-badge]][remote-docs] |
 | [`wavegraph-sample`](wavegraph-sample/) | PCM sample types, conversions and arithmetic | [![crates.io][sample-version]][sample-crate] | [![docs.rs][sample-docs-badge]][sample-docs] |
+| [`wavegraph-sequencer`](wavegraph-sequencer/) | Allocation-free clip playback, transport, scenes and takes | Unreleased | [API and usage](wavegraph-sequencer/README.md) |
 | [`wavegraph-ui`](wavegraph-ui/) | Portable controls for instrument panels | [![crates.io][ui-version]][ui-crate] | [![docs.rs][ui-docs-badge]][ui-docs] |
 | [`wavegraph-vibefm`](wavegraph-vibefm/) | Playable 303 with CV and gate for VIBE FM | Prototype | [Play and build](wavegraph-vibefm/README.md) |
 | [`wg338`](wg338/) | GPU-drawn four-instrument rack and step sequencer | Prototype | [Play and edit](wg338/README.md) |
