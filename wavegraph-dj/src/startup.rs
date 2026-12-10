@@ -1,6 +1,10 @@
 //! Display the shared boot artwork while the DJ's audio and analysis workers start.
 
-use crate::{analysis::AnalysisPool, audio::Audio, ui::DjApp};
+use crate::{
+    analysis::AnalysisPool,
+    audio::Audio,
+    ui::{DjApp, titlebar_drag_region},
+};
 use alloc::sync::Arc;
 use gpui::{Context, ObjectFit, RenderImage, Window, div, img, prelude::*, px, rgb};
 use image::{Frame, RgbaImage};
@@ -55,7 +59,7 @@ impl Startup {
 }
 
 impl Render for Startup {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .flex()
@@ -68,5 +72,6 @@ impl Render for Startup {
                     .h(px(260.))
                     .object_fit(ObjectFit::Contain),
             )
+            .children(titlebar_drag_region(window))
     }
 }

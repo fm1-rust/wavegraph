@@ -33,6 +33,27 @@ const LINE: u32 = rack::EDGE;
 const INK: u32 = rack::TEXT;
 const MUTED: u32 = rack::MUTED;
 const BUTTON: u32 = rack::EDGE;
+const HEADER_HEIGHT: Pixels = px(44.);
+const WORDMARK_WIDTH: f32 = 200.;
+
+/// Hand the windowed Mac header's background gestures to AppKit.
+pub(super) fn titlebar_drag_region(window: &Window) -> Option<Div> {
+    (cfg!(target_os = "macos") && !window.is_fullscreen()).then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(HEADER_HEIGHT)
+            .on_mouse_down(MouseButton::Left, |event, window, _| {
+                if event.click_count == 2 {
+                    window.titlebar_double_click();
+                } else {
+                    window.start_window_move();
+                }
+            })
+    })
+}
 
 fn button(id: impl Into<ElementId>, label: &'static str, bg: u32, enabled: bool) -> Stateful<Div> {
     div()
@@ -487,7 +508,9 @@ impl Render for Library {
 }
 
 impl Render for DjApp {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let drag_region = titlebar_drag_region(window);
+        let has_traffic_lights = drag_region.is_some();
         div()
             .size_full()
             .flex()
@@ -503,22 +526,27 @@ impl Render for DjApp {
                     .bg(rgb(rack::BACK))
                     .border_b_1()
                     .border_color(rgb(rack::EDGE))
-                    .h(px(44.))
+                    .h(HEADER_HEIGHT)
                     .flex_shrink_0()
                     .justify_center()
+                    .children(drag_region)
                     .child(
                         gpui::svg()
                             .data(include_bytes!(concat!(env!("OUT_DIR"), "/wordmark.svg")))
-                            .w(px(200.))
+                            .w(px(WORDMARK_WIDTH))
                             .h(px(26.))
                             .text_color(rgb(palette::WORDMARK)),
                     )
                     .child(
-                        div().absolute().right_3().child(
-                            self.master
-                                .clone()
-                                .cached(StyleRefinement::default().w(px(93.)).h(px(36.))),
-                        ),
+                        div()
+                            .absolute()
+                            .right_3()
+                            .when(has_traffic_lights, |master| master.occlude())
+                            .child(
+                                self.master
+                                    .clone()
+                                    .cached(StyleRefinement::default().w(px(93.)).h(px(36.))),
+                            ),
                     )
                     .when_some(self.audio_error.clone(), |el, error| {
                         el.child(
@@ -526,6 +554,12 @@ impl Render for DjApp {
                                 .absolute()
                                 .left_2()
                                 .max_w(gpui::relative(0.30))
+                                .when(has_traffic_lights, |status| {
+                                    status
+                                        .left(px(84.))
+                                        .right(gpui::relative(0.5))
+                                        .mr(px(WORDMARK_WIDTH / 2. + 8.))
+                                })
                                 .min_w_0()
                                 .truncate()
                                 .text_xs()
