@@ -7,7 +7,7 @@ use gpui::{
     StyleRefinement, Subscription, WeakEntity, Window, canvas, div, fill, point, prelude::*, px,
     relative, rgb, size,
 };
-use wavegraph_media::waveform::Waveform;
+use wavegraph_media::{key::Key, waveform::Waveform};
 
 use super::{
     BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button,
@@ -160,7 +160,8 @@ pub(super) struct Deck {
     frames: usize,
     status: String,
     settle_until: Instant,
-    tempo_watch: Option<gpui::Task<()>>,
+    key: Option<Key>,
+    analysis_watch: Option<gpui::Task<()>>,
 }
 
 impl Deck {
@@ -191,7 +192,8 @@ impl Deck {
             frames: 0,
             status: String::new(),
             settle_until: Instant::now(),
-            tempo_watch: None,
+            key: None,
+            analysis_watch: None,
         }
     }
 
@@ -218,41 +220,49 @@ impl Deck {
         self.frames = load.media.frames();
         self.trace = None;
         self.detail = Rc::default();
-        // A paused deck can sleep between tempo changes, including after EOF
-        // while the background worker is still reading the last PCM pages.
-        let (mut previous, complete) = load.tempo().map_or((None, true), |tempo| tempo.snapshot());
+        // Both readers can outlive the decoder, and finish in either order.
+        // Wake a paused deck only when one of its analysis results changes.
+        let tempo = load.tempo().cloned();
+        let key = load.key().cloned();
+        let snapshot = move || {
+            (
+                tempo.as_ref().map_or((None, true), |t| t.snapshot()),
+                key.as_ref().map_or((None, true), |k| k.snapshot()),
+            )
+        };
+        let (mut timing, mut tonality) = snapshot();
+        self.key = tonality.0;
         self.effects
-            .update(cx, |rack, cx| rack.set_tempo(previous, complete, cx));
-        self.tempo_watch = load.tempo().and_then(|tempo| {
-            if complete {
-                return None;
-            }
-            let tempo = tempo.clone();
+            .update(cx, |rack, cx| rack.set_tempo(timing.0, timing.1, cx));
+        self.analysis_watch = if timing.1 && tonality.1 {
+            None
+        } else {
             Some(cx.spawn(async move |deck, cx| {
-                loop {
+                while !timing.1 || !tonality.1 {
                     cx.background_executor()
                         .timer(Duration::from_millis(200))
                         .await;
-                    let (current, complete) = tempo.snapshot();
-                    if current != previous || complete {
+                    let (new_timing, new_key) = snapshot();
+                    if (timing, tonality) != (new_timing, new_key) {
                         if deck
                             .update(cx, |deck, cx| {
-                                deck.effects
-                                    .update(cx, |rack, cx| rack.set_tempo(current, complete, cx));
+                                if timing != new_timing {
+                                    deck.effects.update(cx, |rack, cx| {
+                                        rack.set_tempo(new_timing.0, new_timing.1, cx)
+                                    });
+                                }
+                                deck.key = new_key.0;
                                 cx.notify();
                             })
                             .is_err()
                         {
                             break;
                         }
-                        previous = current;
-                    }
-                    if complete {
-                        break;
+                        (timing, tonality) = (new_timing, new_key);
                     }
                 }
             }))
-        });
+        };
         self.active = Some(load);
         self.status.clear();
     }
@@ -358,6 +368,7 @@ impl Deck {
         let digits = Readouts::snapshot(
             COLORS[self.index],
             self.active.as_deref(),
+            self.key,
             pitch,
             self.position.0,
             self.frames,

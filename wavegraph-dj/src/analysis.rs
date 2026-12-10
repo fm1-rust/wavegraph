@@ -7,7 +7,7 @@ use core::{
 use std::{
     io,
     sync::{
-        OnceLock,
+        Mutex, OnceLock,
         mpsc::{self, Sender, SyncSender},
     },
     thread,
@@ -16,6 +16,7 @@ use wavegraph_core::component::ComponentStore;
 use wavegraph_media::{
     Analyzer, CHUNK_FRAMES, Clip, ClipPages,
     cursor::{AnalysisCursor, PcmStep},
+    key::{Key, KeyDetector},
     tempo::TempoDetector,
     waveform::Waveform,
 };
@@ -25,6 +26,7 @@ pub(crate) struct Analysis {
     clip: Arc<Clip>,
     waveform: Arc<Waveform>,
     tempo: Arc<DetectedTempo>,
+    key: Arc<DetectedKey>,
     pool: AnalysisPool,
 }
 
@@ -45,6 +47,43 @@ impl ComponentStore<&Clip, Arc<Waveform>> for Analysis {
 impl ComponentStore<&Clip, Arc<DetectedTempo>> for Analysis {
     fn get(&self, clip: &Clip) -> Option<&Arc<DetectedTempo>> {
         core::ptr::eq(self.clip.as_ref(), clip).then_some(&self.tempo)
+    }
+}
+
+impl ComponentStore<&Clip, Arc<DetectedKey>> for Analysis {
+    fn get(&self, clip: &Clip) -> Option<&Arc<DetectedKey>> {
+        core::ptr::eq(self.clip.as_ref(), clip).then_some(&self.key)
+    }
+}
+
+/// A clip's predominant key and whether the worker has reached EOF.
+#[derive(Default)]
+pub(crate) struct DetectedKey(Mutex<(Option<Key>, bool)>);
+
+impl DetectedKey {
+    pub(crate) fn snapshot(&self) -> (Option<Key>, bool) {
+        *self.0.lock().expect("clip key")
+    }
+}
+
+struct KeyPass {
+    detector: KeyDetector,
+    result: Arc<DetectedKey>,
+}
+
+impl Analyzer for KeyPass {
+    fn process(&mut self, pcm: &[u8]) {
+        let previous = self.detector.estimate();
+        self.detector.process(pcm);
+        let current = self.detector.estimate();
+        if current != previous {
+            *self.result.0.lock().expect("clip key") = (current, false);
+        }
+    }
+
+    fn finish(&mut self) {
+        self.detector.finish();
+        *self.result.0.lock().expect("clip key") = (self.detector.estimate(), true);
     }
 }
 
@@ -128,12 +167,20 @@ pub(crate) struct AnalysisPool(Arc<[Lane]>);
 
 impl AnalysisPool {
     pub(crate) fn new() -> io::Result<Self> {
-        Self::with_background(vec![Arc::new(|a| {
-            Box::new(TempoPass {
-                detector: TempoDetector::default(),
-                result: a.tempo.clone(),
-            })
-        })])
+        Self::with_background(vec![
+            Arc::new(|a| {
+                Box::new(TempoPass {
+                    detector: TempoDetector::default(),
+                    result: a.tempo.clone(),
+                })
+            }),
+            Arc::new(|a| {
+                Box::new(KeyPass {
+                    detector: KeyDetector::default(),
+                    result: a.key.clone(),
+                })
+            }),
+        ])
     }
 
     /// Reserve a waveform worker and distribute additional passes over at
@@ -159,6 +206,7 @@ impl AnalysisPool {
             clip,
             waveform: Arc::default(),
             tempo: Arc::default(),
+            key: Arc::default(),
             pool: self.clone(),
         });
         for lane in &*self.0 {
@@ -322,6 +370,56 @@ mod tests {
         }
         assert_eq!(tempo.snapshot(), (Some(timing), true));
         assert_eq!(replacement.tempo.snapshot(), (None, true));
+    }
+
+    #[test]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "The A minor chord fits PCM16."
+    )]
+    fn instant_doubles_share_a_key_and_replacing_one_clip_starts_fresh() {
+        let pool = AnalysisPool::new().expect("analysis workers");
+        let (mut writer, clip) = Clip::channel();
+        let (empty_writer, empty) = Clip::channel();
+        let a = pool.track(clip.clone());
+        let other = pool.track(empty.clone());
+        let key: &Arc<DetectedKey> = a.get(clip.as_ref()).expect("clip key");
+        assert!(Arc::ptr_eq(
+            key,
+            a.clone().get(clip.as_ref()).expect("double")
+        ));
+        assert!(ComponentStore::<_, Arc<DetectedKey>>::get(&*a, &empty).is_none());
+        let am = Key::new(9, wavegraph_media::key::Mode::Minor);
+        for page in 0..80 {
+            let mut pcm = Vec::with_capacity(CHUNK_FRAMES * 4);
+            for i in 0..CHUNK_FRAMES {
+                let n = u32::try_from(page * CHUNK_FRAMES + i).expect("short fixture");
+                let phase = core::f64::consts::TAU * f64::from(n) / 44_100.;
+                let sample = (5000.
+                    * ((110. * phase).sin() + (261.626 * phase).sin() + (329.628 * phase).sin()))
+                    as i16;
+                let bytes = sample.to_le_bytes();
+                pcm.extend([bytes[0], bytes[1], bytes[0], bytes[1]]);
+            }
+            writer.append(pcm).expect("PCM page");
+        }
+        pool.wake();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while key.snapshot().0.is_none() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(key.snapshot(), (am, false));
+        assert_eq!(other.key.snapshot(), (None, false));
+        drop(writer);
+        drop(empty_writer);
+        pool.wake();
+        while !key.snapshot().1 || !other.key.snapshot().1 {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(key.snapshot(), (am, true));
+        assert_eq!(other.key.snapshot(), (None, true));
     }
 
     #[test]

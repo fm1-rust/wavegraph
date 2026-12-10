@@ -4,7 +4,7 @@
 //! identities, component storage, and scheduling. An analyzer can run on a
 //! background thread or in bounded steps on an embedded device.
 //! [`cursor::AnalysisCursor`] feeds either a retained recording or a
-//! sequential decoder to the same [`tempo::TempoDetector`].
+//! sequential decoder to the same [`tempo::TempoDetector`] and [`key::KeyDetector`].
 //!
 //! With `alloc`, `waveform::PeakPyramid` retains multiple resolutions.
 //! With `std`, `Clip` exposes immutable, progressively published PCM pages
@@ -22,6 +22,7 @@
 extern crate alloc;
 
 pub mod cursor;
+pub mod key;
 pub mod tempo;
 pub mod waveform;
 

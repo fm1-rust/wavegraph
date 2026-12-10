@@ -21,3 +21,7 @@ symphonia-metadata = { version = "0.5.5", optional = true }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "detect_key"
+required-features = ["mp3"]
