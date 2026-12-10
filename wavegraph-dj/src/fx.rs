@@ -48,8 +48,8 @@ impl Default for FxSettings {
     }
 }
 
-// Four beats at the detector's 60 BPM minimum and the slowest fader setting.
-const MAX_ECHO: usize = (4 * SAMPLE_RATE as usize * 100).div_ceil(92);
+// Four beats at the detector's 60 BPM minimum, with fader and jog bend at minimum.
+const MAX_ECHO: usize = (4 * SAMPLE_RATE as usize * SUBFRAMES).div_ceil(Pitch::MIN_STEP);
 
 struct ChannelStorage {
     delay: Box<[i16]>,
@@ -239,7 +239,7 @@ impl<'a> DeckFx<'a> {
         // The phase anchor remains in source time. The number of output
         // samples per beat changes as the deck speeds up or slows down.
         let rate = u32::try_from(self.pitch.output_frames(SAMPLE_RATE as usize * 10))
-            .expect("engine clock at ±8%");
+            .expect("bounded deck playback rate");
         let clock = timing.map(|t| BeatClock {
             bpm: t.bpm.get(),
             beats: s.division,

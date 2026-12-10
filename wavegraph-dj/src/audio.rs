@@ -4,6 +4,7 @@ extern crate alloc;
 
 mod level;
 mod pitch;
+mod platter;
 use self::alloc::sync::Arc;
 use crate::{
     analysis::DetectedTempo,
@@ -12,7 +13,7 @@ use crate::{
 use core::{
     cell::Cell,
     num::NonZeroU32,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 pub(crate) use level::UNITY;
@@ -30,6 +31,7 @@ use std::{
 use wavegraph::{SAMPLE_RATE, SystemOutput};
 use wavegraph_audio::{Block, FRAMES, Playback, Submission, cpal::Status};
 use wavegraph_compiler::{CompiledPatch, NodeSpec};
+use wavegraph_controller::Jog;
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_dsp::{bytecode::Program, dsp::Software};
 use wavegraph_media::{CHUNK_FRAMES, Clip, Extent, FRAME_BYTES};
@@ -50,48 +52,106 @@ struct Deck {
     pitch: Pitch,
     key_lock: bool,
     stretcher: StereoStretcher,
+    platter: platter::Platter,
+    cue_point: usize,
+    cue_button: CueButton,
     playing: bool,
     // Output frames spent draining effects since the last dry sample.
     tail_frame: Option<usize>,
 }
 
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum CueButton {
+    #[default]
+    Up,
+    Down,
+    Preview,
+}
+
 impl Deck {
+    fn jump(&mut self, frame: usize, fx: &mut DeckFx<'_>) {
+        self.platter = Default::default();
+        self.stretcher.reset();
+        fx.reset();
+        self.tail_frame = None;
+        self.frame = frame;
+        self.fraction = 0;
+    }
+
     fn apply(&mut self, action: Transport, fx: &mut DeckFx<'_>) {
         let extent = self.pcm.extent();
         let at_end = extent.complete && self.frame >= extent.frames;
-        // Resolve each press on the audio worker, in order with seeks and loads.
-        let starting = matches!(action, Transport::TogglePlayback) && !self.playing;
-        if !starting || at_end {
-            fx.reset();
-            self.tail_frame = None;
-        }
         match action {
             Transport::Load(pcm, tempo) => {
-                self.stretcher.reset();
                 self.pcm = pcm;
                 self.tempo = tempo;
-                self.frame = 0;
-                self.fraction = 0;
+                self.jump(0, fx);
+                self.cue_point = 0;
+                self.cue_button = CueButton::Up;
                 self.playing = false;
             }
+            Transport::TogglePlayback if self.cue_button == CueButton::Preview => {
+                // Play during a cue audition latches playback past the button release.
+                if !self.playing {
+                    // The audition may already have reached EOF.
+                    self.jump(self.cue_point, fx);
+                    self.playing = self.frame < extent.frames;
+                }
+                self.cue_button = CueButton::Down;
+            }
             Transport::TogglePlayback => {
+                let starting = !self.playing;
                 if starting && at_end {
-                    self.stretcher.reset();
-                    self.frame = 0;
-                    self.fraction = 0;
+                    self.jump(0, fx);
+                } else if !starting {
+                    fx.reset();
+                    self.tail_frame = None;
+                    self.platter.clear_bend();
                 }
                 self.playing = starting && (!extent.complete || extent.frames != 0);
             }
             Transport::Seek(frame) => {
-                self.stretcher.reset();
-                self.fraction = 0;
-                self.frame = if extent.complete {
-                    frame.min(extent.frames)
-                } else {
-                    frame
-                };
+                self.jump(
+                    if extent.complete {
+                        frame.min(extent.frames)
+                    } else {
+                        frame
+                    },
+                    fx,
+                );
+                self.playing &= self.cue_button != CueButton::Preview;
+                self.cue_button = CueButton::Up;
                 self.playing &= !extent.complete || self.frame < extent.frames;
             }
+            Transport::Rewind => {
+                self.jump(0, fx);
+                self.playing = false;
+                self.cue_button = CueButton::Up;
+            }
+            Transport::Cue(true) if self.cue_button == CueButton::Up && extent.frames != 0 => {
+                self.cue_button = CueButton::Down;
+                let frame = self.platter.destination(self.frame);
+                if self.playing || frame >= extent.frames {
+                    self.jump(self.cue_point, fx);
+                    self.playing = false;
+                } else if frame == self.cue_point {
+                    self.jump(frame, fx);
+                    self.cue_button = CueButton::Preview;
+                    self.playing = true;
+                } else {
+                    self.jump(frame, fx);
+                    self.cue_point = frame;
+                }
+            }
+            Transport::Cue(false) => {
+                if self.cue_button == CueButton::Preview {
+                    self.jump(self.cue_point, fx);
+                    self.playing = false;
+                }
+                self.cue_button = CueButton::Up;
+            }
+            Transport::Cue(true) => {}
+            Transport::Jog(gesture, shifted) => self.jog(gesture, shifted, extent, fx),
         }
     }
 
@@ -104,7 +164,6 @@ impl Deck {
         snapshot: &'a AtomicU64,
         extent: &'a Cell<Extent>,
     ) -> Voice<'a, 'storage> {
-        fx.pitch = self.pitch;
         Voice {
             deck: self,
             fx,
@@ -143,12 +202,18 @@ impl Process<Message, I24> for Voice<'_, '_> {
         let before = (deck.frame, deck.playing);
         let extent = self.extent.get();
         let elapsed = deck.tail_frame.unwrap_or(0);
-        let position = deck.frame.saturating_add(deck.pitch.source_frames(elapsed));
+        let pitch = deck.platter.playback_pitch(deck.pitch, cx.frames);
+        self.fx.pitch = pitch;
+        let position = deck.frame.saturating_add(pitch.source_frames(elapsed));
         let fraction = deck.fraction;
-        let count = deck.render_pcm(extent, &mut self.scratch, cx);
+        let count = if deck.platter.scrubbing() {
+            deck.render_platter(extent, cx)
+        } else {
+            deck.render_pcm(pitch, extent, &mut self.scratch, cx)
+        };
         // A buffering deck freezes its musical clock. At a confirmed EOF the
         // sampler's zero-filled suffix lets the echo and reverb ring out.
-        let eof = extent.complete && deck.frame >= extent.frames;
+        let eof = extent.complete && deck.frame >= extent.frames && !deck.platter.scrubbing();
         let frames = if eof && count != 0 {
             cx.frames
         } else if eof && (deck.playing || deck.tail_frame.is_some()) {
@@ -193,14 +258,43 @@ fn publish(snapshot: &AtomicU64, frame: usize, playing: bool) {
 #[derive(Default)]
 struct Shared {
     positions: [AtomicU64; 2],
+    // Zero means no loaded track. Otherwise store the cue frame plus one.
+    cues: [AtomicUsize; 2],
     meters: [AtomicU32; 2],
     error: Mutex<Option<String>>,
 }
 
-enum Transport {
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DeckPosition {
+    pub(crate) frame: usize,
+    pub(crate) playing: bool,
+    pub(crate) cue: Option<usize>,
+}
+
+impl DeckPosition {
+    pub(crate) fn at_cue(self) -> bool {
+        !self.playing && self.cue == Some(self.frame)
+    }
+}
+
+impl Shared {
+    fn position(&self, deck: usize) -> DeckPosition {
+        let head = self.positions[deck].load(Ordering::Relaxed);
+        DeckPosition {
+            frame: usize::try_from(head >> 1).expect("published frame index fits usize"),
+            playing: head & 1 != 0,
+            cue: self.cues[deck].load(Ordering::Relaxed).checked_sub(1),
+        }
+    }
+}
+
+pub(super) enum Transport {
     Load(Arc<Clip>, Option<Arc<DetectedTempo>>),
     TogglePlayback,
     Seek(usize),
+    Cue(bool),
+    Rewind,
+    Jog(Jog, bool),
 }
 
 enum Command {
@@ -250,6 +344,9 @@ impl<'storage> Graph<'storage> {
                 }
                 let target = source ^ 1;
                 self.decks[target] = self.decks[source].clone();
+                // Buttons and fingers stay on the physical source deck.
+                self.decks[target].cue_button = CueButton::Up;
+                self.decks[target].platter = Default::default();
                 self.decks[target].tail_frame = None;
                 self.fx[target].reset();
                 target
@@ -280,6 +377,14 @@ impl<'storage> Graph<'storage> {
             }
         };
         let deck = &self.decks[changed];
+        shared.cues[changed].store(
+            if deck.pcm.available_frames() == 0 {
+                0
+            } else {
+                deck.cue_point.saturating_add(1)
+            },
+            Ordering::Relaxed,
+        );
         publish(&shared.positions[changed], deck.frame, deck.playing);
     }
 
@@ -414,12 +519,8 @@ impl Audio {
         self.send(Command::InstantDouble(source));
     }
 
-    pub(crate) fn toggle_playback(&self, deck: usize) {
-        self.send(Command::Deck(deck, Transport::TogglePlayback));
-    }
-
-    pub(crate) fn seek(&self, deck: usize, frame: usize) {
-        self.send(Command::Deck(deck, Transport::Seek(frame)));
+    pub(crate) fn transport(&self, deck: usize, action: Transport) {
+        self.send(Command::Deck(deck, action));
     }
 
     pub(crate) fn set_crossfader(&self, position: f32) {
@@ -432,26 +533,17 @@ impl Audio {
         self.send(Command::Fade(level));
     }
 
-    pub(crate) fn position(&self, deck: usize) -> (usize, bool) {
-        let state = self.shared.positions[deck].load(Ordering::Relaxed);
-        (
-            usize::try_from(state >> 1).expect("published frame index fits usize"),
-            state & 1 != 0,
-        )
+    pub(crate) fn position(&self, deck: usize) -> DeckPosition {
+        self.shared.position(deck)
     }
 
     pub(crate) fn error(&self) -> Option<String> {
         self.shared.error.lock().expect("audio status").clone()
     }
 
-    pub(crate) fn playing_snapshot(&self) -> impl Fn() -> [bool; 2] + Send + use<> {
+    pub(crate) fn positions_snapshot(&self) -> impl Fn() -> [DeckPosition; 2] + Send + use<> {
         let shared = self.shared.clone();
-        move || {
-            shared
-                .positions
-                .each_ref()
-                .map(|p| p.load(Ordering::Relaxed) & 1 != 0)
-        }
+        move || core::array::from_fn(|id| shared.position(id))
     }
 }
 
@@ -518,6 +610,7 @@ fn play(commands: Receiver<Command>, shared: &Shared, compiled: &CompiledPatch) 
 #[cfg(test)]
 mod tests {
     mod key_lock;
+    mod transport;
 
     use super::*;
 

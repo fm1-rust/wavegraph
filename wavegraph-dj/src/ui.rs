@@ -21,7 +21,7 @@ use wavegraph_controller::Control;
 
 use crate::{
     analysis::AnalysisPool,
-    audio::Audio,
+    audio::{Audio, Pitch, Transport},
     controller,
     media::{LibraryEntry, SongLibrary},
 };
@@ -191,12 +191,26 @@ impl DjApp {
         });
         let performance = cx.new(|cx| Performance::new(decks.clone(), audio.clone(), cx));
         let library = cx.new(|cx| Library::new(decks, initial_path, cx));
-        let playing = audio.as_ref().map(|audio| audio.playing_snapshot());
-        let snapshot = move || playing.as_ref().map_or([false; 2], |read| read());
+        let positions = audio.as_ref().map(|audio| audio.positions_snapshot());
+        let snapshot = move || {
+            positions
+                .as_ref()
+                .map_or_else(Default::default, |read| read())
+        };
         let controller = match controller::listen(snapshot) {
             Ok(events) => Some(cx.spawn(async move |app, cx| {
                 while let Ok(control) = events.recv().await {
-                    if app.update(cx, |app, cx| app.control(control, cx)).is_err() {
+                    if app
+                        .update(cx, |app, cx| {
+                            app.control(control, cx);
+                            // Coalesce UI notifications for packets already in this MIDI burst.
+                            for _ in 1..64 {
+                                let Ok(next) = events.try_recv() else { break };
+                                app.control(next, cx);
+                            }
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -246,16 +260,47 @@ impl DjApp {
     }
 
     fn control(&mut self, control: Control, cx: &mut Context<Self>) {
+        let decks = &self.performance.read(cx).decks;
         match control {
-            Control::PlayPause(deck) => {
-                let deck = self.performance.read(cx).decks[deck.index()].clone();
-                deck.update(cx, |deck, cx| deck.toggle_playback(cx));
-            }
+            Control::PlayPause(id) => decks[id.index()]
+                .clone()
+                .update(cx, |deck, cx| deck.transport(Transport::TogglePlayback, cx)),
+            Control::Cue(id, down) => decks[id.index()]
+                .clone()
+                .update(cx, |deck, cx| deck.transport(Transport::Cue(down), cx)),
+            Control::Rewind(id) => decks[id.index()]
+                .clone()
+                .update(cx, |deck, cx| deck.transport(Transport::Rewind, cx)),
+            Control::Jog {
+                deck: id,
+                shifted,
+                gesture,
+            } => decks[id.index()].clone().update(cx, |deck, cx| {
+                deck.transport(Transport::Jog(gesture, shifted), cx)
+            }),
+            Control::Tempo(id, value) => decks[id.index()]
+                .read(cx)
+                .fader
+                .clone()
+                .update(cx, |fader, cx| fader.set(Pitch::from_midi(value), cx)),
+            Control::Volume(id, value) => decks[id.index()]
+                .read(cx)
+                .volume
+                .clone()
+                .update(cx, |volume, cx| volume.set(Volume::from_midi(value), cx)),
             Control::Load(deck) => self
                 .library
                 .update(cx, |library, cx| library.load_selected(deck.index(), cx)),
             Control::Crossfader(value) => self.performance.update(cx, |performance, cx| {
-                performance.set_crossfader(f32::from(value) / 127., cx);
+                // The center detent must yield equal gain on both buses.
+                performance.set_crossfader(
+                    if value == 64 {
+                        0.5
+                    } else {
+                        f32::from(value) / 127.
+                    },
+                    cx,
+                );
             }),
             Control::Browse(detents) => self
                 .library

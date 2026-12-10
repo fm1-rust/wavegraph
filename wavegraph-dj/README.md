@@ -43,6 +43,12 @@ the required ALSA, font and window-system development packages.
 2. Click **▶** to play. The button lights in the deck’s color during playback.
    Click it again to stop at the current playhead. The next click resumes from
    that position. Click the full-track overview to seek, even while stopped.
+   Press **CUE** while stopped at a new position to set the deck’s main cue.
+   A flag marks it on the overview. During playback, **CUE** returns to that
+   point and pauses. Hold **CUE** at the marker to audition, then release to
+   return. Press **Play** during the audition to keep playing. **Shift+Cue**
+   rewinds to the beginning and pauses, keeping the marker. The cue starts
+   at zero on each load. An instant double gets its own copy.
 3. For **instant doubles**, drag the title of a loaded track onto the opposite
    deck. A playing track continues on both decks from the same audio frame.
    A stopped track copies its playhead position. You can then seek or play
@@ -96,9 +102,20 @@ Connect the powered-on controller with a USB data cable and open a music folder.
 WaveGraph DJ looks for its MIDI ports at startup and while the app is running.
 Turn **Browser** to select a track, press **Load** on either deck, then press
 **Play**. A second press stops at the current playhead, just like the onscreen
-transport. The hardware crossfader follows the same mixer path as the
-onscreen fader. Each Play LED follows its deck, including mouse actions and
-the end of the track. Audio plays through the selected system output.
+transport. **Cue** and **Shift+Cue** match the onscreen buttons. The Cue LED
+lights when the deck is paused at its cue and the Play LED follows playback.
+Audio plays through the selected system output.
+
+- Touch the **platter top** to hold the track. Turn it to hear the audio
+  scrub forward or backward. Release to resume if the deck was playing.
+- Turn the **rim** during playback to push or drag the track into time.
+  The bend settles back to the tempo fader setting when the rim stops.
+  While paused, the rim makes fine cue-position adjustments. Hold **Shift**
+  while turning either surface for faster searching.
+- The two **tempo faders** control the onscreen ±8% faders, including their
+  center detents and Key Lock behavior. The **channel-volume faders** run
+  from silence to 0 dB. The **crossfader** blends A to B with equal gain at
+  center. All three mixer faders update the same controls as the mouse.
 
 On macOS, a wired unit appears as **DJControl Mix Ultra** in Audio MIDI
 Setup → Window → Show MIDI Studio. The [wired Mac capture][mix-ultra-mac]

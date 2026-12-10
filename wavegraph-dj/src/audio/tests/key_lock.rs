@@ -38,6 +38,7 @@ fn tempo_moves_the_beats_and_key_lock_preserves_the_note() {
                 let mut left = [I24::default(); FRAMES];
                 let mut right = left;
                 let count = deck.render_pcm(
+                    pitch,
                     extent,
                     &mut scratch,
                     &mut ProcessContext {

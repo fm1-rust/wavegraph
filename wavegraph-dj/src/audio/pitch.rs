@@ -7,18 +7,31 @@ use super::{
 
 pub(crate) const SUBFRAMES: usize = 10_000;
 
-/// Signed hundredths of one percent on an eight-percent pitch fader.
+/// Playback rate in signed hundredths of one percent relative to unity.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Pitch(i16);
 
 #[allow(
     clippy::arithmetic_side_effects,
-    reason = "The fader is bounded to ±800 basis points."
+    reason = "The fader and temporary jog bend have fixed, bounded ranges."
 )]
 impl Pitch {
     pub(crate) const LIMIT: i16 = 800;
+    pub(super) const MAX_BEND: i16 = 600;
+    pub(crate) const MIN_STEP: usize = Self(-Self::LIMIT - Self::MAX_BEND).step();
     pub(crate) fn new(basis_points: i16) -> Self {
         Self(basis_points.clamp(-Self::LIMIT, Self::LIMIT))
+    }
+
+    pub(crate) fn from_midi(value: u8) -> Self {
+        let offset = i32::from(value.min(127)) - 64;
+        let span = if offset < 0 { 64 } else { 63 };
+        let amount = (offset.abs() * i32::from(Self::LIMIT) + span / 2) / span;
+        Self(i16::try_from(offset.signum() * amount).expect("eight-percent fader"))
+    }
+
+    pub(super) fn bent(self, bend: i16) -> Self {
+        Self(self.0 + bend.clamp(-Self::MAX_BEND, Self::MAX_BEND))
     }
 
     pub(crate) const fn basis_points(self) -> i16 {
@@ -29,7 +42,8 @@ impl Pitch {
         SUBFRAMES.saturating_add_signed(self.0 as isize)
     }
 
-    pub(super) const WINDOW: usize = (FRAMES * Self(Self::LIMIT).step()).div_ceil(SUBFRAMES) + 1;
+    pub(super) const WINDOW: usize =
+        (FRAMES * Self(Self::LIMIT + Self::MAX_BEND).step()).div_ceil(SUBFRAMES) + 1;
     pub(crate) fn source_frames(self, output: usize) -> usize {
         (output / SUBFRAMES)
             .saturating_mul(self.step())
@@ -62,14 +76,15 @@ impl Deck {
     )]
     pub(super) fn render_pcm(
         &mut self,
+        pitch: Pitch,
         extent: Extent,
         scratch: &mut PcmScratch,
         cx: &mut ProcessContext<'_, '_, Message, I24>,
     ) -> usize {
-        if self.key_lock && self.pitch != Pitch::default() {
-            return self.render_stretched(extent, scratch, cx);
+        if self.key_lock && pitch != Pitch::default() {
+            return self.render_stretched(pitch, extent, scratch, cx);
         }
-        let count = self.render_varispeed(extent, scratch, cx);
+        let count = self.render_varispeed(pitch, extent, scratch, cx);
         // On unlock or return to center the old splice can be several ms
         // from the nominal playhead. Crossfade its continuation into dry PCM.
         if count != 0 && !self.stretcher.continuation().is_empty() {
@@ -98,6 +113,7 @@ impl Deck {
     )]
     fn render_stretched(
         &mut self,
+        pitch: Pitch,
         extent: Extent,
         scratch: &mut PcmScratch,
         cx: &mut ProcessContext<'_, '_, Message, I24>,
@@ -107,9 +123,7 @@ impl Deck {
         };
         let mut rendered = 0;
         while self.playing && rendered < cx.frames && self.frame < extent.frames {
-            let available = self
-                .pitch
-                .crossing(extent.frames - self.frame, self.fraction);
+            let available = pitch.crossing(extent.frames - self.frame, self.fraction);
             let limit = (cx.frames - rendered).min(available);
             let source = &self.pcm;
             let hop = self.stretcher.render(
@@ -132,7 +146,7 @@ impl Deck {
                 right[rendered] = I24::new_unchecked(i32::from(r) << 8);
                 rendered += 1;
             }
-            let phase = self.fraction + self.pitch.step() * hop.len();
+            let phase = self.fraction + pitch.step() * hop.len();
             self.frame = self.frame.saturating_add(phase / SUBFRAMES);
             self.fraction = phase % SUBFRAMES;
         }
@@ -149,6 +163,7 @@ impl Deck {
     )]
     fn render_varispeed(
         &mut self,
+        pitch: Pitch,
         extent: Extent,
         scratch: &mut PcmScratch,
         cx: &mut ProcessContext<'_, '_, Message, I24>,
@@ -158,7 +173,7 @@ impl Deck {
         } else {
             0
         };
-        if self.pitch == Pitch::default() && self.fraction == 0 {
+        if pitch == Pitch::default() && self.fraction == 0 {
             let count = available.min(cx.frames);
             let pcm = self
                 .pcm
@@ -188,20 +203,8 @@ impl Deck {
                 None if fraction == 0 || extent.complete => a,
                 None => break,
             };
-            let interpolate = |a: i16, b: i16| {
-                let delta = i64::from(b) - i64::from(a);
-                let sample = (i64::from(a) << 8) + delta * fraction * 256 / 10_000;
-                I24::new_unchecked(i32::try_from(sample).expect("interpolated PCM16 in Q23"))
-            };
-            *l = interpolate(
-                i16::from_le_bytes([a[0], a[1]]),
-                i16::from_le_bytes([b[0], b[1]]),
-            );
-            *r = interpolate(
-                i16::from_le_bytes([a[2], a[3]]),
-                i16::from_le_bytes([b[2], b[3]]),
-            );
-            phase += self.pitch.step();
+            [*l, *r] = interpolate(a, b, fraction);
+            phase += pitch.step();
             rendered += 1;
         }
         left[rendered..cx.frames].fill(I24::default());
@@ -210,4 +213,28 @@ impl Deck {
         self.fraction = phase % SUBFRAMES;
         rendered
     }
+}
+
+/// Linear stereo interpolation shared by forward playback and bidirectional scrubbing.
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "The fraction is in 0..10000 and PCM16 endpoints fit Q23."
+)]
+pub(super) fn interpolate(a: &[u8; 4], b: &[u8; 4], fraction: i64) -> [I24; 2] {
+    let sample = |a: i16, b: i16| {
+        let delta = i64::from(b) - i64::from(a);
+        let value = (i64::from(a) << 8)
+            + delta * fraction * 256 / i64::try_from(SUBFRAMES).expect("fixed subframe scale");
+        I24::new_unchecked(i32::try_from(value).expect("interpolated PCM16 in Q23"))
+    };
+    [
+        sample(
+            i16::from_le_bytes([a[0], a[1]]),
+            i16::from_le_bytes([b[0], b[1]]),
+        ),
+        sample(
+            i16::from_le_bytes([a[2], a[3]]),
+            i16::from_le_bytes([b[2], b[3]]),
+        ),
+    ]
 }

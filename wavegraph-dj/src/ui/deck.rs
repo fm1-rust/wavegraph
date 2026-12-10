@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     analysis::AnalysisPool,
-    audio::{Audio, Bus},
+    audio::{Audio, Bus, DeckPosition, Transport},
     loader::Load,
     media::{self, LibraryEntry, TrackSource},
 };
@@ -118,19 +118,37 @@ impl Render for Trace {
     clippy::cast_precision_loss,
     reason = "The playhead is clamped to the overview width."
 )]
-fn playhead(frame: usize, frames: usize) -> impl IntoElement {
+fn playhead(frame: usize, frames: usize, cue: Option<usize>) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
             if frames == 0 {
                 return;
             }
-            let progress = frame.min(frames) as f32 / frames as f32;
-            let head = bounds.left() + (bounds.size.width - px(2.)).max(px(0.)) * progress;
+            let x = |frame: usize| {
+                let progress = frame.min(frames) as f32 / frames as f32;
+                bounds.left() + (bounds.size.width - px(2.)).max(px(0.)) * progress
+            };
             window.paint_quad(fill(
-                Bounds::new(point(head, bounds.top()), size(px(2.), bounds.size.height)),
+                Bounds::new(
+                    point(x(frame), bounds.top()),
+                    size(px(2.), bounds.size.height),
+                ),
                 rgb(0xffffff),
             ));
+            if let Some(cue) = cue {
+                let ink = rgb(wavegraph_ui::palette::rack::LEVEL);
+                let left = x(cue);
+                window.paint_quad(fill(
+                    Bounds::new(point(left, bounds.top()), size(px(2.), px(11.))),
+                    ink,
+                ));
+                let flag = left.min(bounds.right() - px(6.));
+                window.paint_quad(fill(
+                    Bounds::new(point(flag, bounds.top()), size(px(6.), px(3.))),
+                    ink,
+                ));
+            }
         },
     )
     .absolute()
@@ -146,8 +164,8 @@ pub(super) struct Deck {
     index: usize,
     audio: Option<Rc<Audio>>,
     effects: Entity<Effects>,
-    fader: Entity<Fader>,
-    volume: Entity<Volume>,
+    pub(super) fader: Entity<Fader>,
+    pub(super) volume: Entity<Volume>,
     readouts: Entity<Readouts>,
     levels: [u16; 2],
     _pitch_changes: Subscription,
@@ -156,7 +174,8 @@ pub(super) struct Deck {
     pending: Option<Arc<Load>>,
     trace: Option<Entity<Trace>>,
     detail: Rc<RefCell<stack::Detail>>,
-    position: (usize, bool),
+    position: DeckPosition,
+    mouse_cue_down: bool,
     frames: usize,
     status: String,
     settle_until: Instant,
@@ -188,7 +207,8 @@ impl Deck {
             pending: None,
             trace: None,
             detail: Rc::default(),
-            position: (0, false),
+            position: DeckPosition::default(),
+            mouse_cue_down: false,
             frames: 0,
             status: String::new(),
             settle_until: Instant::now(),
@@ -348,10 +368,23 @@ impl Deck {
             .filter(|audio| audio.error().is_none())
     }
 
-    pub(super) fn toggle_playback(&mut self, cx: &mut Context<Self>) {
-        if let Some(audio) = self.playable_audio() {
-            audio.toggle_playback(self.index);
+    pub(super) fn transport(&mut self, action: Transport, cx: &mut Context<Self>) {
+        let audio = match action {
+            // Deliver releases even if the output disappeared during the gesture.
+            Transport::Cue(false) | Transport::Jog(wavegraph_controller::Jog::Touch(false), _) => {
+                self.audio.as_deref()
+            }
+            _ => self.playable_audio(),
+        };
+        if let Some(audio) = audio {
+            audio.transport(self.index, action);
             self.changed(cx);
+        }
+    }
+
+    fn release_mouse_cue(&mut self, cx: &mut Context<Self>) {
+        if core::mem::take(&mut self.mouse_cue_down) {
+            self.transport(Transport::Cue(false), cx);
         }
     }
 
@@ -381,18 +414,18 @@ impl Deck {
                         .is_some_and(|w| w.frames() < load.media.clip().available_frames())
             });
         self.frames = self.active.as_ref().map_or(0, |load| load.media.frames());
-        let (frame, playing) = self
+        self.position = self
             .audio
             .as_ref()
-            .map_or((0, false), |audio| audio.position(self.index));
-        self.position = (frame.min(self.frames), playing);
+            .map_or_else(DeckPosition::default, |audio| audio.position(self.index));
+        let frame = self.position.frame.min(self.frames);
         let pitch = self.fader.read(cx).value;
         let digits = Readouts::snapshot(
             COLORS[self.index],
             self.active.as_deref(),
             self.key,
             pitch,
-            self.position.0,
+            frame,
             self.frames,
         );
         if *self.readouts.read(cx) != digits {
@@ -413,12 +446,13 @@ impl Deck {
                 .as_ref()
                 .and_then(|load| load.waveform().cloned()),
             detail: self.detail.clone(),
-            frame: self.position.0,
+            frame,
             frames: self.frames,
             pitch,
         };
-        let animate =
-            loading || (online && (playing || metering)) || Instant::now() < self.settle_until;
+        let animate = loading
+            || (online && (self.position.playing || metering))
+            || Instant::now() < self.settle_until;
         (lane, animate)
     }
 
@@ -438,9 +472,9 @@ impl Deck {
             && bounds.size.width > px(0.)
         {
             let fraction = ((x - bounds.left()) / bounds.size.width).clamp(0., 1.);
-            audio.seek(
+            audio.transport(
                 self.index,
-                (f64::from(fraction) * self.frames as f64).round() as usize,
+                Transport::Seek((f64::from(fraction) * self.frames as f64).round() as usize),
             );
             self.changed(cx);
         }
@@ -451,7 +485,11 @@ impl Render for Deck {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let trace = self.overview_trace(cx);
         let color = COLORS[self.index];
-        let (frame, playing) = self.position;
+        let DeckPosition {
+            frame,
+            playing,
+            cue: cue_point,
+        } = self.position;
         let frames = self.frames;
         let ready = self.playable_audio().is_some();
         let labels = if playing {
@@ -480,8 +518,47 @@ impl Render for Deck {
             el.focusable()
                 .tab_stop(true)
                 .focus_visible(|s| s.border_color(rgb(INK)))
-                .on_click(cx.listener(|deck, _, _, cx| deck.toggle_playback(cx)))
+                .on_click(
+                    cx.listener(|deck, _, _, cx| deck.transport(Transport::TogglePlayback, cx)),
+                )
         });
+        let cued = self.position.at_cue();
+        let cue = button(
+            ("cue", self.index),
+            "CUE",
+            if ready && cued { color } else { BUTTON },
+            ready,
+        )
+        .role(gpui::Role::Button)
+        .aria_label(["Cue deck A", "Cue deck B"][self.index])
+        .w(px(36.))
+        .h(px(32.))
+        .p_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(11.))
+        .when(ready, |el| {
+            el.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|deck, event: &gpui::MouseDownEvent, _, cx| {
+                    if event.modifiers.shift {
+                        deck.transport(Transport::Rewind, cx);
+                    } else {
+                        deck.mouse_cue_down = true;
+                        deck.transport(Transport::Cue(true), cx);
+                    }
+                }),
+            )
+        })
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|deck, _, _, cx| deck.release_mouse_cue(cx)),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|deck, _, _, cx| deck.release_mouse_cue(cx)),
+        );
         // Keep small labels legible even over a white record sleeve.
         let label_ink = if self
             .active
@@ -669,7 +746,7 @@ impl Render for Deck {
                         )
                     })
                     .child(trace)
-                    .child(playhead(frame, frames)),
+                    .child(playhead(frame, frames, cue_point)),
             )
             .child(
                 div()
@@ -682,6 +759,7 @@ impl Render for Deck {
                     .px(px(3.))
                     .flex_shrink_0()
                     .child(transport)
+                    .child(cue)
                     .child(
                         self.volume.clone().cached(
                             StyleRefinement::default()
