@@ -1,6 +1,7 @@
 //! Channel selection and page navigation for the FM-1 panel.
 
 use wavegraph_polysynth::{Chord, VoiceMode};
+use wavegraph_sequencer::track::{InstanceCounter, InstrumentId, TrackId};
 
 #[cfg(test)]
 use crate::bass::Knob;
@@ -80,6 +81,83 @@ impl Assignment {
             part,
             generation: 0,
         }
+    }
+}
+
+/// A musical track in the fixed FM-1 rack. The strip and its mixer input
+/// share a physical channel. Replacing the instrument preserves that channel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct TrackBinding {
+    pub(super) strip: Channel,
+    pub(super) instrument: InstrumentId<Part>,
+    pub(super) generation: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RackBindings {
+    /// Compact runtime handles copied to the DSP and held-note tables.
+    pub(super) assignments: [Assignment; CHANNELS],
+    numbers: [u32; CHANNELS],
+    issued: [InstanceCounter; Part::ALL.len()],
+}
+
+impl RackBindings {
+    /// Packed FM-1 scenes store their four lanes in this track order.
+    pub(super) const TRACKS: [TrackId; CHANNELS] = [
+        TrackId::new(1).expect("one-based FM-1 track"),
+        TrackId::new(2).expect("one-based FM-1 track"),
+        TrackId::new(3).expect("one-based FM-1 track"),
+        TrackId::new(4).expect("one-based FM-1 track"),
+    ];
+
+    const fn new(parts: [Part; CHANNELS]) -> Self {
+        let mut rack = Self {
+            assignments: [Assignment::new(Part::Bass); CHANNELS],
+            numbers: [0; CHANNELS],
+            issued: [InstanceCounter::EMPTY; Part::ALL.len()],
+        };
+        let mut i = 0;
+        while i < CHANNELS {
+            let part = parts[i];
+            rack.assignments[i] = Assignment::new(part);
+            rack.numbers[i] = rack.issued[part as usize]
+                .allocate(part)
+                .expect("four initial instruments")
+                .number();
+            i = i.saturating_add(1);
+        }
+        rack
+    }
+
+    /// Resolve a project track to its current instrument and physical strip.
+    pub(super) fn resolve(&self, track: TrackId) -> Option<TrackBinding> {
+        let i = usize::try_from(track.number().checked_sub(1)?).ok()?;
+        let strip = *Channel::ALL.get(i)?;
+        let assignment = self.assignments[i];
+        Some(TrackBinding {
+            strip,
+            instrument: InstrumentId::new(assignment.part, self.numbers[i])?,
+            generation: assignment.generation,
+        })
+    }
+
+    pub(super) fn tracks(&self) -> [TrackBinding; CHANNELS] {
+        Self::TRACKS.map(|track| self.resolve(track).expect("fixed FM-1 track"))
+    }
+
+    pub(super) fn replace(&mut self, strip: Channel, part: Part) -> bool {
+        let i = strip.index();
+        let assignment = &mut self.assignments[i];
+        if assignment.part == part {
+            return false;
+        }
+        let Some(id) = self.issued[part as usize].allocate(part) else {
+            return false;
+        };
+        self.numbers[i] = id.number();
+        assignment.part = part;
+        assignment.generation = assignment.generation.wrapping_add(1);
+        true
     }
 }
 
@@ -362,7 +440,7 @@ pub(super) struct Navigation {
     insert_slot: Option<u8>,
     pub(super) insert_kinds: [[InsertKind; INSERT_SLOTS]; CHANNELS],
     pub(super) bass_presets: [PresetSelection; CHANNELS],
-    pub(super) assignments: [Assignment; CHANNELS],
+    pub(super) rack: RackBindings,
 }
 
 impl Navigation {
@@ -393,12 +471,7 @@ impl Navigation {
             PresetSelection::FIRST,
             PresetSelection::FIRST,
         ],
-        assignments: [
-            Assignment::new(Part::Bass),
-            Assignment::new(Part::Bass),
-            Assignment::new(Part::Tr808),
-            Assignment::new(Part::Tr909),
-        ],
+        rack: RackBindings::new([Part::Bass, Part::Bass, Part::Tr808, Part::Tr909]),
     };
 
     #[cfg(test)]
@@ -410,12 +483,7 @@ impl Navigation {
             InsertKind::factory(Part::Bass),
             InsertKind::factory(Part::Tr909),
         ],
-        assignments: [
-            Assignment::new(Part::Mono),
-            Assignment::new(Part::Organ),
-            Assignment::new(Part::Bass),
-            Assignment::new(Part::Tr909),
-        ],
+        rack: RackBindings::new([Part::Mono, Part::Organ, Part::Bass, Part::Tr909]),
         ..Self::INITIAL
     };
 
@@ -529,7 +597,7 @@ impl Navigation {
     }
 
     pub(super) fn part(self) -> Part {
-        self.assignments[self.focus.index()].part
+        self.rack.assignments[self.focus.index()].part
     }
 
     pub(super) fn can_swap(&self) -> bool {
@@ -555,10 +623,7 @@ impl Navigation {
     }
 
     fn assign(&mut self, part: Part) {
-        let assignment = &mut self.assignments[self.focus.index()];
-        if assignment.part != part {
-            assignment.part = part;
-            assignment.generation = assignment.generation.wrapping_add(1);
+        if self.rack.replace(self.focus, part) {
             self.bass_slot = None;
         }
     }
@@ -811,7 +876,7 @@ mod tests {
                 let mut nav = Navigation::INITIAL;
                 nav.view = view;
                 nav.focus = ch;
-                let mut expected = nav.assignments;
+                let mut expected = nav.rack.assignments;
                 nav.press(PageButton::HoldEdit);
                 for delta in [1, -2, 10, i8::MIN, i8::MAX] {
                     let previous = expected;
@@ -825,9 +890,9 @@ mod tests {
                     // SELECT must not move the destination strip while auditioning.
                     nav.turn(1, delta);
                     nav.poll_pickers(0, true, false);
-                    assert_eq!(nav.assignments, previous);
+                    assert_eq!(nav.rack.assignments, previous);
                     nav.poll_pickers(20, false, false);
-                    assert_eq!(nav.assignments, expected);
+                    assert_eq!(nav.rack.assignments, expected);
                     assert_eq!(
                         (nav.focus, nav.view, nav.preset_role()),
                         (ch, view, PresetRole::Audition(part))
@@ -838,7 +903,7 @@ mod tests {
                 assert_eq!((nav.view, nav.preset_role()), (view, PresetRole::Channel));
                 nav.turn(0, 1);
                 assert_ne!(nav.focus, ch);
-                assert_eq!(nav.assignments, expected);
+                assert_eq!(nav.rack.assignments, expected);
                 if view.is_mixer() {
                     nav.press(PageButton::Edit);
                     assert_eq!(nav.view, View::Clipboard);
@@ -850,7 +915,7 @@ mod tests {
     #[test]
     fn audition_settles_only_the_last_detent_and_keeps_browsing() {
         let mut nav = Navigation::INITIAL;
-        let original = nav.assignments;
+        let original = nav.rack.assignments;
         nav.press(PageButton::HoldEdit);
         // Overshoot the 808, then back up across the wrapping 100 Hz clock.
         for (delta, now, name) in [
@@ -861,14 +926,14 @@ mod tests {
             nav.turn(0, delta);
             nav.poll_pickers(now, true, false);
             assert_eq!(nav.instrument_swap, Some(name));
-            assert_eq!(nav.assignments, original);
+            assert_eq!(nav.rack.assignments, original);
         }
         nav.poll_pickers(24, false, false);
-        assert_eq!(nav.assignments, original);
+        assert_eq!(nav.rack.assignments, original);
         nav.poll_pickers(25, false, false);
         // The picker stays up after the sound changes.
         assert_eq!(nav.picker_feedback.map(|feedback| feedback.since), Some(5));
-        let loaded = nav.assignments;
+        let loaded = nav.rack.assignments;
         assert_eq!(
             loaded[0],
             Assignment {
@@ -886,13 +951,13 @@ mod tests {
         nav.poll_pickers(55, true, false);
         nav.poll_pickers(300, false, false);
         assert_eq!(nav.picker_feedback, None);
-        assert_eq!(nav.assignments, loaded);
+        assert_eq!(nav.rack.assignments, loaded);
         // EDIT takes the displayed choice even a single tick after the detent.
         nav.turn(0, -1);
         nav.poll_pickers(310, true, false);
         nav.press(PageButton::Edit);
         assert_eq!(
-            nav.assignments[0],
+            nav.rack.assignments[0],
             Assignment {
                 part: Part::Bass,
                 generation: 2
@@ -906,14 +971,14 @@ mod tests {
         nav.turn(0, 1);
         nav.poll_pickers(500, false, false);
         assert_eq!(nav.focus, Channel::Two);
-        assert_eq!(nav.assignments[1..], original[1..]);
+        assert_eq!(nav.rack.assignments[1..], original[1..]);
     }
 
     #[test]
     fn every_instrument_keeps_its_tap_editor_and_can_open_beat_fx() {
         for part in Part::ALL {
             let mut nav = Navigation::INITIAL;
-            nav.assignments[0] = Assignment::new(part);
+            nav.rack.assignments[0] = Assignment::new(part);
             nav.press(PageButton::Edit);
             assert_eq!(nav.view, View::editor(part));
             assert_eq!(nav.instrument_swap, None);
@@ -1295,7 +1360,7 @@ mod tests {
         let parts = Part::ALL;
         assert!(parts.windows(2).all(|w| w[0].name() < w[1].name()));
         let mut nav = Navigation::INITIAL;
-        nav.assignments[0] = Assignment::new(parts[0]);
+        nav.rack.assignments[0] = Assignment::new(parts[0]);
         nav.press(PageButton::Glo);
         nav.press(PageButton::HoldEdit);
         for &expected in parts.iter().cycle().skip(1).take(parts.len()) {
@@ -1314,12 +1379,18 @@ mod tests {
         nav.press(PageButton::Glo);
         nav.turn(0, 1);
         assert_eq!((nav.view, nav.focus), (View::Mixer, Channel::Two));
-        assert_eq!(nav.assignments, Navigation::SYNTH_RACK.assignments);
+        assert_eq!(
+            nav.rack.assignments,
+            Navigation::SYNTH_RACK.rack.assignments
+        );
         nav.turn(1, 0);
         assert_eq!((nav.view, nav.focus), (View::Channel, Channel::Two));
         nav.turn(0, 1);
         assert_eq!((nav.view, nav.focus), (View::Channel, Channel::Three));
-        assert_eq!(nav.assignments, Navigation::SYNTH_RACK.assignments);
+        assert_eq!(
+            nav.rack.assignments,
+            Navigation::SYNTH_RACK.rack.assignments
+        );
         nav.turn(1, 0);
         assert_eq!(nav.focus, Channel::Four);
         nav.press(PageButton::Home);

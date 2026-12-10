@@ -1,29 +1,30 @@
 //! Read the same build-validated factory clips as the FM-1. Timed events
 //! preserve the performance; the step grid is an editable view of its onsets.
 
-use wavegraph::{ClipEvent, MidiMessage, PatternBank, PatternClip, Step};
+use wavegraph::{ClipEvent, MidiMessage, PatternClip, Step, TrackBank, TrackId};
 
 pub(crate) use wavegraph_patterns::SLOT_NAMES as NAMES;
 use wavegraph_patterns::{Bank, Clip, SLOTS};
 
-pub(crate) fn banks() -> Vec<PatternBank> {
-    [
-        ("acid", Bank::Tb303Low),
-        ("harmony", Bank::Tb303High),
-        ("drums808", Bank::Tr808),
-        ("drums909", Bank::Tr909),
-    ]
-    .into_iter()
-    .map(|(alias, bank)| {
-        let clips = (0..SLOTS)
-            .map(|slot| unpack(bank.clip(slot).expect("compiled factory slot")))
-            .collect();
-        PatternBank {
-            alias: alias.to_owned(),
-            clips,
-        }
-    })
-    .collect()
+/// Factory track order, also used by the FM-1 bank transfer format.
+pub(crate) const TRACKS: [TrackId; 4] = [
+    TrackId::new(1).expect("one-based track"),
+    TrackId::new(2).expect("one-based track"),
+    TrackId::new(3).expect("one-based track"),
+    TrackId::new(4).expect("one-based track"),
+];
+
+pub(crate) fn banks() -> Vec<TrackBank> {
+    TRACKS
+        .into_iter()
+        .zip([Bank::Tb303Low, Bank::Tb303High, Bank::Tr808, Bank::Tr909])
+        .map(|(track, bank)| {
+            let clips = (0..SLOTS)
+                .map(|slot| unpack(bank.clip(slot).expect("compiled factory slot")))
+                .collect();
+            TrackBank { track, clips }
+        })
+        .collect()
 }
 
 #[allow(

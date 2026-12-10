@@ -25,7 +25,8 @@ pub(crate) use layout::{FULL_RACK_HEIGHT, RackLayout};
 pub(crate) use presentation::RackView;
 pub(crate) use retained::{ChromeState, Control, ControlValues, FaceState};
 
-use wavegraph::{Channel, Editor, MidiCommand, Note, Pattern};
+use crate::patterns::TRACKS;
+use wavegraph::{Editor, MidiCommand, Note, Pattern, TrackBinding};
 use wavegraph_303::{Parameter, Performance, Program, Tb303};
 use wavegraph_808::{Tr808, Voice as Drum808};
 use wavegraph_909::{Tr909, Voice as Drum909};
@@ -36,7 +37,6 @@ pub(crate) const WIDTH: f32 = 1264.0;
 pub(crate) const HEIGHT: f32 = 806.0;
 const GRID_X: f32 = 376.0;
 const STEPS: usize = 16;
-const MIXER: u8 = 9;
 
 pub(crate) trait Canvas {
     fn painter(
@@ -89,7 +89,6 @@ const HIT: Bounds = Bounds::new(453.0, FOOT_Y, 74.0, 27.0);
 const ACCENT: Bounds = Bounds::new(535.0, FOOT_Y, 80.0, 27.0);
 const SLIDE: Bounds = Bounds::new(623.0, FOOT_Y, 70.0, 27.0);
 
-const ALIASES: [&str; 4] = ["acid", "harmony", "drums808", "drums909"];
 const TITLES: [&str; 4] = ["TB-303 A", "TB-303 B", "TR-808", "TR-909"];
 pub(crate) const INSTRUMENT_COLORS: [ColorScheme; 4] = [
     Tb303::COLOR_SCHEME,
@@ -133,7 +132,6 @@ fn lane_pitch(track: usize, note: u8) -> u8 {
 #[derive(Clone, Copy)]
 struct Knob {
     name: &'static str,
-    channel: u8,
     cc: u8,
     value: u8,
 }
@@ -143,6 +141,7 @@ fn midi(unit: f32) -> u8 {
 }
 
 struct Track {
+    binding: TrackBinding,
     /// Index into the editor's collection of sequenced instruments.
     pattern: usize,
     knobs: Vec<Knob>,
@@ -162,13 +161,12 @@ const BASS_DIALS: [(&str, Parameter); 7] = [
 ];
 
 impl Track {
-    fn show_bass(&mut self, channel: u8, program: Program) {
+    fn show_bass(&mut self, program: Program) {
         self.square = program.waveform == wavegraph_303::Waveform::Square;
         self.muffler = program.muffler as u8;
         self.knobs.clear();
         self.knobs.extend(BASS_DIALS.map(|(name, parameter)| Knob {
             name,
-            channel,
             cc: parameter.cc(),
             value: program.midi_value(parameter),
         }));
@@ -228,7 +226,7 @@ pub(crate) struct Panel {
     window_size: (f32, f32),
     sync: sync_controls::SyncControls,
     devices: devices::Devices,
-    tracks: Vec<Track>,
+    tracks: [Track; 4],
     drum_gains: [[u8; 6]; 2],
     banks: [banks::BankView; 4],
     pattern_keys: bool,
@@ -242,34 +240,32 @@ pub(crate) struct Panel {
 
 impl Panel {
     pub(crate) fn new(editor: &Editor) -> Result<Self, String> {
-        let performance = |t: usize| {
-            editor
-                .bass_performance(ALIASES[t])
-                .ok_or_else(|| format!("WG-338 requires a TB-303 named {}", ALIASES[t]))
-        };
-        let bass_controls = [performance(0)?, performance(1)?];
-        let mut tracks = Vec::new();
-        for (t, alias) in ALIASES.into_iter().enumerate() {
+        let playback = editor.playback();
+        let track = |t: usize| -> Result<Track, String> {
+            let id = TRACKS[t];
+            let binding = editor
+                .track_binding(id)
+                .ok_or_else(|| format!("missing WG-338 track {}", id.number()))?;
+            let alias = editor
+                .node_alias(binding.voice)
+                .expect("resolved instrument");
             let index = editor
                 .patterns()
                 .iter()
                 .position(|p| {
-                    p.alias == alias && !p.steps.is_empty() && p.steps.len().is_multiple_of(STEPS)
+                    p.node == binding.voice
+                        && p.kind == ["tb303", "tb303", "tr808", "tr909"][t]
+                        && !p.steps.is_empty()
+                        && p.steps.len().is_multiple_of(STEPS)
                 })
                 .ok_or_else(|| format!("WG-338 requires a {alias} pattern in complete bars"))?;
-            let channel = t as u8 + 1;
             let option = |name, default: f32| {
                 editor
                     .option(alias, name)
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(default)
             };
-            let knob = |name, cc, value| Knob {
-                name,
-                cc,
-                channel,
-                value,
-            };
+            let knob = |name, cc, value| Knob { name, cc, value };
             let knobs = match t {
                 0 | 1 => Vec::with_capacity(BASS_DIALS.len()),
                 2 => vec![
@@ -280,27 +276,26 @@ impl Panel {
                 ],
                 _ => vec![knob("Decay", 75, midi(option("decay", 55.) / 100.))],
             };
-            let mut track = Track {
+            Ok(Track {
+                binding,
                 pattern: index,
                 knobs,
                 square: false,
                 muffler: 0,
-            };
-            if let Some(controls) = bass_controls.get(t) {
-                track.show_bass(channel, controls.effective_program());
-            }
-            tracks.push(track);
-        }
+            })
+        };
+        let mut tracks = [track(0)?, track(1)?, track(2)?, track(3)?];
         let bass = core::array::from_fn(|track| {
             let pattern = &editor.patterns()[tracks[track].pattern];
+            let performance = playback
+                .bass_performance(pattern.node)
+                .expect("bound 303 performance");
+            tracks[track].show_bass(performance.effective_program());
             let initial = pattern.steps.iter().find_map(|s| s.first());
-            BassEdit::new(
-                initial.map_or(48, |n| n.number),
-                pattern.node,
-                bass_controls[track],
-            )
+            BassEdit::new(initial.map_or(48, |n| n.number), pattern.node, performance)
         });
         let layout = RackLayout::for_view(RackView::FULL, RackSizing::default());
+        let devices = devices::Devices::new(editor, layout, tracks.each_ref().map(|t| t.binding));
         Ok(Self {
             page: layout,
             layout,
@@ -319,7 +314,7 @@ impl Panel {
             drag: None,
             error: None,
             sync: Default::default(),
-            devices: devices::Devices::new(editor, layout),
+            devices,
         })
     }
 
@@ -338,7 +333,7 @@ impl Panel {
                 bass.performance = performance;
                 let track = &mut self.tracks[t];
                 let switches = (track.square, track.muffler);
-                track.show_bass(t as u8 + 1, performance.effective_program());
+                track.show_bass(performance.effective_program());
                 face_changed |= switches != (track.square, track.muffler);
             }
         }
@@ -536,14 +531,8 @@ impl Panel {
         }
     }
 
-    fn cc(&mut self, editor: &Editor, channel: u8, controller: u8, value: u8) -> bool {
-        let result = Channel::new(channel).and_then(|channel| {
-            editor.control().send(MidiCommand::ControlChange {
-                channel,
-                controller,
-                value,
-            })
-        });
+    fn cc(&mut self, editor: &Editor, track: usize, controller: u8, value: u8) -> bool {
+        let result = editor.set_track_control(self.tracks[track].binding.id, controller, value);
         self.error = result.err().map(|e| e.to_string());
         self.error.is_none()
     }
@@ -571,8 +560,7 @@ impl Panel {
         let b = self.artwork.drum_gain(track, lane);
         let value = midi((x - b.x) / b.width);
         let cc = wavegraph::rack::DRUM_GAIN_CCS.start + lane as u8;
-        if self.drum_gains[track - 2][lane] != value && self.cc(editor, track as u8 + 1, cc, value)
-        {
+        if self.drum_gains[track - 2][lane] != value && self.cc(editor, track, cc, value) {
             self.drum_gains[track - 2][lane] = value;
         }
     }
@@ -705,7 +693,10 @@ impl Panel {
                 wavegraph_303::Muffler::Two,
             ][usize::from(detent)];
             self.error = editor
-                .set_303_parameter(ALIASES[t], wavegraph_303::Message::Muffler(mode))
+                .set_track_303_parameter(
+                    self.tracks[t].binding.id,
+                    wavegraph_303::Message::Muffler(mode),
+                )
                 .err()
                 .map(|err| err.to_string());
             return true;
@@ -718,7 +709,10 @@ impl Panel {
                 wavegraph_303::Waveform::Sawtooth
             };
             self.error = editor
-                .set_303_parameter(ALIASES[t], wavegraph_303::Message::Waveform(waveform))
+                .set_track_303_parameter(
+                    self.tracks[t].binding.id,
+                    wavegraph_303::Message::Waveform(waveform),
+                )
                 .err()
                 .map(|err| err.to_string());
             return true;
@@ -833,7 +827,7 @@ impl Panel {
                             .set_send(track, knob - self.tracks[track].knobs.len(), next, editor)
                             .err()
                             .map(|e| e.to_string());
-                    } else if self.cc(editor, control.channel, control.cc, next) && track >= 2 {
+                    } else if self.cc(editor, track, control.cc, next) && track >= 2 {
                         self.tracks[track].knobs[knob].value = next;
                     }
                     // The pointer can reverse before the next block reaches the display.
@@ -1000,7 +994,7 @@ mod tests {
     #[test]
     fn divider_drag_transfers_height_and_survives_compact_mode()
     -> Result<(), Box<dyn core::error::Error>> {
-        let (host, mut editor) = Host::start_with_pattern_banks(
+        let (host, mut editor) = Host::start_with_track_banks(
             RACK_3389,
             122,
             OutputMode::Headless,
@@ -1084,7 +1078,7 @@ mod tests {
     #[test]
     fn compact_rack_restores_manual_folds_and_keeps_strip_controls_live()
     -> Result<(), Box<dyn core::error::Error>> {
-        let (host, mut editor) = Host::start_with_pattern_banks(
+        let (host, mut editor) = Host::start_with_track_banks(
             RACK_3389,
             122,
             OutputMode::Headless,
@@ -1169,13 +1163,10 @@ mod tests {
         let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
         let mut panel = Panel::new(&editor)?;
         let layout = panel.layout();
-        for (t, track) in panel.tracks[..2].iter().enumerate() {
+        for track in &panel.tracks[..2] {
             assert_eq!(track.knobs[6].name, "OVERDRIVE");
-            let ccs: Vec<_> = track.knobs.iter().map(|k| (k.channel, k.cc)).collect();
-            assert_eq!(
-                ccs,
-                [104, 74, 71, 12, 75, 16, 17].map(|cc| (t as u8 + 1, cc))
-            );
+            let ccs: Vec<_> = track.knobs.iter().map(|k| k.cc).collect();
+            assert_eq!(ccs, [104, 74, 71, 12, 75, 16, 17]);
         }
         for (track, detent) in [(0, 2), (1, 1), (0, 0)] {
             let other = 1 - track;
@@ -1274,7 +1265,7 @@ mod tests {
     #[test]
     fn bass_pitch_and_slide_on_bar_two_stay_in_the_selected_slot()
     -> Result<(), Box<dyn core::error::Error>> {
-        let (host, mut editor) = Host::start_with_pattern_banks(
+        let (host, mut editor) = Host::start_with_track_banks(
             RACK_3389,
             122,
             OutputMode::Headless,

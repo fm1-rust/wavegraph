@@ -4,7 +4,7 @@
     reason = "Bit offsets are bounded by four channels and 32 bars."
 )]
 use super::{Sequencer, Transport, pattern::Slot};
-use crate::panel::{Assignment, CHANNELS, Channel};
+use crate::panel::{CHANNELS, RackBindings};
 use core::ops::{Deref, DerefMut};
 use wavegraph_sequencer::song as shared;
 
@@ -22,33 +22,37 @@ pub(super) fn slots(scene: Scene) -> [Slot; CHANNELS] {
 }
 
 impl Sequencer {
-    fn scene(&self, assignments: [Assignment; CHANNELS]) -> Scene {
+    fn scene(&self, rack: &RackBindings) -> Scene {
+        let tracks = rack.tracks();
         scene(
-            Channel::ALL.map(|c| self.slot(c, assignments[c.index()].part)),
-            self.enabled,
+            tracks.map(|t| self.slot(t.strip, t.instrument.kind)),
+            tracks.map(|t| self.enabled[t.strip.index()]),
         )
     }
 
-    fn apply_scene(&mut self, scene: Scene, assignments: [Assignment; CHANNELS]) {
-        let slots = slots(scene);
-        for channel in Channel::ALL {
-            self.selected[assignments[channel.index()].part as usize]
-                .set(channel, slots[channel.index()]);
+    fn apply_scene(&mut self, scene: Scene, rack: &RackBindings) {
+        for ((t, slot), enabled) in rack
+            .tracks()
+            .into_iter()
+            .zip(slots(scene))
+            .zip(scene.enabled())
+        {
+            self.selected[t.instrument.kind as usize].set(t.strip, slot);
+            self.enabled[t.strip.index()] = enabled;
         }
-        self.enabled = scene.enabled();
     }
 
-    pub(crate) fn launch_scene(&mut self, id: u8, assignments: [Assignment; CHANNELS]) {
+    pub(crate) fn launch_scene(&mut self, id: u8, rack: &RackBindings) {
         let Some(scene) = self.jam.launch(id, self.transport.generation) else {
             return;
         };
         if !self.transport.playing() {
-            self.apply_scene(scene, assignments);
+            self.apply_scene(scene, rack);
         }
     }
 
-    pub(crate) fn store_scene(&mut self, id: u8, assignments: [Assignment; CHANNELS]) {
-        let scene = self.scene(assignments);
+    pub(crate) fn store_scene(&mut self, id: u8, rack: &RackBindings) {
+        let scene = self.scene(rack);
         if let Some(old) = self.jam.song.scenes.get_mut(usize::from(id))
             && *old != scene
         {
@@ -71,10 +75,10 @@ impl Sequencer {
         self.jam.lock(locked);
     }
 
-    pub(crate) fn follow_song(&mut self, progress: Progress, assignments: [Assignment; CHANNELS]) {
+    pub(crate) fn follow_song(&mut self, progress: Progress, rack: &RackBindings) {
         let feedback = self.jam.follow(progress);
         if let Some(scene) = feedback.scene {
-            self.apply_scene(scene, assignments);
+            self.apply_scene(scene, rack);
         }
         if feedback.take_changed {
             self.take_bar = self.take_bar.min(self.jam.song.take.bars.saturating_sub(1));
@@ -123,13 +127,44 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{instrument::Track, panel::Navigation, sequencer::PatternPlayer};
+    use crate::{
+        instrument::Track,
+        panel::{Channel, Navigation},
+        sequencer::PatternPlayer,
+    };
     use wavegraph_dsp::midi::MidiMessage;
 
     #[test]
+    fn saved_scene_addresses_a_track_after_its_instrument_is_replaced() {
+        use crate::instrument::Part;
+        let mut rack = Navigation::INITIAL.rack;
+        let mut seq = Sequencer::INITIAL;
+        seq.channel = Channel::Two;
+        seq.choose(Part::Bass, Slot::KEYS[3].1);
+        seq.store_scene(0, &rack);
+        let saved = seq.jam.song.scenes[0];
+
+        assert!(rack.replace(Channel::Two, Part::Tr808));
+        seq.choose(Part::Tr808, Slot::FIRST);
+        seq.launch_scene(0, &rack);
+        assert_eq!(seq.slot(Channel::Two, Part::Tr808), Slot::KEYS[3].1);
+        assert_eq!(seq.slot(Channel::Three, Part::Tr808), Slot::FIRST);
+        // The second 303's serial was retired. Its panel bank still belongs
+        // to track two and the 303 kind when a fresh 303 is installed there.
+        assert!(rack.replace(Channel::Two, Part::Bass));
+        let track = rack.resolve(RackBindings::TRACKS[1]).expect("second track");
+        assert_eq!((track.strip, track.instrument.number()), (Channel::Two, 3));
+        assert_eq!(
+            seq.slot(track.strip, track.instrument.kind),
+            Slot::KEYS[3].1
+        );
+        assert_eq!(seq.scene(&rack), saved);
+    }
+
+    #[test]
     fn replace_queue_at_downbeat_preserves_other_phrases_and_live_keys() {
-        let assignments = Navigation::INITIAL.assignments;
-        let tracks = Track::rack(assignments);
+        let rack = &Navigation::INITIAL.rack;
+        let tracks = Track::rack(rack.assignments);
         let mut seq = Sequencer::INITIAL;
         seq.transport.bpm = 120;
         // Two lanes switch. Lane two is muted. Lane four keeps its phrase.
@@ -159,9 +194,9 @@ mod tests {
         };
         let mut muted = None;
         render(&mut player, &seq, 1, &mut muted);
-        seq.launch_scene(1, assignments);
+        seq.launch_scene(1, rack);
         render(&mut player, &seq, 1000, &mut muted);
-        seq.launch_scene(2, assignments);
+        seq.launch_scene(2, rack);
         render(&mut player, &seq, 998, &mut muted);
         assert_eq!(seq.jam.pending(player.song_progress()), Some(2));
         assert!(muted.is_none());
@@ -170,32 +205,32 @@ mod tests {
         assert_eq!(player.banks().map(|p| p.slot), slots(desired));
         assert_eq!(player.banks().map(|p| p.bar), [0, 1, 0, 1]);
         assert_eq!(player.enabled, [true, false, false, true]);
-        seq.follow_song(player.song_progress(), assignments);
-        assert_eq!(seq.scene(assignments), desired);
+        seq.follow_song(player.song_progress(), rack);
+        assert_eq!(seq.scene(rack), desired);
         assert_eq!(seq.jam.pending(player.song_progress()), None);
     }
 
     #[test]
     fn record_actual_launches_and_replay_the_opening_rack_on_each_wrap() {
-        let assignments = Navigation::INITIAL.assignments;
+        let rack = &Navigation::INITIAL.rack;
         let mut seq = Sequencer::INITIAL;
         seq.enabled[0] = false;
-        seq.store_scene(3, assignments);
+        seq.store_scene(3, rack);
         seq.enabled[1] = false;
-        let opening = seq.scene(assignments);
+        let opening = seq.scene(rack);
         let mut player = Player::default();
         seq.record_take();
         assert!(!seq.can_save(player.progress));
         player.setup(&seq.jam, seq.transport, true);
         player.downbeat(&seq.jam, || opening);
         player.downbeat(&seq.jam, || opening); // no press for a whole bar
-        seq.launch_scene(1, assignments);
-        seq.launch_scene(3, assignments); // replaced before the boundary
+        seq.launch_scene(1, rack);
+        seq.launch_scene(3, rack); // replaced before the boundary
         player.setup(&seq.jam, seq.transport, false);
         player.downbeat(&seq.jam, || opening);
         seq.record_take();
         player.setup(&seq.jam, seq.transport, false);
-        seq.follow_song(player.progress, assignments);
+        seq.follow_song(player.progress, rack);
         assert!(seq.can_save(player.progress));
         let take = seq.jam.song.take;
         assert_eq!(take.initial, opening);
@@ -226,14 +261,14 @@ mod tests {
         let mut player = Player::default();
         seq.record_take();
         player.setup(&seq.jam, seq.transport, false);
-        let scene = seq.scene(Navigation::INITIAL.assignments);
+        let scene = seq.scene(&Navigation::INITIAL.rack);
         for _ in 0..3 {
             player.downbeat(&seq.jam, || scene);
         }
         seq.record_take();
         player.setup(&seq.jam, seq.transport, false);
         let take = player.progress.take().expect("recorded take");
-        seq.follow_song(player.progress, Navigation::INITIAL.assignments);
+        seq.follow_song(player.progress, &Navigation::INITIAL.rack);
         assert!(seq.transport.playing());
         assert_eq!(seq.take_bar, 2);
         assert_eq!(seq.jam.song.take, take);
@@ -241,26 +276,26 @@ mod tests {
 
     #[test]
     fn stopping_cancels_pending_launch_and_finishes_or_disarms_take() {
-        let assignments = Navigation::INITIAL.assignments;
+        let rack = &Navigation::INITIAL.rack;
         let mut seq = Sequencer::INITIAL;
         let mut player = Player::default();
         seq.record_take();
         player.setup(&seq.jam, seq.transport, true);
-        seq.launch_scene(2, assignments);
+        seq.launch_scene(2, rack);
         seq.transport.toggle();
         player.setup(&seq.jam, seq.transport, true);
-        seq.follow_song(player.progress, assignments);
+        seq.follow_song(player.progress, rack);
         assert_eq!(seq.jam.song.take.bars, 0);
         assert_eq!(seq.jam.pending(player.progress), None);
         assert!(!seq.jam.recording);
         assert!(seq.can_save(player.progress));
         seq.record_take();
         player.setup(&seq.jam, seq.transport, true);
-        let panel = seq.scene(assignments);
+        let panel = seq.scene(rack);
         for _ in 0..=MAX_BARS {
             player.downbeat(&seq.jam, || panel);
         }
-        seq.follow_song(player.progress, assignments);
+        seq.follow_song(player.progress, rack);
         assert_eq!(seq.jam.song.take.bars, MAX_BARS);
         assert!(player.progress.full);
         assert!(!seq.jam.recording);
@@ -269,27 +304,27 @@ mod tests {
     #[test]
     fn locked_live_override_wins_then_rejoins_on_the_next_recorded_launch() {
         let mut seq = Sequencer::INITIAL;
-        let assignments = Navigation::INITIAL.assignments;
+        let rack = &Navigation::INITIAL.rack;
         let opening = seq.jam.song.scenes[0];
         seq.jam.song.take = shared::Take::new(opening);
         seq.jam.song.take.bars = 4;
         seq.jam.song.take.set_launch(1, Some(1));
         seq.jam.song.take.set_launch(3, Some(2));
         seq.transport.toggle();
-        seq.launch_scene(3, assignments); // was queued in FREE
+        seq.launch_scene(3, rack); // was queued in FREE
         seq.lock_take(true);
         let mut player = Player::default();
         player.setup(&seq.jam, seq.transport, true);
         player.downbeat(&seq.jam, || opening);
         assert_eq!(player.progress.active, Some(0));
-        seq.launch_scene(3, assignments);
+        seq.launch_scene(3, rack);
         player.setup(&seq.jam, seq.transport, false);
         for id in [3, 3, 2, 0] {
             player.downbeat(&seq.jam, || opening);
             assert_eq!(player.progress.active, Some(id));
         }
         assert_eq!(seq.jam.song.take.launch(1), Some(1));
-        seq.launch_scene(1, assignments);
+        seq.launch_scene(1, rack);
         seq.lock_take(false);
         player.setup(&seq.jam, seq.transport, false);
         player.downbeat(&seq.jam, || opening);

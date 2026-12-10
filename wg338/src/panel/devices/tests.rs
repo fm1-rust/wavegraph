@@ -23,6 +23,110 @@ fn activate(panel: &mut Panel, editor: &mut Editor, action: Action) {
 }
 
 #[test]
+fn remapped_track_keeps_its_mixer_controls_strip_and_meter()
+-> Result<(), Box<dyn core::error::Error>> {
+    use core::time::Duration;
+    use std::time::Instant;
+    use wavegraph::telemetry::SignalTap;
+    // Move the first 303 from input A to C and exchange its wiring with the 808.
+    // Renaming these nodes also exercises all lookups from the resolved binding.
+    let patch = RACK_3389
+        .replace("mixer.a", "mixer.temporary")
+        .replace("mixer.c", "mixer.a")
+        .replace("mixer.temporary", "mixer.c")
+        .replace("strip1", "bass_strip")
+        .replace("node mixer mixer4", "node sum mixer4")
+        .replace("mixer.", "sum.");
+    let mixer = u8::try_from(
+        wavegraph::compile(&patch)?
+            .nodes
+            .iter()
+            .position(|n| n.alias == "sum")
+            .expect("mixer"),
+    )?;
+    let dry = SignalTap::Outlet {
+        node: mixer,
+        port: 0,
+    };
+    let reverb = SignalTap::Outlet {
+        node: mixer,
+        port: 1,
+    };
+    let (host, editor) = Host::start_with_pattern_banks_and_taps(
+        &patch,
+        122,
+        OutputMode::Headless,
+        Vec::new(),
+        vec![dry, reverb],
+    )?;
+    let mut panel = Panel::new(&editor)?;
+    let strip = editor
+        .control()
+        .graph()
+        .node("bass_strip")
+        .expect("strip")
+        .id;
+    assert_eq!(
+        panel.track_meter(0),
+        SignalTap::Inlet {
+            node: mixer,
+            port: 2
+        }
+    );
+    assert_eq!(panel.devices.level(0), (192, true));
+    assert_eq!(panel.devices.level(2), (104, true));
+    let rack = &panel.devices.rack;
+    assert_eq!(rack.channels[0].sends, Device::Sends([12, 0]));
+    assert_eq!(Group::Insert(0, 0).node(&editor, rack), Some(strip));
+    // Hold one note while stopped. The pre-fader tap keeps sounding through a
+    // mute, so silence at an output cannot pass merely because the note ended.
+    let input = panel.track_meter(0);
+    let wait = |expect_dry, expect_reverb| {
+        let start = Instant::now();
+        loop {
+            let playback = editor.playback();
+            let sounds = |tap| {
+                playback
+                    .measurements
+                    .peak(tap)
+                    .is_some_and(|p| p.maximum() > 0.0)
+            };
+            if sounds(input) && sounds(dry) == expect_dry && sounds(reverb) == expect_reverb {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(3),
+                "mixer outputs: expected dry={expect_dry}, reverb={expect_reverb}"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    editor.control().send(wavegraph::MidiCommand::NoteOn {
+        channel: wavegraph::Channel::new(1)?,
+        note: 48,
+        velocity: 110,
+    })?;
+    wait(true, true);
+    panel.devices.set_field(Group::Level(0), 0, 0, &editor)?;
+    wait(false, false);
+    panel.devices.set_field(Group::Level(0), 0, 192, &editor)?;
+    wait(true, true);
+    panel.devices.load_bass_preset(
+        0,
+        wavegraph_303::FactoryPreset::PumpPanel,
+        &editor,
+        panel.layout,
+    )?;
+    wait(true, false);
+    assert_eq!(
+        panel.devices.rack.channels[2].sends,
+        Device::Sends([80, 104])
+    );
+    host.shutdown()?;
+    Ok(())
+}
+
+#[test]
 fn a_wider_master_tray_repositions_its_output_fader_and_navigation()
 -> Result<(), Box<dyn core::error::Error>> {
     let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;

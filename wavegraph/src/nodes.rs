@@ -39,5 +39,7 @@ pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
             outputs: &["left", "right"],
         });
     }
-    voices::spec(kind).or_else(|| effects::spec(kind))
+    voices::spec(kind)
+        .map(|(_, spec)| spec)
+        .or_else(|| effects::spec(kind))
 }

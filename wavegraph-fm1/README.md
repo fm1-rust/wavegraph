@@ -1033,9 +1033,19 @@ same USB MIDI connection. Install it from crates.io with
 `cargo install --locked --features fm1 wavegraph-remote`, then run
 `wr --fm1` for a stateful prompt or `wr --fm1 graph` to inspect the active graph.
 
-`nodes` lists the current instrument aliases and channel assignments;
-`select tb303` selects the channel currently assigned that alias. `note 36`,
-`cc 74 90`, `play` and `stop` send ordinary MIDI messages. MIDI Start restarts
+To inspect instrument instance IDs with the client from this checkout, run
+`cargo run --locked -p wavegraph-remote --features fm1 --bin wr -- --fm1 nodes`.
+The list shows the instrument instances assigned to the four musical tracks.
+The factory rack starts with `tb303_1`, `tb303_2`, `tr808_1`, and `tr909_1`.
+Try `select tb303_2` to control the second 303. Each track keeps its numbered
+strip and mixer input when you swap its instrument. For example, swapping
+track one's 303 out and back creates `tb303_3`. The other 303 keeps its ID.
+Preset recalls, scene launches, and USB reconnects preserve the instances.
+SEQ SAVE stores pattern edits, scenes, and the take. Power-on starts a fresh
+factory rack and fresh instance counters. Older remote clients see their
+original snapshot aliases, such as `tb303` and `tb3032`.
+
+`note 36`, `cc 74 90`, `play`, and `stop` send ordinary MIDI messages. MIDI Start restarts
 the sequencer from the beginning, and Stop stops it; Continue is not supported.
 Start/Stop use the panel's transport owner and are ignored while a save is in
 progress, matching the panel's save guard.

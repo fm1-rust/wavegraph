@@ -65,15 +65,15 @@ commands and graph discovery use the same MIDI bytes as the USB endpoint.
 
 With no command, `wr` opens a REPL. Use Up and Down to recall commands from
 the current terminal session, and Left and Right to edit before pressing Enter.
-This FM-1 session selects the `tb303` instance listed by `nodes`.
+This FM-1 session selects the `tb303_1` instance listed by `nodes`.
 
 ```text
 wr[ch1]> nodes
-wr[ch1]> select tb303
-Selected tb303 on channel 3. Selection follows the channel if its instrument changes.
+wr[ch1]> select tb303_1
+Selected tb303_1 on channel 3. Selection follows the channel if its instrument changes.
 wr[ch3]> note 36 100 250
 wr[ch3]> cc 74 90
-wr[ch3]> inspect tb303
+wr[ch3]> inspect tb303_1
 wr[ch3]> graph
 wr[ch3]> quit
 ```
@@ -128,7 +128,7 @@ let graph = remote.graph(timeout)?;
 for node in &graph.nodes {
     println!("{}: {} ({:?})", node.alias, node.kind, node.midi_channel);
 }
-if let Some(channel) = graph.node("tb303").and_then(|node| node.midi_channel) {
+if let Some(channel) = graph.node("tb303_1").and_then(|node| node.midi_channel) {
     remote.send(MidiCommand::ControlChange {
         channel,
         controller: 74,
@@ -159,12 +159,20 @@ The snapshot contains the nine native processes: four instrument players, the
 insert rack, mixer, reverb, delay and stereo master. Internal DSP inside each
 native process remains opaque.
 
-Instrument aliases are short alphanumeric labels such as `tb303`, `organ` and
-`tr909`. Duplicate types receive numeric suffixes (`tb303`, `tb3032`, ...), in
-channel order. Aliases are unique in a snapshot and can change after a swap.
-`Node::id` is the object-table index; `generation` distinguishes instrument
-assignments within the session. Neither an alias nor a channel is a persistent
-instrument identity.
+The FM-1 publishes instrument instance names such as `tb303_1`, `tb303_2`,
+and `tr909_1`. Replacing a different channel's 303 preserves both the name
+and the MIDI destination of the surviving instance. Use `wr --fm1 nodes` to
+list the applied assignments and `wr --fm1 inspect tb303_2` to inspect one.
+Desktop snapshots use the patch's own node aliases. `Node::id` is the
+object-table index, and `generation` distinguishes assignments to that
+index within the session.
+
+Current clients opt into instance names with a payload-free Begin sent in
+the request direction (v1 kind 2). Older endpoints reply Unsupported, so the
+client retries the original Query within the same deadline. On the FM-1 the
+original Query still returns the historical channel-order aliases
+(`tb303`, `tb3032`, etc.) for older clients. A desktop patch that uses
+underscores in its own node aliases requires a client that opts in.
 
 `Graph::connections()` reconstructs the signal connections from the actual
 bytecode and ordered native port declarations. Port numbers include message

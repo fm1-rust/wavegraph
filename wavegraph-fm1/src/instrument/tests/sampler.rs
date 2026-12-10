@@ -312,7 +312,7 @@ fn panel_and_midi_play_the_same_clip_an_octave_apart_on_independent_strips() -> 
             select_instrument(&mut keys.nav, Part::Sampler);
             assert_eq!(keys.nav.part(), Part::Sampler);
             keys.tracks[channel.index()] =
-                Track::factory(channel, keys.nav.assignments[channel.index()]);
+                Track::factory(channel, keys.nav.rack.assignments[channel.index()]);
             keys.tracks[channel.index()].turn_algorithm(View::Scope, None, 3);
         }
         keys.nav.focus = Channel::One;
@@ -411,8 +411,8 @@ fn panel_and_midi_play_the_same_clip_an_octave_apart_on_independent_strips() -> 
 #[test]
 fn a_one_shot_retriggers_on_a_new_strike_but_not_when_an_older_key_is_uncovered() {
     let mut keys = Keyboard::<4>::new();
-    keys.nav.assignments[0] = Assignment::new(Part::Sampler);
-    keys.tracks[0] = Track::new(keys.nav.assignments[0]);
+    keys.nav.rack.assignments[0] = Assignment::new(Part::Sampler);
+    keys.tracks[0] = Track::new(keys.nav.rack.assignments[0]);
     keys.tracks[0].edit_panel(View::SampleEdit, 0, [-1, 0, 0, 0], false);
     keys.press(note(60, 80));
     keys.press(note(64, 90));
@@ -439,8 +439,8 @@ fn a_one_shot_retriggers_on_a_new_strike_but_not_when_an_older_key_is_uncovered(
 #[test]
 fn releasing_the_fifth_key_does_not_relaunch_a_stolen_amen() {
     let mut keys = Keyboard::<5>::new();
-    keys.nav.assignments[0] = Assignment::new(Part::Sampler);
-    keys.tracks[0] = Track::new(keys.nav.assignments[0]);
+    keys.nav.rack.assignments[0] = Assignment::new(Part::Sampler);
+    keys.tracks[0] = Track::new(keys.nav.rack.assignments[0]);
     for pitch in 60..65 {
         keys.press(note(pitch, 100));
     }
@@ -458,8 +458,8 @@ fn releasing_the_fifth_key_does_not_relaunch_a_stolen_amen() {
 #[test]
 fn changing_to_one_shot_while_holding_a_loop_still_releases_the_loop() {
     let mut keys = Keyboard::<4>::new();
-    keys.nav.assignments[0] = Assignment::new(Part::Sampler);
-    keys.tracks[0] = Track::new(keys.nav.assignments[0]);
+    keys.nav.rack.assignments[0] = Assignment::new(Part::Sampler);
+    keys.tracks[0] = Track::new(keys.nav.rack.assignments[0]);
     keys.tracks[0].edit_panel(View::SampleEdit, 0, [2, 0, 0, 0], false);
     keys.press(note(60, 80));
     keys.press(note(64, 90));
@@ -509,9 +509,9 @@ fn edit_sliders_set_loop_trim_and_keyboard_tracking_on_the_audio_voice() {
 #[test]
 fn sampler_env_selects_independent_contours_and_recalls_each_sounds_program() {
     let mut nav = Navigation::INITIAL;
-    nav.assignments[0] = Assignment::new(Part::Sampler);
+    nav.rack.assignments[0] = Assignment::new(Part::Sampler);
     nav.focus = Channel::One;
-    let mut track = Track::factory(nav.focus, nav.assignments[0]);
+    let mut track = Track::factory(nav.focus, nav.rack.assignments[0]);
     track.turn_algorithm(nav.view, None, 3);
     let horn = track.sample_program();
     track.edit_panel(View::Scope, 0, [-8, 12, 9, -7], false);
@@ -587,7 +587,7 @@ fn replacing_the_808_plays_the_dry_amen_and_follows_live_tempo_without_retrigger
 
     with_instrument(rate, |engine| {
         let channel = Channel::Three;
-        let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+        let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         assert_eq!(tracks[channel.index()].assignment.part, Part::Tr808);
         let track = &mut tracks[channel.index()];
         *track = Track::factory(channel, Assignment::new(Part::Sampler));
@@ -623,8 +623,8 @@ fn house_m7_stacks_panel_and_midi_keys_on_the_same_strip() -> Result<(), Error> 
         let mut result = [0_i32; 128];
         with_instrument(44_118, |engine| {
             let mut keys = Keyboard::<4>::new();
-            keys.nav.assignments[0] = Assignment::new(Part::Sampler);
-            keys.tracks[0] = Track::new(keys.nav.assignments[0]);
+            keys.nav.rack.assignments[0] = Assignment::new(Part::Sampler);
+            keys.tracks[0] = Track::new(keys.nav.rack.assignments[0]);
             keys.tracks[0].turn_algorithm(View::Scope, None, 1);
             for (i, (key, velocity)) in keys_and_velocity.into_iter().enumerate() {
                 if mask & (1 << i) == 0 {

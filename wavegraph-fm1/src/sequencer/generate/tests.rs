@@ -419,7 +419,7 @@ fn tied_303_notes_overlap_on_the_wire_and_keep_the_internal_gate_open() {
         .render(
             frame + 1,
             transport,
-            &Track::rack(Navigation::INITIAL.assignments),
+            &Track::rack(Navigation::INITIAL.rack.assignments),
             [true; 4],
             |c, e| {
                 if c == at.channel {

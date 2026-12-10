@@ -112,10 +112,17 @@ fn panel_and_usb_chords_emit_on_their_own_channels_and_release_on_bypass_or_swap
             ]
         );
         keys.tracks[0].arp.enabled = false;
-        keys.tracks[1] = Track::new(Assignment {
-            part: Part::Bass,
-            generation: 1,
-        });
+        let second = crate::panel::RackBindings::TRACKS[1];
+        let old = keys.nav.rack.resolve(second).expect("second track");
+        assert_eq!(old.instrument.kind, Part::Organ);
+        assert!(keys.nav.rack.replace(old.strip, Part::Bass));
+        let replacement = keys.nav.rack.resolve(second).expect("same track");
+        assert_eq!(
+            (replacement.instrument.kind, replacement.instrument.number()),
+            (Part::Bass, 2)
+        );
+        assert_eq!(replacement.strip, old.strip);
+        keys.tracks[1].reassign(replacement.strip, keys.nav.rack.assignments[1]);
         keys.keys.clear(Channel::Two);
         let ends = play(&mut keys, rack, &mut buses)?;
         assert_eq!(
@@ -200,7 +207,7 @@ fn entering_and_leaving_amen_slice_mode_releases_the_arps_previous_midi_pitch() 
         let mut keys = Keyboard::<4>::new();
         let channel = Channel::One;
         let assignment = Assignment::new(Part::Sampler);
-        keys.nav.assignments[0] = assignment;
+        keys.nav.rack.assignments[0] = assignment;
         keys.tracks[0] = Track::new(assignment);
         keys.tracks[0].turn_select(12);
         keys.tracks[0].arp.enabled = true;

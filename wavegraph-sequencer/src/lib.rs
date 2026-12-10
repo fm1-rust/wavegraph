@@ -5,6 +5,7 @@
 pub mod clip;
 mod clock;
 pub mod song;
+pub mod track;
 mod transport;
 
 pub use clock::Clock;

@@ -313,13 +313,13 @@ impl Widgets {
         if beat == Beat::Echo {
             self.button(
                 header_button(pattern, 0., 94.),
-                Action::Input,
-                if rack.echo_open {
+                Action::Input(t),
+                if channel.echo_open {
                     "INPUT OPEN"
                 } else {
                     "INPUT CLOSED"
                 },
-                rack.echo_open,
+                channel.echo_open,
                 DELAY,
             );
         } else if beat == Beat::Filter {
@@ -466,13 +466,13 @@ impl Devices {
     ) {
         for widget in &self.widgets.0 {
             if let Widget::Reduction(b, group) = widget {
-                let Some(node) = editor.control().graph().node(group.alias()) else {
+                let Some(node) = group.node(editor, &self.rack) else {
                     continue;
                 };
                 let tap = match *group {
-                    Group::Master(_) => DynamicsTap::Master(node.id),
+                    Group::Master(_) => DynamicsTap::Master(node),
                     Group::Insert(_, slot) => DynamicsTap::Insert {
-                        node: node.id,
+                        node,
                         slot: u8::try_from(slot).expect("two insert slots"),
                     },
                     _ => continue,

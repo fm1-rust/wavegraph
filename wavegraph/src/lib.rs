@@ -55,6 +55,7 @@ extern crate alloc;
     windows
 ))]
 mod audio;
+mod bindings;
 #[cfg(any(unix, windows))]
 mod editor;
 mod effects;
@@ -84,8 +85,11 @@ mod voices;
     windows
 ))]
 pub use audio::SystemOutput;
+pub use bindings::TrackBinding;
 #[cfg(any(unix, windows))]
-pub use editor::{BankStep, Editor, Playback, PlaybackUpdates, SceneLane, SlotPlayback};
+pub use editor::{
+    BankStep, Editor, Playback, PlaybackUpdates, SceneLane, SlotPlayback, TrackSceneLane,
+};
 pub use engine::RATE as SAMPLE_RATE;
 #[cfg(any(unix, windows))]
 pub use host::{Control, Host, OutputMode, Session};
@@ -96,13 +100,14 @@ pub use rpc::UnixServer;
 #[cfg(any(unix, windows))]
 pub use scope::Waveform;
 pub use sequencer::song::{Arrangement, ArrangementPlayback, Scene};
-pub use sequencer::{ClipEvent, Pattern, PatternBank, PatternClip, Step};
+pub use sequencer::{ClipEvent, Pattern, PatternBank, PatternClip, Step, TrackBank};
 use std::io;
 pub use wavegraph_compiler::CompiledPatch;
 pub use wavegraph_core::midi::{MidiMessage, Note};
 #[cfg(feature = "media-player")]
 pub use wavegraph_media as media;
 pub use wavegraph_remote::{Channel, Graph, MidiCommand};
+pub use wavegraph_sequencer::track::{InstrumentId, TrackId};
 
 #[cfg(feature = "media-player")]
 const _: () = assert!(SAMPLE_RATE == media::SAMPLE_RATE);

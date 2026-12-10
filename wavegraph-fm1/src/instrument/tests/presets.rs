@@ -14,7 +14,7 @@ fn consume_presets(tracks: &mut [Track; CHANNELS], nav: Navigation) {
 fn pump_panel_recall_drives_the_centered_bass() -> Result<(), Error> {
     with_instrument(44_118, |rack| {
         let mut nav = Navigation::INITIAL;
-        let mut tracks = Track::rack(nav.assignments);
+        let mut tracks = Track::rack(nav.rack.assignments);
         nav.turn_algorithm(2);
         consume_presets(&mut tracks, nav);
         assert!(matches!(tracks[0].inserts[0], Insert::Saturator(s) if s.enabled));
@@ -45,8 +45,8 @@ fn devil_drive_matches_pump_panel_level_with_the_drums_playing() -> Result<(), E
         let mut energy = [0.0; 2];
         with_instrument(44_118, |rack| {
             let mut nav = Navigation::INITIAL;
-            nav.assignments[2] = Assignment::new(Part::Tr909);
-            let mut tracks = Track::rack(nav.assignments);
+            nav.rack.assignments[2] = Assignment::new(Part::Tr909);
+            let mut tracks = Track::rack(nav.rack.assignments);
             let mut mixer = Mixer::INITIAL;
             let mut fx = Fx::INITIAL;
             for channel in [Channel::One, Channel::Two] {
@@ -89,7 +89,7 @@ fn devil_drive_matches_pump_panel_level_with_the_drums_playing() -> Result<(), E
 #[test]
 fn latest_snapshot_recalls_each_channel_after_skipped_frames_and_focus_changes() {
     let mut nav = Navigation::INITIAL;
-    let mut tracks = Track::rack(nav.assignments);
+    let mut tracks = Track::rack(nav.rack.assignments);
     let drums = [tracks[2], tracks[3]];
 
     nav.turn_algorithm(1);
@@ -111,7 +111,7 @@ fn latest_snapshot_recalls_each_channel_after_skipped_frames_and_focus_changes()
 #[test]
 fn repeated_snapshots_preserve_manual_voice_and_insert_edits() {
     let mut nav = Navigation::INITIAL;
-    let mut track = Track::factory(Channel::One, nav.assignments[0]);
+    let mut track = Track::factory(Channel::One, nav.rack.assignments[0]);
     nav.turn_algorithm(5);
     track.sync_panel(nav.bass_presets[0], nav.insert_kinds[0]);
     track.bass.turn(Knob::Cutoff, 2);
@@ -134,7 +134,7 @@ fn repeated_snapshots_preserve_manual_voice_and_insert_edits() {
 #[test]
 fn later_insert_picker_choice_wins_after_a_skipped_preset_snapshot() {
     let mut nav = Navigation::INITIAL;
-    let mut track = Track::factory(Channel::One, nav.assignments[0]);
+    let mut track = Track::factory(Channel::One, nav.rack.assignments[0]);
     nav.turn_algorithm(5); // Acid Pluck selects saturation + phaser; this snapshot is dropped.
     nav.press(PageButton::Fx);
     nav.press(PageButton::Fx);
@@ -156,7 +156,7 @@ fn later_insert_picker_choice_wins_after_a_skipped_preset_snapshot() {
 #[test]
 fn a_whole_bank_turn_recalls_the_same_preset_after_live_edits() {
     let mut nav = Navigation::INITIAL;
-    let mut track = Track::factory(Channel::One, nav.assignments[0]);
+    let mut track = Track::factory(Channel::One, nav.rack.assignments[0]);
     track.bass.turn(Knob::Resonance, -30);
     track.turn_algorithm(View::Scope, Some(Control::Muffler), i8::MAX);
     assert_eq!(track.bass.muffler_label(), "2");
@@ -182,7 +182,7 @@ fn a_whole_bank_turn_recalls_the_same_preset_after_live_edits() {
 fn instrument_reassignment_retains_the_cursor_and_edited_channel_effects() {
     let mut nav = Navigation::INITIAL;
     nav.turn(0, 1);
-    let mut track = Track::factory(Channel::Two, nav.assignments[1]);
+    let mut track = Track::factory(Channel::Two, nav.rack.assignments[1]);
     nav.turn_algorithm(4);
     track.sync_panel(nav.bass_presets[1], nav.insert_kinds[1]);
     track.inserts[0].edit([2, -3, 4, 5], false);
@@ -193,7 +193,7 @@ fn instrument_reassignment_retains_the_cursor_and_edited_channel_effects() {
     nav.turn(1, 0); // Open the focused strip.
     for part in [Part::Mono, Part::Bass] {
         select_instrument(&mut nav, part);
-        track.reassign(Channel::Two, nav.assignments[1]);
+        track.reassign(Channel::Two, nav.rack.assignments[1]);
         assert_eq!(nav.bass_presets[1], cursor);
         track.sync_panel(nav.bass_presets[1], nav.insert_kinds[1]);
         assert_eq!(track.bass_preset, cursor);
@@ -207,12 +207,12 @@ fn instrument_reassignment_retains_the_cursor_and_edited_channel_effects() {
 #[test]
 fn skipped_preset_then_reassignment_recovers_numeric_effect_settings() {
     let mut nav = Navigation::INITIAL;
-    let mut track = Track::factory(Channel::One, nav.assignments[0]);
+    let mut track = Track::factory(Channel::One, nav.rack.assignments[0]);
     nav.turn_algorithm(5); // Do not consume the phaser preset before changing instruments.
     nav.press(PageButton::Glo);
     nav.turn(1, 0);
     select_instrument(&mut nav, Part::Mono);
-    track.reassign(Channel::One, nav.assignments[0]);
+    track.reassign(Channel::One, nav.rack.assignments[0]);
     track.sync_panel(nav.bass_presets[0], nav.insert_kinds[0]);
 
     assert_eq!(track.assignment.part, Part::Mono);
@@ -225,7 +225,7 @@ fn skipped_preset_then_reassignment_recovers_numeric_effect_settings() {
     assert_eq!(track, mono);
 
     select_instrument(&mut nav, Part::Bass);
-    track.reassign(Channel::One, nav.assignments[0]);
+    track.reassign(Channel::One, nav.rack.assignments[0]);
     track.sync_panel(nav.bass_presets[0], nav.insert_kinds[0]);
     assert_eq!(track.bass, PRESETS[5].controls);
     assert_eq!(track.voice.waveform, PRESETS[5].waveform);
@@ -235,7 +235,7 @@ fn skipped_preset_then_reassignment_recovers_numeric_effect_settings() {
 #[test]
 fn recall_keeps_held_notes_slide_transpose_and_other_performance_controls() -> Result<(), Error> {
     let mut nav = Navigation::INITIAL;
-    let mut track = Track::factory(Channel::One, nav.assignments[0]);
+    let mut track = Track::factory(Channel::One, nav.rack.assignments[0]);
     track.voice.gate = Gate {
         note: Some(note(50, 110)),
         phrase: 7,
@@ -298,7 +298,7 @@ fn every_preset_uses_post_vca_od_and_sel_keeps_the_scope_action() -> Result<(), 
 fn automated_od_releases_to_the_recalled_preset_when_sequence_is_muted() -> Result<(), Error> {
     with_instrument(44_100, |rack| {
         let mut nav = Navigation::INITIAL;
-        let mut tracks = Track::rack(nav.assignments);
+        let mut tracks = Track::rack(nav.rack.assignments);
         let mut buses = [[I24::default(); 128]; BUS_COUNT];
         rack.transport.toggle();
         rack.render(tracks, &mut buses)?;
@@ -334,7 +334,7 @@ fn automated_od_releases_to_the_recalled_preset_when_sequence_is_muted() -> Resu
 #[test]
 fn midi_and_lfo_od_use_the_overdrive_without_changing_the_saved_amount() -> Result<(), Error> {
     with_instrument(44_100, |rack| {
-        let mut tracks = Track::rack(Navigation::INITIAL.assignments);
+        let mut tracks = Track::rack(Navigation::INITIAL.rack.assignments);
         let mut buses = [[I24::default(); 128]; BUS_COUNT];
         rack.sequences.fill(false);
         let mut keys = Keys::<1>::new();

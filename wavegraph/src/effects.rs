@@ -18,11 +18,13 @@ use wavegraph_sample::I24;
 use crate::nodes::{Message, Transport};
 use crate::rack::{DelayTime, Edit};
 
+pub(crate) const MIXER_INPUTS: [&str; 4] = ["a", "b", "c", "d"];
+
 pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
     let (inputs, outputs): (&[&str], &[&str]) = match kind {
         "strip" => (&["in", "key"], &["out"]),
         "strip4" => (&["in", "key", "key2", "key3", "key4"], &["out"]),
-        "mixer4" => (&["a", "b", "c", "d"], &["dry", "reverb", "delay"]),
+        "mixer4" => (&MIXER_INPUTS, &["dry", "reverb", "delay"]),
         "reverb" | "delay" => (&["in"], &["out"]),
         "master" => (&["dry", "reverb", "delay"], &["left", "right"]),
         _ => return None,

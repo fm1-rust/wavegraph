@@ -76,6 +76,17 @@ and take payload through its existing bank-sync adapter.
 See the [API documentation](https://docs.rs/wavegraph-sequencer/) for clip-source
 adapters and the shared scene/take state machine.
 
+## Musical track and instrument IDs
+
+Hosts can use `track::TrackId` for a project's one-based musical track number.
+A track keeps its ID when its assigned instrument changes. `track::InstrumentId`
+identifies an instrument by its stable kind and a one-based serial, for example
+`tb303_1`, `tb303_2`, or `tr909_1`. A project editor can keep one
+`track::InstanceCounter` per kind. Save its last issued number with the rack,
+including when the user deletes the highest-numbered instance. Moving an
+instance preserves its ID. Duplicating it allocates the next serial. Restoring
+an instance from storage or undo uses the saved ID.
+
 ## License
 
 Licensed under either the Apache License, Version 2.0, or the MIT License,

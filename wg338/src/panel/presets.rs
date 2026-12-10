@@ -268,9 +268,15 @@ mod tests {
         ]
         .map(|message| ClipEvent { tick: 0, message })
         .into();
+        let source = RACK_3389.replace("ch=2 ", "ch=1 ");
         let (host, editor) =
-            Host::start_with_pattern_banks(RACK_3389, 122, OutputMode::Headless, banks)?;
+            Host::start_with_track_banks(&source, 122, OutputMode::Headless, banks)?;
         let mut panel = Panel::new(&editor)?;
+        // The two voices share a MIDI channel. A panel edit has one musical destination.
+        let other = panel.tracks[1].knobs[2].value;
+        assert!(panel.cc(&editor, 0, Parameter::Resonance.cc(), 7));
+        panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[2].value == 7);
+        assert_eq!(panel.tracks[1].knobs[2].value, other);
         for (alias, event) in [
             ("drums808", Message::Accent(0.25)),
             ("acid", Message::Reset),

@@ -22,7 +22,7 @@ fn capture<const CACHED: bool>() -> Result<Capture, Error> {
     };
     with_instrument(44_118, |rack| {
         let mut nav = Navigation::INITIAL;
-        let mut tracks = Track::rack(nav.assignments);
+        let mut tracks = Track::rack(nav.rack.assignments);
         let mut keys = Keys::<8>::new();
         let mut buses = [[I24::default(); 128]; BUS_COUNT];
         let mut mixer = Mixer::INITIAL;

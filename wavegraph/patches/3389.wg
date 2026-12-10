@@ -1,10 +1,10 @@
 # 3389: two acid lines, an 808 and a 909. The transport starts on the first block.
 # Default tempo is 122 BPM. Use --tempo to change it, wr stop to stop the pattern, and wr play to restart.
 
-node acid    tb303 ch=1 wave=saw    cutoff=315 resonance=0.82 env=3    decay=0.33 accent=0.85 overdrive=0.50 steps=38!,-,38,45,38,-,50!,38,41!,-,38,45,-,48,45!,-
-node harmony tb303 ch=2 wave=square cutoff=707 resonance=0.72 env=2.17 decay=0.21 accent=0.68 overdrive=0.44 steps=-,50,-,53,-,50,57!,-,-,53,-,50,48!,-,45,-
-node drums808 tr808 ch=3 steps=36!,42,-,42,38!+42,-,42,46,36,42,-,42,38!+42,-,46,-
-node drums909 tr909 ch=4 decay=55 steps=36!,42,46,-,36!+39,-,46,42,36!,42,46,-,36!+39,42,46,42
+node acid    tb303 track=1 instance=tb303_1 strip=strip1 mix=mixer.a ch=1 wave=saw    cutoff=315 resonance=0.82 env=3    decay=0.33 accent=0.85 overdrive=0.50 steps=38!,-,38,45,38,-,50!,38,41!,-,38,45,-,48,45!,-
+node harmony tb303 track=2 instance=tb303_2 strip=strip2 mix=mixer.b ch=2 wave=square cutoff=707 resonance=0.72 env=2.17 decay=0.21 accent=0.68 overdrive=0.44 steps=-,50,-,53,-,50,57!,-,-,53,-,50,48!,-,45,-
+node drums808 tr808 track=3 instance=tr808_1 strip=strip3 mix=mixer.c ch=3 steps=36!,42,-,42,38!+42,-,42,46,36,42,-,42,38!+42,-,46,-
+node drums909 tr909 track=4 instance=tr909_1 strip=strip4 mix=mixer.d ch=4 decay=55 steps=36!,42,46,-,36!+39,-,46,42,36!,42,46,-,36!+39,42,46,42
 
 # Each strip has two serial insert slots, followed by its beat effects.
 # The isolated 909 kick keys the compressors, independently of its mixer fader.

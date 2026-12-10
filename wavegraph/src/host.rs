@@ -1,6 +1,7 @@
 //! Embed the DSP worker in an application with or without an existing event loop.
 use crate::{
     CompiledPatch, Editor, Graph, MidiCommand, Pattern, PatternBank, PatternClip, Playback, Rpc,
+    TrackBank,
     editor::{Command, EditorBank, EditorSetup, Monitor},
     engine,
     telemetry::{DynamicsTap, Frame, PeakLevel, Plan, SignalTap, TapBlock},
@@ -236,7 +237,14 @@ impl Session {
     /// # Errors
     /// Returns an error for invalid patch options, tempo or thread creation.
     pub fn new(patch: CompiledPatch, bpm: u16, mode: OutputMode) -> io::Result<Self> {
-        Self::bind(patch, bpm, mode, None, Vec::new()).map(|(session, _)| session)
+        Self::bind(
+            engine::PreparedPatch::new(patch)?,
+            bpm,
+            mode,
+            None,
+            Vec::new(),
+        )
+        .map(|(session, _)| session)
     }
 
     /// Bind a stopped graph and enable live pattern editing and submitted-audio monitoring.
@@ -282,38 +290,82 @@ impl Session {
         banks: Vec<PatternBank>,
         additional: Vec<SignalTap>,
     ) -> io::Result<(Self, Editor)> {
-        let invalid = |why| io::Error::new(io::ErrorKind::InvalidInput, why);
-        let nodes = patch.nodes.clone();
-        let mut clips = Vec::new();
-        let mut snapshots = Vec::new();
+        let patch = engine::PreparedPatch::new(patch)?;
+        let mut assigned = Vec::with_capacity(banks.len());
         for bank in banks {
-            let (id, node) = nodes
+            let id = patch
+                .compiled
+                .nodes
                 .iter()
-                .enumerate()
-                .find(|(_, node)| node.alias == bank.alias)
-                .filter(|(_, node)| crate::voices::spec(&node.kind).is_some())
+                .position(|n| n.alias == bank.alias)
+                .and_then(|id| u8::try_from(id).ok())
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "unknown bank instrument")
+                })?;
+            assigned.push((id, bank.clips));
+        }
+        Self::with_banks(patch, bpm, mode, assigned, additional)
+    }
+
+    /// Bind factory clips to musical tracks using the patch's track declarations.
+    ///
+    /// # Errors
+    /// Returns an error for unknown tracks, duplicate banks, invalid clips, or a binding failure.
+    pub fn with_track_banks(
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<TrackBank>,
+    ) -> io::Result<(Self, Editor)> {
+        let patch = engine::PreparedPatch::new(patch)?;
+        let mut assigned = Vec::with_capacity(banks.len());
+        for bank in banks {
+            let binding = patch
+                .tracks
+                .iter()
+                .find(|t| t.id == bank.track)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown bank track"))?;
+            assigned.push((binding.voice, bank.clips));
+        }
+        Self::with_banks(patch, bpm, mode, assigned, Vec::new())
+    }
+
+    fn with_banks(
+        patch: engine::PreparedPatch,
+        bpm: u16,
+        mode: OutputMode,
+        clips: Vec<(u8, Vec<PatternClip>)>,
+        additional: Vec<SignalTap>,
+    ) -> io::Result<(Self, Editor)> {
+        let invalid = |why| io::Error::new(io::ErrorKind::InvalidInput, why);
+        let nodes = patch.compiled.nodes.clone();
+        let mut snapshots = Vec::new();
+        for &(id, ref slots) in &clips {
+            let node = nodes
+                .get(usize::from(id))
+                .filter(|node| crate::voices::spec(&node.kind).is_some())
                 .ok_or_else(|| invalid("unknown bank instrument"))?;
-            let id = u8::try_from(id).map_err(|_| invalid("bank node exceeds graph limit"))?;
-            if clips.iter().any(|(node, _)| *node == id) || !(1..=256).contains(&bank.clips.len()) {
+            if snapshots.iter().any(|bank: &EditorBank| bank.node == id)
+                || !(1..=256).contains(&slots.len())
+            {
                 return Err(invalid(
                     "a bank must be unique and have between 1 and 256 slots",
                 ));
             }
-            let mut slots = Vec::new();
-            for clip in &bank.clips {
+            let mut patterns = Vec::with_capacity(slots.len());
+            for clip in slots {
                 clip.validate(&node.kind)?;
-                slots.push(Pattern {
+                patterns.push(Pattern {
                     node: id,
-                    alias: bank.alias.clone(),
+                    alias: node.alias.clone(),
                     kind: node.kind.clone(),
                     steps: clip.steps.clone(),
                     slide: clip.slide.clone(),
                 });
             }
-            clips.push((id, bank.clips));
             snapshots.push(EditorBank {
                 node: id,
-                slots,
+                slots: patterns,
                 selected: 0,
             });
         }
@@ -324,7 +376,7 @@ impl Session {
     }
 
     fn bind(
-        patch: CompiledPatch,
+        patch: engine::PreparedPatch,
         bpm: u16,
         mode: OutputMode,
         editor_banks: Option<Vec<(u8, Vec<PatternClip>)>>,
@@ -359,6 +411,7 @@ impl Session {
                         }
                     }
                     let setup = EditorSetup {
+                        tracks: core::mem::take(&mut renderer.bindings),
                         patterns,
                         taps: plan.as_ref().map_or_else(Vec::new, Plan::taps),
                         bass: renderer.bass_states().collect(),
@@ -572,6 +625,21 @@ impl Host {
         banks: Vec<PatternBank>,
     ) -> io::Result<(Self, Editor)> {
         Self::start_with_pattern_banks_and_taps(source, bpm, mode, banks, Vec::new())
+    }
+
+    /// Open a stopped editor with clip banks addressed by musical track ID.
+    ///
+    /// # Errors
+    /// Returns compile, startup, or [track binding](Session::with_track_banks) errors.
+    pub fn start_with_track_banks(
+        source: &str,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<TrackBank>,
+    ) -> io::Result<(Self, Editor)> {
+        let (session, editor) =
+            Session::with_track_banks(crate::compile(source)?, bpm, mode, banks)?;
+        Ok((Self::start_with(session, |_| Ok(()))?, editor))
     }
 
     /// Open an editor with additional signal taps, identified by compiled node
