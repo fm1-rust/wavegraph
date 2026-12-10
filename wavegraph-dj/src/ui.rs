@@ -40,7 +40,7 @@ const HEADER_HEIGHT: Pixels = px(44.);
 const WORDMARK_WIDTH: f32 = 200.;
 
 /// Hand the windowed Mac header's background gestures to AppKit.
-pub(super) fn titlebar_drag_region(window: &Window) -> Option<Div> {
+fn titlebar_drag_region(window: &Window) -> Option<Div> {
     (cfg!(target_os = "macos") && !window.is_fullscreen()).then(|| {
         div()
             .absolute()
