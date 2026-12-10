@@ -62,6 +62,14 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(680.), px(480.))),
+            #[cfg(target_os = "macos")]
+            titlebar: Some(gpui::TitlebarOptions {
+                appears_transparent: true,
+                // Center the standard window buttons in the 44-point DJ header.
+                traffic_light_position: Some(gpui::point(px(14.), px(15.))),
+                ..Default::default()
+            }),
+            app_owns_titlebar_drag: cfg!(target_os = "macos"),
             ..WindowOptions::default()
         };
         let open = cx.open_window(options, move |window, cx| {
