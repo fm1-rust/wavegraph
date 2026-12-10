@@ -63,7 +63,7 @@ pub enum Control {
         /// Contact or signed motion.
         gesture: Jog,
     },
-    /// Set deck tempo from a seven-bit fader position (64 is center).
+    /// Set deck tempo from a seven-bit fader position (0 fastest, 64 neutral, 127 slowest).
     Tempo(Deck, u8),
     /// Set channel volume from silence (0) to unity (127).
     Volume(Deck, u8),

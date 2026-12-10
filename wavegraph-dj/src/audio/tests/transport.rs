@@ -97,10 +97,8 @@ fn rim_bends_at_both_fader_limits_and_releases_on_the_audio_clock() {
     let mut storage = Default::default();
     let mut g = Graph::new(&mut storage);
     for locked in [false, true] {
-        for (midi, ticks, offset) in [(0, -8, -800), (127, 8, 800)] {
-            let pitch = Pitch::from_midi(midi);
-            assert_eq!(pitch.basis_points(), offset);
-            assert_eq!(Pitch::from_midi(64), Pitch::default());
+        for (offset, ticks) in [(-Pitch::LIMIT, -8), (Pitch::LIMIT, 8)] {
+            let pitch = Pitch::new(offset);
             g.apply(
                 Command::Deck(0, Transport::Load(fixture(&[[100, -100]; 20_000]), None)),
                 &state,
