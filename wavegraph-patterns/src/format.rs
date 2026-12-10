@@ -1,5 +1,5 @@
 /// Number of numbered clips in each factory bank.
-pub const SLOTS: usize = 8;
+pub const SLOTS: usize = 16;
 
 /// Resolution of the compiled MIDI events.
 pub const TICKS_PER_BEAT: u16 = 32;

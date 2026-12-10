@@ -70,7 +70,12 @@ mod tests {
         let banks = banks();
         for bank in &banks {
             let steps: Vec<_> = bank.clips.iter().map(|clip| clip.steps.len()).collect();
-            assert_eq!(steps, [64, 32, 16, 32, 16, 16, 32, 16]);
+            assert_eq!(
+                steps,
+                [
+                    64, 32, 16, 32, 16, 16, 32, 16, 16, 16, 16, 16, 16, 16, 16, 16
+                ]
+            );
         }
         let low = &banks[0].clips[0];
         let high = &banks[1].clips[0];

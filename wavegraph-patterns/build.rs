@@ -29,13 +29,13 @@ fn read_bank(name: &str) -> Clips {
 
 #[allow(
     clippy::arithmetic_side_effects,
-    reason = "Each of the eight clips per bank has one two-byte directory entry."
+    reason = "Each clip has one two-byte directory entry."
 )]
-fn image(banks: &[&Clips]) -> Vec<u8> {
-    let mut payload = vec![0; 6 + 2 * SLOTS * banks.len()];
+fn image(banks: &[&Clips], slots: usize) -> Vec<u8> {
+    let mut payload = vec![0; 6 + 2 * slots * banks.len()];
     payload[..4].copy_from_slice(b"WGS1");
     let mut directory = 6;
-    for clip in banks.iter().flat_map(|bank| bank.iter()) {
+    for clip in banks.iter().flat_map(|bank| &bank[..slots]) {
         let offset = u16::try_from(payload.len()).expect("bank offset");
         payload[directory..directory + 2].copy_from_slice(&offset.to_le_bytes());
         directory += 2;
@@ -62,11 +62,12 @@ fn main() {
             .filter(|(enabled, _)| *enabled)
             .map(|(_, clips)| clips)
             .collect();
-        fs::write(out.join("patterns.bin"), image(&selected)).expect("write selected banks");
+        fs::write(out.join("patterns.bin"), image(&selected, SLOTS)).expect("write selected banks");
     }
     #[cfg(feature = "fm1-sync")]
     {
         let full: Vec<_> = banks.iter().map(|(_, clips)| clips).collect();
-        fs::write(out.join("fm1.bin"), image(&full)).expect("write FM-1 factory image");
+        fs::write(out.join("fm1.bin"), image(&full, SLOTS)).expect("write FM-1 factory image");
+        fs::write(out.join("eight-slot.bin"), image(&full, 8)).expect("write legacy sync seed");
     }
 }

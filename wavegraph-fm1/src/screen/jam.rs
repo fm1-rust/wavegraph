@@ -75,9 +75,9 @@ pub(super) fn paint(
             .zip(scene.slots())
             .zip(scene.enabled())
         {
-            let sign = if enabled { b' ' } else { b'-' };
-            let digit = b'0'.saturating_add(slot.number());
-            text.text(x, row, [sign, digit], if enabled { ink } else { muted });
+            let color = if enabled { ink } else { muted };
+            text.text(x, row, if enabled { b" " } else { b"-" }, color);
+            text.number(x + 1, row, 2, u32::from(slot) + 1, color);
         }
     }
     text.text(0, 8, b"- MUTE   SELECT TAKE", muted);

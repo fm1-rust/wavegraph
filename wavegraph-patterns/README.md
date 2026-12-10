@@ -1,7 +1,7 @@
 # wavegraph-patterns
 
 Factory MIDI clips for WaveGraph's sequencers. The build compiles each selected
-bank's eight Standard MIDI Files to 32 ticks per quarter note. A `Clip` borrows
+bank's sixteen Standard MIDI Files to 32 ticks per quarter note. A `Clip` borrows
 its pitches and ordered note and controller events from the image without
 allocating. [API documentation](https://docs.rs/wavegraph-patterns)
 
@@ -12,7 +12,7 @@ allocating. [API documentation](https://docs.rs/wavegraph-patterns)
 | `mono`, `organ`, `supersaw`, `wavetable` | Individual melodic banks |
 | `sampler`, `house-m7` | Sampler phrases and House m7 chord stabs |
 | `wg338` | Both 303 lines and both drum kits |
-| `fm1-sync` | Length and fingerprint of the complete FM-1 seed for USB transfers |
+| `fm1-sync` | FM-1 factory fingerprints, saved step addresses, and scene and take encoding for USB transfers |
 | `fm1` | All ten banks, the WGS1 flash image and its sync metadata |
 
 The default build selects zero banks. For example, enable `tr808` to read

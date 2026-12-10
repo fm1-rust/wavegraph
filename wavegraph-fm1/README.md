@@ -130,7 +130,7 @@ to the same control. Put mix-wide edits on a visibly global page.
 | KNOBS 1–4 in ARP | Set order (up, down, up/down, as played, random), rate (1/4 through 1/32, including triplets), octave range (1–4), and gate (1–100%). |
 | SELECT in ARP | Turn clockwise to latch the chord. Release all keys and play a new chord to replace it. Turn counterclockwise to release unheld keys. |
 | SEQ | Open the current instrument’s pattern bank. SEQ or HOME returns to its instrument. |
-| Piano keys in the SEQ pattern view | The first eight white keys (F through the next F) select slots 1–8. The active slot flashes. |
+| Piano keys in the SEQ pattern view | The sixteen white keys select slots 1–16 from left to right. The active slot flashes. |
 | REC | In SAMPLE mode, REC outside the clipboard records notes into the current sequence. With TAPE LOOP selected, REC arms or punches out an audio pass from an instrument or FX page. On SEQ, REC ends an active tape pass first, then records notes. |
 | Hold EDIT on an instrument scope or in either GLO mixer view | [Swap the instrument on this channel](#swap-the-instrument-on-one-channel). While EDIT blinks, turn PRESETS and pause for 200 ms to audition. Tap EDIT to keep the displayed choice and exit. |
 | EDIT on an FM, Hoover, organ, Super Saw or wavetable scope | Open the voice mode page. Turn SELECT to choose Poly, Chord or Unison. In Chord, turn ALGORITHM to choose the displayed chord. SEL advances one mode and knob 1 also edits the chord. EDIT or HOME returns to the scope. |
@@ -193,7 +193,7 @@ To play FM, choose a channel with PRESETS on the instrument screen. Hold EDIT,
 turn PRESETS to **FM SYNTH**, then tap EDIT. ALGORITHM recalls **Tine EP**, **Glass Bell** or
 **Wire Bass**, including its knob values and three envelopes. The
 scope's two numbered boxes show operator 2 feeding operator 1. In SEQ the FM
-starts with the organ's eight chord clips and has its own edits and slot selection.
+starts with the organ's sixteen chord clips and has its own edits and slot selection.
 
 Press **ENV**, then turn SELECT or press SEL to cycle through **OP1 CARRIER**
 (volume), **OP2 MOD** (brightness), and **PITCH**. Knobs 1–4 set attack, decay,
@@ -406,7 +406,7 @@ Tap D4 and you get D3, F3, A3, and C4 from one key. Start **PLAY** and tap
 short D stabs halfway between the kicks. Answer the last one with G or A.
 Turn **K4** left for a tighter release. Hold **HOME** for the playing guide.
 
-**SEQ** opens eight house patterns in Chord mode. Slot 1 plays syncopated
+**SEQ** opens sixteen house patterns in Chord mode. Slot 1 plays syncopated
 Dm7 and Am7 stabs over the factory bassline. Tap **EDIT** on the organ scope
 and turn **ALGORITHM** to try another chord, or turn **SELECT** left from
 Chord to **Poly** for single-note bass riffs and hand-played chords. Poly
@@ -803,8 +803,7 @@ For MIX, mute that sampler strip before arming the next pass.
 ## Pattern banks
 
 Press **SEQ**, turn **PRESETS** to the channel you want, and press one of the
-eight lit white keys. **F, G, A, B, C, D, E, F** select the numbered slots from left
-to right, even after an octave change. The pressed key and its on-screen button
+sixteen lit white keys. They select slots 1–16 from the lowest F to the highest G, even after an octave change. The pressed key and its on-screen button
 blink off and back on once to acknowledge the press. While stopped,
 a selection immediately previews bar one. During playback, the grid and flashing
 key follow the sounding clip. An underline and **QUEUED** identify the incoming
@@ -827,12 +826,20 @@ pp. 19–21][rebirth] · [TB-03 owner's manual][tb03-manual]
 | C | 5 · Acid Trip – Pulse | 1 | The low 303 jumps octaves under a sparse upper answer. The 808 plays the backbeat against a four-on-the-floor 909. |
 | D | 6 · Acid Trip – Full Kit | 1 | The bass slides up from the seventh. Ghost snares, claps and offbeat open hats fill out the groove. |
 | E | 7 · Acid Trip – Break | 2 | A chain of 303 slides rides over a kickless bar of sixteenth-note hats. The kick returns under a snare roll in bar two. |
-| Higher F | 8 · Devil Fish | 1 | The open-hat steps of the source groove lift the bass into four accented high notes. The second 303 answers above the backbeat. |
+| F4 | 8 · Devil Fish | 1 | The open-hat steps of the source groove lift the bass into four accented high notes. The second 303 answers above the backbeat. |
+| G4 | 9 · Cold Start | 1 | The opening 303 and 808 phrases from AfterBirth ride a quarter-note 909 kick. |
+| A4 | 10 · Fourth Floor | 1 | The bass moves up a fourth and the 909 answers with tom accents. |
+| B4 | 11 · Half Step | 1 | Wide bass slides and offbeat octave jumps over a kickless 909 break. |
+| C5 | 12 · Snare Pressure | 1 | A straight Devil Fish bassline gives the rolling 909 fill room. |
+| D5 | 13 · Ride In | 1 | A downbeat ride brings in a new acid phrase. |
+| E5 | 14 · Side Street | 1 | A syncopated 808 kick answers the steady 909. |
+| F5 | 15 · Back Room | 1 | Offbeat rides sit against short octave slides. |
+| G5 | 16 · Last Train | 1 | A descending 303 answer leads into a snare pickup. |
 
-Slots 5–8 adapt two demo songs by **verytired** from the MIT-licensed
+Slots 5–13 include parts from two demo songs by **verytired** from the MIT-licensed
 AfterBirth AB-3389. Both 303 lines are transposed from C to D to sit alongside
 the factory bassline. The monosynth, M1 organ, Super Saw and wavetable each
-have eight clips per bank. The M1 uses house stab patterns in Chord mode.
+have sixteen clips per bank. The M1 uses house stab patterns in Chord mode.
 The polysynth uses the organ's Poly clips and saves edits in its own bank.
 [Pattern sources and kit mappings](../wavegraph-patterns/midi/README.md)
 
@@ -978,12 +985,12 @@ local kit leaves silent. Reassigning an instrument resets that channel’s arp.
 
 ## MIDI files and USB MIDI
 
-Each bank has eight Standard MIDI Files under [the shared MIDI directory](../wavegraph-patterns/midi/).
+Each bank has sixteen Standard MIDI Files under [the shared MIDI directory](../wavegraph-patterns/midi/).
 For example, drag `wavegraph-patterns/midi/tb303-low/01.mid` into a DAW to hear or edit the
-original bassline. For import, save a clip over `01.mid` through `08.mid` in
+original bassline. For import, save a clip over `01.mid` through `16.mid` in
 the desired bank, then [build and flash](#build-and-flash). MIDI files are the
 source for both playback and the display. The build compiles the events, pitches
-and clip directory into the factory image of the writable SEQ bank.
+and clip directory into the read-only factory image in `assets.bin`.
 
 Export one instrument channel in SMF format 0 or 1, with PPQN timing and one to
 four bars of 4/4. End-of-track determines the length, rounded up to a bar.
@@ -1601,7 +1608,7 @@ lettering has its own [source image](assets/fm1.png) and [packer](assets/pack_lo
 
 Install WaveGraph with the [Firmware Hub browser installer][hub] or download the
 `.fwsc` file from the [latest firmware release][firmware] for M-Flasher.
-Both install all 80 factory clips over the sequencer bank. See the
+Both install all 160 factory clips and reset the saved sequencer edits. See the
 [installation guide](INSTALL.md) before flashing.
 The release also includes a raw `.bin` for emulators. To play it in the browser,
 open the [WaveGraph browser emulator].
@@ -1630,7 +1637,7 @@ From the WaveGraph workspace root run
 
 The build runs `fm1 package --storage-seed WGSE:.wavegraph_factory` on the
 linked ELF. Both files are written to `target/pi32v2-none/firmware/` and
-contain the complete factory SEQ bank in writable storage. The packager
+contain one copy of the factory patterns in the assets and an empty edit bank keyed to their fingerprint. The packager
 reports the app and asset sizes, the bank's physical range and the free space
 between the assets and the bank. The workspace uses `fm1` 0.2.4 from crates.io
 for multi-sector storage and CPU1 renderer stack setup. `Cargo.lock` selects
@@ -1712,14 +1719,14 @@ The `.fwsc` installs two checksummed files. The `fm1-assets` linker script
 places the factory assets on the first 4 KiB boundary after `app.bin`, including
 the code and data copied into RAM at startup. The sampler and renderer read
 their assets through the flash controller's XIP mapping. The sequencer loads
-its writable bank into SRAM before audio starts.
+the factory clips and committed edits into SRAM before audio starts.
 
 | Physical flash offsets (end exclusive) | Contents |
 | --- | --- |
 | `0x00000..0x04000` | Installed bootloader and unit configuration. M-Flasher preserves this area on a firmware install. |
 | From `0x04000` | Application directory and `app.bin` (entry at physical `0x04120`), including the sampler clip directory. The locked BSP still limits the end of `app.bin` to `0x93000`. |
-| Next sector after `app.bin`, up to `0xD2000` | The `assets.bin` file holds the 909 hats and ride, the rave sample bank and its credits, both wavetable banks and their catalog, the boot cue and its seek table, both splash bitmaps, the display font atlases and panel lettering, and the pattern credits. |
-| `0xD2000..0xDC000` | Two five-sector copies of the complete SEQ bank. Each copy has 19,968 usable bytes. The installer seeds the first with all 80 MIDI clips and erases the second. |
+| Next sector after `app.bin`, up to `0xD6000` | The `assets.bin` file holds the 909 hats and ride, the rave sample bank and its credits, both wavetable banks and their catalog, the boot cue and its seek table, both splash bitmaps, the display font atlases and panel lettering, and the factory patterns and their credits. |
+| `0xD6000..0xDC000` | Two three-sector copies of the SEQ edits. Each copy holds an eight-byte factory identifier and up to 11,768 bytes of scenes, takes and step edits. The installer initializes the first and erases the second. |
 | `0xDC000..0x100000` | Outside the installed application image. During a Hub update the running firmware uses `0xE0000..0xE5000` to stage the incoming loader. The final unit-specific MAC sector stays reserved. |
 
 M-Flasher installs through the end of the SEQ bank. A first install can

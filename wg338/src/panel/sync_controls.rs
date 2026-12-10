@@ -1,7 +1,8 @@
 use super::{Bounds, Panel};
-use crate::sync::{Bank, Direction, Job, Outcome, Song};
+use crate::sync::{Bank, Direction, Job, Outcome, host_scene};
 use std::io;
-use wavegraph::{Editor, SceneLane};
+use wavegraph::Editor;
+use wavegraph_patterns::fm1::Scene;
 
 pub(super) const SEND: Bounds = Bounds::new(712., 752., 132., 27.);
 pub(super) const RECEIVE: Bounds = Bounds::new(850., 752., 163., 27.);
@@ -40,7 +41,7 @@ impl Default for SyncControls {
 impl Panel {
     fn ensure_arrangement(&self, editor: &mut Editor) -> io::Result<()> {
         if editor.arrangement().is_none() {
-            editor.set_arrangement(self.sync.bank.song.arrangement(self.nodes(editor))?)?;
+            editor.set_arrangement(self.sync.bank.arrangement(self.nodes(editor))?)?;
         }
         Ok(())
     }
@@ -73,23 +74,24 @@ impl Panel {
     fn nodes(&self, editor: &Editor) -> [u8; 4] {
         core::array::from_fn(|i| editor.patterns()[self.tracks[i].pattern].node)
     }
-    pub(super) fn current_scene(&self, editor: &Editor) -> u16 {
-        let mut scene = 0;
-        for (i, n) in self.nodes(editor).into_iter().enumerate() {
-            scene |= u16::from(editor.selected_slot(n).unwrap_or(0)) << (3 * i);
-            scene |= u16::from(self.sync.enabled[i]) << (12 + i);
-        }
-        scene
+    pub(super) fn current_scene(&self, editor: &Editor) -> Scene {
+        let slots = self
+            .nodes(editor)
+            .map(|n| editor.selected_slot(n).unwrap_or(0));
+        Scene::new(slots, self.sync.enabled).expect("factory slot")
     }
-    fn recall(&mut self, editor: &mut Editor, scene: u16) -> io::Result<()> {
+
+    fn recall(&mut self, editor: &mut Editor, scene: Scene) -> io::Result<()> {
         let nodes = self.nodes(editor);
-        let lanes: [_; 4] = core::array::from_fn(|i| SceneLane {
+        let slots = scene.slots();
+        let enabled = scene.enabled();
+        let lanes = core::array::from_fn::<_, 4, _>(|i| wavegraph::SceneLane {
             node: nodes[i],
-            slot: ((scene >> (3 * i)) & 7) as u8,
-            enabled: scene & (1 << (12 + i)) != 0,
+            slot: slots[i],
+            enabled: enabled[i],
         });
         editor.launch_scene(lanes)?;
-        self.sync.enabled = lanes.map(|l| l.enabled);
+        self.sync.enabled = enabled;
         if !self.playing {
             for (i, lane) in lanes.into_iter().enumerate() {
                 self.show_bank(editor, i, lane.slot, 0);
@@ -107,14 +109,13 @@ impl Panel {
                     let packed = self.current_scene(editor);
                     editor.store_arrangement_scene(
                         i as u8,
-                        Song::scene(self.nodes(editor), packed)?,
+                        host_scene(self.nodes(editor), packed)?,
                     )?;
                     self.sync.bank.song.scenes[i] = packed;
                 } else {
                     editor.launch_arrangement_scene(i as u8)?;
                     let packed = self.sync.bank.song.scenes[i];
-                    self.sync.enabled =
-                        core::array::from_fn(|lane| packed & (1 << (12 + lane)) != 0);
+                    self.sync.enabled = packed.enabled();
                 }
                 Ok(())
             });
@@ -124,7 +125,13 @@ impl Panel {
             return true;
         }
         if let Some(i) = (0..4).find(|&i| self.layout.footer_bounds(lane_key(i)).contains(x, y)) {
-            if let Err(e) = self.recall(editor, self.current_scene(editor) ^ (1 << (12 + i))) {
+            let current = self.current_scene(editor);
+            let mut enabled = current.enabled();
+            enabled[i] = !enabled[i];
+            if let Err(e) = self.recall(
+                editor,
+                Scene::new(current.slots(), enabled).expect("factory slot"),
+            ) {
                 self.sync.status = e.to_string();
             }
             return true;
@@ -201,7 +208,7 @@ impl Panel {
                 } else {
                     self.sync.bank = bank;
                     self.sync.received_take = true;
-                    "Received 32 clips, 4 scenes, and the performance take".into()
+                    "Received rack patterns, 4 scenes, and the performance take".into()
                 }
             }
             Err(error) => error,
@@ -225,11 +232,14 @@ mod tests {
         let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
         let master = panel.layout().master_fx();
         assert!(panel.press(master.x + 1., master.y + 1., false, &mut editor));
-        let scene = 0xa35a;
+        let scene = Scene::new([15, 8, 11, 7], [false, true, false, true]).expect("valid scene");
         panel.recall(&mut editor, scene)?;
         let key = scene_key(3);
         assert!(panel.press(key.x + 1., key.y + 1., true, &mut editor));
-        panel.recall(&mut editor, 0xf000)?;
+        panel.recall(
+            &mut editor,
+            Scene::new([0; 4], [true; 4]).expect("first slots"),
+        )?;
         // Shorten the rack between store and recall. The scenes and transfer
         // buttons follow the footer in the compact rack.
         panel.set_view(crate::panel::RackView::STRIPS);

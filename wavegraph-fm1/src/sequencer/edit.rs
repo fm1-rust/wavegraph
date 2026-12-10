@@ -38,11 +38,13 @@ impl Address {
     }
 
     pub(super) fn bar_id(self) -> u16 {
-        // The one-based slot guarantees a nonzero identity.
+        // The factory codec preserves the original nonzero, sorted edit IDs.
         (self.channel as u16) << 12
             | u16::from(self.bank_part()) << 8
-            | u16::from(self.slot.number()) << 4
-            | u16::from(self.bar)
+            | u16::from(
+                wavegraph_patterns::fm1::bar_key(self.slot.index(), self.bar)
+                    .expect("valid edit address"),
+            )
     }
 }
 

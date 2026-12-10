@@ -9,111 +9,65 @@ use std::io;
 use wavegraph::{Arrangement, BankStep, Editor, Note, Scene, SceneLane, Step};
 use wavegraph_808::Voice as Drum808;
 use wavegraph_909::Voice as Drum909;
+use wavegraph_patterns::fm1::{self, Scene as NativeScene, Song};
+use wavegraph_sequencer::song::Take;
 
 const RACK: [u16; 4] = [0x0200, 0x1200, 0x2400, 0x3300];
 // Dry-stem order to WGS1 lane bit. The 808 cowbell shares the 909 ride's slot.
 const LANES_808: [usize; 6] = [0, 1, 3, 4, 2, 5];
-pub(super) const MAX_TAIL: usize = 19_968 - wavegraph_patterns::fm1::LEN;
+pub(super) const MAX_TAIL: usize = fm1::EDIT_CAPACITY;
 pub(super) fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid FM-1 sequence bank")
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Song {
-    pub(crate) scenes: [u16; 4],
-    // Initial scene, bar count and the packed launch/hold nibbles.
-    take: Vec<u8>,
+pub(crate) fn host_scene(nodes: [u8; 4], scene: NativeScene) -> io::Result<Scene> {
+    Scene::new(
+        nodes
+            .into_iter()
+            .zip(scene.slots())
+            .zip(scene.enabled())
+            .map(|((node, slot), enabled)| SceneLane {
+                node,
+                slot,
+                enabled,
+            }),
+    )
 }
-impl Default for Song {
-    fn default() -> Self {
-        Self {
-            scenes: [0xf000, 0xf249, 0xf492, 0xf6db],
-            take: vec![0, 0xf0, 0],
-        }
-    }
-}
-impl Song {
-    pub(crate) fn bars(&self) -> u8 {
-        self.take[2]
-    }
 
-    pub(crate) fn scene(nodes: [u8; 4], packed: u16) -> io::Result<Scene> {
-        Scene::new(nodes.into_iter().enumerate().map(|(i, node)| SceneLane {
-            node,
-            slot: ((packed >> (3 * i)) & 7) as u8,
-            enabled: packed & (1 << (12 + i)) != 0,
-        }))
+fn native_scene(scene: &Scene, nodes: [u8; 4]) -> io::Result<NativeScene> {
+    if scene.lanes().len() != nodes.len() {
+        return Err(invalid());
     }
-
-    fn packed(scene: &Scene, nodes: [u8; 4]) -> io::Result<u16> {
-        if scene.lanes().len() != nodes.len() {
-            return Err(invalid());
-        }
-        let mut packed = 0;
-        for (i, node) in nodes.into_iter().enumerate() {
-            let lane = scene
-                .lanes()
-                .iter()
-                .find(|lane| lane.node == node)
-                .filter(|lane| lane.slot < 8)
-                .ok_or_else(invalid)?;
-            packed |= u16::from(lane.slot) << (3 * i);
-            packed |= u16::from(lane.enabled) << (12 + i);
-        }
-        Ok(packed)
-    }
-
-    pub(crate) fn arrangement(&self, nodes: [u8; 4]) -> io::Result<Arrangement> {
-        let mut scenes = [Scene::EMPTY; 4];
-        for (out, packed) in scenes.iter_mut().zip(self.scenes) {
-            *out = Self::scene(nodes, packed)?;
-        }
-        let initial = Self::scene(nodes, u16::from_le_bytes([self.take[0], self.take[1]]))?;
-        let mut song = Arrangement::new(scenes, initial);
-        song.take =
-            wavegraph_sequencer::song::Take::from_launches(initial, self.bars(), &self.take[3..])
-                .ok_or_else(invalid)?;
-        Ok(song)
-    }
-
-    pub(crate) fn capture(&mut self, song: Arrangement, nodes: [u8; 4]) -> io::Result<()> {
-        let mut scenes = [0; 4];
-        for (out, scene) in scenes.iter_mut().zip(song.scenes) {
-            *out = Self::packed(&scene, nodes)?;
-        }
-        let initial = Self::packed(&song.take.initial, nodes)?;
-        let mut launches = [0; 16];
-        let n = song
-            .take
-            .encode_launches(&mut launches)
+    let mut slots = [0; 4];
+    let mut enabled = [false; 4];
+    for (i, node) in nodes.into_iter().enumerate() {
+        let lane = scene
+            .lanes()
+            .iter()
+            .find(|lane| lane.node == node)
             .ok_or_else(invalid)?;
-        let mut take = Vec::with_capacity(3 + n);
-        take.extend(initial.to_le_bytes());
-        take.push(song.take.bars);
-        take.extend_from_slice(&launches[..n]);
-        self.scenes = scenes;
-        self.take = take;
-        Ok(())
+        slots[i] = lane.slot;
+        enabled[i] = lane.enabled;
     }
-    fn decode(bytes: &[u8]) -> Option<Self> {
-        let bars = usize::from(*bytes.get(10)?);
-        if bars > 32 || bytes.len() != 11 + bars.div_ceil(2) {
-            return None;
-        }
-        for (i, pair) in bytes[11..].iter().enumerate() {
-            for (half, id) in [pair & 15, pair >> 4].into_iter().enumerate() {
-                if id != 15 && (id >= 4 || i * 2 + half >= bars) {
-                    return None;
-                }
-            }
-        }
-        let mut result = Self::default();
-        for (s, bytes) in result.scenes.iter_mut().zip(bytes.as_chunks::<2>().0) {
-            *s = u16::from_le_bytes([bytes[0], bytes[1]]);
-        }
-        result.take = bytes[8..].to_vec();
-        Some(result)
+    NativeScene::new(slots, enabled).ok_or_else(invalid)
+}
+
+fn translate_song<A: wavegraph_sequencer::song::Scene, B: wavegraph_sequencer::song::Scene>(
+    from: &wavegraph_sequencer::song::Song<A>,
+    mut convert: impl FnMut(A) -> io::Result<B>,
+) -> io::Result<wavegraph_sequencer::song::Song<B>> {
+    let mut to = wavegraph_sequencer::song::Song::<B>::INITIAL;
+    for (out, scene) in to.scenes.iter_mut().zip(from.scenes) {
+        *out = convert(scene)?;
     }
+    let initial = convert(from.take.initial)?;
+    let mut launches = [0; 16];
+    let len = from
+        .take
+        .encode_launches(&mut launches)
+        .ok_or_else(invalid)?;
+    to.take = Take::from_launches(initial, from.take.bars, &launches[..len]).ok_or_else(invalid)?;
+    Ok(to)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -264,22 +218,34 @@ fn encode_row(id: u16, steps: &[NativeStep; 16]) -> Option<Vec<u8>> {
     (mask != 0).then_some(bytes)
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct Bank {
     pub(crate) song: Song,
     bars: BTreeMap<u16, Vec<u8>>,
 }
+impl Default for Bank {
+    fn default() -> Self {
+        Self {
+            song: Song::INITIAL,
+            bars: BTreeMap::new(),
+        }
+    }
+}
 impl Bank {
+    pub(crate) fn arrangement(&self, nodes: [u8; 4]) -> io::Result<Arrangement> {
+        translate_song(&self.song, |scene| host_scene(nodes, scene))
+    }
+
     pub(super) fn decode(mut input: &[u8]) -> Option<Self> {
         if input.len() > MAX_TAIL {
             return None;
         }
-        let mut bank = Self::default();
-        if input.starts_with(&[0, 0]) {
-            input = input.strip_prefix(b"\0\0S1")?;
-            let n = usize::from(word(&mut input)?);
-            bank.song = Song::decode(input.split_off(..n)?)?;
-        }
+        let (song, steps) = fm1::read_song(input)?;
+        let mut bank = Self {
+            song,
+            bars: BTreeMap::new(),
+        };
+        input = steps;
         let mut prev = 0;
         while !input.is_empty() {
             let start = input;
@@ -288,8 +254,7 @@ impl Bank {
             if id <= prev
                 || id >> 12 >= 4
                 || (id >> 8) & 15 >= 12
-                || !(1..=8).contains(&((id >> 4) & 15))
-                || id & 15 >= 4
+                || fm1::slot_bar(id.to_le_bytes()[0]).is_none()
             {
                 return None;
             }
@@ -302,19 +267,9 @@ impl Bank {
     }
 
     pub(super) fn encode(&self) -> io::Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        if self.song != Song::default() {
-            bytes.extend(b"\0\0S1");
-            bytes.extend(
-                u16::try_from(8 + self.song.take.len())
-                    .map_err(|_| invalid())?
-                    .to_le_bytes(),
-            );
-            for s in self.song.scenes {
-                bytes.extend(s.to_le_bytes());
-            }
-            bytes.extend(&self.song.take);
-        }
+        let mut song = [0; fm1::MAX_SONG_LEN];
+        let len = fm1::write_song(&self.song, &mut song).ok_or_else(invalid)?;
+        let mut bytes = song[..len].to_vec();
         for record in self.bars.values() {
             bytes.extend(record);
         }
@@ -339,7 +294,7 @@ impl Bank {
         );
         self.song.scenes = local.song.scenes;
         if received_take {
-            self.song.take.clone_from(&local.song.take);
+            self.song.take = local.song.take;
         }
     }
 
@@ -425,13 +380,13 @@ impl Bank {
                 }
             }
         }
-        editor.apply_bank_steps_and_arrangement(changes, self.song.arrangement(nodes)?)
+        editor.apply_bank_steps_and_arrangement(changes, self.arrangement(nodes)?)
     }
 
     pub(crate) fn capture(&self, editor: &Editor, nodes: [u8; 4]) -> io::Result<Self> {
         let mut bank = self.clone();
         if let Some(song) = editor.arrangement() {
-            bank.song.capture(song, nodes)?;
+            bank.song = translate_song(&song, |scene| native_scene(&scene, nodes))?;
         }
         for (track, (slots, node)) in self.slots()?.into_iter().zip(nodes).enumerate() {
             for (slot, grid) in slots.into_iter().enumerate() {
@@ -509,9 +464,9 @@ struct Grid {
     slide: Vec<bool>,
 }
 fn bar_id(track: usize, slot: usize, bar: usize) -> u16 {
-    RACK[track]
-        | (u16::try_from(slot + 1).expect("eight slots") << 4)
-        | u16::try_from(bar).expect("four bars")
+    let slot = u8::try_from(slot).expect("factory slot index");
+    let bar = u8::try_from(bar).expect("factory bar index");
+    RACK[track] | u16::from(fm1::bar_key(slot, bar).expect("valid factory slot and bar"))
 }
 
 #[cfg(test)]
@@ -521,19 +476,19 @@ mod tests {
 
     #[test]
     fn shared_arrangement_round_trip_preserves_the_compact_take() -> io::Result<()> {
-        let original = Song {
-            scenes: [0x1abc, 0x2def, 0x8123, 0x0000],
-            take: [vec![0x42, 0x81, 32], vec![0x1f; 16]].concat(),
-        };
+        let mut original = Song::INITIAL;
+        original.scenes[1] =
+            NativeScene::new([15, 14, 8, 2], [true, false, false, true]).expect("valid scene");
+        original.take =
+            Take::from_launches(original.scenes[1], 32, &[0x1f; 16]).expect("valid take");
         let nodes = [18, 3, 72, 0];
-        let shared = original.arrangement(nodes)?;
+        let shared = translate_song(&original, |s| host_scene(nodes, s))?;
         assert_eq!(shared.take.bars, 32);
         assert_eq!(
             (shared.take.launch(0), shared.take.launch(1)),
             (None, Some(1))
         );
-        let mut restored = Song::default();
-        restored.capture(shared, nodes)?;
+        let restored = translate_song(&shared, |s| native_scene(&s, nodes))?;
         assert_eq!(restored, original);
         Ok(())
     }
@@ -575,15 +530,16 @@ mod tests {
                 .node
         });
         let mut original = Bank::default();
-        original.song.scenes = [0x1abc, 0x2def, 0x8123, 0x0000];
-        original.song.take = vec![0x42, 0x81, 32];
-        original.song.take.extend([0x1f; 16]);
+        original.song.scenes[2] =
+            NativeScene::new([15, 8, 13, 0], [true, false, true, false]).expect("valid scene");
+        original.song.take =
+            Take::from_launches(original.song.scenes[2], 32, &[0x1f; 16]).expect("valid take");
         let other = 0x0810u16;
         original
             .bars
             .insert(other, vec![0x10, 8, 1, 0, 0x81, 60, 110]);
         // A packed bass line carries a generated tie and incoming slide.
-        let id = bar_id(0, 7, 0);
+        let id = bar_id(0, 15, 0);
         let mut row = (id | 0x8000).to_le_bytes().to_vec();
         for i in 0..16 {
             row.extend([
@@ -600,7 +556,7 @@ mod tests {
         let bytes = original.encode()?;
         let received = Bank::decode(&bytes).ok_or_else(invalid)?;
         received.apply(&mut editor, nodes)?;
-        let bass = editor.slot_pattern(nodes[0], 7).ok_or_else(invalid)?;
+        let bass = editor.slot_pattern(nodes[0], 15).ok_or_else(invalid)?;
         assert_eq!(bass.steps[0][0].number, 45);
         assert!(bass.slide[0]);
         assert_eq!(received.capture(&editor, nodes)?.encode()?, bytes);
@@ -649,6 +605,6 @@ mod tests {
     fn malformed_song_or_truncated_steps_are_rejected() {
         assert!(Bank::decode(b"\0\0S1\x10\x00").is_none());
         assert!(Bank::decode(&[0x10, 2, 1, 0, 0x81, 60]).is_none());
-        assert!(Song::decode(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x21]).is_none());
+        assert!(fm1::read_song(b"\0\0S1\x0c\0\0\0\0\0\0\0\0\0\0\0\x01\x21").is_none());
     }
 }

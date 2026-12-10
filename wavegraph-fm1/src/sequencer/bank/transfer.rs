@@ -124,7 +124,9 @@ impl Transfer {
                 if len != next || checksum != fingerprint(&tail[..usize::from(len)]) {
                     return R::Error(Failure::Invalid);
                 }
-                let Some((_, steps)) = super::split_song(&tail[..usize::from(len)]) else {
+                let Some((_, steps)) =
+                    wavegraph_patterns::fm1::read_song(&tail[..usize::from(len)])
+                else {
                     return R::Error(Failure::Invalid);
                 };
                 if super::index_bars(steps, None).is_none() {

@@ -79,7 +79,7 @@ its cue from Live's track Device View. [ReBirth operation manual, p. 58](https:/
 
 ## Pattern banks
 
-Each instrument has its own eight pattern buttons at the right of its panel.
+Each instrument has its own sixteen pattern buttons at the right of its panel.
 All four start on **1 · Acid Groove**. Before the first Play, a selection opens
 for editing and will sound on the first downbeat. While playing, choose a
 number to queue that clip for the next bar. The changed instrument starts at
@@ -99,11 +99,19 @@ together from their first step.
 | 6 | Acid Trip – Full Kit | 1 |
 | 7 | Acid Trip – Break | 2 |
 | 8 | Devil Fish | 1 |
+| 9 | Cold Start | 1 |
+| 10 | Fourth Floor | 1 |
+| 11 | Half Step | 1 |
+| 12 | Snare Pressure | 1 |
+| 13 | Ride In | 1 |
+| 14 | Side Street | 1 |
+| 15 | Back Room | 1 |
+| 16 | Last Train | 1 |
 
 The rack and the FM-1 use the same low and high 303, 808 and 909 MIDI clips. The
 editor shows one bar at a time. Edits stay with their instrument, slot and
 bar for the session, including when you switch away and come back.
-Slots 5–8 adapt **Acid Trip** and **Devil Fish** by verytired. The source
+Slots 5–13 include parts from **Acid Trip** and **Devil Fish** by verytired. The source
 notes and MIT notice accompany the factory clips. Run `wg338 --pattern-credits`
 to read the notice in the built application. [Factory MIDI sources](../wavegraph-patterns/midi/)
 
@@ -293,7 +301,10 @@ The transport title uses outlines of Matt McInerney’s Orbitron Medium and Bold
 
 Connect an FM-1 running WaveGraph firmware with bank sync support by USB.
 Back up the FM-1 before installing new firmware. Installation restores
-the factory bank.
+the factory bank. This version can receive edits from the eight-slot firmware
+when its original eight clips per instrument match. Sending requires the
+same sixteen-slot factory bank on both devices.
+
 **Receive from FM-1** loads the device's last saved sequence bank into
 WG-338. Save on the FM-1 first to include hardware edits. **Send to FM-1**
 replaces the two bass banks, the 808 bank, the 909 bank and all four scenes
@@ -310,7 +321,7 @@ take to the FM-1. A fresh desktop session without a take preserves the device's
 take. Finish recording before transferring a bank. Individual arrangement
 bar editing remains available on the FM-1.
 
-Both builds must use the same factory clips. WG-338 discovers the MIDI
+WG-338 discovers the MIDI
 port when a transfer starts. Set `WG338_FM1_PORT` to an exact MIDI port
 name to select a device explicitly.
 

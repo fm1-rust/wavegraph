@@ -467,7 +467,7 @@ impl Panel {
         );
         let bars = editor
             .arrangement()
-            .map_or(self.sync.bank.song.bars(), |song| song.take.bars);
+            .map_or(self.sync.bank.song.take.bars, |song| song.take.bars);
         let position = performance.map_or(0, |state| {
             if state.progress.recording || state.progress.playing_take {
                 state.progress.take_bar.saturating_add(1)

@@ -2,7 +2,7 @@
 mod native;
 use core::time::Duration;
 pub(crate) use native::Bank;
-pub(crate) use native::Song;
+pub(crate) use native::host_scene;
 use std::{
     io, thread,
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -119,7 +119,9 @@ fn transfer(
     else {
         return Err(native::invalid());
     };
-    if seed != wavegraph_patterns::fm1::FINGERPRINT {
+    let previous =
+        matches!(job, Job::Receive) && seed == wavegraph_patterns::fm1::EIGHT_SLOT_FINGERPRINT;
+    if seed != wavegraph_patterns::fm1::FINGERPRINT && !previous {
         return Err(io::Error::other(
             "The FM-1 and WG-338 use different factory banks",
         ));
@@ -290,8 +292,9 @@ mod tests {
     fn multichunk_receive_edit_send_waits_for_flash_ack() -> io::Result<()> {
         let mut port = Port::default();
         let mut data = Vec::new();
-        for slot in 1..=8u16 {
-            data.extend((0x8200 | (slot << 4)).to_le_bytes());
+        for slot in 0..16 {
+            let key = wavegraph_patterns::fm1::bar_key(slot, 0).expect("valid slot");
+            data.extend((0x8200 | u16::from(key)).to_le_bytes());
             for _ in 0..16 {
                 data.extend([42, 0xe3]);
             }
@@ -306,7 +309,9 @@ mod tests {
             Outcome::Unchanged
         ));
         assert_eq!(port.writes, 0);
-        image.song.scenes[2] = 0x8421;
+        image.song.scenes[2] =
+            wavegraph_patterns::fm1::Scene::new([15, 8, 9, 7], [false, false, false, true])
+                .expect("valid scene");
         let expected = image.encode()?;
         port.fail_commit = true;
         assert!(transfer(&mut port, 14, Job::Send(image.clone(), true), |_| {}).is_err());
@@ -319,6 +324,22 @@ mod tests {
         assert_eq!(port.flash, expected);
         Ok(())
     }
+    #[test]
+    fn receive_eight_slot_edits_before_upgrading_firmware() -> io::Result<()> {
+        let mut port = Port {
+            seed: wavegraph_patterns::fm1::EIGHT_SLOT_FINGERPRINT,
+            flash: vec![0x80, 0x02, 1, 0, 0x81, 42, 99],
+            ..Port::default()
+        };
+        let Outcome::Received(old) = transfer(&mut port, 16, Job::Receive, |_| {})? else {
+            return Err(native::invalid());
+        };
+        assert_eq!(old.encode()?, port.flash);
+        assert!(transfer(&mut port, 17, Job::Send(old, true), |_| {}).is_err());
+        assert_eq!(port.writes, 0);
+        Ok(())
+    }
+
     #[test]
     fn incompatible_factory_and_damaged_read_never_start_a_write() {
         let mut port = Port::default();

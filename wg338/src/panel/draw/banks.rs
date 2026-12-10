@@ -28,9 +28,11 @@ impl Panel {
                 face.ink,
             );
         }
-        for (slot, label) in ["1", "2", "3", "4", "5", "6", "7", "8"]
-            .into_iter()
-            .enumerate()
+        for (slot, label) in [
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+        ]
+        .into_iter()
+        .enumerate()
         {
             let b = self.artwork.bank_key(track, slot);
             let selected = slot == usize::from(active);
@@ -43,11 +45,17 @@ impl Panel {
                 if selected {
                     face.ink
                 } else {
-                    face.keys[slot / 4]
+                    face.keys[(slot / 4) % 2]
                 },
             );
             let ink = if selected { face.body } else { face.ink };
-            c.text(b.x + 10., b.y + (b.height - 15.) * 0.5, 14., label, ink);
+            c.centered_text(
+                b.x + b.width * 0.5,
+                b.y + (b.height - 12.) * 0.5,
+                11.,
+                label,
+                ink,
+            );
             if queued.is_some_and(|pending| usize::from(pending) == slot) {
                 c.rect(b.x + 3., b.y + b.height - 5., b.width - 6., 3., face.accent);
             }
