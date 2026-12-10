@@ -5,17 +5,104 @@ independently of playback, and the host owns component storage and scheduling.
 
 The default build is `no_std` and does not allocate. `PeakAccumulator` consumes
 PCM a frame at a time and can emit peaks into caller-owned storage. The `alloc`
-feature provides a multiresolution peak pyramid. `std` adds shared progressive
-PCM pages and concurrent waveform publication. `mp3` adds Symphonia decoding
-and track metadata.
+feature provides a multiresolution peak pyramid and normalized `TrackMetadata`.
+`std` adds shared progressive PCM pages, concurrent waveform publication and file access
+through `cap-std`.
+
+## Desktop file decoding
+
+Each format feature enables the `std` loader and its Symphonia decoder.
+Choose any combination. WaveGraph DJ enables all seven by default.
+
+| Feature | Audio files | Metadata used for display |
+| --- | --- | --- |
+| `mp3` | MP3 (`.mp3`) | ID3v2, with ID3v1 filling missing fields |
+| `wav` | PCM WAVE (`.wav`, `.wave`) | RIFF `LIST/INFO` and embedded ID3v2 |
+| `aiff` | PCM AIFF and AIFF-C (`.aif`, `.aiff`, `.aifc`) | AIFF `NAME` and `AUTH` chunks and embedded ID3v2 |
+| `vorbis` | Ogg Vorbis (`.ogg`, `.oga`) | Vorbis comments and embedded picture blocks |
+| `flac` | Native FLAC (`.flac`) | Vorbis comments and FLAC pictures |
+| `aac` | AAC-LC in MP4 (`.m4a`, `.mp4`) or ADTS (`.aac`, `.adts`) | MP4/iTunes item-list tags and cover art, or leading ID3v2 on ADTS |
+| `alac` | Apple Lossless in MP4 (`.m4a`, `.mp4`, `.alac`) | MP4/iTunes item-list tags and cover art |
+
+`supports_path` checks the filename extension for discovery and drag-and-drop.
+`read_track` probes the audio track and returns its display fields without
+decoding PCM. The loader converts mono and stereo input to the same 44.1 kHz
+stereo PCM16LE pages for playback, waveforms, and analysis.
+
+The AAC decoder retains encoder priming and trailing padding. In particular,
+MP4 edit lists can put the first audible sample at a different timestamp in
+other players. WaveGraph's waveform and analysis use its decoded PCM timeline.
 
 `Load::open_with_events` delivers one `LoadEvent::Metadata` before the first
 PCM page of every successfully opened file. Its `TrackMetadata` contains the
-display title, artist, album and optional embedded cover. `title_from_filename`
+display title, artist, album, and optional embedded cover. `title_from_filename`
 is true whenever the loader supplies the filename stem, even if other tags
 are present. Hosts can forward the message and decode the image independently
 of playback. Enable the host crate's `media` feature to use the same API
 through `wavegraph::media`.
+
+`SongLibrary::open` indexes a directory selected by the application. Each
+`LibraryEntry` carries normalized metadata and can create a `TrackSource`.
+The source retains the open directory handle, including when a GUI row is
+dragged to a deck or a remote client selects a recording later. Scans skip
+symlinks and special files. Opening a selection checks the resulting file
+handle before probing tags or decoding audio. Call `SongLibrary::from_dir`
+to supply an existing `cap_std::fs::Dir`.
+
+`TrackSource::local` accepts an explicit local file selection. For remote
+clients, the DSP host resolves a catalog ID to a `LibraryEntry` and opens
+that entry's source. The [player guide](../wavegraph/src/guide/player.md)
+shows the command-line workflow.
+
+## Mounted libraries
+
+`Library<S>` binds a storage backend to a mount generation. `Storage::entry`
+enumerates from index zero, `metadata` returns the backend's display fields,
+and `Library::select` checks the generation before asking storage for a recording.
+A backend can lend name and tag slices, or return a sector cursor. A card change
+or rescan gets a fresh generation so a queued selection cannot play a different song.
+`AnalysisStorage` adds `library.analysis(index)` for backends with analysis files.
+
+| Media feature | Available operations | Runtime |
+| --- | --- | --- |
+| Default | Mount, enumerate, read backend metadata and select a recording | `core` |
+| `anlz` | Stream rekordbox DAT, EXT and 2EX with a caller-owned buffer and refill callback | `core` |
+| `onelibrary` | Import normalized rows or a portable snapshot, browse ordered playlists, resolve metadata and open audio or analysis through an application-supplied file opener | `alloc` |
+| `onelibrary-db` | Read a native `exportLibrary.db` and its committed WAL through SQLCipher | `std` on Unix and Windows |
+| `rbox` | Match vendor ANLZ files and read or atomically replace WaveGraph peak/tempo sidecars | Desktop decoder |
+
+Call `SongLibrary::open_with_key` or `from_dir_with_key` to open a OneLibrary
+volume with an application-supplied database passphrase. A readable catalog
+defines membership, including when the catalog is empty. Its title, artist and
+album fill the browser, deck and remote metadata. File tags fill gaps. The
+original content IDs and ordered playlists remain accessible through
+`SongLibrary::onelibrary`. A missing or unreadable database falls back to audio
+discovery throughout the chosen root. `notice()` explains an unreadable database.
+Applications that require a catalog can use `onelibrary::read_export` directly.
+SQLCipher reads a private copy of the database and WAL. Library browsing and
+playback leave the vendor files untouched.
+
+`with_analysis_files()` attaches analysis to a directory mount. A catalog row
+selects its named ANLZ set. Folder discovery can also match a unique set by the
+recording's device-relative path in `PPTH`. Each companion must name that same
+recording. `RekordboxAnalysis::read` streams its grid or waveform, including
+individual beats in variable-tempo grids. Embedded callers can feed
+`anlz::read` from an SD sector using the same record definitions.
+
+To prepare a OneLibrary index for firmware, set `WAVEGRAPH_ONELIBRARY_KEY`
+for an encrypted export and run the example. Supply the result to
+`OneLibrary::from_snapshot`, then `mount` it with the card's file opener.
+The JSON snapshot is WaveGraph's portable index. Native OneLibrary database
+access uses the desktop SQLCipher adapter.
+
+```sh
+cargo run -p wavegraph-media --features onelibrary-db --example onelibrary_snapshot -- /Volumes/MUSIC > tracks.json
+```
+
+rekordbox supports both OneLibrary and the legacy `export.pdb` catalog on a
+device. Players choose a supported catalog. ANLZ files hold track analysis
+referenced by the catalog. WaveGraph imports the OneLibrary catalog and can
+browse plain audio folders on legacy exports. [rekordbox FAQ](https://rekordbox.com/en/support/faq/onelibrary-7/) · [ANLZ format](https://djl-analysis.deepsymmetry.org/rekordbox-export-analysis/anlz.html)
 
 See the [crate documentation](https://docs.rs/wavegraph-media/).
 

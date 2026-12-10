@@ -9,7 +9,8 @@
 //! With `alloc`, `waveform::PeakPyramid` retains multiple resolutions.
 //! With `std`, `Clip` exposes immutable, progressively published PCM pages
 //! and `waveform::Waveform` publishes analysis to concurrent readers.
-//! The `mp3` feature adds the file loader and track metadata.
+//! Enable `mp3`, `wav`, `aiff`, `vorbis`, `flac`, `aac`, or `alac` to
+//! add file decoding and track metadata for that format.
 //! Open a file once with `Load::open`. Playback and analysis can borrow the
 //! same immutable stereo PCM16LE pages at `SAMPLE_RATE`. Readers retain
 //! their own positions, and decoded pages remain in memory until the final
@@ -21,6 +22,18 @@
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+mod catalog;
+pub use catalog::{AnalysisStorage, Library, Storage};
+mod export_path;
+pub use export_path::{ExportPath, InvalidExportPath};
+#[cfg(feature = "onelibrary")]
+pub mod onelibrary;
+
+#[cfg(feature = "anlz")]
+pub use wavegraph_rbox::{anlz, sidecar};
+#[cfg(all(feature = "rbox", any(unix, windows)))]
+pub mod analysis_files;
+
 pub mod cursor;
 pub mod key;
 pub mod tempo;
@@ -28,19 +41,63 @@ pub mod waveform;
 
 #[cfg(feature = "std")]
 mod clip;
-#[cfg(feature = "mp3")]
+#[cfg(all(feature = "decode", any(unix, windows)))]
+mod library;
+#[cfg(feature = "decode")]
 mod load;
-#[cfg(feature = "mp3")]
+#[cfg(feature = "alloc")]
+mod metadata;
+#[cfg(feature = "decode")]
 mod pcm;
-#[cfg(feature = "mp3")]
+#[cfg(feature = "std")]
+mod source;
+#[cfg(feature = "decode")]
 mod track;
 
 #[cfg(feature = "std")]
 pub use clip::{Clip, ClipPages, ClipWriter, Extent};
-#[cfg(feature = "mp3")]
+#[cfg(all(feature = "decode", any(unix, windows)))]
+pub use library::{DirectoryStorage, LibraryEntry, SongLibrary};
+#[cfg(feature = "decode")]
 pub use load::{Load, LoadEvent};
-#[cfg(feature = "mp3")]
-pub use track::{CoverArt, Track, TrackMetadata, read_track};
+#[cfg(feature = "alloc")]
+pub use metadata::{CoverArt, Track, TrackMetadata, TrackPath};
+#[cfg(feature = "std")]
+pub use source::TrackSource;
+#[cfg(feature = "decode")]
+pub use track::read_track;
+
+/// Whether a filename has an extension associated with an enabled format.
+/// Opening the file checks its contents and audio track.
+#[cfg(feature = "decode")]
+#[must_use]
+pub fn supports_path(path: &std::path::Path) -> bool {
+    format_enabled(path) == Some(true)
+}
+
+#[cfg(feature = "decode")]
+fn format_enabled(path: &std::path::Path) -> Option<bool> {
+    const FORMATS: &[(&[&str], bool)] = &[
+        (&["mp3"], cfg!(feature = "mp3")),
+        (&["wav", "wave"], cfg!(feature = "wav")),
+        (&["aif", "aiff", "aifc"], cfg!(feature = "aiff")),
+        (&["ogg", "oga"], cfg!(feature = "vorbis")),
+        (&["flac"], cfg!(feature = "flac")),
+        (
+            &["m4a", "mp4"],
+            cfg!(any(feature = "aac", feature = "alac")),
+        ),
+        (&["aac", "adts"], cfg!(feature = "aac")),
+        (&["alac"], cfg!(feature = "alac")),
+    ];
+    let extension = path.extension()?;
+    FORMATS.iter().find_map(|(extensions, enabled)| {
+        extensions
+            .iter()
+            .any(|ext| extension.eq_ignore_ascii_case(ext))
+            .then_some(*enabled)
+    })
+}
 
 /// Sample rate of the desktop loader's normalized PCM.
 pub const SAMPLE_RATE: u32 = 44_100;

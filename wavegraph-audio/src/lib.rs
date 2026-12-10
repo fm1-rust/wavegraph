@@ -25,6 +25,9 @@ pub use cpal as coreaudio;
 pub mod cpal;
 #[cfg(feature = "fm1")]
 pub mod fm1;
+/// Progressive file loading and analysis for the enabled desktop audio formats.
+#[cfg(feature = "media")]
+pub use wavegraph_media as media;
 pub mod meter;
 
 /// Frames per graph render and FM-1 DAC half.

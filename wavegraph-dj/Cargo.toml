@@ -1,6 +1,6 @@
 [package]
 name = "wavegraph-dj"
-description = "A two-deck WaveGraph desktop MP3 player and mixer"
+description = "A two-deck WaveGraph desktop audio player and mixer"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
@@ -8,10 +8,19 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+default = ["mp3", "wav", "aiff", "vorbis", "flac", "aac", "alac", "onelibrary"]
+onelibrary = ["wavegraph-media/onelibrary-db"]
+mp3 = ["wavegraph-media/mp3"]
+wav = ["wavegraph-media/wav"]
+aiff = ["wavegraph-media/aiff"]
+vorbis = ["wavegraph-media/vorbis"]
+flac = ["wavegraph-media/flac"]
+aac = ["wavegraph-media/aac"]
+alac = ["wavegraph-media/alac"]
+
 [dependencies]
 async-channel = "2"
-crc32fast = "1"
-tempfile = "3"
 futures-channel = "0.3"
 gpui = { version = "0.3.0", default-features = false }
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
@@ -25,11 +34,13 @@ wavegraph-controller = { workspace = true, features = ["midir"] }
 wavegraph-core.workspace = true
 wavegraph-dsp.workspace = true
 wavegraph-fx.workspace = true
-wavegraph-media = { workspace = true, features = ["mp3"] }
-wavegraph-rbox = { workspace = true, features = ["std"] }
+wavegraph-media = { workspace = true, features = ["decode", "rbox"] }
 wavegraph-sample.workspace = true
 wavegraph-sampler = { workspace = true, features = ["stereo"] }
 wavegraph-ui.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [build-dependencies]
 wavegraph-ui = { workspace = true, features = ["splash-build"] }

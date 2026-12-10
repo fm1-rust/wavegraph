@@ -97,16 +97,26 @@ pub(crate) fn with_renderer_observed<R>(
             None
         };
         let id = u8::try_from(nodes.len()).map_err(invalid)?;
-        let (object, sequence): (Box<Object<'_>>, _) = if voices::spec(&node.kind).is_some() {
-            (
+        #[cfg(feature = "media-player")]
+        let mut media = None;
+        let (object, sequence): (Box<Object<'_>>, _) = match node.kind.as_str() {
+            #[cfg(feature = "media-player")]
+            "media" => {
+                if !node.options.is_empty() {
+                    return Err(at_node("unexpected media node option".into()));
+                }
+                let player = crate::media_player::Player::default();
+                media = Some(player.selection.clone());
+                (Box::new(player), None)
+            }
+            kind if voices::spec(kind).is_some() => (
                 Box::new(Voice::new(&node, RATE).map_err(at_node)?),
                 Some(Sequence::from_node(id, &node).map_err(at_node)?),
-            )
-        } else {
-            (
+            ),
+            _ => (
                 Box::new(Effect::new(&node, RATE, bpm, storage).map_err(at_node)?),
                 None,
-            )
+            ),
         };
         nodes.push(Node {
             id,
@@ -119,6 +129,8 @@ pub(crate) fn with_renderer_observed<R>(
         });
         objects.push(object);
         tracks.push(Track {
+            #[cfg(feature = "media-player")]
+            media,
             channel,
             sequence,
             events: Vec::with_capacity(MAX_EVENTS),
@@ -224,6 +236,8 @@ fn dsp_error(error: wavegraph_dsp::bytecode::Error) -> io::Error {
 }
 
 struct Track {
+    #[cfg(feature = "media-player")]
+    media: Option<crate::media_player::Selection>,
     channel: Option<Channel>,
     sequence: Option<Sequence>,
     events: Vec<Event<Message>>,
@@ -477,6 +491,15 @@ impl Renderer<'_, '_> {
             // Resolve against the DSP clock in queue order. Two quick clicks
             // can arrive before the UI has seen the first one take effect.
             let (channel, message) = match command {
+                #[cfg(feature = "media-player")]
+                Command::PlayMedia(node, recording) => {
+                    let track = &mut self.tracks[usize::from(node)];
+                    if let Some(selection) = &track.media {
+                        selection.set(Some(recording));
+                        track.command(Message::Start)?;
+                    }
+                    continue;
+                }
                 Command::Pause(true) | Command::ToggleTransport
                     if self.clock.transport == Transport::Playing =>
                 {

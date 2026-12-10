@@ -23,7 +23,7 @@ use crate::{
     analysis::AnalysisPool,
     audio::Audio,
     controller,
-    media::{self, Track},
+    media::{LibraryEntry, SongLibrary},
 };
 use deck::{COLORS, Deck};
 use effects::Effects;
@@ -147,7 +147,7 @@ impl Render for Performance {
 
 struct Library {
     decks: [Entity<Deck>; 2],
-    tracks: Vec<Track>,
+    tracks: SongLibrary,
     selected: Option<usize>,
     scroll: UniformListScrollHandle,
     scan_id: u64,
@@ -273,11 +273,11 @@ impl Library {
     ) -> Self {
         let mut library = Self {
             decks,
-            tracks: Vec::new(),
+            tracks: SongLibrary::default(),
             selected: None,
             scroll: UniformListScrollHandle::new(),
             scan_id: 0,
-            library_status: "Choose a folder of MP3 tracks".into(),
+            library_status: "Choose a music folder".into(),
         };
         if let Some(path) = initial_path {
             library.scan(path, cx);
@@ -315,9 +315,16 @@ impl Library {
         let request = self.scan_id;
         let folder = path.display().to_string();
         self.library_status = format!("Reading {folder}…");
-        let entries = cx
-            .background_executor()
-            .spawn(async move { media::scan(&path) });
+        let entries = cx.background_executor().spawn(async move {
+            #[cfg(feature = "onelibrary")]
+            let selection = SongLibrary::from_selection_with_key(
+                &path,
+                std::env::var("WAVEGRAPH_ONELIBRARY_KEY").ok().as_deref(),
+            );
+            #[cfg(not(feature = "onelibrary"))]
+            let selection = SongLibrary::from_selection(&path);
+            selection.map(SongLibrary::with_analysis_files)
+        });
         cx.spawn(async move |app, cx| {
             let result = entries.await;
             let _ = app.update(cx, |app, cx| {
@@ -328,7 +335,11 @@ impl Library {
                     Ok(tracks) => {
                         app.tracks = tracks;
                         app.selected = None;
-                        app.library_status = format!("{} tracks · {folder}", app.tracks.len());
+                        app.library_status =
+                            format!("{} tracks · {folder}", app.tracks.entries().len());
+                        if let Some(notice) = app.tracks.notice() {
+                            app.library_status.push_str(&format!(" · {notice}"));
+                        }
                     }
                     Err(error) => app.library_status = format!("Couldn’t read {folder}: {error}"),
                 }
@@ -340,13 +351,15 @@ impl Library {
     }
 
     fn load_selected(&mut self, index: usize, cx: &mut Context<Self>) {
-        if let Some(track) = self.selected.and_then(|i| self.tracks.get(i)) {
-            self.decks[index].update(cx, |deck, cx| deck.load(track.path.clone(), cx));
+        if let Some(track) = self.selected.and_then(|i| self.tracks.entries().get(i)) {
+            self.decks[index].update(cx, |deck, cx| {
+                deck.load(track.source(), track.analysis_files().cloned(), cx)
+            });
         }
     }
 
     fn browse(&mut self, detents: i8, cx: &mut Context<Self>) {
-        let Some(last) = self.tracks.len().checked_sub(1) else {
+        let Some(last) = self.tracks.entries().len().checked_sub(1) else {
             return;
         };
         let index = match self.selected {
@@ -505,11 +518,12 @@ impl Render for Library {
         let selected = self.selected.is_some();
         let rows = uniform_list(
             "tracks",
-            self.tracks.len(),
+            self.tracks.entries().len(),
             cx.processor(|app, range: core::ops::Range<usize>, _, cx| {
                 range
                     .map(|i| {
-                        let track = &app.tracks[i];
+                        let entry = &app.tracks.entries()[i];
+                        let track = entry.track();
                         let selected = app.selected == Some(i);
                         div()
                             .id(("track", i))
@@ -528,9 +542,12 @@ impl Render for Library {
                                 app.selected = Some(i);
                                 cx.notify();
                             }))
-                            .on_drag(track.clone(), |track, offset, _, cx| {
+                            .on_drag(entry.clone(), |entry: &LibraryEntry, offset, _, cx| {
                                 cx.new(|_| {
-                                    TrackDragPreview::new(track.title.clone().into(), offset)
+                                    TrackDragPreview::new(
+                                        entry.track().title.clone().into(),
+                                        offset,
+                                    )
                                 })
                             })
                             .child(column(&track.title))

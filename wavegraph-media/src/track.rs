@@ -1,152 +1,204 @@
-use super::pcm::PcmReader;
-use std::{
-    fs::File,
-    io::{self, Seek, SeekFrom},
-    path::{Path, PathBuf},
-};
+use super::pcm::{PcmReader, audio_track, probe};
+use super::{CoverArt, Track, TrackMetadata, TrackSource};
+use std::{io, path::Path};
 use symphonia::core::{
     errors::Error,
+    formats::FormatReader,
     io::MediaSourceStream,
-    meta::{MetadataBuilder, MetadataRevision, StandardTagKey, StandardVisualKey, Value},
+    meta::{Metadata, MetadataRevision, StandardTagKey, StandardVisualKey, Value},
 };
-use symphonia_metadata::{id3v1::read_id3v1, id3v2::read_id3v2};
 
-/// Embedded picture bytes in their original encoding.
-#[derive(Debug)]
-pub struct CoverArt {
-    /// The media type reported by the container.
-    pub media_type: String,
-    /// Encoded image data, ready for a host image decoder.
-    pub data: Vec<u8>,
-}
+#[cfg(any(feature = "wav", feature = "aiff"))]
+mod iff;
 
-/// Display metadata shared by file decoders and their consumers.
-#[derive(Debug)]
-#[non_exhaustive]
-pub struct TrackMetadata {
-    /// File identity and normalized display fields.
-    pub track: Track,
-    /// True when the file has no usable title tag and the loader supplied its stem.
-    pub title_from_filename: bool,
-    /// The preferred embedded cover, if present.
-    pub cover_art: Option<CoverArt>,
-}
-
-/// File identity and display tags captured when opening a track.
-#[derive(Clone, Debug)]
-pub struct Track {
-    /// Path supplied by the caller.
-    pub path: PathBuf,
-    /// ID3 title, or the filename stem.
-    pub title: String,
-    /// ID3 artist, if present.
-    pub artist: String,
-    /// ID3 album, if present.
-    pub album: String,
-}
-
-/// Read the display tags without decoding the audio.
+/// Read an enabled audio file's display tags without decoding samples.
 ///
 /// # Errors
-/// Returns file open, read or seek errors.
+/// Returns I/O errors and rejects unrecognized or unsupported audio.
 pub fn read_track(path: &Path) -> io::Result<Track> {
-    let file = File::open(path)?;
-    let mut stream = MediaSourceStream::new(Box::new(file), Default::default());
-    Ok(normalize(path, &read_id3(&mut stream)?, false).track)
+    Ok(TrackSource::local(path).read_metadata(false)?.track)
 }
 
-fn read_id3(stream: &mut MediaSourceStream) -> io::Result<MetadataRevision> {
-    let mut tags = MetadataBuilder::new();
-    // Modern tags override legacy fields, which still fill gaps in ID3v2.
-    if stream.seek(SeekFrom::End(-128)).is_ok() {
-        let _ = read_id3v1(stream, &mut tags);
+impl TrackSource {
+    /// Probe this recording without decoding PCM. Include embedded artwork if requested.
+    ///
+    /// # Errors
+    /// Reports file access and unsupported or invalid media errors.
+    pub fn read_metadata(&self, include_art: bool) -> io::Result<TrackMetadata> {
+        let file = inspect(self, include_art).map_err(|error| match error {
+            Error::IoError(io) => io,
+            error => io::Error::new(io::ErrorKind::InvalidData, error),
+        })?;
+        Ok(file.metadata)
     }
-    stream.rewind()?;
-    // Leave the stream at the first MPEG frame after a valid leading tag.
-    if read_id3v2(stream, &mut tags).is_err() {
-        stream.rewind()?;
-    }
-    Ok(tags.metadata())
-}
-
-/// Map the decoder's standard keys to the fields sent to a player.
-/// Library scans only keep the text and avoid copying embedded pictures.
-fn normalize(path: &Path, tags: &MetadataRevision, include_art: bool) -> TrackMetadata {
-    let mut title_from_filename = true;
-    let mut track = Track {
-        path: path.to_owned(),
-        title: path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
-        artist: String::new(),
-        album: String::new(),
-    };
-    for tag in tags.tags() {
-        let Value::String(value) = &tag.value else {
-            continue;
-        };
-        let value = value.trim_matches('\0').trim();
-        if value.is_empty() {
-            continue;
-        }
-        match tag.std_key {
-            Some(StandardTagKey::TrackTitle) => {
-                value.clone_into(&mut track.title);
-                title_from_filename = false;
-            }
-            Some(StandardTagKey::Artist) => value.clone_into(&mut track.artist),
-            Some(StandardTagKey::Album) => value.clone_into(&mut track.album),
-            _ => (),
-        }
-    }
-    TrackMetadata {
-        track,
-        title_from_filename,
-        cover_art: if include_art { cover_art(tags) } else { None },
-    }
-}
-
-fn cover_art(tags: &MetadataRevision) -> Option<CoverArt> {
-    // A linked picture has a URL in its data field. Only embedded images are artwork.
-    let visual = tags
-        .visuals()
-        .iter()
-        .filter(|visual| !visual.data.is_empty() && visual.media_type != "-->")
-        .filter_map(|visual| {
-            let rank = match visual.usage {
-                Some(StandardVisualKey::FrontCover) => 0,
-                None => 1,
-                Some(StandardVisualKey::BackCover) => 2,
-                _ => return None,
-            };
-            Some((rank, visual))
-        })
-        .min_by_key(|(rank, _)| *rank)?
-        .1;
-    Some(CoverArt {
-        media_type: visual.media_type.clone(),
-        data: visual.data.to_vec(),
-    })
 }
 
 /// Open a track on the decoder worker. Audio is read on demand by `next_chunk`.
 pub(super) fn open_track(
-    path: &Path,
+    source: &TrackSource,
     include_art: bool,
 ) -> Result<(TrackMetadata, PcmReader, std::fs::Metadata), Error> {
-    if !path.metadata()?.is_file() {
-        return Err(Error::Unsupported("expected an MP3 file"));
-    }
-    let file = File::open(path)?;
-    let source = file.metadata()?;
-    let mut stream = MediaSourceStream::new(Box::new(file), Default::default());
-    let metadata = normalize(path, &read_id3(&mut stream)?, include_art);
-    Ok((metadata, PcmReader::open(stream)?, source))
+    let file = inspect(source, include_art)?;
+    Ok((
+        file.metadata,
+        PcmReader::open(file.format, file.aiff_frames)?,
+        file.stat,
+    ))
 }
 
-#[cfg(test)]
+struct ProbedTrack {
+    stat: std::fs::Metadata,
+    metadata: TrackMetadata,
+    format: Box<dyn FormatReader>,
+    aiff_frames: Option<u64>,
+}
+
+fn inspect(source: &TrackSource, include_art: bool) -> Result<ProbedTrack, Error> {
+    let path = source.name();
+    let enabled = super::format_enabled(path);
+    if enabled == Some(false) {
+        return Err(Error::Unsupported("audio format disabled"));
+    }
+    let file = source.open()?;
+    let stat = file.metadata()?;
+    let mut tags = DisplayTags::new(path, include_art);
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    #[cfg(any(feature = "mp3", feature = "wav", feature = "aiff"))]
+    let mut stream = stream;
+
+    #[cfg(feature = "mp3")]
+    if enabled.is_none()
+        || path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+    {
+        // ID3v2 read by the probe takes precedence. ID3v1 still fills gaps.
+        use std::io::{Seek, SeekFrom};
+        use symphonia::core::meta::MetadataBuilder;
+        let mut legacy = MetadataBuilder::new();
+        if stream.seek(SeekFrom::End(-128)).is_ok()
+            && symphonia_metadata::id3v1::read_id3v1(&mut stream, &mut legacy).is_ok()
+        {
+            tags.merge(&legacy.metadata());
+        }
+        stream.rewind()?;
+    }
+    #[cfg(any(feature = "wav", feature = "aiff"))]
+    let chunks = iff::read(&mut stream)?;
+
+    let mut probed = probe(path, stream)?;
+    audio_track(&*probed.format)?;
+    if let Some(log) = probed.metadata.get() {
+        tags.merge_log(log);
+    }
+    tags.merge_log(probed.format.metadata());
+    #[cfg(any(feature = "wav", feature = "aiff"))]
+    {
+        tags.merge(&chunks.native);
+        tags.merge(&chunks.id3);
+    }
+    #[cfg(all(any(unix, windows), feature = "onelibrary-db"))]
+    if let Some(catalog) = &source.tags {
+        tags.metadata.track = catalog.track.clone();
+        tags.metadata.title_from_filename = catalog.title_from_filename;
+    }
+    Ok(ProbedTrack {
+        stat,
+        metadata: tags.metadata,
+        format: probed.format,
+        #[cfg(any(feature = "wav", feature = "aiff"))]
+        aiff_frames: chunks.frames,
+        #[cfg(not(any(feature = "wav", feature = "aiff")))]
+        aiff_frames: None,
+    })
+}
+
+struct DisplayTags {
+    metadata: TrackMetadata,
+    // Only copy an embedded picture if it improves on the current choice.
+    // Library scans start with a threshold of zero and never copy pictures.
+    cover_rank: u8,
+}
+
+impl DisplayTags {
+    fn new(path: &Path, include_art: bool) -> Self {
+        Self {
+            metadata: TrackMetadata {
+                track: Track {
+                    path: path.to_owned(),
+                    title: path
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    artist: String::new(),
+                    album: String::new(),
+                },
+                title_from_filename: true,
+                cover_art: None,
+            },
+            cover_rank: if include_art { 3 } else { 0 },
+        }
+    }
+
+    fn merge_log(&mut self, mut log: Metadata<'_>) {
+        while let Some(revision) = log.pop() {
+            self.merge(&revision);
+        }
+        if let Some(revision) = log.current() {
+            self.merge(revision);
+        }
+    }
+
+    fn merge(&mut self, tags: &MetadataRevision) {
+        let track = &mut self.metadata.track;
+        for tag in tags.tags() {
+            let Value::String(value) = &tag.value else {
+                continue;
+            };
+            let value = value.trim_matches(|ch: char| ch == '\0' || ch.is_whitespace());
+            if value.is_empty() {
+                continue;
+            }
+            match tag.std_key {
+                Some(StandardTagKey::TrackTitle) => {
+                    value.clone_into(&mut track.title);
+                    self.metadata.title_from_filename = false;
+                }
+                Some(StandardTagKey::Artist) => value.clone_into(&mut track.artist),
+                Some(StandardTagKey::Album) => value.clone_into(&mut track.album),
+                _ => (),
+            }
+        }
+        if self.cover_rank == 0 {
+            return;
+        }
+        let preferred = tags
+            .visuals()
+            .iter()
+            .filter_map(|visual| {
+                if visual.data.is_empty() || visual.media_type == "-->" {
+                    return None;
+                }
+                let rank = match visual.usage {
+                    Some(StandardVisualKey::FrontCover) => 0,
+                    None => 1,
+                    Some(StandardVisualKey::BackCover) => 2,
+                    _ => return None,
+                };
+                (rank < self.cover_rank).then_some((rank, visual))
+            })
+            .min_by_key(|(rank, _)| *rank);
+        if let Some((rank, visual)) = preferred {
+            self.cover_rank = rank;
+            self.metadata.cover_art = Some(CoverArt {
+                media_type: visual.media_type.clone(),
+                data: visual.data.to_vec(),
+            });
+        }
+    }
+}
+#[cfg(all(test, feature = "mp3"))]
 mod tests {
     use super::*;
     use crate::{Load, LoadEvent};
@@ -214,7 +266,7 @@ mod tests {
             b"ID3\x03\x00\x00\x00\x00\x00\x10TIT2\x00\x00\x00\x06\x00\x00\x00Fresh".to_vec();
         tagged.extend(frames);
         fs::write(&path, tagged)?;
-        let (metadata, mut reader, _) = open_track(&path, true)?;
+        let (metadata, mut reader, _) = open_track(&TrackSource::local(&path), true)?;
         assert_eq!(metadata.track.path, path);
         assert_eq!(metadata.track.title, "Fresh");
         assert!(!metadata.title_from_filename);

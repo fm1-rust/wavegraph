@@ -9,6 +9,8 @@ VOCAL_FO = "VOCAL_FO"
 VAVE = "VAVE"
 # Nths
 ths = "ths"
+# numerator abbreviated
+numer = "numer"
 
 [type.rust.extend-identifiers]
 # Upstream's macro implements multiple From conversions.

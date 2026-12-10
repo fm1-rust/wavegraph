@@ -189,6 +189,52 @@ impl<T: Transport> Session<T> {
                 }
                 writeln!(output, "Channel {}", self.channel.number())?;
             }
+            Command::Library => {
+                let mut cursor = wavegraph_remote::media::TrackId::FIRST;
+                while let Some((id, name)) = self.client.library_entry(cursor, self.timeout)? {
+                    writeln!(output, "{id}  {}", label(&name))?;
+                    let Some(next) = id.next() else { break };
+                    cursor = next;
+                }
+            }
+            Command::Metadata { id, artwork } => {
+                let meta = self.client.track_metadata(id, artwork, self.timeout)?;
+                let track = &meta.track;
+                writeln!(output, "File: {}", label(&track.path.to_string_lossy()))?;
+                writeln!(
+                    output,
+                    "Title: {}{}",
+                    label(&track.title),
+                    if meta.title_from_filename {
+                        " (from filename)"
+                    } else {
+                        ""
+                    }
+                )?;
+                writeln!(
+                    output,
+                    "Artist: {}\nAlbum: {}",
+                    label(&track.artist),
+                    label(&track.album)
+                )?;
+                if artwork {
+                    if let Some(cover) = meta.cover_art {
+                        writeln!(
+                            output,
+                            "Artwork: {} ({} bytes)",
+                            label(&cover.media_type),
+                            cover.data.len()
+                        )?;
+                    } else {
+                        writeln!(output, "Artwork: none")?;
+                    }
+                }
+            }
+            Command::PlayMedia { alias, id } => {
+                let graph = self.client.graph(self.timeout)?;
+                let node = graph.node(&alias).ok_or(io::ErrorKind::NotFound)?;
+                self.client.play_media(id, node.id, self.timeout)?;
+            }
             Command::Play => {
                 self.client.send(MidiCommand::Play)?;
                 writeln!(output, "Sent MIDI Start.")?;

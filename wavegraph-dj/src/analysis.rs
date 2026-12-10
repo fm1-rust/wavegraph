@@ -102,6 +102,7 @@ pub(crate) struct BeatTiming {
 #[derive(Default)]
 pub(crate) struct DetectedTempo {
     state: AtomicU16,
+    imported: Option<NonZeroU16>,
     first_transient: OnceLock<usize>,
 }
 
@@ -122,10 +123,13 @@ impl DetectedTempo {
 
     pub(crate) fn snapshot(&self) -> (Option<BeatTiming>, bool) {
         let raw = self.state.load(Ordering::Acquire);
-        let timing = NonZeroU16::new(raw & !Self::FINAL).map(|bpm| BeatTiming {
-            bpm,
-            first_transient: self.first_transient.get().copied(),
-        });
+        let timing = self
+            .imported
+            .or_else(|| NonZeroU16::new(raw & !Self::FINAL))
+            .map(|bpm| BeatTiming {
+                bpm,
+                first_transient: self.first_transient.get().copied(),
+            });
         (timing, raw & Self::FINAL != 0)
     }
 }
@@ -223,7 +227,7 @@ impl AnalysisPool {
     pub(crate) fn track_file(
         &self,
         load: &Arc<wavegraph_media::Load>,
-        path: std::path::PathBuf,
+        files: Option<wavegraph_media::analysis_files::AnalysisFiles>,
     ) -> Arc<Analysis> {
         let passes = self
             .0
@@ -231,8 +235,8 @@ impl AnalysisPool {
             .flat_map(|lane| &lane.factories)
             .filter(|pass| pass.in_sidecar)
             .count();
-        let cache = cache::Cache::new(path, Arc::downgrade(load), passes);
-        self.submit(load.clip().clone(), Some(cache))
+        let cache = files.map(|files| cache::Cache::new(files, Arc::downgrade(load), passes));
+        self.submit(load.clip().clone(), cache)
     }
 
     #[cfg(test)]
@@ -244,7 +248,10 @@ impl AnalysisPool {
         let analysis = Arc::new(Analysis {
             clip,
             waveform: Arc::default(),
-            tempo: Arc::default(),
+            tempo: Arc::new(DetectedTempo {
+                imported: cache.as_ref().and_then(|c| c.files.bpm_tenths()),
+                ..DetectedTempo::default()
+            }),
             key: Arc::default(),
             pool: self.clone(),
             cache,

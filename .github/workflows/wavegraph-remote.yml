@@ -5,6 +5,7 @@ on:
     paths: &wavegraph-remote-paths
       - 'wavegraph-remote/**'
       - 'wavegraph-core/**'
+      - 'wavegraph-media/**'
       - Cargo.toml
       - Cargo.lock
       - .github/workflows/wavegraph-remote.yml
@@ -49,3 +50,4 @@ jobs:
         with:
           targets: thumbv7em-none-eabihf
       - run: cargo build -p wavegraph-remote --lib --release --no-default-features --locked --target thumbv7em-none-eabihf
+      - run: cargo build -p wavegraph-remote --lib --release --no-default-features --features library --locked --target thumbv7em-none-eabihf

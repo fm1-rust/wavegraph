@@ -17,7 +17,16 @@ required-features = ["cli"]
 default = ["cli"]
 cli = ["dep:clap", "dep:tracing-appender", "dep:tracing-subscriber", "tokio/signal"]
 ffi = ["dep:libc", "dep:socket2"]
-media = ["dep:wavegraph-media"]
+media = ["mp3", "wav", "aiff", "vorbis", "flac", "aac", "alac"]
+media-player = ["dep:wavegraph-media", "dep:wavegraph-sampler", "wavegraph-remote/library"]
+onelibrary = ["media-player", "wavegraph-media/onelibrary-db"]
+mp3 = ["media-player", "wavegraph-media/mp3"]
+wav = ["media-player", "wavegraph-media/wav"]
+aiff = ["media-player", "wavegraph-media/aiff"]
+vorbis = ["media-player", "wavegraph-media/vorbis"]
+flac = ["media-player", "wavegraph-media/flac"]
+aac = ["media-player", "wavegraph-media/aac"]
+alac = ["media-player", "wavegraph-media/alac"]
 
 [dependencies]
 clap = { version = "4.5", features = ["derive"], optional = true }
@@ -31,9 +40,10 @@ wavegraph-core.workspace = true
 wavegraph-dsp.workspace = true
 wavegraph-fx.workspace = true
 wavegraph-lfo.workspace = true
-wavegraph-media = { workspace = true, optional = true, features = ["mp3"] }
+wavegraph-media = { workspace = true, optional = true, features = ["decode"] }
 wavegraph-remote = { workspace = true, features = ["std"] }
 wavegraph-sample.workspace = true
+wavegraph-sampler = { workspace = true, optional = true, features = ["stereo"] }
 wavegraph-sequencer.workspace = true
 
 [target.'cfg(unix)'.dependencies]

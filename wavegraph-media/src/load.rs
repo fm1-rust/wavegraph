@@ -1,5 +1,5 @@
 //! One cancellable file decode with any number of independent PCM readers.
-use super::{Clip, ClipWriter, Track, TrackMetadata, track::open_track};
+use super::{Clip, ClipWriter, Track, TrackMetadata, TrackSource, track::open_track};
 use alloc::sync::{Arc, Weak};
 use std::{io, path::PathBuf, sync::OnceLock, thread};
 
@@ -37,7 +37,7 @@ impl Load {
         })
     }
 
-    /// Start opening and decoding an MP3 on a worker and return immediately.
+    /// Start opening and decoding an audio file on a worker and return immediately.
     ///
     /// # Errors
     /// Reports failure to start the worker. File and decoder failures appear in [`Self::error`].
@@ -56,7 +56,7 @@ impl Load {
         path: impl Into<PathBuf>,
         notify: impl Fn() + Send + 'static,
     ) -> io::Result<Arc<Self>> {
-        Self::start(path.into(), false, move |event| {
+        Self::start(TrackSource::local(path), false, move |event| {
             if matches!(event, LoadEvent::PageReady | LoadEvent::Finished) {
                 notify();
             }
@@ -74,11 +74,16 @@ impl Load {
         path: impl Into<PathBuf>,
         notify: impl FnMut(LoadEvent) + Send + 'static,
     ) -> io::Result<Arc<Self>> {
-        Self::start(path.into(), true, notify)
+        Self::start(TrackSource::local(path), true, notify)
     }
 
-    fn start(
-        path: PathBuf,
+    /// Decode a selected source on a worker, optionally publishing cover art.
+    /// A library source retains its directory handle through the actual open.
+    ///
+    /// # Errors
+    /// Reports failure to start the worker. Later errors are available via [`Self::error`].
+    pub fn start(
+        source: TrackSource,
         include_art: bool,
         mut notify: impl FnMut(LoadEvent) + Send + 'static,
     ) -> io::Result<Arc<Self>> {
@@ -89,10 +94,10 @@ impl Load {
             .name("wavegraph media decoder".into())
             .spawn(move || {
                 if owner.strong_count() != 0 {
-                    let result = open_track(&path, include_art).and_then(
-                        |(metadata, mut reader, source)| {
+                    let result = open_track(&source, include_art).and_then(
+                        |(metadata, mut reader, stat)| {
                             if let Some(load) = owner.upgrade() {
-                                let _ = load.source.set(source);
+                                let _ = load.source.set(stat);
                             }
                             publish(
                                 &owner,
@@ -131,7 +136,7 @@ impl Load {
         &self.clip
     }
 
-    /// Snapshot of the opened audio file's metadata, captured on the decoder worker.
+    /// Metadata of the file handle passed to the decoder.
     #[must_use]
     pub fn source_metadata(&self) -> Option<&std::fs::Metadata> {
         self.source.get()
@@ -146,7 +151,7 @@ impl Load {
         self.header.get().map(|(track, _)| track)
     }
 
-    /// Duration from the MP3 header, when available. It can be approximate.
+    /// Duration from the file header, when available. It can be approximate.
     #[must_use]
     pub fn estimated_frames(&self) -> Option<usize> {
         self.header.get().and_then(|(_, frames)| *frames)

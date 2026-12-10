@@ -1,5 +1,7 @@
 //! Serve the same MIDI and graph-discovery messages as the FM-1 over a byte stream.
 
+#[cfg(feature = "media-player")]
+mod media;
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
@@ -36,6 +38,8 @@ use wavegraph_remote::{
 pub struct Rpc {
     control: Control,
     shutdown: bool,
+    #[cfg(feature = "media-player")]
+    media: Option<alloc::sync::Arc<media::Export>>,
 }
 
 impl Rpc {
@@ -46,6 +50,8 @@ impl Rpc {
         Ok(Self {
             control,
             shutdown: false,
+            #[cfg(feature = "media-player")]
+            media: None,
         })
     }
 
@@ -54,6 +60,18 @@ impl Rpc {
     #[must_use]
     pub fn with_shutdown(mut self) -> Self {
         self.shutdown = true;
+        self
+    }
+
+    /// Let clients enumerate this read-only catalog, inspect its tags and select
+    /// recordings for playback on the target. Clones share its snapshot IDs.
+    #[cfg(feature = "media-player")]
+    #[must_use]
+    pub fn with_media_library(
+        mut self,
+        library: alloc::sync::Arc<wavegraph_media::SongLibrary>,
+    ) -> Self {
+        self.media = Some(alloc::sync::Arc::new(media::Export::new(library)));
         self
     }
 
@@ -138,6 +156,8 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, rpc: &Rpc)
     let control = &rpc.control;
     let mut frame = [0; MAX_FRAME];
     let mut response = Vec::new();
+    #[cfg(feature = "media-player")]
+    let mut cover = None;
     loop {
         let mut prefix = [0];
         if stream.read(&mut prefix).await? == 0 {
@@ -160,6 +180,17 @@ async fn connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, rpc: &Rpc)
             control.request_shutdown();
             return Ok(());
         } else if protocol::is_remote(bytes) {
+            #[cfg(feature = "media-player")]
+            if wavegraph_remote::media::is_media(bytes) {
+                let mut reply = [0; MAX_FRAME];
+                let n = media::response(rpc, bytes, &mut cover, &mut reply).await?;
+                stream
+                    .write_u8(u8::try_from(n).map_err(io::Error::other)?)
+                    .await?;
+                stream.write_all(&reply[..n]).await?;
+                stream.flush().await?;
+                continue;
+            }
             let request = protocol::request_id(bytes).map_err(io::Error::other)?;
             let mut scratch = [0; MAX_PAYLOAD];
             response.clear();

@@ -158,7 +158,7 @@ impl Clip {
         (ClipWriter(clip.clone()), clip)
     }
 
-    #[cfg(feature = "mp3")]
+    #[cfg(feature = "decode")]
     pub(super) fn for_decoder() -> (ClipWriter, Arc<Self>, impl FnOnce() + Send + 'static) {
         let (sender, receiver) = mpsc::sync_channel(1);
         let (writer, clip) = Self::channel_with(Some(sender));

@@ -10,6 +10,11 @@ The portable interface uses the FM-1's native render size, 128 stereo frames of
 signed Q23 PCM in i32 accumulators. A graph can keep its mono buses and processor
 state across device changes. It only borrows the output block during a refill.
 
+For file playback, enable any of `mp3`, `wav`, `aiff`, `vorbis`, `flac`,
+`aac`, or `alac` and open the track with `wavegraph_audio::media::Load::open`.
+These features forward to [wavegraph-media](../wavegraph-media/) and require
+`std`. Device routing and file decoding can be selected independently.
+
 ## Desktop playback
 
 The `cpal` feature enables CoreAudio on macOS 14.2 or later, ALSA on 64-bit
