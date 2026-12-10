@@ -98,9 +98,10 @@ fn inspect(source: &TrackSource, include_art: bool) -> Result<ProbedTrack, Error
         tags.merge(&chunks.id3);
     }
     #[cfg(all(any(unix, windows), feature = "onelibrary-db"))]
-    if let Some(catalog) = &source.tags {
+    if let Some((catalog, musical)) = &source.tags {
         tags.metadata.track = catalog.track.clone();
         tags.metadata.title_from_filename = catalog.title_from_filename;
+        tags.metadata.musical = musical.or(tags.metadata.musical);
     }
     Ok(ProbedTrack {
         stat,
@@ -135,6 +136,7 @@ impl DisplayTags {
                     album: String::new(),
                 },
                 title_from_filename: true,
+                musical: Default::default(),
                 cover_art: None,
             },
             cover_rank: if include_art { 3 } else { 0 },
@@ -153,6 +155,21 @@ impl DisplayTags {
     fn merge(&mut self, tags: &MetadataRevision) {
         let track = &mut self.metadata.track;
         for tag in tags.tags() {
+            // ID3 user text and iTunes freeform tags carry their own field name.
+            let name = tag
+                .key
+                .strip_prefix("com.apple.iTunes:")
+                .or_else(|| tag.key.strip_prefix("TXXX:"))
+                .unwrap_or(&tag.key);
+            if tag.std_key == Some(StandardTagKey::Bpm)
+                || (tag.std_key.is_none()
+                    && (name.eq_ignore_ascii_case("BPM") || name.eq_ignore_ascii_case("TEMPO")))
+            {
+                if let Some(bpm) = tagged_bpm(&tag.value) {
+                    self.metadata.musical.bpm_tenths = Some(bpm);
+                }
+                continue;
+            }
             let Value::String(value) = &tag.value else {
                 continue;
             };
@@ -167,6 +184,14 @@ impl DisplayTags {
                 }
                 Some(StandardTagKey::Artist) => value.clone_into(&mut track.artist),
                 Some(StandardTagKey::Album) => value.clone_into(&mut track.album),
+                None if ["TKEY", "TKE", "INITIALKEY", "INITIAL KEY", "KEY"]
+                    .iter()
+                    .any(|key| name.eq_ignore_ascii_case(key)) =>
+                {
+                    if let Some(key) = crate::key::Key::from_label(value) {
+                        self.metadata.musical.key = Some(key);
+                    }
+                }
                 _ => (),
             }
         }
@@ -198,12 +223,55 @@ impl DisplayTags {
         }
     }
 }
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "The rounded tempo is checked against the positive u16 range."
+)]
+fn tagged_bpm(value: &Value) -> Option<core::num::NonZeroU16> {
+    use core::num::NonZeroU16;
+    let bpm = match value {
+        Value::String(s) => s
+            .trim_matches(|c: char| c.is_whitespace() || c == '\0')
+            .parse::<f64>()
+            .ok()?,
+        Value::Float(n) => *n,
+        Value::SignedInt(n) => f64::from(u16::try_from(*n).ok()?),
+        Value::UnsignedInt(n) => f64::from(u16::try_from(*n).ok()?),
+        _ => return None,
+    };
+    let tenths = (bpm * 10.).round();
+    if (1.0..=f64::from(u16::MAX)).contains(&tenths) {
+        NonZeroU16::new(tenths as u16)
+    } else {
+        None
+    }
+}
 #[cfg(all(test, feature = "mp3"))]
 mod tests {
     use super::*;
     use crate::{Load, LoadEvent};
     use core::time::Duration;
     use std::{fs, sync::mpsc};
+
+    #[test]
+    fn tempo_tags_accept_numeric_containers_and_reject_unknown_values() {
+        for value in [
+            Value::SignedInt(124),
+            Value::UnsignedInt(124),
+            Value::Float(124.),
+            Value::from("124.0"),
+        ] {
+            assert_eq!(
+                tagged_bpm(&value).map(core::num::NonZeroU16::get),
+                Some(1240)
+            );
+        }
+        for tag in ["0", "-1", "NaN", "inf", "1e30", "125-ish"] {
+            assert_eq!(tagged_bpm(&Value::from(tag)), None);
+        }
+    }
 
     #[test]
     fn publishes_normalized_metadata_before_pcm_even_without_a_title() -> Result<(), Error> {

@@ -1,7 +1,20 @@
 //! File-manager drops onto a DJ deck.
+use core::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use wavegraph_media::supports_path;
 pub(crate) use wavegraph_media::{LibraryEntry, SongLibrary, TrackSource};
+
+#[derive(Clone, Copy)]
+pub(crate) struct RowId {
+    pub(crate) mount: NonZeroU64,
+    pub(crate) index: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct LibraryTrack {
+    pub(crate) id: RowId,
+    pub(crate) entry: LibraryEntry,
+}
 
 pub(crate) fn dropped_track(paths: &[PathBuf]) -> Option<&Path> {
     match paths {

@@ -4,9 +4,18 @@
 //! and maximum per peak bin (including the final partial bin), then a four-byte
 //! big-endian IEEE CRC-32 over the header and bins. This layout can be produced
 //! or consumed a sector at a time on the same PCM frame clock as the analyzer.
+//!
+//! `WG02` follows the same layout with five additional bytes immediately
+//! after the header. The first byte holds the analyzed key (0 unknown,
+//! 1–12 major and 13–24 minor, each counting semitones from C). The next
+//! four hold the big-endian CRC-32 of the header and key byte. Browsers
+//! can verify the musical metadata without reading the waveform. The final
+//! CRC-32 still covers the entire preceding payload.
 
 /// Private tag used in WaveGraph sidecars.
 pub const TAG: [u8; 4] = *b"WG01";
+/// WaveGraph sidecar with a separately checksummed BPM and key header.
+pub const TAG_WITH_KEY: [u8; 4] = *b"WG02";
 
 /// Portable source identity. Timestamps are relative to the Unix epoch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

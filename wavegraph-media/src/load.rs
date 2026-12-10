@@ -223,11 +223,7 @@ mod tests {
             publish(
                 &owner,
                 &mut writer,
-                TrackMetadata {
-                    track,
-                    title_from_filename: false,
-                    cover_art: None,
-                },
+                TrackMetadata::new(track, false, None),
                 Some(100_000),
                 &mut |event| {
                     if matches!(event, LoadEvent::PageReady) {

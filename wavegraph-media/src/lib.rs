@@ -61,7 +61,7 @@ pub use library::{DirectoryStorage, LibraryEntry, SongLibrary};
 #[cfg(feature = "decode")]
 pub use load::{Load, LoadEvent};
 #[cfg(feature = "alloc")]
-pub use metadata::{CoverArt, Track, TrackMetadata, TrackPath};
+pub use metadata::{CoverArt, MusicalMetadata, Track, TrackMetadata, TrackPath};
 #[cfg(feature = "std")]
 pub use source::TrackSource;
 #[cfg(feature = "decode")]

@@ -14,8 +14,17 @@ cargo run --locked -p wavegraph-dj -- ~/Music
 
 The path is optional. **Open folder** scans a directory and its subdirectories.
 You can also pass an individual audio file on the command line. The library
-reads each track’s title, artist, and album from its tags and uses the
-filename stem when the title is missing.
+shows title, artist, album, source **BPM**, and **Key** in Camelot notation.
+The filename stem supplies a missing title. BPM and key can come from a
+rekordbox export, embedded tags (including ID3 `TBPM` and `TKEY`), or saved
+WaveGraph analysis. Loading an untagged track fills its row as the analysis
+progresses. Unknown values show a dash.
+
+Click **Title**, **Artist**, **Album**, **BPM**, or **Key** to sort the library.
+Click the active header to reverse its arrow. Missing fields stay at the end.
+Keys sort in wheel order (`1A`, `1B`, `2A`, `2B`, …), and each of the 24
+keys has the same color in the library and on either deck. Sorting keeps the
+current track selected. The browse encoder follows the displayed order.
 
 The browser uses `wavegraph_media::SongLibrary`, the same directory-backed
 catalog a WaveGraph host can export. Loading a row on either deck keeps its
@@ -176,11 +185,11 @@ at its current pitch setting. Instant doubles share the original estimate.
 A short or unpulsed recording can finish with dashes in the BPM display.
 
 The key pass reads the whole recording on the other background worker.
-Each deck shows the recording's predominant key in Camelot notation beside
-the BPM label. A minor appears as **8A** and C major as **8B**. A pitch
+Each deck has a dedicated **KEY** readout on the artist line. A minor
+appears as **8A** and C major as **8B**. A pitch
 fader adjustment leaves this recording key intact. The estimate can settle
 while the deck is paused. Instant doubles share the result, and the key
-stays blank when the tonal evidence is ambiguous.
+shows a dash when the tonal evidence is ambiguous and no key was imported.
 
 To add a detector, implement `wavegraph_media::Analyzer` and register its factory
 with `AnalysisPool::with_background`. Each pass receives consecutive pages
@@ -219,14 +228,17 @@ heard the interruption. Include what you were doing on each deck. The default
 
 ## Saved analysis
 
-On the first load, the analysis workers save the final tempo, first transient
+On the first load, the analysis workers save the final tempo, key, first transient
 in decoded frames, and signed minimum/maximum waveform bins alongside the
 audio file as `track.mp3.wg-anlz`. On subsequent loads, the workers restore
 these results and rebuild the waveform resolutions from the saved finest bins.
 Audio playback opens the recording normally. A read-only music folder supports
 playback and analysis in memory.
 
-The sidecar uses the ANLZ container with a private `WG01` section. Its source
+The sidecar uses the ANLZ container with a private `WG02` section. A separate
+header checksum lets the browser read BPM and key without loading waveform
+bins. Older `WG01` files supply their saved BPM, waveform and first transient.
+The next deck load adds key analysis to the cache. The source
 size and modification time, analyzer revision, decoded sample rate, peak
 resolution, and CRC-32 govern reuse. New data is published by renaming a
 completed temporary file in the same directory.
@@ -238,8 +250,9 @@ reports a database error when it falls back to the selected folder. A valid
 empty catalog displays zero tracks.
 
 The library also opens rekordbox analysis companions. A constant exported
-beat grid supplies the deck's tempo. The deck falls back to the catalog BPM
-then the native detector. Variable-tempo grids remain available beat by beat
+beat grid supplies the source tempo. The library and decks then prefer
+OneLibrary metadata, embedded file tags, and native analysis in that order
+for each missing field. Variable-tempo grids remain available beat by beat
 through the media API. The first transient remains the onset measured from
 the audio.
 

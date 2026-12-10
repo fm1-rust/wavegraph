@@ -14,14 +14,12 @@ use std::{
 pub struct LibraryEntry {
     metadata: Arc<TrackMetadata>,
     #[cfg(feature = "onelibrary-db")]
-    from_catalog: bool,
+    catalog_musical: Option<crate::MusicalMetadata>,
     pub(crate) root: Arc<Dir>,
     #[cfg(feature = "rbox")]
     pub(crate) analysis: Option<crate::analysis_files::AnalysisFiles>,
     #[cfg(feature = "rbox")]
     pub(crate) vendor_analysis: Option<PathBuf>,
-    #[cfg(feature = "rbox")]
-    pub(crate) catalog_tempo: Option<core::num::NonZeroU16>,
 }
 
 impl LibraryEntry {
@@ -37,14 +35,31 @@ impl LibraryEntry {
         &self.metadata
     }
 
+    /// Resolve the source BPM and key for a browser row. Call on the scanning
+    /// worker since missing fields may be supplied by a native sidecar.
+    #[cfg(feature = "rbox")]
+    #[must_use]
+    pub fn musical_metadata(&self) -> crate::MusicalMetadata {
+        let mut music = self.metadata.musical;
+        if let Some(files) = self.analysis_files() {
+            music.bpm_tenths = files.bpm_tenths().or(music.bpm_tenths);
+            if (music.bpm_tenths.is_none() || music.key.is_none())
+                && let Some(cached) = files.cached_metadata()
+            {
+                music = music.or(cached);
+            }
+        }
+        music
+    }
+
     /// Select this recording for decoding on a worker.
     #[must_use]
     pub fn source(&self) -> TrackSource {
         let source = TrackSource::scoped(self.root.clone(), self.track().path.clone());
         #[cfg(feature = "onelibrary-db")]
-        if self.from_catalog {
+        if let Some(musical) = self.catalog_musical {
             return TrackSource {
-                tags: Some(self.metadata.clone()),
+                tags: Some((self.metadata.clone(), musical)),
                 ..source
             };
         }
@@ -157,8 +172,10 @@ impl SongLibrary {
                     let Ok(mut entry) = Self::index(&root, path) else {
                         continue;
                     };
-                    entry.from_catalog = true;
+                    let musical = row.musical_metadata();
+                    entry.catalog_musical = Some(musical);
                     let tags = Arc::make_mut(&mut entry.metadata);
+                    tags.musical = musical.or(tags.musical);
                     if !row.title.trim().is_empty() {
                         tags.track.title.clone_from(&row.title);
                         tags.title_from_filename = false;
@@ -172,10 +189,6 @@ impl SongLibrary {
                     #[cfg(feature = "rbox")]
                     {
                         entry.vendor_analysis = row.analysis_path.as_deref().map(PathBuf::from);
-                        entry.catalog_tempo = row
-                            .bpm_centi
-                            .and_then(|v| u16::try_from(v.saturating_add(5) / 10).ok())
-                            .and_then(core::num::NonZeroU16::new);
                     }
                     entries.push(entry);
                 }
@@ -294,14 +307,12 @@ impl SongLibrary {
         Ok(LibraryEntry {
             metadata: Arc::new(source.read_metadata(false)?),
             #[cfg(feature = "onelibrary-db")]
-            from_catalog: false,
+            catalog_musical: None,
             root: root.clone(),
             #[cfg(feature = "rbox")]
             analysis: None,
             #[cfg(feature = "rbox")]
             vendor_analysis: None,
-            #[cfg(feature = "rbox")]
-            catalog_tempo: None,
         })
     }
 
@@ -371,8 +382,9 @@ mod tests {
         fs::create_dir(&dir)?;
         fs::create_dir(&subdir)?;
         let tagged = subdir.join("record.MP3");
-        let mut bytes =
-            b"ID3\x03\x00\x00\x00\x00\x00\x10TIT2\x00\x00\x00\x06\x00\x00\x00Fresh".to_vec();
+        let mut bytes = b"ID3\x03\0\0\0\0\0\x2eTIT2\0\0\0\x06\0\0\0Fresh\
+            TBPM\0\0\0\x07\0\0\x00127.95TKEY\0\0\0\x03\0\0\0Am"
+            .to_vec();
         let mut legacy = [0; 128];
         legacy[..6].copy_from_slice(b"TAGOld");
         legacy[33..36].copy_from_slice(b"Ada");
@@ -382,11 +394,18 @@ mod tests {
         let audio = frame.repeat(3);
         bytes.extend_from_slice(&audio);
         bytes.extend(legacy);
-        fs::write(tagged, bytes)?;
+        fs::write(&tagged, bytes)?;
         fs::write(dir.join("untagged.mp3"), audio)?;
         fs::write(dir.join("broken.mp3"), b"unrecognized audio")?;
         fs::write(dir.join("ignore.txt"), [])?;
         let library = SongLibrary::open(&dir)?;
+        let music = library.entries()[1].metadata().musical;
+        assert_eq!(music.bpm_tenths.map(core::num::NonZeroU16::get), Some(1280));
+        assert_eq!(music.key.map(crate::key::Key::camelot), Some("8A"));
+        assert_eq!(
+            TrackSource::local(tagged).read_metadata(true)?.musical,
+            music
+        );
         let tracks: Vec<_> = library.entries().iter().map(LibraryEntry::track).collect();
         fs::remove_dir_all(dir)?;
         assert_eq!(tracks.len(), 2);

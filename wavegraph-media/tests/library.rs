@@ -85,7 +85,8 @@ fn firmware_mounts_a_host_snapshot_and_reads_ordered_playlist_metadata()
         title: String::new(),
         artist: "Artist".into(),
         album: String::new(),
-        bpm_centi: None,
+        bpm_centi: Some(12575),
+        key_name: Some("Eb minor".into()),
         analysis_path: None,
     };
     let index = OneLibrary::from_rows(
@@ -107,6 +108,20 @@ fn firmware_mounts_a_host_snapshot_and_reads_ordered_playlist_metadata()
         Ok::<_, Infallible>(path.as_str().to_owned())
     });
     let tags = mount.metadata(0)?.expect("indexed recording");
+    assert_eq!(
+        tags.musical.bpm_tenths.map(core::num::NonZeroU16::get),
+        Some(1258)
+    );
+    assert_eq!(
+        tags.musical.key.map(wavegraph_media::key::Key::camelot),
+        Some("2A")
+    );
+    let old = br#"{"version":1,"tracks":[{"id":1,"path":"a.wav","title":"","artist":"","album":"","bpm_centi":12000,"analysis_path":null}],"playlists":[]}"#;
+    assert!(
+        OneLibrary::from_snapshot(old)?.tracks()[0]
+            .key_name
+            .is_none()
+    );
     assert_eq!(
         (
             &*tags.track.title,
@@ -312,7 +327,15 @@ mod directory {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
         let path = "Contents/B.wav";
-        write(root, path, AUDIO)?;
+        let tags = b"ID3\x03\0\0\0\0\0\x1bTBPM\0\0\0\x04\0\0\0\x31\x33\x37TKEY\0\0\0\x03\0\0\0Am";
+        let mut wav = AUDIO.to_vec();
+        wav.extend_from_slice(b"id3 ");
+        wav.extend_from_slice(&u32::try_from(tags.len())?.to_le_bytes());
+        wav.extend_from_slice(tags);
+        wav.push(0); // RIFF pads this odd-sized chunk.
+        let size = u32::try_from(wav.len() - 8)?;
+        wav[4..8].copy_from_slice(&size.to_le_bytes());
+        write(root, path, &wav)?;
         write(root, "other.wav", AUDIO)?;
         analysis(root, PRIMARY, &format!("/{path}"), &[12800])?;
         analysis(root, OTHER, &format!("/{path}"), &[9000])?;
@@ -389,6 +412,18 @@ mod directory {
         assert_eq!(fs::read(&dat)?, before);
         fs::set_permissions(&ext, permissions)?;
         assert_eq!(
+            e.musical_metadata()
+                .key
+                .map(wavegraph_media::key::Key::camelot),
+            Some("8A")
+        );
+        assert_eq!(
+            e.musical_metadata()
+                .bpm_tenths
+                .map(core::num::NonZeroU16::get),
+            Some(900)
+        );
+        assert_eq!(
             e.source().read_metadata(false)?.track.title,
             "Catalog title"
         );
@@ -425,6 +460,41 @@ mod directory {
         assert_eq!(fallback.entries().len(), 2);
         assert_eq!(fs::read(&dbpath)?, orig);
         assert_eq!(fs::read(dbdir.join("exportLibrary.db-wal"))?, wal);
+        db.execute_batch(
+            "CREATE TABLE \"key\"(key_id INTEGER PRIMARY KEY,name TEXT);
+            ALTER TABLE content ADD COLUMN key_id INTEGER;
+            INSERT INTO \"key\" VALUES(42,'F#m');
+            UPDATE content SET key_id=42;",
+        )?;
+        let keyed = SongLibrary::from_dir_with_key(dir()?, Some(key))?.with_analysis_files();
+        let entry = &keyed.entries()[0];
+        let music = entry.musical_metadata();
+        assert_eq!(music.bpm_tenths.map(core::num::NonZeroU16::get), Some(1280));
+        assert_eq!(
+            music.key.map(wavegraph_media::key::Key::camelot),
+            Some("11A")
+        );
+        assert_eq!(entry.source().read_metadata(false)?.musical, music);
+        db.execute_batch("UPDATE content SET bpmx100=NULL; UPDATE \"key\" SET name='unknown';")?;
+        let fallback = SongLibrary::from_dir_with_key(dir()?, Some(key))?.with_analysis_files();
+        let music = fallback.entries()[0].musical_metadata();
+        assert_eq!(music.bpm_tenths.map(core::num::NonZeroU16::get), Some(1370));
+        assert_eq!(
+            music.key.map(wavegraph_media::key::Key::camelot),
+            Some("8A")
+        );
+        let note = wav.len().checked_sub(3).expect("key followed by RIFF pad");
+        wav[note] = b'C';
+        write(root, path, &wav)?;
+        assert_eq!(
+            fallback.entries()[0]
+                .source()
+                .read_metadata(false)?
+                .musical
+                .key
+                .map(wavegraph_media::key::Key::camelot),
+            Some("5A")
+        );
         db.execute_batch("DELETE FROM playlist_content; DELETE FROM content;")?;
         let empty = SongLibrary::from_dir_with_key(dir()?, Some(key))?;
         assert!(empty.onelibrary().is_some());

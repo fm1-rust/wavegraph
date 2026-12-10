@@ -3,7 +3,7 @@
 //! A host can read SQLCipher with the optional `onelibrary-db` feature and save a
 //! portable index with [`OneLibrary::to_snapshot`]. Firmware can load that index
 //! with an allocator and open each recording through its own storage backend.
-use crate::{ExportPath, Library, Storage, Track, TrackMetadata};
+use crate::{ExportPath, Library, MusicalMetadata, Storage, Track, TrackMetadata, key::Key};
 use alloc::{
     string::{String, ToString},
     vec::Vec,
@@ -34,10 +34,25 @@ pub struct Recording {
     pub album: String,
     /// Database tempo in hundredths of one BPM.
     pub bpm_centi: Option<u32>,
+    /// Musical key name from the device's key table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_name: Option<String>,
     /// Primary analysis file named by the database.
     pub analysis_path: Option<String>,
 }
 impl Recording {
+    /// Musical metadata supplied by this catalog row.
+    #[must_use]
+    pub fn musical_metadata(&self) -> MusicalMetadata {
+        MusicalMetadata {
+            bpm_tenths: self
+                .bpm_centi
+                .and_then(|v| u16::try_from(v.saturating_add(5) / 10).ok())
+                .and_then(core::num::NonZeroU16::new),
+            key: self.key_name.as_deref().and_then(Key::from_label),
+        }
+    }
+
     /// Primary ANLZ companion inside the volume's analysis directory.
     #[must_use]
     pub fn primary_analysis(&self) -> Option<ExportPath<'_>> {
@@ -59,7 +74,7 @@ impl Recording {
             .rsplit_once('.')
             .filter(|(s, _)| !s.is_empty())
             .map_or(file, |(s, _)| s);
-        TrackMetadata::new(
+        let mut metadata = TrackMetadata::new(
             Track {
                 path: self.path.as_str().into(),
                 title: if fallback {
@@ -72,7 +87,9 @@ impl Recording {
             },
             fallback,
             None,
-        )
+        );
+        metadata.musical = self.musical_metadata();
+        metadata
     }
 }
 

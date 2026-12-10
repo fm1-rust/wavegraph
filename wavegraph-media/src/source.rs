@@ -16,7 +16,9 @@ pub struct TrackSource {
     #[cfg(any(unix, windows))]
     pub(super) root: Option<Arc<Dir>>,
     #[cfg(all(any(unix, windows), feature = "onelibrary-db", feature = "decode"))]
-    pub(super) tags: Option<Arc<crate::TrackMetadata>>,
+    // Browsing tags and the musical fields actually supplied by the catalog.
+    // File-only musical tags are probed again when the decoder opens the source.
+    pub(super) tags: Option<(Arc<crate::TrackMetadata>, crate::MusicalMetadata)>,
 }
 
 impl TrackSource {

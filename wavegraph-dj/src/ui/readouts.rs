@@ -1,15 +1,14 @@
 //! Retain the deck readouts until a displayed value changes.
 
 use crate::{audio::Pitch, loader::Load};
+use core::num::NonZeroU16;
 use gpui::{Context, Div, FontWeight, Render, Window, div, prelude::*, px, rgb};
-use wavegraph_media::key::Key;
 use wavegraph_ui::palette::rack;
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(super) struct Readouts {
     color: u32,
     bpm: Option<u32>,
-    key: Option<Key>,
     pitch: Pitch,
     elapsed: Option<usize>,
     remaining: Option<usize>,
@@ -20,7 +19,7 @@ impl Readouts {
     pub(super) fn snapshot(
         color: u32,
         load: Option<&Load>,
-        key: Option<Key>,
+        source_bpm: Option<NonZeroU16>,
         pitch: Pitch,
         frame: usize,
         total: usize,
@@ -28,14 +27,11 @@ impl Readouts {
         const RATE: usize = wavegraph::SAMPLE_RATE as usize;
         let complete = load.is_some_and(|l| l.media.clip().is_complete());
         let known = complete || load.is_some_and(|l| l.media.estimated_frames().is_some());
-        let bpm = load
-            .and_then(|l| l.tempo()?.snapshot().0)
-            .map(|t| pitch.bpm_tenths(t.bpm.get()));
+        let bpm = source_bpm.map(|t| pitch.bpm_tenths(t.get()));
         Self {
             color,
             pitch,
             bpm,
-            key,
             elapsed: load.map(|_| frame / RATE),
             remaining: known.then(|| {
                 pitch
@@ -91,22 +87,6 @@ impl Render for Readouts {
             .bpm
             .map_or_else(|| "––.–".into(), |t| format!("{}.{}", t / 10, t % 10));
         let pitch = f32::from(self.pitch.basis_points()) / 100.;
-        let bpm_label =
-            div()
-                .flex()
-                .items_center()
-                .child("BPM")
-                .when_some(self.key, |header, key| {
-                    header
-                        .gap(px(if wide { 6. } else { 2. }))
-                        .child("KEY")
-                        .child(
-                            div()
-                                .text_size(px(if wide { 11. } else { 10. }))
-                                .text_color(rgb(rack::TEXT))
-                                .child(key.camelot()),
-                        )
-                });
         let row = || div().w_full().flex().min_w_0();
         div()
             .size_full()
@@ -117,7 +97,7 @@ impl Render for Readouts {
             .bg(rgb(rack::INK))
             .child(
                 row()
-                    .child(field(bpm_label, bpm, size, self.color))
+                    .child(field("BPM", bpm, size, self.color))
                     .child(field(
                         "PITCH",
                         format!("{pitch:+.2}%"),

@@ -4,9 +4,14 @@ use alloc::sync::Weak;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 use wavegraph_media::{
-    Load,
-    analysis_files::{AnalysisFiles, CachedAnalysis, SourceStamp, source_stamp},
+    Load, MusicalMetadata,
+    analysis_files::{AnalysisFiles, CachedAnalysis, CachedKey, SourceStamp, source_stamp},
 };
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Part {
+    WaveformOrTempo,
+    Key,
+}
 pub(super) enum Start {
     Waiting,
     Cached,
@@ -14,11 +19,22 @@ pub(super) enum Start {
 }
 enum Decision {
     Hit,
+    NeedsKey(SourceStamp),
     Miss(Option<SourceStamp>),
 }
 
+impl Decision {
+    fn start(&self, part: Part) -> Start {
+        match self {
+            Self::Hit => Start::Cached,
+            Self::NeedsKey(_) if part != Part::Key => Start::Cached,
+            _ => Start::Analyze,
+        }
+    }
+}
+
 pub(super) struct Cache {
-    pub(super) files: AnalysisFiles,
+    files: AnalysisFiles,
     load: Weak<Load>,
     checking: AtomicBool,
     decision: OnceLock<Decision>,
@@ -36,12 +52,9 @@ impl Cache {
         }
     }
 
-    pub(super) fn start(&self, owner: &Analysis) -> Start {
+    pub(super) fn start(&self, owner: &Analysis, part: Part) -> Start {
         if let Some(decision) = self.decision.get() {
-            return match decision {
-                Decision::Hit => Start::Cached,
-                Decision::Miss(_) => Start::Analyze,
-            };
+            return decision.start(part);
         }
         let Some(load) = self.load.upgrade() else {
             return Start::Cached;
@@ -55,11 +68,15 @@ impl Cache {
         }
         let stamp = load.source_metadata().and_then(source_stamp);
         let restored = stamp.and_then(|stamp| self.files.read(stamp));
-        let (decision, start) = if let Some(CachedAnalysis {
-            waveform: pyramid,
-            bpm_tenths: bpm,
-            first_transient: transient,
-        }) = restored
+        let decision = if let Some((
+            stamp,
+            CachedAnalysis {
+                waveform: pyramid,
+                bpm_tenths: bpm,
+                first_transient: transient,
+                key,
+            },
+        )) = stamp.zip(restored)
         {
             owner.waveform.replace(pyramid);
             if let Some(frame) = transient {
@@ -69,21 +86,31 @@ impl Cache {
                 .tempo
                 .state
                 .store(bpm | super::DetectedTempo::FINAL, Ordering::Release);
-            (Decision::Hit, Start::Cached)
+            match key {
+                CachedKey::Analyzed(value) => {
+                    *owner.key.0.lock().expect("clip key") = (value, true);
+                    Decision::Hit
+                }
+                CachedKey::Unanalyzed => Decision::NeedsKey(stamp),
+            }
         } else {
-            (Decision::Miss(stamp), Start::Analyze)
+            Decision::Miss(stamp)
         };
+        let start = decision.start(part);
         let _ = self.decision.set(decision);
         owner.pool.wake();
         start
     }
 
-    pub(super) fn finished(&self, owner: &Analysis) {
-        if self.passes.fetch_sub(1, Ordering::AcqRel) != 1 {
-            return;
-        }
-        let Some(Decision::Miss(Some(stamp))) = self.decision.get() else {
-            return;
+    pub(super) fn finished(&self, owner: &Analysis, part: Part) {
+        let stamp = match self.decision.get() {
+            Some(Decision::Miss(Some(stamp)))
+                if self.passes.fetch_sub(1, Ordering::AcqRel) == 1 =>
+            {
+                stamp
+            }
+            Some(Decision::NeedsKey(stamp)) if part == Part::Key => stamp,
+            _ => return,
         };
         let Some(load) = self.load.upgrade() else {
             return;
@@ -105,10 +132,18 @@ impl Cache {
         }
         let bpm = tempo & !super::DetectedTempo::FINAL;
         let transient = owner.tempo.first_transient.get().copied();
+        let (key, complete) = owner.key.snapshot();
+        if !complete {
+            return;
+        }
+        let musical = MusicalMetadata {
+            bpm_tenths: core::num::NonZeroU16::new(bpm),
+            key,
+        };
         // Unwritable media still play with the freshly computed analysis.
         let _ = self
             .files
-            .write(*stamp, frames, bpm, transient, &window.peaks);
+            .write_analyzed(*stamp, frames, musical, transient, &window.peaks);
     }
 }
 
@@ -144,7 +179,7 @@ mod tests {
         let run = |pool: &AnalysisPool| -> io::Result<(Arc<Load>, Arc<Analysis>)> {
             let notify = pool.clone();
             let load = Load::open_with_notify(&path, move || notify.wake())?;
-            let analysis = pool.track_file(&load, Some(files.clone()));
+            let analysis = pool.track_file(&load, Some(files.clone()), Arc::default());
             Ok((load, analysis))
         };
         let pool = AnalysisPool::new()?;
@@ -157,11 +192,11 @@ mod tests {
         let observed = ran.clone();
         let hits = AnalysisPool::with_background(vec![
             super::super::PassFactory {
-                in_sidecar: true,
+                cached: Some(Part::WaveformOrTempo),
                 build: Arc::new(|_| unreachable!("cache hit ran the tempo detector")),
             },
             super::super::PassFactory {
-                in_sidecar: false,
+                cached: None,
                 build: Arc::new(move |_| {
                     observed.store(true, Ordering::Release);
                     Box::new(Arc::new(wavegraph_media::waveform::Waveform::default()))
@@ -174,11 +209,34 @@ mod tests {
         assert_eq!(b.tempo.snapshot(), (None, true));
         wait_for(|| ran.load(Ordering::Acquire));
 
-        // Only the key detector can publish its final state for this silent MP3.
+        // An inconclusive key is also a completed cache result.
         let (_warm_load, warm) = run(&pool)?;
         wait_for(|| warm.key.snapshot().1 && warm.tempo.snapshot().1);
         let cache = warm.cache.as_ref().expect("file-backed analysis");
         assert!(matches!(cache.decision.get(), Some(Decision::Hit)));
+
+        let stamp = source_stamp(&fs::metadata(&path)?).expect("stamp");
+        let peaks = expected.expect("original waveform").peaks;
+        files.write(stamp, end, 1234, Some(7), &peaks)?;
+        let (_legacy_load, legacy) = run(&pool)?;
+        wait_for(|| {
+            matches!(
+                files.read(stamp).map(|a| a.key),
+                Some(CachedKey::Analyzed(None))
+            )
+        });
+        assert_eq!(
+            legacy.tempo.snapshot().0.expect("legacy BPM").bpm.get(),
+            1234
+        );
+        assert_eq!(
+            legacy
+                .waveform
+                .read(0..end, end)
+                .expect("legacy peaks")
+                .peaks,
+            peaks
+        );
 
         fs::write(&path, frame.repeat(4))?;
         let (_third, c) = run(&pool)?;

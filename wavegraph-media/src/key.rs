@@ -48,18 +48,91 @@ impl Key {
         self.mode
     }
 
+    /// Read a Camelot or Open Key label, or a major/minor note name, from a catalog or file tag.
+    #[must_use]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "Pitch classes and wheel positions are bounded to 0 through 11."
+    )]
+    pub fn from_label(label: &str) -> Option<Self> {
+        let label = label.trim();
+        if label.starts_with(|c: char| c.is_ascii_digit()) {
+            let (number, ring) = label.split_at_checked(label.len().checked_sub(1)?)?;
+            let position = number
+                .parse::<u8>()
+                .ok()?
+                .checked_sub(1)
+                .filter(|n| *n < 12)?;
+            // Both wheels advance a perfect fifth per step. Their first keys differ.
+            let (first, mode) = match ring.as_bytes() {
+                b"A" | b"a" => (8, Mode::Minor),
+                b"B" | b"b" => (11, Mode::Major),
+                b"m" | b"M" => (9, Mode::Minor),
+                b"d" | b"D" => (0, Mode::Major),
+                _ => return None,
+            };
+            return Self::new((first + position * 7) % 12, mode);
+        }
+        let mut chars = label.chars();
+        let tonic: u8 = match chars.next()?.to_ascii_uppercase() {
+            'C' => 0,
+            'D' => 2,
+            'E' => 4,
+            'F' => 5,
+            'G' => 7,
+            'A' => 9,
+            'B' => 11,
+            _ => return None,
+        };
+        let rest = chars.as_str();
+        let (tonic, suffix) = if let Some(s) = rest.strip_prefix(['#', '♯']) {
+            ((tonic + 1) % 12, s)
+        } else if let Some(s) = rest.strip_prefix(['b', '♭']) {
+            ((tonic + 11) % 12, s)
+        } else {
+            (tonic, rest)
+        };
+        let suffix = suffix.trim();
+        let mode = if suffix == "m"
+            || suffix.eq_ignore_ascii_case("min")
+            || suffix.eq_ignore_ascii_case("minor")
+        {
+            Mode::Minor
+        } else if suffix.is_empty()
+            || suffix == "M"
+            || suffix.eq_ignore_ascii_case("maj")
+            || suffix.eq_ignore_ascii_case("major")
+        {
+            Mode::Major
+        } else {
+            return None;
+        };
+        Some(Self { tonic, mode })
+    }
+
+    /// Zero-based position in Camelot order: 1A, 1B, 2A, 2B, through 12B.
+    #[must_use]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "The tonic is a pitch class in 0..12."
+    )]
+    pub const fn camelot_index(self) -> usize {
+        // A perfect fifth advances one sector. C minor is 5A and C major is 8B.
+        let (offset, ring) = match self.mode {
+            Mode::Minor => (4, 0),
+            Mode::Major => (7, 1),
+        };
+        2 * ((7 * self.tonic as usize + offset) % 12) + ring
+    }
+
     /// Camelot label in static storage, e.g. `8A` for A minor.
     #[must_use]
     pub const fn camelot(self) -> &'static str {
-        let ring = match self.mode {
-            Mode::Major => &[
-                "8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B",
-            ],
-            Mode::Minor => &[
-                "5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A",
-            ],
-        };
-        ring[self.tonic as usize]
+        const LABELS: [&str; 24] = [
+            "1A", "1B", "2A", "2B", "3A", "3B", "4A", "4B", "5A", "5B", "6A", "6B", "7A", "7B",
+            "8A", "8B", "9A", "9B", "10A", "10B", "11A", "11B", "12A", "12B",
+        ];
+        LABELS[self.camelot_index()]
     }
 }
 
