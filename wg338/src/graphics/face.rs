@@ -1,7 +1,8 @@
 //! Reuse static instrument artwork across rack transforms.
 
 use super::{
-    Affine, BezPath, Gradient, RackLayout, Rect, Scene, ScenePainter, Stroke, affine, blit, srgb,
+    Affine, BezPath, Gradient, RackLayout, Rect, Scene, ScenePainter, Stroke, affine, blit,
+    vello_color,
 };
 use super::{Editor, Panel, scope::Trace};
 use crate::panel::FaceState;
@@ -67,7 +68,7 @@ impl Command {
     fn replay(&self, painter: &mut ScenePainter<'_>) {
         let scene = &mut painter.scene;
         match self {
-            Self::Color(rgb) => scene.set_paint(srgb(*rgb)),
+            Self::Color(rgb) => scene.set_paint(vello_color(*rgb)),
             Self::Gradient(gradient) => scene.set_paint(gradient.clone()),
             Self::Rect(rect) => scene.fill_rect(rect),
             Self::Fill(path) => scene.fill_path(path),

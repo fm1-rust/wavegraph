@@ -4,8 +4,8 @@ use super::scope_pass::{ScopeParams, ScopePass};
 use crate::panel::{Bounds, Canvas, INSTRUMENT_COLORS};
 use core::time::Duration;
 use std::time::Instant;
-use vello_gpu::kurbo::{Affine, Rect};
 use wavegraph::Waveform;
+use wavegraph_ui::vello_gpu::kurbo::{Affine, Rect};
 use wavegraph_ui::{ColorScheme, palette::ScopeColors, waveform_columns};
 
 #[derive(Clone, Copy)]

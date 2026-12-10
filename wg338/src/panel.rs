@@ -38,9 +38,10 @@ const GRID_X: f32 = 376.0;
 const STEPS: usize = 16;
 const MIXER: u8 = 9;
 
-pub(crate) trait Canvas:
-    wavegraph_ui::NativePainter<Color = u32, Error = core::convert::Infallible>
-{
+pub(crate) trait Canvas {
+    fn painter(
+        &mut self,
+    ) -> impl wavegraph_ui::Painter<Color = u32, Error = core::convert::Infallible>;
     /// Compose a faceplate's uniform fit with the rack transform, or return to rack coordinates.
     fn set_face(&mut self, fit: Option<wavegraph_ui::layout::PanelTransform>);
     /// Place the two-line WaveGraph WG-338 title at its top-left corner.

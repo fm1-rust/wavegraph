@@ -25,7 +25,7 @@ fn pointer_stops_at_each_end_of_the_sweep() {
 #[cfg(feature = "embedded-graphics")]
 #[test]
 fn native_and_shared_operations_use_the_same_clip() {
-    use embedded_graphics::{
+    use wavegraph_ui::embedded_graphics::{
         draw_target::DrawTargetExt,
         geometry::{Point as EgPoint, Size},
         mock_display::MockDisplay,
@@ -81,7 +81,7 @@ fn native_and_shared_operations_use_the_same_clip() {
 #[cfg(feature = "embedded-graphics")]
 #[test]
 fn surface_preserves_native_extents_and_clear_error() {
-    use embedded_graphics::{
+    use wavegraph_ui::embedded_graphics::{
         geometry::{Dimensions, Point as EgPoint, Size},
         pixelcolor::BinaryColor,
         prelude::{DrawTarget, Pixel},

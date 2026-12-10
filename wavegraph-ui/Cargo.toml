@@ -12,9 +12,18 @@ keywords = ["graphics", "synthesizer", "embedded-graphics"]
 [features]
 splash-build = ["dep:ab_glyph", "dep:epaint_default_fonts"]
 embedded-graphics = ["dep:embedded-graphics"]
+gpui = ["dep:anyhow", "dep:gpui"]
+vello-cpu = ["dep:vello_cpu"]
+vello-gpu = ["vello-cpu", "dep:vello_gpu"]
 
 [dependencies]
 embedded-graphics = { version = "0.8.2", default-features = false, optional = true }
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+anyhow = { version = "1", default-features = false, optional = true }
+gpui = { workspace = true, optional = true }
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline"], optional = true }
+vello_gpu = { version = "0.4", default-features = false, features = ["wgpu"], optional = true }
 
 # Desktop build scripts bake the artwork. Firmware only needs the RLE reader.
 [target.'cfg(any(unix, windows))'.dependencies]

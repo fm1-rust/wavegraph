@@ -6,14 +6,14 @@
 
 use crate::scope::Trace;
 use core::convert::Infallible;
-use embedded_graphics::{
-    pixelcolor::{IntoStorage, Rgb565},
-    prelude::*,
-    primitives::{Line, PrimitiveStyle, Rectangle},
-};
 use wavegraph_ui::{
-    Dial, Paint, dial_pointer,
-    embedded::{Embedded, rgb565, tb303::*},
+    Dial, Embedded, Paint, dial_pointer,
+    embedded::{rgb565, tb303::*},
+    embedded_graphics::{
+        pixelcolor::{IntoStorage, Rgb565},
+        prelude::*,
+        primitives::{Line, PrimitiveStyle, Rectangle},
+    },
     lettering::{AsciiFont, BASS_LINE, GRID, HEADING, LEGEND, Mask, TB303},
     palette::rack,
 };

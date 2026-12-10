@@ -22,7 +22,8 @@ alac = ["wavegraph-media/alac"]
 [dependencies]
 async-channel = "2"
 futures-channel = "0.3"
-gpui = { version = "0.3.0", default-features = false }
+# The actions! macro expands to absolute ::gpui paths.
+gpui.workspace = true
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 midir = "0.11.2"
@@ -40,7 +41,7 @@ wavegraph-fx.workspace = true
 wavegraph-media = { workspace = true, features = ["decode", "rbox"] }
 wavegraph-sample.workspace = true
 wavegraph-sampler = { workspace = true, features = ["stereo"] }
-wavegraph-ui.workspace = true
+wavegraph-ui = { workspace = true, features = ["gpui"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

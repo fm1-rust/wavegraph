@@ -47,8 +47,9 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cross
-      # Exercise the portable controller and remote client without their system MIDI backends.
-      - run: cross test --workspace --exclude wavegraph-controller --exclude wavegraph-remote --exclude wavegraph-dj --exclude wg338 --all-features --locked --target armv7-unknown-linux-gnueabihf
+      # Exercise the portable UI, controller and remote client on ARM Linux.
+      - run: cross test --workspace --exclude wavegraph-controller --exclude wavegraph-remote --exclude wavegraph-ui --exclude wavegraph-dj --exclude wg338 --all-features --locked --target armv7-unknown-linux-gnueabihf
+      - run: cross test -p wavegraph-ui --features embedded-graphics,splash-build --locked --target armv7-unknown-linux-gnueabihf
       - run: cross test -p wavegraph-controller --no-default-features --locked --target armv7-unknown-linux-gnueabihf
       - run: cross test -p wavegraph-remote --no-default-features --features std --locked --target armv7-unknown-linux-gnueabihf
 
@@ -78,7 +79,9 @@ jobs:
           cargo metadata --no-deps --locked --format-version 1 |
             jq -r '.packages[] | select(.rust_version == "1.95") | .name' > "$RUNNER_TEMP/rust-1.95-packages"
           mapfile -t newer < "$RUNNER_TEMP/rust-1.95-packages"
-          cargo build --workspace --all-features --locked "${newer[@]/#/--exclude=}"
+          # The portable UI supports 1.88. Its desktop adapters build with their hosts.
+          cargo build --workspace --all-features --exclude wavegraph-ui --locked "${newer[@]/#/--exclude=}"
+          cargo build -p wavegraph-ui --features embedded-graphics,splash-build --locked
           cargo +1.95.0 build --all-features --locked "${newer[@]/#/--package=}"
 
   clippy:

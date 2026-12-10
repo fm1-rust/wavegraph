@@ -12,15 +12,16 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Instant;
 use ttf_parser::{Face, OutlineBuilder};
-use vello_gpu::{
+use wavegraph::{Editor, Playback, telemetry::SignalTap};
+use wavegraph_ui::vello_gpu::{
     ClearSettings, Image, ImageSource, RenderOptions, RenderTarget, RenderTargetConfig, Renderer,
     Resources, Scene, TargetInit, TextureBindings, TextureId, TextureRegion,
-    color::{AlphaColor, Srgb},
     kurbo::{Affine, BezPath, Circle, Line, Rect, Shape, Stroke},
     peniko::Gradient,
 };
-use wavegraph::{Editor, Playback, telemetry::SignalTap};
-use wavegraph_ui::{NativePainter, Painter, PathElement, PathPainter, Point, Surface};
+use wavegraph_ui::{
+    Painter, PathElement, PathPainter, Point, VelloPainter, VelloTarget, vello_color,
+};
 
 use crate::panel::{
     Bounds, Canvas, ChromeState, Control, ControlValues, Panel, RackLayout, RackView, WIDTH,
@@ -191,12 +192,11 @@ impl<'a> ScenePainter<'a> {
     }
 }
 
-fn srgb(rgb: u32) -> AlphaColor<Srgb> {
-    let [_, r, g, b] = rgb.to_be_bytes();
-    AlphaColor::from_rgb8(r, g, b)
-}
-
 impl Canvas for ScenePainter<'_> {
+    fn painter(&mut self) -> impl Painter<Color = u32, Error = Infallible> {
+        VelloPainter::new(self)
+    }
+
     #[allow(
         clippy::arithmetic_side_effects,
         reason = "Compose uniform affine transforms."
@@ -240,38 +240,35 @@ impl Canvas for ScenePainter<'_> {
     }
 
     fn rounded_gradient(&mut self, b: Bounds, radius: f32, colors: [u32; 3]) {
-        let gradient =
-            Gradient::new_linear((b.x, b.y), (b.x, b.y + b.height)).with_stops(colors.map(srgb));
+        let gradient = Gradient::new_linear((b.x, b.y), (b.x, b.y + b.height))
+            .with_stops(colors.map(vello_color));
         self.emit(Command::Gradient(gradient));
         self.fill_rounded(b, radius);
     }
 
     fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: u32) {
         use PathElement::{Close, LineTo, MoveTo};
-        let Ok(()) = self.fill_path(&[MoveTo(a), LineTo(b), LineTo(c), Close], color);
+        let Ok(()) =
+            VelloPainter::new(self).fill_path(&[MoveTo(a), LineTo(b), LineTo(c), Close], color);
     }
 
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
-        self.color(color);
-        self.emit(Command::Rect(Rect::new(
-            x.into(),
-            y.into(),
-            (x + w).into(),
-            (y + h).into(),
-        )));
+        self.paint_rect(
+            Rect::new(x.into(), y.into(), (x + w).into(), (y + h).into()),
+            color,
+        );
     }
 
     fn line(&mut self, x: f32, y: f32, x2: f32, y2: f32, width: f32, color: u32) {
-        self.color(color);
-        self.emit(Command::Stroke(
+        self.paint_stroke(
             Line::new((x, y), (x2, y2)).to_path(0.1),
             width.into(),
-        ));
+            color,
+        );
     }
 
     fn circle(&mut self, x: f32, y: f32, r: f32, color: u32) {
-        self.color(color);
-        self.emit(Command::Fill(Circle::new((x, y), r.into()).to_path(0.1)));
+        self.paint_fill(Circle::new((x, y), r.into()).to_path(0.1), color);
     }
 
     #[allow(
@@ -299,95 +296,7 @@ impl Canvas for ScenePainter<'_> {
     }
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "These coordinates lie within the logical panel."
-)]
-impl Painter for ScenePainter<'_> {
-    type Color = u32;
-    type Error = Infallible;
-
-    fn fill_rect(&mut self, bounds: wavegraph_ui::Rect, color: u32) -> Result<(), Infallible> {
-        self.rect(
-            bounds.origin.x as f32,
-            bounds.origin.y as f32,
-            bounds.width as f32,
-            bounds.height as f32,
-            color,
-        );
-        Ok(())
-    }
-
-    fn fill_circle(&mut self, origin: Point, diameter: u16, color: u32) -> Result<(), Infallible> {
-        let r = f32::from(diameter) * 0.5;
-        self.circle(origin.x as f32 + r, origin.y as f32 + r, r, color);
-        Ok(())
-    }
-
-    fn stroke_line(
-        &mut self,
-        a: Point,
-        b: Point,
-        width: u16,
-        color: u32,
-    ) -> Result<(), Infallible> {
-        self.line(
-            a.x as f32 + 0.5,
-            a.y as f32 + 0.5,
-            b.x as f32 + 0.5,
-            b.y as f32 + 0.5,
-            f32::from(width),
-            color,
-        );
-        Ok(())
-    }
-}
-
-fn native_path(path: &[PathElement]) -> BezPath {
-    use vello_gpu::kurbo::PathEl;
-    path.iter()
-        .map(|element| match *element {
-            PathElement::MoveTo(p) => PathEl::MoveTo(p.into()),
-            PathElement::LineTo(p) => PathEl::LineTo(p.into()),
-            PathElement::QuadTo(c, p) => PathEl::QuadTo(c.into(), p.into()),
-            PathElement::CubicTo(c1, c2, p) => PathEl::CurveTo(c1.into(), c2.into(), p.into()),
-            PathElement::Close => PathEl::ClosePath,
-        })
-        .collect()
-}
-
-impl PathPainter for ScenePainter<'_> {
-    fn fill_path(&mut self, path: &[PathElement], color: u32) -> Result<(), Infallible> {
-        self.color(color);
-        self.emit(Command::Fill(native_path(path)));
-        Ok(())
-    }
-
-    fn stroke_path(
-        &mut self,
-        path: &[PathElement],
-        width: f32,
-        color: u32,
-    ) -> Result<(), Infallible> {
-        if width.is_finite() && width > 0. {
-            self.color(color);
-            self.emit(Command::Stroke(native_path(path), width.into()));
-        }
-        Ok(())
-    }
-}
-
-impl NativePainter for ScenePainter<'_> {
-    type Target = Self;
-    fn target_mut(&mut self) -> &mut Self {
-        self
-    }
-}
-
-impl Surface for ScenePainter<'_> {
-    type Color = u32;
-    type Error = Infallible;
-
+impl VelloTarget for ScenePainter<'_> {
     #[allow(
         clippy::arithmetic_side_effects,
         clippy::cast_possible_truncation,
@@ -410,8 +319,19 @@ impl Surface for ScenePainter<'_> {
         }
     }
 
-    fn clear(&mut self, color: u32) -> Result<(), Infallible> {
-        self.fill_rect(self.bounds(), color)
+    fn paint_rect(&mut self, rect: Rect, color: u32) {
+        self.color(color);
+        self.emit(Command::Rect(rect));
+    }
+
+    fn paint_fill(&mut self, path: BezPath, color: u32) {
+        self.color(color);
+        self.emit(Command::Fill(path));
+    }
+
+    fn paint_stroke(&mut self, path: BezPath, width: f64, color: u32) {
+        self.color(color);
+        self.emit(Command::Stroke(path, width));
     }
 }
 
@@ -821,7 +741,7 @@ fn render(
 
 fn clear_target() -> TargetInit<'static> {
     TargetInit::Clear(ClearSettings::Viewport {
-        color: srgb(0x141616),
+        color: vello_color(0x141616),
     })
 }
 
@@ -829,8 +749,8 @@ fn clear_target() -> TargetInit<'static> {
 mod tests {
     use super::*;
     use crate::panel::{COMPACT_HEIGHT, FULL_RACK_HEIGHT};
-    use vello_gpu::kurbo::Point;
     use wavegraph::{Host, OutputMode, RACK_3389};
+    use wavegraph_ui::vello_gpu::kurbo::Point;
 
     fn headless_rack() -> Result<(Host, Editor, Panel), Box<dyn Error>> {
         let (host, editor) = Host::start_with_pattern_banks(
