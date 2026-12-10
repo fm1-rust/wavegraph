@@ -1801,6 +1801,42 @@ mod tests {
     }
 
     #[test]
+    fn each_drum_voice_plays_in_at_least_two_factory_slots() {
+        fn check<V: Copy + Eq + core::fmt::Debug>(
+            part: Part,
+            channel: Channel,
+            voices: &[V],
+            from_midi_note: fn(u8) -> Option<V>,
+        ) {
+            for &voice in voices {
+                let slots = Slot::KEYS
+                    .iter()
+                    .filter(|(_, slot)| {
+                        slot.clip(part, channel).events.iter().any(|event| {
+                            matches!(event.message(), MidiMessage::On(n) if from_midi_note(n.number) == Some(voice))
+                        })
+                    })
+                    .count();
+                assert!(slots >= 2, "{part:?} {voice:?} plays in {slots} slots");
+            }
+        }
+
+        use wavegraph_808::Voice as Drum808;
+        check(
+            Part::Tr808,
+            Channel::Three,
+            &Drum808::ALL,
+            Drum808::from_midi_note,
+        );
+        check(
+            Part::Tr909,
+            Channel::Four,
+            &Voice::ALL,
+            Voice::from_midi_note,
+        );
+    }
+
+    #[test]
     fn factory_drums_repeat_only_the_four_house_voices() {
         use wavegraph_909::Voice::{Clap, ClosedHat, Kick, Snare};
         let mut player = PatternPlayer::new((48_000, 1));

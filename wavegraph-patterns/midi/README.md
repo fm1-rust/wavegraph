@@ -1,7 +1,15 @@
 # Factory MIDI clips
 
-TR-808 pattern **01** plays one cowbell with the open hat on the last
+TR-808 pattern **01 (Acid Groove)** plays one cowbell with the open hat on the last
 sixteenth of bar four, just before the loop returns to the downbeat.
+Pattern **02 (Undertow)** plays one on the & of four in bar one, with
+the 909 open hat. **04 (Negative Space)** waits until the second bar,
+answering the backbeat one sixteenth later on the e of four.
+
+In **Undertow**, the 909 ride doubles the first two offbeat hats of bar two
+and the 808 clap joins the snare on beat two. In **03 (Jack Track)** the 808
+clap lands on the last sixteenth of beat two. **Negative Space** has one
+909 ride on the & of three in bar two.
 
 The upper 303's **01** clip adds Saturator Shape on beat two of bar four.
 Local CC 20 rises on the B–E slide and returns to zero before the final G.
@@ -24,6 +32,12 @@ Slots 05–08 of the other banks adapt the **Acid Trip** and **Devil Fish** demo
 The editable MIDI files carry the credit and license in their copyright
 metadata. The firmware includes the same notice in upper flash. [Notice](NOTICE.txt) · [AfterBirth source revision][afterbirth]
 
+The complete upstream song saves are checked in as
+[acid-trip.song.json](afterbirth/acid-trip.song.json) and
+[devil-fish.song.json](afterbirth/devil-fish.song.json). Both are verbatim
+copies from `public/songs/` at the source revision above. The factory build
+reads the arranged MIDI clips.
+
 Each entry below is an AfterBirth pattern number. In slot 07 the arrow marks
 the change from bar one to bar two.
 
@@ -33,6 +47,28 @@ the change from bar one to bar two.
 | 06 | Acid Trip | D2 | D2 | D2 | D3 |
 | 07 | Acid Trip | D5 → D3 | D3 → D1 | D1 → D2 | D4 → D5 |
 | 08 | Devil Fish | B1 with B2 on open hats | B1 | B2 | B1 |
+
+To recover a drum part, select the song, machine and slot above. Each
+machine has 32 patterns in A1–A8 through D1–D8 order (B1 is index 8,
+D1 is 24). Each row in `grid` is one lane with one boolean per sixteenth.
+The saves use the following row order. Older saves omit trailing rows.
+
+| Machine | Drum lanes in file order |
+| --- | --- |
+| AB-808 | BD, SD, CH, OH, CP (all five rows present in both saves) |
+| AB-909 | BD, SD, LT, HT, RS, CP, CH, OH, CR, MT, RD, AC, FL (Devil Fish ends at CR) |
+
+AC and FL set accent and flam for the step. AfterBirth appends new lanes
+to preserve these indices even when the panel displays the drums in a
+different order. [Upstream drum layout][drums]
+
+For example, from this directory, read the one-based snare steps for
+Acid Trip's 808 D2 (WaveGraph slot 06, also the second bar of slot 07):
+
+```sh
+jq '.patterns["AB-808"][25].grid[1] | [to_entries[] | select(.value) | .key + 1]' afterbirth/acid-trip.song.json
+# [8, 11, 16]
+```
 
 Both 303s move up two semitones. An upstream accent becomes MIDI velocity 115.
 A slide joins the current step to the following sounding step if they are
@@ -52,3 +88,4 @@ remain playable throughout these clips.
 [afterbirth]: https://github.com/verytired/afterbirth/tree/7ea95d9676a757d240378e504446624c9d671cab
 [acid]: https://github.com/verytired/afterbirth/blob/7ea95d9676a757d240378e504446624c9d671cab/scripts/acid-trip.mjs
 [devil]: https://github.com/verytired/afterbirth/blob/7ea95d9676a757d240378e504446624c9d671cab/scripts/devil-fish.mjs
+[drums]: https://github.com/verytired/afterbirth/blob/7ea95d9676a757d240378e504446624c9d671cab/src/drums.ts

@@ -80,7 +80,7 @@ its cue from Live's track Device View. [ReBirth operation manual, p. 58](https:/
 ## Pattern banks
 
 Each instrument has its own eight pattern buttons at the right of its panel.
-All four start on **1 · Original**. Before the first Play, a selection opens
+All four start on **1 · Acid Groove**. Before the first Play, a selection opens
 for editing and will sound on the first downbeat. While playing, choose a
 number to queue that clip for the next bar. The changed instrument starts at
 its own bar one while the other three keep their place. Choose a different
@@ -91,7 +91,7 @@ together from their first step.
 
 | Slot | FM-1 pattern | Bars |
 | --- | --- | ---: |
-| 1 | Original | 4 |
+| 1 | Acid Groove | 4 |
 | 2 | Undertow | 2 |
 | 3 | Jack Track | 1 |
 | 4 | Negative Space | 2 |

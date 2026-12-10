@@ -14,7 +14,7 @@ use wavegraph_core::midi::MidiMessage;
 
 /// Display names of the eight factory slots, in playback order.
 pub const SLOT_NAMES: [&str; SLOTS] = [
-    "Original",
+    "Acid Groove",
     "Undertow",
     "Jack Track",
     "Negative Space",
