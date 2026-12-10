@@ -2,7 +2,7 @@
 
 use super::{lettering, mixer::Band, selector::Selector, style::TB303};
 use crate::{
-    bass::{Control, Controls, Knob, cutoff_detent, presets::PRESETS},
+    bass::{Control, Controls, Knob, presets::PRESETS},
     firmware::Labels,
     instrument::Voice,
     panel::Channel,
@@ -18,9 +18,10 @@ use fm1_graphics::embedded_graphics::{
 };
 use fm1_rticx::bsp::display::{Error, SIZE};
 use heapless::String;
+use wavegraph_303::ui::encoder::{self, CELL_HEIGHT, CELL_WIDTH, DRIVE_WIDTH};
 use wavegraph_core::Preset as _;
 use wavegraph_ui::{
-    Dial, DialColors, Paint, dial_pointer,
+    DialColors, Paint,
     embedded::{
         Embedded, rgb565,
         tb303::{DIAL, GRAPHITE, IVORY, LAMP, OXIDE, SHADOW},
@@ -35,10 +36,7 @@ const DISPLAY_X: u16 = 79;
 const DISPLAY_WIDTH: u16 = 146;
 const DISPLAY_HEADING: u16 = 64;
 
-const CELL_WIDTH: u16 = 40;
-const CELL_HEIGHT: u16 = 31;
 const LABEL_TOP: u16 = 21;
-const DRIVE_WIDTH: u16 = 56;
 const MUFFLER_X: u16 = CELL_WIDTH + DRIVE_WIDTH;
 const MUFFLER_WIDTH: u16 = 44;
 const LEGEND_X: u16 = MUFFLER_X + MUFFLER_WIDTH;
@@ -112,9 +110,8 @@ struct Snapshot {
 
 #[derive(Eq, PartialEq)]
 struct DialState {
-    pointer: wavegraph_ui::Point,
+    indication: encoder::Indication,
     selected: bool,
-    marker: Option<Point>,
 }
 
 #[derive(Eq, PartialEq)]
@@ -140,29 +137,10 @@ impl Snapshot {
     }
 
     fn dial(self, knob: Knob) -> DialState {
-        let (min, max) = knob.limits();
-        let marker = self.automation.and_then(|a| {
-            let cc = knob.parameter().cc();
-            let midi = a.get(cc)?;
-            let value = if knob == Knob::Cutoff {
-                let wavegraph_303::Message::CutoffHz(hz) = crate::bass::midi_parameter(cc, midi)?
-                else {
-                    return None;
-                };
-                cutoff_detent(hz as u16)
-            } else {
-                ((u16::from(midi) * u16::from(max - min) + 63) / 127) as u8
-            };
-            let tip = dial_pointer(value, max - min);
-            Some(Point::new(tip.x * 13 / 7 - 1, tip.y * 11 / 7))
-        });
+        let automation = self.automation.and_then(|a| a.get(knob.parameter().cc()));
         DialState {
-            pointer: dial_pointer(
-                self.controls.detent(knob).saturating_sub(min),
-                max.saturating_sub(min),
-            ),
+            indication: knob.indication(self.controls.detent(knob), automation),
             selected: self.selected == Some(Control::Knob(knob)),
-            marker,
         }
     }
 
@@ -288,11 +266,9 @@ impl DialState {
         } else {
             [GRAPHITE, DIAL.tick, OXIDE]
         };
-        let dial = Dial {
-            center: center.into(),
-            scale: 1,
-            pointer: self.pointer,
-            colors: DialColors {
+        let dial = self.indication.dial(
+            center.into(),
+            DialColors {
                 shadow: shade(DIAL.shadow),
                 skirt: shade(DIAL.skirt),
                 bevel: shade(DIAL.bevel),
@@ -300,7 +276,7 @@ impl DialState {
                 tick: shade(tick),
                 pointer: shade(DIAL.pointer),
             },
-        };
+        );
         let mut painter = Embedded::new(band);
         dial.paint(&mut painter).expect("infallible strip");
         if let Some(index) = encoder {
@@ -312,8 +288,8 @@ impl DialState {
             );
         }
         // The cap shows the stored setting. The witness mark follows the sequencer.
-        if let Some(marker) = self.marker {
-            dial.paint_marker(&mut painter, marker.into(), shade(mark))
+        if let Some(marker) = self.indication.marker {
+            dial.paint_marker(&mut painter, marker, shade(mark))
                 .expect("infallible strip");
         }
         band.label(
@@ -481,28 +457,25 @@ impl Panel {
             )
             .await?;
         }
-        for (i, knob) in Knob::PANEL.into_iter().enumerate() {
+        for cell in encoder::cells() {
+            let knob = cell.knob;
             let dial = state.dial(knob);
             let previous = old.map(|s| s.dial(knob));
             if previous.as_ref() == Some(&dial) {
                 continue;
             }
-            let slot = u16::try_from(i).expect("eight knobs");
-            let x = CELL_WIDTH * (slot % 6);
-            let y = if slot < 6 { KNOB_ROW } else { EXTRA_ROW };
-            let width = if knob == Knob::Overdrive {
-                DRIVE_WIDTH
-            } else {
-                CELL_WIDTH
-            };
-            let center = Point::new(i32::from(width / 2), 11);
+            let x = cell.x;
+            let y = KNOB_ROW + cell.y;
+            let width = cell.width;
+            let center = cell.center().into();
             // A moving sequencer marker only damages its old and new footprints.
             // Draw the final dial clipped to that area to restore the underlying bevel and ticks.
             let area = if let Some(previous) = previous
-                && previous.pointer == dial.pointer
+                && previous.indication.pointer == dial.indication.pointer
                 && previous.selected == dial.selected
-                && let (Some(a), Some(b)) = (previous.marker, dial.marker)
+                && let (Some(a), Some(b)) = (previous.indication.marker, dial.indication.marker)
             {
+                let (a, b) = (Point::from(a), Point::from(b));
                 Rectangle::with_corners(
                     center + a.component_min(b),
                     center + a.component_max(b) + Point::new(2, 2),
@@ -517,7 +490,7 @@ impl Panel {
             let dy = area.top_left.y as u16;
             let w = area.size.width as u16;
             let h = area.size.height as u16;
-            let encoder = Knob::direct().iter().position(|&k| k == knob);
+            let encoder = cell.encoder;
             let fill = if dial.selected {
                 selector.shade(TB303.selected.fill)
             } else if encoder.is_some() {

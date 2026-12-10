@@ -1,0 +1,238 @@
+//! The compact 303 faceplate and its four direct encoders.
+
+use crate::{Destination, Parameter};
+use wavegraph_ui::{Dial, DialColors, Point, dial_pointer};
+
+/// Width of a stock dial cell on the 240-pixel panel.
+pub const CELL_WIDTH: u16 = 40;
+/// Height of a cell including its legend.
+pub const CELL_HEIGHT: u16 = 31;
+/// The overdrive dial uses the wider cell beside the muffler switch.
+pub const DRIVE_WIDTH: u16 = 56;
+
+/// One tile, relative to the first row of dials.
+#[derive(Clone, Copy, Debug)]
+pub struct Cell {
+    /// Control drawn in this tile.
+    pub knob: Knob,
+    /// Left of the tile.
+    pub x: u16,
+    /// Top of the tile.
+    pub y: u16,
+    /// Width including its legend.
+    pub width: u16,
+    /// Index of the directly mapped encoder, when present.
+    pub encoder: Option<usize>,
+}
+
+impl Cell {
+    /// Center of the dial cap within the tile.
+    #[must_use]
+    pub fn center(self) -> Point {
+        Point::new(i32::from(self.width / 2), 11)
+    }
+}
+
+/// Walk the authored encoder faceplate in screen order.
+pub fn cells() -> impl Iterator<Item = Cell> {
+    (0u16..).zip(Knob::PANEL).map(|(i, knob)| Cell {
+        knob,
+        x: CELL_WIDTH.saturating_mul(i % 6),
+        y: if i < 6 { 0 } else { CELL_HEIGHT + 1 },
+        width: if knob == Knob::Overdrive {
+            DRIVE_WIDTH
+        } else {
+            CELL_WIDTH
+        },
+        encoder: i.checked_sub(1).filter(|&index| index < 4).map(usize::from),
+    })
+}
+
+/// The cap follows the retained control. A separate marker follows clip playback.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Indication {
+    /// Pointer offset from the cap center.
+    pub pointer: Point,
+    /// Top-left of the automation marker, relative to that center.
+    pub marker: Option<Point>,
+}
+
+impl Indication {
+    /// The encoder presentation uses a one-pixel logical scale. Hosts supply
+    /// the colors after applying focus, shading, and display quantization.
+    #[must_use]
+    pub fn dial<C>(self, center: Point, colors: DialColors<C>) -> Dial<C> {
+        Dial {
+            center,
+            scale: 1,
+            pointer: self.pointer,
+            colors,
+        }
+    }
+}
+
+/// A rotary control on the 303 encoder faceplate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Knob {
+    /// Filter cutoff.
+    Cutoff,
+    /// Filter resonance.
+    Resonance,
+    /// Filter envelope depth.
+    EnvMod,
+    /// Filter envelope decay.
+    Decay,
+    /// Oscillator tuning.
+    Tuning,
+    /// Amplitude envelope attack.
+    Attack,
+    /// Accent amount.
+    Accent,
+    /// Post-VCA drive.
+    Overdrive,
+}
+
+impl Knob {
+    /// Storage order of the retained panel detents.
+    pub const ALL: [Self; 8] = [
+        Self::Cutoff,
+        Self::Resonance,
+        Self::EnvMod,
+        Self::Decay,
+        Self::Tuning,
+        Self::Attack,
+        Self::Accent,
+        Self::Overdrive,
+    ];
+
+    /// Parameter edited by this dial.
+    #[must_use]
+    pub const fn parameter(self) -> Parameter {
+        match self {
+            Self::Cutoff => Parameter::Cutoff,
+            Self::Resonance => Parameter::Resonance,
+            Self::EnvMod => Parameter::EnvMod,
+            Self::Decay => Parameter::Decay,
+            Self::Tuning => Parameter::Tuning,
+            Self::Attack => Parameter::Attack,
+            Self::Accent => Parameter::Accent,
+            Self::Overdrive => Parameter::Overdrive,
+        }
+    }
+
+    /// The six original dials, then Attack and Overdrive on the row below.
+    pub const PANEL: [Self; 8] = [
+        Self::Tuning,
+        Self::Cutoff,
+        Self::Resonance,
+        Self::EnvMod,
+        Self::Decay,
+        Self::Accent,
+        Self::Attack,
+        Self::Overdrive,
+    ];
+
+    /// The four middle dials are wired to the numbered encoders in both 303 views.
+    #[must_use]
+    pub fn direct() -> &'static [Self] {
+        &Self::PANEL[1..5]
+    }
+
+    /// Modulation destination associated with this dial.
+    #[must_use]
+    pub const fn destination(self) -> Destination {
+        match self {
+            Self::Cutoff => Destination::Cutoff,
+            Self::Resonance => Destination::Resonance,
+            Self::EnvMod => Destination::EnvMod,
+            Self::Decay => Destination::Decay,
+            Self::Tuning => Destination::Pitch,
+            Self::Attack => Destination::Attack,
+            Self::Accent => Destination::Accent,
+            Self::Overdrive => Destination::Overdrive,
+        }
+    }
+
+    /// Dial associated with a modulation destination, if present.
+    #[must_use]
+    pub fn from_destination(destination: Destination) -> Option<Self> {
+        Some(match destination {
+            Destination::Cutoff => Self::Cutoff,
+            Destination::Resonance => Self::Resonance,
+            Destination::EnvMod => Self::EnvMod,
+            Destination::Decay => Self::Decay,
+            Destination::Pitch => Self::Tuning,
+            Destination::Attack => Self::Attack,
+            Destination::Accent => Self::Accent,
+            Destination::Overdrive => Self::Overdrive,
+            _ => return None,
+        })
+    }
+
+    /// Inclusive bounds in encoder detents.
+    #[must_use]
+    pub const fn limits(self) -> (u8, u8) {
+        match self {
+            Self::Cutoff => (0, 42),
+            Self::Resonance | Self::Accent => (0, 100),
+            Self::EnvMod => (0, 72),
+            Self::Decay => (5, 200),
+            Self::Tuning => (0, 240),
+            Self::Attack => (0, 17),
+            Self::Overdrive => (0, 36),
+        }
+    }
+
+    /// Apply a batch of physical encoder detents to the retained position.
+    #[must_use]
+    pub fn turn(self, current: u8, delta: i8) -> u8 {
+        let (min, max) = self.limits();
+        current.saturating_add_signed(delta).clamp(min, max)
+    }
+
+    /// Read both indicators without producing an edit or taking ownership.
+    #[must_use]
+    #[allow(
+        clippy::arithmetic_side_effects,
+        clippy::cast_possible_truncation,
+        reason = "Seven-bit controller values scaled to at most 240 detents fit u16. Dial offsets are at most 13 pixels."
+    )]
+    pub fn indication(self, detent: u8, automation: Option<u8>) -> Indication {
+        let (min, max) = self.limits();
+        let range = max - min;
+        let marker = automation.filter(|&midi| midi <= 127).map(|midi| {
+            let value = if self == Self::Cutoff {
+                super::cutoff::encoder_detent(Parameter::MIDI_CUTOFF[usize::from(midi)])
+            } else {
+                ((u16::from(midi) * u16::from(range) + 63) / 127) as u8
+            };
+            let tip = dial_pointer(value, range);
+            Point::new(tip.x * 13 / 7 - 1, tip.y * 11 / 7)
+        });
+        Indication {
+            pointer: dial_pointer(detent.saturating_sub(min), range),
+            marker,
+        }
+    }
+
+    /// Look up a dial using the instrument's controller mapping.
+    #[must_use]
+    pub fn from_cc(cc: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.parameter().cc() == cc)
+    }
+
+    /// Nine-byte uppercase legend padded for the hardware readout.
+    #[must_use]
+    pub fn name(self) -> &'static [u8; 9] {
+        match self {
+            Self::Cutoff => b"CUTOFF   ",
+            Self::Resonance => b"RESONANCE",
+            Self::EnvMod => b"ENVMOD   ",
+            Self::Decay => b"DECAY    ",
+            Self::Tuning => b"TUNING   ",
+            Self::Attack => b"ATTACK   ",
+            Self::Accent => b"ACCENT   ",
+            Self::Overdrive => b"OVERDRIVE",
+        }
+    }
+}

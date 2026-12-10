@@ -1,43 +1,7 @@
 //! Silver bass-line panels. Keys and switches use the same bounds as the editor.
 
 use super::*;
-use wavegraph_ui::{
-    Dial, DialColors,
-    palette::{TB303_DIAL, bass as lamps},
-};
-
-fn dial_scale(index: usize) -> u8 {
-    if index < 6 { 2 } else { 1 }
-}
-
-/// The FM-1 dial supplies the cached skirt, cap, bevel and printed graduations.
-/// Paint its rotating witness mark separately when the value changes.
-fn dial(c: &mut impl Canvas, x: f32, y: f32, index: usize) {
-    let dial = Dial {
-        center: Point::new(x as i32, y as i32),
-        scale: dial_scale(index),
-        pointer: Point::new(0, 0),
-        colors: DialColors {
-            pointer: TB303_DIAL.cap,
-            ..TB303_DIAL
-        },
-    };
-    let Ok(()) = dial.paint(&mut c.painter());
-}
-
-pub(super) fn pointer(c: &mut impl Canvas, x: f32, y: f32, value: u8, index: usize) {
-    let scale = f32::from(dial_scale(index));
-    let angle = core::f32::consts::PI * (0.75 + 1.5 * f32::from(value) / 127.);
-    let (dy, dx) = angle.sin_cos();
-    c.line(
-        x + 2. * scale * dx,
-        y + 2. * scale * dy,
-        x + 7. * scale * dx,
-        y + 7. * scale * dy,
-        1.8 * scale,
-        TB303_DIAL.pointer,
-    );
-}
+use wavegraph_ui::palette::bass as lamps;
 
 fn round_lamp(c: &mut impl Canvas, x: f32, y: f32, state: Lamp) {
     let (lens, reflection) = match state {
@@ -178,12 +142,11 @@ fn step_light(c: &mut impl Canvas, b: Bounds, state: Lamp) {
 
 impl Panel {
     pub(super) fn bass_dials(&self, c: &mut impl Canvas, t: usize) {
-        for (index, knob) in self.tracks[t].knobs.iter().enumerate() {
-            let (x, cy) = self.artwork.knob_center(t, index);
-            dial(c, x, cy, index);
-            let label_y = cy + if index < 6 { 23. } else { 12. };
-            let size = if index < 6 { 11. } else { 10. };
-            c.centered_text(x, label_y, size, knob.name, BASS.ink);
+        for index in 0..wavegraph_303::ui::rack::DIALS.len() {
+            let dial = self.artwork.bass_dial(t, index);
+            let Ok(()) = dial.paint_body(&mut c.painter());
+            let (y, size) = dial.legend();
+            c.centered_text(dial.center.0, y, size, dial.label, BASS.ink);
         }
     }
 

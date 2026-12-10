@@ -1,3 +1,10 @@
+//! Faceplate controls in instrument coordinates. Hosts position the faceplate,
+//! read its values from the performance, and decide how to apply each live edit.
+
+pub mod cutoff;
+pub mod encoder;
+pub mod rack;
+
 use crate::Tb303;
 use wavegraph_ui::{
     ColorPair, ColorScheme, Colorable,

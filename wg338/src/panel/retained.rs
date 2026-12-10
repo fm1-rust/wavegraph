@@ -34,14 +34,15 @@ pub(crate) struct FaceState {
 /// The 303 has the largest bank of faceplate knobs (six synth parameters and drive).
 const MAX_KNOBS: usize = 7;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct TrackValues {
     knobs: [u8; MAX_KNOBS],
+    cutoff_position: f32,
     level: u8,
     gains: [u8; 6],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ControlValues {
     pub(super) tempo: u16,
     pub(super) step: u64,
@@ -61,6 +62,14 @@ pub(crate) enum Control {
 }
 
 impl ControlValues {
+    pub(super) fn position(&self, t: usize, i: usize) -> f32 {
+        if t < 2 && wavegraph_303::ui::rack::DIALS[i].1 == wavegraph_303::Parameter::Cutoff {
+            self.tracks[t].cutoff_position
+        } else {
+            f32::from(self.dial(t, i))
+        }
+    }
+
     pub(super) fn dial(&self, t: usize, i: usize) -> u8 {
         self.tracks[t].knobs[i]
     }
@@ -78,7 +87,7 @@ impl Control {
         match self {
             Self::Tempo => old.tempo != new.tempo,
             Self::Position => (old.step, old.playing) != (new.step, new.playing),
-            Self::Dial(t, i) => old.tracks[t].knobs[i] != new.tracks[t].knobs[i],
+            Self::Dial(t, i) => old.position(t, i) != new.position(t, i),
             Self::Level(t) => old.tracks[t].level != new.tracks[t].level,
             Self::DrumGain(t, i) => old.tracks[t].gains[i] != new.tracks[t].gains[i],
             Self::Devices => old.tray != new.tray,
@@ -136,6 +145,7 @@ impl Panel {
                 }
                 TrackValues {
                     knobs,
+                    cutoff_position: self.tracks[t].cutoff_position,
                     level: self.devices.level(t).0,
                     gains: if t >= 2 {
                         self.drum_gains[t - 2]

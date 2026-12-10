@@ -344,6 +344,18 @@ impl App {
         (self.pressed || self.panel.shell_contains(point.0, point.1)).then_some(point)
     }
 
+    fn finish_pointer(&mut self, cancelled: bool) {
+        self.pressed = false;
+        let edit = if cancelled {
+            self.panel.cancel()
+        } else {
+            self.panel.release()
+        };
+        if let Some(edit) = edit {
+            self.panel.cutoff_edit(&self.editor, edit);
+        }
+    }
+
     fn update_cursor(&mut self) {
         let resize = self
             .cursor_position()
@@ -379,8 +391,7 @@ impl ApplicationHandler<AppEvent> for App {
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.display = None;
         self.cursor = None;
-        self.pressed = false;
-        self.panel.release();
+        self.finish_pointer(true);
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -393,8 +404,7 @@ impl ApplicationHandler<AppEvent> for App {
                 if let Some(timing) = &mut self.timings {
                     timing.input();
                 }
-                self.pressed = false;
-                self.panel.release();
+                self.finish_pointer(true);
                 self.update_cursor();
                 self.redraw(false);
             }
@@ -406,10 +416,9 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::Focused(false) => {
                 let deselected = self.panel.blur_preset_picker();
-                self.pressed = false;
                 self.cursor = None;
                 self.modifiers = ModifiersState::empty();
-                self.panel.release();
+                self.finish_pointer(true);
                 self.update_cursor();
                 self.redraw(deselected);
             }
@@ -434,8 +443,7 @@ impl ApplicationHandler<AppEvent> for App {
                     self.panel
                         .press(x, y, self.modifiers.shift_key(), &mut self.editor)
                 } else {
-                    self.pressed = false;
-                    self.panel.release();
+                    self.finish_pointer(false);
                     false
                 };
                 self.update_cursor();

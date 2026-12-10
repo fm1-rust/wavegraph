@@ -1,7 +1,8 @@
 //! TB-303 panel values and their corresponding WaveGraph messages.
 
 use crate::instrument::{EventBatch, Voice, push_control};
-use wavegraph_303::{Destination, FactoryPreset, Message, Muffler, Parameter, Program, Waveform};
+pub(super) use wavegraph_303::ui::encoder::Knob;
+use wavegraph_303::{FactoryPreset, Message, Muffler, Parameter, Program, Waveform, ui::cutoff};
 
 pub(super) mod envelope;
 pub(super) mod presets;
@@ -16,18 +17,17 @@ pub(super) enum Control {
 }
 
 impl Control {
-    pub(super) const PANEL: [Self; 10] = [
-        Self::Knob(Knob::Tuning),
-        Self::Knob(Knob::Cutoff),
-        Self::Knob(Knob::Resonance),
-        Self::Knob(Knob::EnvMod),
-        Self::Knob(Knob::Decay),
-        Self::Knob(Knob::Accent),
-        Self::Knob(Knob::Attack),
-        Self::Knob(Knob::Overdrive),
-        Self::Muffler,
-        Self::Waveform,
-    ];
+    pub(super) const COUNT: usize = Knob::PANEL.len() + 2;
+
+    pub(super) fn at(slot: u8) -> Option<Self> {
+        let slot = usize::from(slot);
+        if let Some(&knob) = Knob::PANEL.get(slot) {
+            return Some(Self::Knob(knob));
+        }
+        [Self::Muffler, Self::Waveform]
+            .get(slot.saturating_sub(Knob::PANEL.len()))
+            .copied()
+    }
 }
 
 /// A recall request retained in panel snapshots, including when a scan is dropped.
@@ -77,148 +77,6 @@ pub(super) fn automation_ccs() -> impl Iterator<Item = u8> {
     voice_ccs().chain(DELAY_CCS)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Knob {
-    Cutoff,
-    Resonance,
-    EnvMod,
-    Decay,
-    Tuning,
-    Attack,
-    Accent,
-    Overdrive,
-}
-
-impl Knob {
-    /// Storage order of the retained panel detents.
-    const ALL: [Self; 8] = [
-        Self::Cutoff,
-        Self::Resonance,
-        Self::EnvMod,
-        Self::Decay,
-        Self::Tuning,
-        Self::Attack,
-        Self::Accent,
-        Self::Overdrive,
-    ];
-
-    pub(super) const fn parameter(self) -> Parameter {
-        match self {
-            Self::Cutoff => Parameter::Cutoff,
-            Self::Resonance => Parameter::Resonance,
-            Self::EnvMod => Parameter::EnvMod,
-            Self::Decay => Parameter::Decay,
-            Self::Tuning => Parameter::Tuning,
-            Self::Attack => Parameter::Attack,
-            Self::Accent => Parameter::Accent,
-            Self::Overdrive => Parameter::Overdrive,
-        }
-    }
-
-    /// The six original dials, then Attack and Overdrive on the row below.
-    pub(super) const PANEL: [Self; 8] = [
-        Self::Tuning,
-        Self::Cutoff,
-        Self::Resonance,
-        Self::EnvMod,
-        Self::Decay,
-        Self::Accent,
-        Self::Attack,
-        Self::Overdrive,
-    ];
-
-    /// The four middle dials are wired to the numbered encoders in both 303 views.
-    pub(super) fn direct() -> &'static [Self] {
-        &Self::PANEL[1..5]
-    }
-
-    pub(super) const fn destination(self) -> Destination {
-        match self {
-            Self::Cutoff => Destination::Cutoff,
-            Self::Resonance => Destination::Resonance,
-            Self::EnvMod => Destination::EnvMod,
-            Self::Decay => Destination::Decay,
-            Self::Tuning => Destination::Pitch,
-            Self::Attack => Destination::Attack,
-            Self::Accent => Destination::Accent,
-            Self::Overdrive => Destination::Overdrive,
-        }
-    }
-
-    pub(super) fn from_destination(destination: Destination) -> Option<Self> {
-        Some(match destination {
-            Destination::Cutoff => Self::Cutoff,
-            Destination::Resonance => Self::Resonance,
-            Destination::EnvMod => Self::EnvMod,
-            Destination::Decay => Self::Decay,
-            Destination::Pitch => Self::Tuning,
-            Destination::Attack => Self::Attack,
-            Destination::Accent => Self::Accent,
-            Destination::Overdrive => Self::Overdrive,
-            _ => return None,
-        })
-    }
-
-    pub(super) const fn limits(self) -> (u8, u8) {
-        match self {
-            Self::Cutoff => (0, 42),
-            Self::Resonance | Self::Accent => (0, 100),
-            Self::EnvMod => (0, 72),
-            Self::Decay => (5, 200),
-            Self::Tuning => (0, 240),
-            Self::Attack => (0, 17),
-            Self::Overdrive => (0, 36),
-        }
-    }
-
-    pub(super) fn from_cc(cc: u8) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.parameter().cc() == cc)
-    }
-
-    fn message(self, controls: &Controls) -> Message {
-        let i = self as usize;
-        if let Some(value) = controls.midi[i] {
-            return midi_voice_value(self.parameter(), value);
-        }
-        let value = f32::from(controls.values[i]);
-        match self {
-            Self::Cutoff => Message::CutoffHz(f32::from(controls.cutoff_hz())),
-            Self::Resonance => Message::Resonance(value / 100.0),
-            Self::EnvMod => Message::EnvOctaves(value / 12.0),
-            Self::Decay => Message::DecaySeconds(value / 100.0),
-            Self::Tuning => Message::TuningSemitones(f32::from(controls.tuning_cents()) / 100.0),
-            Self::Attack => Message::AttackSeconds(f32::from(controls.attack_us()) / 1_000_000.0),
-            Self::Accent => Message::Accent(value / 100.0),
-            Self::Overdrive => Message::Overdrive(value / 36.0),
-        }
-    }
-
-    pub(super) fn name(self) -> &'static [u8; 9] {
-        match self {
-            Self::Cutoff => b"CUTOFF   ",
-            Self::Resonance => b"RESONANCE",
-            Self::EnvMod => b"ENVMOD   ",
-            Self::Decay => b"DECAY    ",
-            Self::Tuning => b"TUNING   ",
-            Self::Attack => b"ATTACK   ",
-            Self::Accent => b"ACCENT   ",
-            Self::Overdrive => b"OVERDRIVE",
-        }
-    }
-}
-
-// Sixth-octave detents, from 62.5 Hz to 8 kHz. The default is 500 Hz.
-const CUTOFF_HZ: [u16; 43] = [
-    63, 70, 79, 88, 99, 111, 125, 140, 157, 177, 198, 223, 250, 281, 315, 354, 397, 445, 500, 561,
-    630, 707, 794, 891, 1000, 1122, 1260, 1414, 1587, 1782, 2000, 2245, 2520, 2828, 3175, 3564,
-    4000, 4490, 5040, 5657, 6350, 7127, 8000,
-];
-
-/// Closest panel detent for a cutoff set between detents by the sequencer.
-pub(super) fn cutoff_detent(hz: u16) -> u8 {
-    nearest(&CUTOFF_HZ, hz)
-}
-
 // The factory bank is compiled into panel snapshots. Check that each cutoff
 // and attack setting has an exact knob position.
 #[allow(
@@ -265,6 +123,24 @@ pub(super) struct Controls {
 }
 
 impl Controls {
+    fn message(&self, knob: Knob) -> Message {
+        let i = knob as usize;
+        if let Some(value) = self.midi[i] {
+            return midi_voice_value(knob.parameter(), value);
+        }
+        let value = f32::from(self.values[i]);
+        match knob {
+            Knob::Cutoff => cutoff::Change::from_encoder(self.values[i]).message(),
+            Knob::Resonance => Message::Resonance(value / 100.0),
+            Knob::EnvMod => Message::EnvOctaves(value / 12.0),
+            Knob::Decay => Message::DecaySeconds(value / 100.0),
+            Knob::Tuning => Message::TuningSemitones(f32::from(self.tuning_cents()) / 100.0),
+            Knob::Attack => Message::AttackSeconds(f32::from(self.attack_us()) / 1_000_000.0),
+            Knob::Accent => Message::Accent(value / 100.0),
+            Knob::Overdrive => Message::Overdrive(value / 36.0),
+        }
+    }
+
     pub(super) const INITIAL: Self = Self {
         // 500 Hz, 50% resonance, 24 semitones, 600 ms, concert pitch, 1.5 ms, 50% accent, OD off.
         values: [18, 50, 24, 60, 120, 5, 50, 0],
@@ -278,7 +154,7 @@ impl Controls {
         let p = preset.patch();
         Self {
             values: [
-                factory_detent(&CUTOFF_HZ, p.cutoff_hz),
+                factory_detent(&cutoff::ENCODER_HZ, p.cutoff_hz),
                 p.resonance,
                 p.env_semitones,
                 p.decay,
@@ -295,7 +171,7 @@ impl Controls {
     /// Hand the three automated controls back to their retained panel settings.
     #[cfg(test)]
     pub(super) fn automation_reset(self) -> [Message; 3] {
-        [Knob::Cutoff, Knob::Resonance, Knob::Overdrive].map(|knob| knob.message(&self))
+        [Knob::Cutoff, Knob::Resonance, Knob::Overdrive].map(|knob| self.message(knob))
     }
 
     #[allow(
@@ -310,7 +186,7 @@ impl Controls {
         } else if let Some(knob) = Knob::from_cc(cc) {
             let (lo, hi) = knob.limits();
             self.values[knob as usize] = match knob {
-                Knob::Cutoff => cutoff_detent(Parameter::MIDI_CUTOFF[usize::from(value)]),
+                Knob::Cutoff => cutoff::encoder_detent(Parameter::MIDI_CUTOFF[usize::from(value)]),
                 Knob::Attack => nearest(
                     &ATTACK_US,
                     u16::try_from(u32::from(value) * 60_000 / 127).expect("attack range"),
@@ -362,7 +238,7 @@ impl Controls {
         if cc == CC_WAVE {
             return Some(Message::Waveform(voice.bass_waveform()));
         }
-        Some(Knob::from_cc(cc)?.message(&self))
+        Some(self.message(Knob::from_cc(cc)?))
     }
 
     pub(super) fn detent(self, knob: Knob) -> u8 {
@@ -398,14 +274,13 @@ impl Controls {
             return;
         }
         self.midi[knob as usize] = None;
-        let (min, max) = knob.limits();
         let value = &mut self.values[knob as usize];
-        *value = value.saturating_add_signed(detents).clamp(min, max);
+        *value = knob.turn(*value, detents);
         self.last = knob;
     }
 
     fn cutoff_hz(self) -> u16 {
-        CUTOFF_HZ[usize::from(self.values[Knob::Cutoff as usize])]
+        cutoff::ENCODER_HZ[usize::from(self.values[Knob::Cutoff as usize])]
     }
 
     fn attack_us(self) -> u16 {
@@ -446,7 +321,7 @@ impl Controls {
             ..Program::default()
         };
         for knob in Knob::ALL {
-            program.set(knob.message(&self));
+            program.set(self.message(knob));
         }
         program
     }
@@ -459,7 +334,7 @@ impl Controls {
                 if self.values[i] == previous.values[i] && self.midi[i] == previous.midi[i] {
                     continue;
                 }
-                let message = knob.message(&self);
+                let message = self.message(knob);
                 push_control(&mut batch, message);
             }
         }
@@ -521,14 +396,31 @@ mod tests {
 
     #[test]
     fn automation_uses_the_same_cutoff_scale_as_the_encoder() {
-        for (detent, hz) in CUTOFF_HZ.into_iter().enumerate() {
-            assert_eq!(usize::from(cutoff_detent(hz)), detent);
+        for (detent, hz) in cutoff::ENCODER_HZ.into_iter().enumerate() {
+            assert_eq!(usize::from(cutoff::encoder_detent(hz)), detent);
         }
-        assert_eq!(cutoff_detent(0), 0);
-        assert_eq!(cutoff_detent(u16::MAX), 42);
+        assert_eq!(cutoff::encoder_detent(0), 0);
+        assert_eq!(cutoff::encoder_detent(u16::MAX), 42);
         assert_eq!(
-            cutoff_detent(316),
+            cutoff::encoder_detent(316),
             presets::PRESETS[0].controls.detent(Knob::Cutoff)
         );
+    }
+
+    #[test]
+    fn the_first_encoder_edits_cutoff_in_native_hz_after_midi_readback() {
+        let cc = Parameter::Cutoff.cc();
+        let mut controls = Controls::INITIAL;
+        let mut voice = Voice::INITIAL;
+        controls.set_midi(cc, 64, &mut voice);
+        assert_eq!(
+            controls.restore(cc, voice),
+            Some(Parameter::Cutoff.message(64))
+        );
+        let detent = controls.detent(Knob::Cutoff);
+        controls.turn_knobs([1, 0, 0, 0]);
+        let change = cutoff::Change::from_encoder(detent.saturating_add(1));
+        assert_eq!(controls.restore(cc, voice), Some(change.message()));
+        assert_eq!(controls.program(voice).cutoff_hz, change.hz);
     }
 }

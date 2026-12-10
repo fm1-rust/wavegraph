@@ -11,7 +11,7 @@ pub mod presets;
 mod program;
 pub mod reverb;
 #[cfg(feature = "ui")]
-mod ui;
+pub mod ui;
 mod voice;
 
 pub use instrument::{Destination, Message, Tb303, Waveform};
