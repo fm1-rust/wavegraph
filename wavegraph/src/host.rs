@@ -460,6 +460,7 @@ impl Session {
                                 .map_or(0., |r| r.0);
                             (
                                 Playback {
+                                    checkpoint: renderer.checkpoint,
                                     step: renderer.playhead(),
                                     paused_step: renderer.paused_step(),
                                     slots: renderer.slot_positions(),
@@ -524,6 +525,21 @@ impl Session {
     #[must_use]
     pub fn control(&self) -> &Control {
         &self.control
+    }
+
+    /// Pull one stereo Q23 block without a device or wall-clock timer.
+    /// Publishes the same editor feedback as device output. The flag identifies
+    /// blocks rendered with the sequencer running. Call from a blocking thread.
+    ///
+    /// # Errors
+    /// Returns the worker's error if rendering has stopped.
+    pub fn render_block(&mut self) -> io::Result<(Block, bool)> {
+        let Some(block) = self.blocks.blocking_recv() else {
+            self.close()?;
+            return Err(io::Error::other("DSP stopped during offline rendering"));
+        };
+        self.publisher.submit(&block);
+        Ok((block.samples, block.playback.step.is_some()))
     }
 
     /// Service audio on the current Tokio runtime until shutdown completes.
@@ -596,6 +612,14 @@ pub struct Host {
 }
 
 impl Host {
+    /// Start device or timer output for an already configured session.
+    ///
+    /// # Errors
+    /// Reports runtime or thread startup failures.
+    pub fn from_session(session: Session) -> io::Result<Self> {
+        Self::start_with(session, |_| Ok(()))
+    }
+
     /// Compile and start a source patch at 30–300 BPM. On return the graph is bound and
     /// accepts commands. Device output can come online later and follows hotplug.
     ///

@@ -39,7 +39,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - name: Install ALSA build dependencies
+        shell: bash
+        run: |
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$ubuntu_sources" ]]; then
+            ubuntu_sources=/etc/apt/sources.list
+          fi
+          # Both packages come from Ubuntu. Skip third-party runner feeds.
+          apt=(sudo apt-get -o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=-)
+          "${apt[@]}" update
+          "${apt[@]}" install -y pkg-config libasound2-dev
       - uses: ./.github/actions/test-ruby
         with:
           ruby-version: ${{ matrix.ruby }}

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Save and reopen self-contained WG-338 projects, and export the inclusive
+  transport locators to a stereo 24-bit WAV using the live rack's DSP.
+
 - Store a scene with the STORE key. Duplicate any instrument pattern into
   another slot, including its timed MIDI and loop length, and undo the copy.
 

@@ -207,6 +207,7 @@ pub(crate) fn with_renderer_observed<R>(
             tempo_change: None,
             performance: None,
             selection_intent: 0,
+            checkpoint: 0,
         },
         graph,
     )
@@ -345,6 +346,7 @@ pub(crate) struct Renderer<'run, 'node> {
     tempo_change: Option<u16>,
     performance: Option<Performance>,
     selection_intent: u64,
+    pub(crate) checkpoint: u64,
 }
 
 impl Renderer<'_, '_> {
@@ -558,6 +560,10 @@ impl Renderer<'_, '_> {
             // Resolve against the DSP clock in queue order. Two quick clicks
             // can arrive before the UI has seen the first one take effect.
             let (channel, message) = match command {
+                Command::Checkpoint(token) => {
+                    self.checkpoint = token;
+                    continue;
+                }
                 #[cfg(feature = "media-player")]
                 Command::PlayMedia(node, recording) => {
                     let track = &mut self.tracks[usize::from(node)];

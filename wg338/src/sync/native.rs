@@ -104,7 +104,7 @@ impl Bank {
         translate_song(&self.song, |scene| host_scene(nodes, scene))
     }
 
-    pub(super) fn decode(input: &[u8]) -> Option<Self> {
+    pub(crate) fn decode(input: &[u8]) -> Option<Self> {
         let (song, steps) = bank::read_song(input)?;
         let mut bank = Self {
             song,
@@ -116,7 +116,7 @@ impl Bank {
         Some(bank)
     }
 
-    pub(super) fn encode(&self) -> io::Result<Vec<u8>> {
+    pub(crate) fn encode(&self) -> io::Result<Vec<u8>> {
         let mut song = [0; bank::MAX_SONG_LEN];
         let len = bank::write_song(&self.song, &mut song).ok_or_else(invalid)?;
         let mut bytes = song[..len].to_vec();
@@ -221,10 +221,7 @@ impl Bank {
     }
 
     pub(crate) fn capture(&self, editor: &Editor, nodes: [u8; 4]) -> io::Result<Self> {
-        let mut bank = self.clone();
-        if let Some(song) = editor.arrangement() {
-            bank.song = translate_song(&song, |scene| native_scene(&scene, nodes))?;
-        }
+        let mut bank = self.with_song(editor, nodes)?;
         for (track, (slots, node)) in self.slots()?.into_iter().zip(nodes).enumerate() {
             for (slot, grid) in slots.into_iter().enumerate() {
                 let live = editor
@@ -304,6 +301,14 @@ impl Bank {
                     }
                 }
             }
+        }
+        Ok(bank)
+    }
+
+    pub(crate) fn with_song(&self, editor: &Editor, nodes: [u8; 4]) -> io::Result<Self> {
+        let mut bank = self.clone();
+        if let Some(song) = editor.arrangement() {
+            bank.song = translate_song(&song, |scene| native_scene(&scene, nodes))?;
         }
         Ok(bank)
     }

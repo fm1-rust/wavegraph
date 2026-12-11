@@ -8,6 +8,7 @@ mod graphics;
 mod icon;
 mod panel;
 mod patterns;
+mod project_io;
 mod splash;
 mod startup;
 mod sync;
@@ -85,6 +86,11 @@ enum AppEvent {
     Ready(u64, Box<core::result::Result<startup::Prepared, String>>),
     Frame(FrameReady),
     AudioChanged,
+    FileReady(panel::FileRequest, io::Result<()>),
+    FileFinished(
+        panel::FileRequest,
+        io::Result<Option<Box<panel::project::Opened>>>,
+    ),
     AudioClosed,
     Fm1Connected(bool),
     SyncProgress(u8),
@@ -235,6 +241,7 @@ impl Display {
 }
 
 struct App {
+    output: OutputMode,
     host: Host,
     editor: Editor,
     playback: PlaybackUpdates,
@@ -410,6 +417,11 @@ impl ApplicationHandler<AppEvent> for App {
         }
         match event {
             WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::DroppedFile(path) => {
+                self.panel.request_file(panel::FileAction::Open, path);
+                self.start_file();
+                self.redraw(true);
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 if let Some(timing) = &mut self.timings {
                     timing.input();
@@ -462,6 +474,7 @@ impl ApplicationHandler<AppEvent> for App {
                 } else {
                     self.redraw(base_changed);
                 }
+                self.start_file();
                 if let Some(job) = self.panel.take_sync_job() {
                     let proxy = self.proxy.clone();
                     self.host.runtime().spawn_blocking(move || {
@@ -502,6 +515,14 @@ impl ApplicationHandler<AppEvent> for App {
                 ..
             } if event.state == ElementState::Pressed => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if self
+                        .panel
+                        .file_input(code, event.text.as_deref(), self.modifiers)
+                    {
+                        self.start_file();
+                        self.redraw(true);
+                        return;
+                    }
                     let editing = self.panel.editing_number();
                     if event.repeat && !editing {
                         return;
@@ -541,6 +562,18 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn user_event(&mut self, events: &ActiveEventLoop, event: AppEvent) {
         let frame = match event {
+            AppEvent::FileReady(request, result) => {
+                match result {
+                    Ok(()) => self.start_file_io(request),
+                    Err(e) => self.panel.file_done(request.action, &request.path, Err(e)),
+                }
+                self.redraw(true);
+                return;
+            }
+            AppEvent::FileFinished(request, result) => {
+                self.finish_file(request, result);
+                return;
+            }
             AppEvent::Fm1Connected(connected) => {
                 self.panel.set_fm1_connected(connected);
                 self.redraw(true);
@@ -564,7 +597,9 @@ impl ApplicationHandler<AppEvent> for App {
                 return;
             }
             AppEvent::AudioClosed => {
-                self.fail(events, io::Error::other("audio host stopped").into());
+                if self.host.is_finished() {
+                    self.fail(events, io::Error::other("audio host stopped").into());
+                }
                 return;
             }
         };

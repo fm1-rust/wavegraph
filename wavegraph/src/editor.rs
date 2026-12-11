@@ -26,6 +26,7 @@ pub struct SlotPlayback {
 /// Device buffering can place this ahead of the loudspeakers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Playback {
+    pub(crate) checkpoint: u64,
     /// Zero-based sixteenth since the last Start. Present while the transport plays.
     pub step: Option<u64>,
     /// Held sixteenth while the editor transport is paused.
@@ -135,6 +136,7 @@ pub struct TrackSceneLane {
     reason = "Bounded scene snapshots stay inline so consuming a command never frees scene storage on the audio thread."
 )]
 pub(crate) enum Command {
+    Checkpoint(u64),
     #[cfg(feature = "media-player")]
     PlayMedia(u8, crate::media_player::Recording),
     Effect(u8, crate::rack::Edit),
@@ -254,6 +256,7 @@ pub(crate) struct EditorSetup {
 /// ```
 #[derive(Debug)]
 pub struct Editor {
+    checkpoint: u64,
     tracks: Vec<TrackBinding>,
     control: Control,
     playback: watch::Receiver<Playback>,
@@ -302,6 +305,7 @@ impl Editor {
         (
             Self {
                 tracks,
+                checkpoint: 0,
                 control,
                 playback,
                 waveform,
@@ -1286,6 +1290,27 @@ impl Editor {
         PlaybackUpdates(rx)
     }
 
+    /// Wait for feedback from a block containing all edits already accepted.
+    /// A snapshot can then include a knob moved immediately before Save.
+    ///
+    /// # Errors
+    /// Reports a full command queue or a DSP that stopped before publication.
+    pub fn submitted_edits(
+        &mut self,
+    ) -> io::Result<impl Future<Output = io::Result<()>> + Send + 'static + use<>> {
+        let token = self.checkpoint.wrapping_add(1);
+        self.control.enqueue(Command::Checkpoint(token))?;
+        self.checkpoint = token;
+        let mut state = self.playback.clone();
+        Ok(async move {
+            state
+                .wait_for(|p| p.checkpoint.wrapping_sub(token) < (1 << 63))
+                .await
+                .map_err(io::Error::other)?;
+            Ok(())
+        })
+    }
+
     /// Copy the latest complete waveform without waiting. Returns `None`
     /// before the first sweep or while the host is publishing a new one.
     #[must_use]
@@ -1347,6 +1372,7 @@ impl Monitor {
                 return false;
             }
             previous.step = playback.step;
+            previous.checkpoint = playback.checkpoint;
             previous.paused_step = playback.paused_step;
             previous.slots.clone_from(&playback.slots);
             previous.controls.clone_from(&playback.controls);

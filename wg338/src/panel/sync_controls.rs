@@ -34,7 +34,7 @@ pub(super) struct SyncControls {
     pub(super) direction: Option<Direction>,
     pub(super) job: Option<Job>,
     pub(super) status: String,
-    received_take: bool,
+    pub(super) received_take: bool,
     pub(super) performance: Option<wavegraph::ArrangementPlayback>,
     pub(super) source: Source,
     pub(super) loop_enabled: bool,
@@ -107,7 +107,7 @@ impl Panel {
         }
         changed
     }
-    fn voice_nodes(&self) -> [u8; 4] {
+    pub(super) fn voice_nodes(&self) -> [u8; 4] {
         self.tracks.each_ref().map(|t| t.binding.voice)
     }
     pub(super) fn current_scene(&self, editor: &Editor) -> Scene {
@@ -117,7 +117,7 @@ impl Panel {
         Scene::new(slots, self.sync.enabled).expect("factory slot")
     }
 
-    fn recall(&mut self, editor: &mut Editor, scene: Scene) -> io::Result<()> {
+    pub(super) fn recall(&mut self, editor: &mut Editor, scene: Scene) -> io::Result<()> {
         let slots = scene.slots();
         let enabled = scene.enabled();
         let lanes = core::array::from_fn::<_, 4, _>(|i| wavegraph::TrackSceneLane {
@@ -220,7 +220,7 @@ impl Panel {
                 return true;
             }
         }
-        if !self.sync.connected {
+        if !self.sync.connected || self.files.busy {
             return false;
         }
         let direction = if self.layout.sync_button(SEND).contains(x, y) {

@@ -133,7 +133,13 @@ impl Startup {
 }
 
 impl Prepared {
-    fn into_app(self, proxy: EventLoopProxy<AppEvent>, generation: u64, measure: bool) -> App {
+    fn into_app(
+        self,
+        proxy: EventLoopProxy<AppEvent>,
+        generation: u64,
+        measure: bool,
+        output: OutputMode,
+    ) -> App {
         let Self {
             host,
             editor,
@@ -146,6 +152,7 @@ impl Prepared {
                 events.send_event(AppEvent::Fm1Connected(connected)).is_ok()
             }));
         App {
+            output,
             host,
             playback: editor.subscribe_playback(),
             editor,
@@ -232,8 +239,12 @@ impl ApplicationHandler<AppEvent> for Startup {
                 match *result {
                     Ok(ready) => {
                         self.timing("rack prepared");
-                        self.app =
-                            Some(ready.into_app(self.proxy.clone(), generation, self.measure))
+                        self.app = Some(ready.into_app(
+                            self.proxy.clone(),
+                            generation,
+                            self.measure,
+                            self.output,
+                        ))
                     }
                     Err(error) => self.fail(events, error),
                 }

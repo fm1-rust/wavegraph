@@ -1,5 +1,6 @@
 //! Persistent mixer strips, effects shelves, and master bus.
 mod model;
+mod project;
 #[cfg(test)]
 mod tests;
 mod view;
