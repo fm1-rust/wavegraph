@@ -230,7 +230,7 @@ impl Envelope {
             values[..3].copy_from_slice(&mix.levels[start..][..3]);
             values
         } else if labels.focus == Part::Tr808 {
-            [c.kick_tone, c.kick_decay, c.snare_tone, c.snappy]
+            c.knobs()
         } else {
             [kick, snare, clap, 0]
         };

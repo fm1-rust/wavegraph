@@ -17,7 +17,7 @@ pub(crate) const TRACKS: [TrackId; 4] = [
 pub(crate) fn banks() -> Vec<TrackBank> {
     TRACKS
         .into_iter()
-        .zip([Bank::Tb303Low, Bank::Tb303High, Bank::Tr808, Bank::Tr909])
+        .zip(Bank::ACID_RACK)
         .map(|(track, bank)| {
             let clips = (0..SLOTS)
                 .map(|slot| unpack(bank.clip(slot).expect("compiled factory slot")))

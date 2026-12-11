@@ -162,11 +162,13 @@ impl Part {
             Self::Fm => FmMessage::NoteOn { note, velocity }.into(),
             Self::Hoover => HooverMessage::NoteOn { note, velocity }.into(),
             Self::Supersaw => SawMessage::NoteOn { note, velocity }.into(),
-            Self::Bass => BassMessage::NoteOn {
-                note,
-                accent: velocity >= 100,
+            Self::Bass => BassMessage::note_on(
+                Note {
+                    number: note,
+                    velocity,
+                },
                 slide,
-            }
+            )
             .into(),
             Self::Tr808 | Self::Tr909 => unreachable!("drum kits take triggers"),
         }

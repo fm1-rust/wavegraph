@@ -69,11 +69,10 @@ pub(super) async fn controls(
             lcd.write_rect(x, 0, 60, 10, group.pixels).await?;
         }
     }
-    let knobs = |c: Controls| [c.kick_tone, c.kick_decay, c.snare_tone, c.snappy];
-    let old = previous.map(knobs);
+    let old = previous.map(Controls::knobs);
     for (i, (name, value)) in ["TONE", "DECAY", "TONE", "SNAP"]
         .into_iter()
-        .zip(knobs(c))
+        .zip(c.knobs())
         .enumerate()
     {
         if old.is_some_and(|v| v[i] == value) {

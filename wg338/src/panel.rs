@@ -99,22 +99,8 @@ pub(crate) const INSTRUMENT_COLORS: [ColorScheme; 4] = [
     Tr808::COLOR_SCHEME,
     Tr909::COLOR_SCHEME,
 ];
-const DRUM808: &[(u8, &str)] = &[
-    (Drum808::Kick.midi_note(), "KICK"),
-    (Drum808::Snare.midi_note(), "SNARE"),
-    (Drum808::ClosedHat.midi_note(), "CH"),
-    (Drum808::OpenHat.midi_note(), "OH"),
-    (Drum808::Clap.midi_note(), "CLAP"),
-    (Drum808::Cowbell.midi_note(), "COWBELL"),
-];
-const DRUM909: &[(u8, &str)] = &[
-    (Drum909::Kick.midi_note(), "KICK"),
-    (Drum909::Snare.midi_note(), "SNARE"),
-    (Drum909::Clap.midi_note(), "CLAP"),
-    (Drum909::ClosedHat.midi_note(), "CH"),
-    (Drum909::OpenHat.midi_note(), "OH"),
-    (Drum909::Ride.midi_note(), "RIDE"),
-];
+const DRUM808: &[(u8, &str)] = &Drum808::LANES;
+const DRUM909: &[(u8, &str)] = &Drum909::LANES;
 
 fn lanes(track: usize) -> &'static [(u8, &'static str)] {
     match track {

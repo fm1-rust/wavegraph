@@ -91,7 +91,14 @@ impl<const TRACKS: usize, const OUTPUTS: usize> ChannelMixer<TRACKS, OUTPUTS> {
         self
     }
 
-    fn control(&mut self, message: MixerMessage) {
+    /// Current dry fader levels in track order, including any enabled boost.
+    #[must_use]
+    pub const fn levels(&self) -> &[u8; TRACKS] {
+        &self.gains[0]
+    }
+
+    /// Apply a mixer message immediately before the next sample.
+    pub fn control(&mut self, message: MixerMessage) {
         let (outlet, track, level) = match message {
             MixerMessage::SendGate { send, tracks } => {
                 if let Some(gate) = self.gates.get_mut(usize::from(send).saturating_add(1)) {

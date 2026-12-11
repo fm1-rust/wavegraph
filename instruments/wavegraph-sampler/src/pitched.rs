@@ -697,11 +697,8 @@ impl<'a, const CHANNELS: usize> Voice<'a, CHANNELS> {
             return [0; CHANNELS];
         };
         let next = self.next.unwrap_or([0; CHANNELS]);
-        let fraction = (self.fraction >> (32 - FRAC_BITS)) as i32;
         let mut frame = core::array::from_fn(|channel| {
-            let a = i32::from(first[channel]);
-            let b = i32::from(next[channel]);
-            let value = a + (((b - a) * fraction) >> FRAC_BITS);
+            let value = super::interpolate_pcm16(first[channel], next[channel], self.fraction);
             ((value * self.gain) >> FRAC_BITS) as i16
         });
         let (phase, carry) = self.fraction.overflowing_add(self.step_fraction);

@@ -10,6 +10,7 @@ mod overdrive;
 pub mod presets;
 mod program;
 pub mod reverb;
+pub mod tb03;
 #[cfg(feature = "ui")]
 pub mod ui;
 mod voice;

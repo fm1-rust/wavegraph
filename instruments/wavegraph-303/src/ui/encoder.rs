@@ -220,6 +220,46 @@ impl Knob {
         }
     }
 
+    /// Locate a valid sounding control on its physical encoder scale. This
+    /// lets the first detent after a preset or clip change start at that value.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Only valid rotary controls reach these conversions. An encoder position fits u8, and Hz and microseconds fit u16."
+    )]
+    pub fn from_message(message: Message) -> Option<(Self, u8)> {
+        if !message.is_valid() {
+            return None;
+        }
+        let (knob, position) = match message {
+            Message::CutoffHz(hz) => {
+                return Some((
+                    Self::Cutoff,
+                    super::cutoff::encoder_detent((hz + 0.5) as u16),
+                ));
+            }
+            Message::AttackSeconds(s) => {
+                let us = (1_000_000.0 * s + 0.5) as u16;
+                let nearest = ATTACK_US
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .min_by_key(|(_, v)| us.abs_diff(**v))?;
+                return Some((Self::Attack, nearest.0 as u8));
+            }
+            Message::Resonance(v) => (Self::Resonance, v * 100.0),
+            Message::EnvOctaves(v) => (Self::EnvMod, v * 12.0),
+            Message::DecaySeconds(v) => (Self::Decay, v * 100.0),
+            Message::TuningSemitones(v) => (Self::Tuning, 120.0 + v * 10.0),
+            Message::Accent(v) => (Self::Accent, v * 100.0),
+            Message::Overdrive(v) => (Self::Overdrive, v * 36.0),
+            _ => return None,
+        };
+        let (lo, hi) = knob.limits();
+        Some((knob, ((position + 0.5) as u8).clamp(lo, hi)))
+    }
+
     /// Read both indicators without producing an edit or taking ownership.
     #[must_use]
     #[allow(

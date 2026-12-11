@@ -6,6 +6,7 @@ pub mod dial;
 pub mod encoder;
 pub mod rack;
 pub mod resonance;
+pub mod touch;
 
 use crate::Tb303;
 use wavegraph_ui::{
