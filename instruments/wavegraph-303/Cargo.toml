@@ -10,6 +10,7 @@ repository.workspace = true
 exclude = ["/images/BA662A-x0xb0x.jpg"]
 
 [dependencies]
+wavegraph-instrument = { workspace = true, optional = true }
 micromath = { version = "2.2", default-features = false }
 wavegraph-core.workspace = true
 wavegraph-fx = { workspace = true, optional = true }
@@ -20,6 +21,7 @@ wavegraph-ui = { workspace = true, optional = true }
 wavegraph-dsp.workspace = true
 
 [features]
+catalog = ["dep:wavegraph-instrument", "ui"]
 ui = ["dep:wavegraph-ui"]
 # Channel effects for hosts that reproduce the FM-1 factory rack.
 rack-presets = ["dep:wavegraph-fx"]

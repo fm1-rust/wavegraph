@@ -665,9 +665,30 @@ impl RackLayout {
         Bounds::new(last.x + last.width - 104., last.y - 17., 65., 15.)
     }
 
+    pub(super) fn shuffle_key(&self, track: usize) -> Bounds {
+        if self.collapsed(track) {
+            let first = self.bank_key(track, 0);
+            let copy = self.duplicate_key(track);
+            Bounds::new(first.x, copy.y, copy.x - first.x - 2., copy.height)
+        } else {
+            let length = self.bank_length(track);
+            Bounds::new(
+                length.x - STEPS_LABEL_WIDTH - 54.,
+                length.centered_y(20.),
+                51.,
+                20.,
+            )
+        }
+    }
+
     pub(super) fn undo_copy_key(&self, track: usize) -> Bounds {
         let dup = self.duplicate_key(track);
         Bounds::new(dup.x + dup.width + 2., dup.y, 37., dup.height)
+    }
+
+    pub(super) fn shuffle_lamp(&self, track: usize) -> Bounds {
+        let key = self.shuffle_key(track);
+        Bounds::new(key.x + 3., key.centered_y(8.), 6., 8.)
     }
 
     pub(super) fn bar_selector(&self, track: usize) -> Bounds {
@@ -678,7 +699,7 @@ impl RackLayout {
             Bounds::new(
                 self.bank.start + BANK_MARGIN,
                 length.y + (length.height - 20.) * 0.5,
-                BAR_WIDTH,
+                73.,
                 20.,
             )
         }
@@ -741,6 +762,7 @@ mod tests {
                 let last = art.bank_key(track, crate::patterns::NAMES.len() - 1);
                 let field = art.bank_length(track);
                 let panel = art.bank_panel(track);
+                let shuffle = art.shuffle_key(track);
                 assert_eq!(field.x + field.width, art.bank.end - BANK_MARGIN);
                 let fx = art.channel_fx(track);
                 assert_eq!(fx.x + fx.width + f32::from(GAP), art.voice_panel_end(track));
@@ -754,9 +776,13 @@ mod tests {
                         .contains(field.x + field.width - 1., field.y + field.height - 1.)
                 );
                 if art.collapsed(track) {
+                    assert!(shuffle.x + shuffle.width < art.duplicate_key(track).x);
+                    assert!(shuffle.y + shuffle.height < first.y);
                     assert!(last.x + last.width < field.x && first.width >= 17.);
                     assert!(fx.x + fx.width < art.knob_center(track, 0).0 - 22.);
                 } else {
+                    assert!(shuffle.x + shuffle.width < field.x - STEPS_LABEL_WIDTH);
+                    assert!(shuffle.y >= last.y + last.height);
                     assert_eq!(
                         first.x - art.bank.start,
                         art.bank.end - (last.x + last.width)
@@ -767,6 +793,7 @@ mod tests {
                     assert!((above - below).abs() < 0.001);
                     if track >= 2 {
                         let bar = art.bar_selector(track);
+                        assert!(bar.x + bar.width < shuffle.x);
                         assert_eq!(bar.x, first.x);
                         assert!(
                             (bar.y + bar.height * 0.5 - field.y - field.height * 0.5).abs() < 0.001

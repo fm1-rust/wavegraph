@@ -14,6 +14,7 @@ members = [
     "wavegraph-dsp",
     "wavegraph-envelopes",
     "wavegraph-fx",
+    "wavegraph-instrument",
     "wavegraph-fm1",
     "wavegraph-fm1-core",
     "wavegraph-patterns",
@@ -51,6 +52,7 @@ wavegraph-dsp = { version = "0.1.1", path = "wavegraph-dsp" }
 wavegraph-envelopes = { version = "0.1", path = "wavegraph-envelopes" }
 wavegraph-fm1-core = { version = "0.1.2", path = "wavegraph-fm1-core" }
 wavegraph-fx = { version = "0.1.2", path = "wavegraph-fx" }
+wavegraph-instrument = { version = "0.1", path = "wavegraph-instrument" }
 wavegraph-patterns = { version = "0.1", path = "wavegraph-patterns", default-features = false }
 wavegraph-rbox = { version = "0.1", path = "wavegraph-rbox", default-features = false }
 wavegraph-remote = { version = "0.1.3", path = "wavegraph-remote", default-features = false }
@@ -68,6 +70,11 @@ wavegraph-polysynth = { version = "0.1", path = "instruments/wavegraph-polysynth
 wavegraph-sampler = { version = "0.1.1", path = "instruments/wavegraph-sampler" }
 wavegraph-supersaw = { version = "0.1.2", path = "instruments/wavegraph-supersaw" }
 wavegraph-wavetable = { version = "0.1.1", path = "instruments/wavegraph-wavetable" }
+
+[patch.crates-io]
+# Build fm1-audio against the workspace sample types while its requirement
+# accepts this version. Cargo strips workspace patches from published manifests.
+wavegraph-sample = { path = "wavegraph-sample" }
 
 [workspace.lints.clippy]
 arithmetic_side_effects = "warn"

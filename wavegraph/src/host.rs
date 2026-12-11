@@ -320,7 +320,22 @@ impl Session {
         mode: OutputMode,
         banks: Vec<TrackBank>,
     ) -> io::Result<(Self, Editor)> {
-        let patch = engine::PreparedPatch::new(patch)?;
+        Self::with_catalog(crate::BUILTINS, patch, bpm, mode, banks, Vec::new())
+    }
+
+    /// Bind the caller's instrument inventory, stable track banks, and saved sounds.
+    ///
+    /// # Errors
+    /// Reports invalid or duplicate assignments, unknown kinds, corrupt sounds, or binding failures.
+    pub fn with_catalog(
+        catalog: crate::InstrumentCatalog,
+        patch: CompiledPatch,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<TrackBank>,
+        sounds: Vec<crate::SavedInstrument>,
+    ) -> io::Result<(Self, Editor)> {
+        let patch = engine::PreparedPatch::with_catalog(patch, catalog, sounds)?;
         let mut assigned = Vec::with_capacity(banks.len());
         for bank in banks {
             let binding = patch
@@ -341,12 +356,15 @@ impl Session {
         additional: Vec<SignalTap>,
     ) -> io::Result<(Self, Editor)> {
         let invalid = |why| io::Error::new(io::ErrorKind::InvalidInput, why);
+        let catalog = patch.catalog;
         let nodes = patch.compiled.nodes.clone();
         let mut snapshots = Vec::new();
         for &(id, ref slots) in &clips {
             let node = nodes
                 .get(usize::from(id))
-                .filter(|node| crate::voices::spec(&node.kind).is_some())
+                .ok_or_else(|| invalid("unknown bank instrument"))?;
+            let definition = catalog
+                .find(&node.kind)
                 .ok_or_else(|| invalid("unknown bank instrument"))?;
             if snapshots.iter().any(|bank: &EditorBank| bank.node == id)
                 || !(1..=256).contains(&slots.len())
@@ -357,7 +375,7 @@ impl Session {
             }
             let mut patterns = Vec::with_capacity(slots.len());
             for clip in slots {
-                clip.validate(&node.kind)?;
+                clip.validate(definition.notes)?;
                 patterns.push(Pattern {
                     node: id,
                     alias: node.alias.clone(),
@@ -367,6 +385,7 @@ impl Session {
                 });
             }
             snapshots.push(EditorBank {
+                shuffle: false,
                 node: id,
                 originals: (0..patterns.len())
                     .map(|i| u8::try_from(i).expect("validated slot"))
@@ -380,7 +399,14 @@ impl Session {
             });
         }
         let (mut session, setup) = Self::bind(patch, bpm, mode, Some(clips), additional)?;
-        let (editor, monitor) = Editor::new(session.control.clone(), setup, bpm, nodes, snapshots);
+        let (editor, monitor) = Editor::new(
+            session.control.clone(),
+            catalog,
+            setup,
+            bpm,
+            nodes,
+            snapshots,
+        );
         session.publisher.monitor = Some(Box::new(monitor));
         Ok((session, editor))
     }
@@ -426,6 +452,7 @@ impl Session {
                         patterns,
                         taps: plan.as_ref().map_or_else(Vec::new, Plan::taps),
                         controls: renderer.instrument_controls().collect(),
+                        effect_settings: core::mem::take(&mut renderer.effect_settings),
                     };
                     if ready.send((graph, setup)).is_err() {
                         return Ok(());
@@ -671,6 +698,23 @@ impl Host {
         mode: OutputMode,
     ) -> io::Result<(Self, Editor)> {
         Self::start_with_pattern_banks(source, bpm, mode, Vec::new())
+    }
+
+    /// Open an editor with the application's inventory and project instance sounds.
+    ///
+    /// # Errors
+    /// Returns compile, binding, or startup errors from this catalog.
+    pub fn start_with_catalog(
+        catalog: crate::InstrumentCatalog,
+        source: &str,
+        bpm: u16,
+        mode: OutputMode,
+        banks: Vec<TrackBank>,
+        sounds: Vec<crate::SavedInstrument>,
+    ) -> io::Result<(Self, Editor)> {
+        let (session, editor) =
+            Session::with_catalog(catalog, catalog.compile(source)?, bpm, mode, banks, sounds)?;
+        Ok((Self::start_with(session, |_| Ok(()))?, editor))
     }
 
     /// Open a stopped rack with an editor and named factory banks installed before playback.
@@ -1007,7 +1051,7 @@ mod tests {
         Err(io::Error::other("controller edit did not reach the output"))
     }
 
-    #[cfg(all(unix, feature = "wav", feature = "flac"))]
+    #[cfg(all(unix, feature = "wav"))]
     #[tokio::test]
     async fn remote_catalog_returns_metadata_and_plays_on_the_dsp() -> io::Result<()> {
         use std::{os::unix::net::UnixStream, path::Path};
@@ -1022,7 +1066,7 @@ mod tests {
         assert_eq!(first.samples, [[0; 2]; FRAMES]);
         session.publisher.submit(&first);
         let library = wavegraph_media::SongLibrary::open(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../wavegraph-media/tests/fixtures"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures"),
         )?;
         let rpc = session.control().rpc()?.with_media_library(library.into());
         let (peer, server) = UnixStream::pair()?;
@@ -1031,36 +1075,23 @@ mod tests {
             let mut client = Client::new(UnixTransport::from(peer));
             let timeout = Duration::from_secs(5);
             let node = client.graph(timeout)?.node("song").expect("media node").id;
-            let mut cursor = TrackId::FIRST;
-            let mut wav = None;
-            let mut cover = false;
-            while let Some((id, name)) = client.library_entry(cursor, timeout)? {
-                if name == "tone.flac" {
-                    let tags = client.track_metadata(id, false, timeout)?;
-                    assert!(tags.cover_art.is_none());
-                    assert_eq!(
-                        (&*tags.track.title, &*tags.track.artist, &*tags.track.album),
-                        ("Test Tone", "WaveGraph", "Codec Tests")
-                    );
-                    assert!(!tags.title_from_filename);
-                    assert_eq!(tags.track.path, Path::new("tone.flac"));
-                    let image = client
-                        .track_metadata(id, true, timeout)?
-                        .cover_art
-                        .expect("FLAC cover");
-                    assert_eq!(image.media_type, "image/png");
-                    assert_eq!(
-                        image.data,
-                        include_bytes!("../../wavegraph-media/tests/fixtures/cover.png")
-                    );
-                    cover = true;
-                } else if name == "tone.wav" {
-                    wav = Some(id);
-                }
-                cursor = id.next().expect("fixture index fits");
-            }
-            assert!(cover);
-            let id = wav.expect("WAV entry");
+            // The packaged fixture carries 64 stereo frames of opposite polarity and
+            // a one-pixel GIF front cover in an ID3v2.3 tag after the PCM.
+            let (id, name) = client.library_entry(TrackId::FIRST, timeout)?.expect("WAV entry");
+            assert_eq!(name, "catalog.wav");
+            let cursor = id.next().expect("fixture index fits");
+            assert!(client.library_entry(cursor, timeout)?.is_none());
+            let tags = client.track_metadata(id, false, timeout)?;
+            assert!(tags.cover_art.is_none());
+            assert_eq!(
+                (&*tags.track.title, &*tags.track.artist, &*tags.track.album),
+                ("Test Tone", "WaveGraph", "Codec Tests")
+            );
+            assert!(!tags.title_from_filename);
+            assert_eq!(tags.track.path, Path::new("catalog.wav"));
+            let image = client.track_metadata(id, true, timeout)?.cover_art.expect("WAV cover");
+            assert_eq!(image.media_type, "image/gif");
+            assert_eq!(image.data, b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;");
             let stale = TrackId {
                 catalog: (id.catalog ^ 1).max(1),
                 ..id

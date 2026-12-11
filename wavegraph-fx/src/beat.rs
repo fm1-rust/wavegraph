@@ -5,7 +5,7 @@
 pub struct BeatDivision(u8);
 
 // The common denominator covers straight, dotted and triplet values exactly.
-const DIVISIONS: [(&str, u8); 13] = [
+const DIVISIONS: [(&str, u8); BeatDivision::MAX_INDEX as usize + 1] = [
     ("1/16", 3),
     ("1/8", 6),
     ("1/6", 8),
@@ -22,6 +22,25 @@ const DIVISIONS: [(&str, u8); 13] = [
 ];
 
 impl BeatDivision {
+    /// Last detent in the ordered control and saved-project representation.
+    pub const MAX_INDEX: u8 = 12;
+
+    /// Decode a saved detent, ordered from one sixteenth to four quarter-note beats.
+    #[must_use]
+    pub const fn from_index(index: u8) -> Option<Self> {
+        if index <= Self::MAX_INDEX {
+            Some(Self(index))
+        } else {
+            None
+        }
+    }
+
+    /// Stable detent used by controls and project files.
+    #[must_use]
+    pub const fn index(self) -> u8 {
+        self.0
+    }
+
     /// Select an exact supported beat ratio. Equivalent fractions compare equally.
     #[must_use]
     #[allow(clippy::arithmetic_side_effects, reason = "Two u8 factors fit u16")]
@@ -46,7 +65,7 @@ impl BeatDivision {
     /// Turn the shared BEATS control. Both ends of the range saturate.
     #[must_use]
     pub fn turn(self, detents: i8) -> Self {
-        Self(self.0.saturating_add_signed(detents).min(12))
+        Self(self.0.saturating_add_signed(detents).min(Self::MAX_INDEX))
     }
 
     /// Text for the BEATS readout, independent of tempo and effect.
@@ -86,6 +105,12 @@ impl StepPattern {
     #[must_use]
     pub const fn from_bits(bits: u16) -> Self {
         Self(bits)
+    }
+
+    /// Return the pass/rest mask, with the first sixteenth in bit zero.
+    #[must_use]
+    pub const fn bits(self) -> u16 {
+        self.0
     }
 
     /// Whether the effect is active at this step of the pattern.

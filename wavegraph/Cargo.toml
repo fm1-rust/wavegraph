@@ -31,14 +31,15 @@ alac = ["media-player", "wavegraph-media/alac"]
 [dependencies]
 clap = { version = "4.5", features = ["derive"], optional = true }
 heapless.workspace = true
-wavegraph-303 = { workspace = true, features = ["rack-presets"] }
-wavegraph-808.workspace = true
-wavegraph-909.workspace = true
+wavegraph-303 = { workspace = true, features = ["catalog", "rack-presets"] }
+wavegraph-808 = { workspace = true, features = ["catalog"] }
+wavegraph-909 = { workspace = true, features = ["catalog"] }
 wavegraph-audio.workspace = true
 wavegraph-compiler.workspace = true
 wavegraph-core.workspace = true
 wavegraph-dsp.workspace = true
 wavegraph-fx.workspace = true
+wavegraph-instrument.workspace = true
 wavegraph-lfo.workspace = true
 wavegraph-media = { workspace = true, optional = true, features = ["decode"] }
 wavegraph-remote = { workspace = true, features = ["std"] }
@@ -59,6 +60,9 @@ tracing-subscriber = { version = "0.3.10", features = ["env-filter"], optional =
 
 [target.'cfg(any(target_os = "macos", all(target_os = "linux", target_pointer_width = "64"), windows))'.dependencies]
 wavegraph-audio = { workspace = true, features = ["cpal"] }
+
+[dev-dependencies]
+wavegraph-organ = { workspace = true, features = ["catalog"] }
 
 [lints]
 workspace = true

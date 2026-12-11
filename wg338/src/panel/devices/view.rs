@@ -454,11 +454,10 @@ impl Devices {
     pub(in crate::panel) fn draw_reduction(
         &self,
         c: &mut impl Canvas,
-        editor: &Editor,
         measurements: &Measurements,
     ) {
         for (b, group) in self.widgets.iter().flat_map(|w| &w.meters) {
-            let Some(node) = group.node(editor, &self.rack) else {
+            let Some(node) = group.node(&self.rack) else {
                 continue;
             };
             let tap = match *group {

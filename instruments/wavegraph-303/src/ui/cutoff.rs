@@ -131,7 +131,7 @@ pub fn position(hz: f32) -> f32 {
     clippy::cast_sign_loss,
     reason = "The captured position is finite and clamped to 0..=127."
 )]
-fn frequency(position: f32) -> f32 {
+pub(crate) fn frequency(position: f32) -> f32 {
     let lower = position as u8;
     let table = &Parameter::MIDI_CUTOFF;
     let lo = f32::from(table[usize::from(lower)]);

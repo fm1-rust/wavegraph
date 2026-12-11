@@ -243,8 +243,9 @@ impl Panel {
             fill(c, scope_lane, BG);
         }
         c.wordmark(left + 22., 9., Wordmark::Rack);
-        c.text(left + 243., 7., 10., "TEMPO / BPM", MUTED);
-        c.text(left + 463., 7., 10., "POSITION", MUTED);
+        c.text(number::TEMPO.x + 21., 7., 10., "TEMPO / BPM", MUTED);
+        c.text(number::SHUFFLE.x + 21., 7., 10., "SHUFFLE %", MUTED);
+        c.text(POSITION.x + 4., 7., 10., "POSITION", MUTED);
         self.draw_lower_meters(c, None);
         for (channel, label) in ["L", "R"].into_iter().enumerate() {
             let b = layout.master_meter(channel);
@@ -699,6 +700,10 @@ impl Panel {
         fill(c, strip, ROW);
         c.rect(strip.x, strip.y, strip.width, 1., RULE);
         c.rect(strip.x, strip.y + strip.height - 1., strip.width, 1., RULE);
+        if self.confirm_project() {
+            self.draw_confirmation(c);
+            return;
+        }
         self.draw_files(c, editor);
         if self.sync.connected
             && !self.sync.status.is_empty()
@@ -760,6 +765,23 @@ impl Panel {
                 values.tempo.1,
                 number::Target::Tempo.range(),
             ),
+            Control::ShuffleAmount => number::paint(
+                c,
+                number::SHUFFLE,
+                number::Target::Shuffle,
+                values.shuffle_amount.0,
+                values.shuffle_amount.1,
+                number::Target::Shuffle.range(),
+            ),
+            Control::TrackShuffle(t) => {
+                if values.track_shuffle(t) {
+                    fill(
+                        c,
+                        self.artwork.shuffle_lamp(t),
+                        INSTRUMENT_COLORS[t].scope.trace,
+                    );
+                }
+            }
             Control::Length(t) => {
                 let (n, edit) = values.length(t);
                 number::paint(
@@ -773,12 +795,12 @@ impl Panel {
             }
             Control::Position => {
                 if let Some(bars) = values.song_bars {
-                    c.text(517., 7., 10., &format!("{bars:02} BARS"), MUTED);
+                    c.text(POSITION.x + 58., 7., 10., &format!("{bars:02} BARS"), MUTED);
                 }
                 let step = values.step;
                 let col = step % STEPS as u64;
                 c.text(
-                    self.layout.header.bounds.x + 463.,
+                    POSITION.x + 4.,
                     31.,
                     19.,
                     &format!("{} . {} . {}", step / 16 + 1, col / 4 + 1, col % 4 + 1),
@@ -906,8 +928,7 @@ impl Panel {
             self.draw_mixer_meter(c, t, Some(peak));
         }
         self.draw_lower_meters(c, Some(peaks));
-        self.devices
-            .draw_reduction(c, editor, &playback.measurements);
+        self.devices.draw_reduction(c, &playback.measurements);
         if let Some(error) = &self.error {
             c.rect(
                 self.layout.right_x(700.),

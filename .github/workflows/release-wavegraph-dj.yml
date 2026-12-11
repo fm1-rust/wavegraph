@@ -80,9 +80,11 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Install desktop audio and graphics dependencies
         if: runner.os == 'Linux'
-        run: &linux-dependencies >-
-          sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
-          libfontconfig-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev
+        uses: ./.github/actions/apt-install
+        with: &linux-dependencies
+          packages: >-
+            pkg-config libasound2-dev libfontconfig-dev libwayland-dev
+            libx11-xcb-dev libxkbcommon-x11-dev
       - name: Use native Windows Perl for vendored OpenSSL
         if: runner.os == 'Windows'
         run: echo 'OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe' >> "$GITHUB_ENV"
@@ -188,7 +190,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install desktop audio and graphics dependencies
-        run: *linux-dependencies
+        uses: ./.github/actions/apt-install
+        with: *linux-dependencies
       - name: Install the packaged app outside the checkout
         run: |
           src="$RUNNER_TEMP/wavegraph-dj-$VERSION"
@@ -283,31 +286,16 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check for a completed crates.io publish on a retry
+      - name: Check for a previous crates.io publish
         id: registry
-        run: |
-          response="$RUNNER_TEMP/wavegraph-dj-version.json"
-          status=$(curl -sSL --retry 3 -A "WaveGraph DJ release ($GITHUB_REPOSITORY)" \
-            -o "$response" -w '%{http_code}' "https://crates.io/api/v1/crates/wavegraph-dj/$VERSION")
-          case "$status" in
-            200)
-              jq -e --arg v "$VERSION" '.version | .num == $v and .yanked == false' "$response"
-              # A manual first publish or successful earlier run must come from this revision.
-              curl -fsSL --retry 3 "https://static.crates.io/crates/wavegraph-dj/wavegraph-dj-$VERSION.crate" |
-                tar -xzO "wavegraph-dj-$VERSION/.cargo_vcs_info.json" |
-                jq -e --arg sha "$(git rev-parse HEAD)" \
-                  '.git.sha1 == $sha and .git.dirty != true and .path_in_vcs == "wavegraph-dj"'
-              echo "published=true" >> "$GITHUB_OUTPUT" ;;
-            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "crates.io returned HTTP $status" >&2; exit 1 ;;
-          esac
+        uses: ./.github/actions/check-crate-publish
+        with:
+          package: wavegraph-dj
       - name: Authenticate with crates.io
         if: steps.registry.outputs.published == 'false'
         id: auth

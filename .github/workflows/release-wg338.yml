@@ -70,7 +70,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install ALSA development files
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
       - name: Build and test the native rack
         run: |
           rustc -vV | grep -Fx "host: $TARGET"
@@ -82,11 +84,17 @@ jobs:
           rustup target add aarch64-apple-darwin
           cargo test --locked --release --target aarch64-apple-darwin -p wg338 --no-run
           cargo build --locked --release --target aarch64-apple-darwin -p wg338 --bin wg338
+      - name: Assemble expected font notices
+        run: |
+          cat wg338/Ubuntu-FONT-LICENSE.txt > expected-fonts.txt
+          echo >> expected-fonts.txt
+          cat wavegraph-ui/assets/panel-type/OFL.txt >> expected-fonts.txt
       - name: Collect licenses and factory pattern credits
         if: runner.os != 'macOS'
         run: |
           mkdir stage dist smoke
-          cp wg338/LICENSE-APACHE wg338/LICENSE-MIT wg338/Ubuntu-FONT-LICENSE.txt stage/
+          cp wg338/LICENSE-APACHE wg338/LICENSE-MIT stage/
+          cp expected-fonts.txt stage/Font-LICENSES.txt
           cp wavegraph-patterns/midi/NOTICE.txt stage/Pattern-NOTICE.txt
       - name: Package the Windows executable
         if: runner.os == 'Windows'
@@ -108,6 +116,7 @@ jobs:
             ditto -x -k "$archive" "smoke/$target"
             lipo "$extracted/Contents/MacOS/wg338" -verify_arch "$arch"
             test -s "$extracted/Contents/Resources/WG-338.icns"
+            cmp expected-fonts.txt "$extracted/Contents/Resources/Font-LICENSES.txt"
             codesign --verify --strict "$extracted"
           }
           package_app "$TARGET" x86_64
@@ -128,6 +137,11 @@ jobs:
           test "$("$binary" --version)" = "WG-338 $VERSION"
           "$binary" --pattern-credits > credits.txt
           cmp wavegraph-patterns/midi/NOTICE.txt credits.txt
+          "$binary" --font-licenses > fonts.txt
+          cmp expected-fonts.txt fonts.txt
+          if [[ "$RUNNER_OS" != macOS ]]; then
+            cmp fonts.txt smoke/Font-LICENSES.txt
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wg338-dist-${{ matrix.target }}
@@ -155,20 +169,23 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
       - name: Build the unpacked crates.io package
         run: |
-          packages=(-p wg338)
+          packages=(wg338)
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
-            # Cargo stages the pending prerequisites in a local registry for PRs.
-            packages+=(
-              -p wavegraph-core -p wavegraph-dsp -p wavegraph-sample -p wavegraph-ui
-              -p wavegraph-303 -p wavegraph-808 -p wavegraph-909
-              -p wavegraph-compiler -p wavegraph-fx -p wavegraph-monosynth -p wavegraph-sampler
-              -p wavegraph-patterns -p wavegraph
-            )
+            # Stage workspace crates that the packaged manifests can resolve,
+            # including optional, target-specific, build, and versioned dev dependencies.
+            rustc --edition=2024 wg338/release/package-set.rs -o "$RUNNER_TEMP/package-set"
+            cargo metadata --locked --no-deps --format-version 1 |
+              jq -r '.packages[] | [.name, .manifest_path, (.dependencies[] |
+                select(.path and (.kind != "dev" or .req != "*")) | .path + "/Cargo.toml")] | @tsv' |
+              "$RUNNER_TEMP/package-set" wg338 > "$RUNNER_TEMP/wg338-packages"
+            mapfile -t packages < "$RUNNER_TEMP/wg338-packages"
           fi
-          cargo package --locked --registry crates-io "${packages[@]}"
+          cargo package --locked --registry crates-io "${packages[@]/#/--package=}"
 
   provenance:
     if: github.event_name == 'push'
@@ -239,26 +256,16 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check for a completed crates.io publish on a retry
+      - name: Check for a previous crates.io publish
         id: registry
-        run: |
-          response="$RUNNER_TEMP/wg338-version.json"
-          status=$(curl -sSL --retry 3 -A "WG-338 release ($GITHUB_REPOSITORY)" \
-            -o "$response" -w '%{http_code}' "https://crates.io/api/v1/crates/wg338/$VERSION")
-          case "$status" in
-            200)
-              jq -e --arg v "$VERSION" '.version | .num == $v and .yanked == false' "$response"
-              echo "published=true" >> "$GITHUB_OUTPUT" ;;
-            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "crates.io returned HTTP $status" >&2; exit 1 ;;
-          esac
+        uses: ./.github/actions/check-crate-publish
+        with:
+          package: wg338
       - name: Authenticate with crates.io
         if: steps.registry.outputs.published == 'false'
         id: auth

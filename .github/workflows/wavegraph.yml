@@ -10,6 +10,9 @@ on:
       - 'wavegraph-core/**'
       - 'wavegraph-dsp/**'
       - 'wavegraph-fx/**'
+      - 'wavegraph-instrument/**'
+      - 'wavegraph-ui/**'
+      - 'instruments/wavegraph-organ/**'
       - 'wavegraph-lfo/**'
       - 'wavegraph-media/**'
       - 'wavegraph-remote/**'
@@ -44,7 +47,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
       - run: cargo check --locked -p wavegraph --no-default-features --lib
       - name: Check the host reference manual
         run: cargo doc --locked -p wavegraph --lib --no-deps

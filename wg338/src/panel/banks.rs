@@ -143,6 +143,7 @@ impl Panel {
             .err()
             .map(|e| e.to_string());
         if self.error.is_none() {
+            self.files.manual_scene = Some(self.current_scene(editor));
             if !self.playing && self.held_bank() != Some(track) {
                 self.show_bank(editor, track, slot, 0);
             }
@@ -151,6 +152,16 @@ impl Panel {
     }
 
     pub(super) fn press_bank(&mut self, track: usize, x: f32, y: f32, editor: &mut Editor) -> bool {
+        if self.artwork.shuffle_key(track).contains(x, y) {
+            let id = self.tracks[track].binding.id;
+            if let Some(enabled) = editor.track_shuffle(id) {
+                self.error = editor
+                    .set_track_shuffle(id, !enabled)
+                    .err()
+                    .map(|e| e.to_string());
+            }
+            return true;
+        }
         if self.artwork.duplicate_key(track).contains(x, y) {
             let target = Destination::Pattern {
                 track,
@@ -196,6 +207,7 @@ impl Panel {
                     }
                     self.error = None;
                     self.undo_copy = Some((track, dest, previous));
+                    self.files.manual_scene = Some(self.current_scene(editor));
                     if !self.playing {
                         self.show_bank(editor, track, dest, 0);
                     }

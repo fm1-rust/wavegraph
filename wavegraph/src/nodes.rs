@@ -1,6 +1,6 @@
 //! Native processes available to desktop text patches.
 
-use crate::{effects, voices};
+use crate::{InstrumentCatalog, effects};
 use wavegraph_compiler::NodeSpec;
 use wavegraph_core::midi::{MidiMessage, Note};
 
@@ -17,8 +17,7 @@ pub(crate) enum Message {
     Midi(MidiMessage),
     Effect(crate::rack::Edit),
     BassPreset(wavegraph_303::FactoryPreset, u8),
-    BassParameter(wavegraph_303::Message),
-    Drum909Parameter(wavegraph_909::Setting),
+    Instrument(wavegraph_instrument::Message),
     /// Sequenced 303 note reached with the preceding step's gate still open.
     Slide(Note),
     /// A controller from a playing clip, retired when that clip is left.
@@ -32,7 +31,7 @@ pub(crate) enum Message {
 }
 
 /// Named signal ports used by the compiler. MIDI and transport share inlet zero.
-pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
+pub(crate) fn spec(catalog: InstrumentCatalog, kind: &str) -> Option<NodeSpec> {
     #[cfg(feature = "media-player")]
     if kind == "media" {
         return Some(NodeSpec {
@@ -40,7 +39,11 @@ pub(crate) fn spec(kind: &str) -> Option<NodeSpec> {
             outputs: &["left", "right"],
         });
     }
-    voices::spec(kind)
-        .map(|(_, spec)| spec)
+    catalog
+        .find(kind)
+        .map(|d| NodeSpec {
+            inputs: d.inputs,
+            outputs: d.outputs,
+        })
         .or_else(|| effects::spec(kind))
 }

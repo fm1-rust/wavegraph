@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Include the Ubuntu and Orbitron font notices in the desktop archives and
+  print them from a standalone executable with `--font-licenses`.
+
+- Add a global Shuffle amount and an independent switch on each instrument.
+  Save the groove in a project and hear it in both live playback and WAV export.
+- Offer Save, Discard, or Cancel before closing an edited project or opening
+  another one. Save waits for the audio engine and the completed file write.
+- Read the 808's four dials and both kits' voice levels from the audio engine.
+  External edits appear on the rack and survive saving and reopening a project.
+- Initialize rack controls from the settings used by the audio engine. The
+  reverb, delay, and master controls follow a uniquely identifiable processor
+  when a patch renames it.
+
 - Record individual pattern launches and full-resolution 303 control values
   on the song clock. Click a song bar to correct a single instrument launch.
   Project files and WAV export include these performances. Earlier project

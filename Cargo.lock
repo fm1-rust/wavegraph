@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -2163,7 +2163,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4737db92831bb12aa0ff10b1d383aeabc4e2ccaab19a6719b863deacfee63b46"
 dependencies = [
  "fm1",
- "wavegraph-sample 0.1.1",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -5113,9 +5113,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -6195,9 +6195,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -6215,18 +6215,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7739,10 +7739,12 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-dsp",
  "wavegraph-fx",
+ "wavegraph-instrument",
  "wavegraph-lfo",
  "wavegraph-media",
+ "wavegraph-organ",
  "wavegraph-remote",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-sampler",
  "wavegraph-sequencer",
  "wavegraph-ui",
@@ -7756,7 +7758,8 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-dsp",
  "wavegraph-fx",
- "wavegraph-sample 0.1.2",
+ "wavegraph-instrument",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -7767,8 +7770,9 @@ dependencies = [
  "wavegraph-compiler",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-instrument",
  "wavegraph-monosynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -7779,8 +7783,9 @@ dependencies = [
  "wavegraph-compiler",
  "wavegraph-core",
  "wavegraph-dsp",
+ "wavegraph-instrument",
  "wavegraph-monosynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-sampler",
  "wavegraph-ui",
 ]
@@ -7804,7 +7809,7 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-media",
  "wavegraph-monosynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -7861,7 +7866,7 @@ dependencies = [
  "wavegraph-dsp",
  "wavegraph-fx",
  "wavegraph-media",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-sampler",
  "wavegraph-ui",
  "wgpu 30.0.2",
@@ -7875,7 +7880,7 @@ dependencies = [
  "heapless",
  "wavegraph-core",
  "wavegraph-monosynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -7890,7 +7895,7 @@ dependencies = [
  "wavegraph-envelopes",
  "wavegraph-monosynth",
  "wavegraph-polysynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -7927,7 +7932,7 @@ dependencies = [
  "wavegraph-patterns",
  "wavegraph-polysynth",
  "wavegraph-remote",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-sampler",
  "wavegraph-sequencer",
  "wavegraph-supersaw",
@@ -7949,7 +7954,7 @@ dependencies = [
  "wavegraph-audio",
  "wavegraph-dsp",
  "wavegraph-monosynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -7959,7 +7964,7 @@ dependencies = [
  "libm",
  "wavegraph-core",
  "wavegraph-lfo",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
 ]
 
 [[package]]
@@ -7970,7 +7975,16 @@ dependencies = [
  "wavegraph-envelopes",
  "wavegraph-fx",
  "wavegraph-polysynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
+ "wavegraph-ui",
+]
+
+[[package]]
+name = "wavegraph-instrument"
+version = "0.1.0"
+dependencies = [
+ "wavegraph-core",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -8007,7 +8021,7 @@ dependencies = [
  "micromath",
  "wavegraph-core",
  "wavegraph-envelopes",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -8017,9 +8031,10 @@ version = "0.1.0"
 dependencies = [
  "wavegraph-core",
  "wavegraph-envelopes",
+ "wavegraph-instrument",
  "wavegraph-monosynth",
  "wavegraph-polysynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -8040,7 +8055,7 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-envelopes",
  "wavegraph-monosynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -8064,12 +8079,6 @@ dependencies = [
 
 [[package]]
 name = "wavegraph-sample"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f690937705718cbfda2c75647f07f455a9cbdde103589c8b9ac7f2015b02bcdb"
-
-[[package]]
-name = "wavegraph-sample"
 version = "0.1.2"
 
 [[package]]
@@ -8081,7 +8090,7 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-dsp",
  "wavegraph-envelopes",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -8100,7 +8109,7 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-envelopes",
  "wavegraph-polysynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -8128,7 +8137,7 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-fx",
  "wavegraph-patterns",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-sequencer",
  "wavegraph-ui",
 ]
@@ -8140,7 +8149,7 @@ dependencies = [
  "wavegraph-core",
  "wavegraph-envelopes",
  "wavegraph-polysynth",
- "wavegraph-sample 0.1.2",
+ "wavegraph-sample",
  "wavegraph-ui",
 ]
 
@@ -8314,6 +8323,7 @@ name = "wg338"
 version = "0.1.2"
 dependencies = [
  "epaint_default_fonts",
+ "objc2 0.5.3",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
  "pollster",

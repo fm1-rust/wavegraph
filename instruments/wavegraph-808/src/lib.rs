@@ -44,6 +44,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "catalog")]
+mod catalog;
+#[cfg(feature = "catalog")]
+pub use catalog::{INSTRUMENT, TIMBRE_DIALS};
+
 #[cfg(feature = "ui")]
 mod ui;
 mod voices;

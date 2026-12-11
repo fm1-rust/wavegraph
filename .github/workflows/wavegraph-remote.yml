@@ -33,7 +33,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Protocol and portable client tests
         run: cargo test -p wavegraph-remote --locked
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
       - name: USB client and CLI tests
         run: cargo test -p wavegraph-remote --features fm1 --locked
       - name: CLI help without a device

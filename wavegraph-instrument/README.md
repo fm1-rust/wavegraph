@@ -1,0 +1,24 @@
+# wavegraph-instrument
+
+A statically linked instrument interface for WaveGraph rack hosts. An instrument
+crate exports an `InstrumentDefinition`. The definition names its signal ports,
+clip note map, factory presets, controls, and faceplate. Calling `instantiate`
+creates a separate processor for each track.
+
+Implement `Instrument` for the voice or a rack adapter. It receives ordered,
+frame-stamped events through `wavegraph_core::Process`. Capture the voice's
+editable and sounding state in a fixed-size `Sound`. The host primes its
+snapshot buffers before playback. The device encodes its own versioned sound
+on save and restores it when the project opens. A device with external media
+can store an asset reference in that sound.
+
+Implement `Faceplate` for custom artwork or use `DialPanel` for a labeled row
+of controls. Both layouts read the same snapshot. A control captures the
+instance ID and native parameter on press and retains that target through
+release or cancellation.
+
+The 303 reuses its WG-338 dial artwork. The M1 organ shows a pitched instrument
+with a shared dial panel. Both implementations live behind the instrument
+crate's optional `catalog` feature.
+
+[Host registration example](../wavegraph/src/catalog.rs) | [303](../instruments/wavegraph-303/src/catalog.rs) | [M1 organ](../instruments/wavegraph-organ/src/catalog.rs)

@@ -1,7 +1,6 @@
 //! Live pattern editing and output monitoring for an in-process instrument.
 mod drums;
 use crate::sequencer::performance_events::PublishedEvents;
-use crate::voices::InstrumentControls;
 use crate::{
     Arrangement, ArrangementPlayback, Control, MidiCommand, Note, Pattern, Scene, Step,
     TrackBinding, TrackId, Waveform, scope,
@@ -17,6 +16,7 @@ use wavegraph_909::Controls as DrumControls;
 use wavegraph_audio::Block;
 use wavegraph_compiler::Node;
 use wavegraph_core::component::ComponentStore;
+use wavegraph_instrument::{InstrumentDefinition, Message as Input, Setting, Snapshot};
 
 /// Sounding slot and position of one bank in the last submitted audio block.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -48,7 +48,7 @@ pub struct Playback {
     pub arrangement: Option<ArrangementPlayback>,
     pub(crate) take_events: Option<PublishedEvents>,
     pub(crate) slots: heapless::Vec<(u8, SlotPlayback), 256>,
-    pub(crate) controls: Vec<(u8, InstrumentControls)>,
+    pub(crate) controls: Vec<(u8, Snapshot)>,
 }
 
 impl Playback {
@@ -64,7 +64,9 @@ impl Playback {
         self.get(node).copied()
     }
 
-    fn instrument_controls(&self, node: u8) -> Option<&InstrumentControls> {
+    /// Read this instance's submitted sound using its catalog faceplate.
+    #[must_use]
+    pub fn instrument_controls(&self, node: u8) -> Option<&Snapshot> {
         self.controls
             .iter()
             .find(|(id, _)| *id == node)
@@ -83,19 +85,15 @@ impl Playback {
 
 impl ComponentStore<u8, BassPerformance> for Playback {
     fn get(&self, node: u8) -> Option<&BassPerformance> {
-        match self.instrument_controls(node)? {
-            InstrumentControls::Tb303(state) => Some(state),
-            _ => None,
-        }
+        self.instrument_controls(node)?.get()
     }
 }
 
 impl ComponentStore<u8, DrumControls> for Playback {
     fn get(&self, node: u8) -> Option<&DrumControls> {
-        match self.instrument_controls(node)? {
-            InstrumentControls::Tr909(state) => Some(state),
-            _ => None,
-        }
+        self.instrument_controls(node)?
+            .get::<wavegraph_909::KitSound>()
+            .map(|s| &s.controls)
     }
 }
 
@@ -146,8 +144,7 @@ pub(crate) enum Command {
     #[cfg(feature = "media-player")]
     PlayMedia(u8, crate::media_player::Recording),
     Effect(u8, crate::rack::Edit),
-    BassParameter(u8, wavegraph_303::Message),
-    Drum909Parameter(u8, wavegraph_909::Setting),
+    Instrument(u8, Input),
     TrackControl(u8, u8, u8),
     BassPreset {
         nodes: [u8; 3],
@@ -180,6 +177,8 @@ pub(crate) enum Command {
     Pause(bool),
     ToggleTransport,
     Tempo(u16),
+    ShuffleAmount(wavegraph_sequencer::Shuffle),
+    TrackShuffle(u8, bool),
     LoopSteps {
         node: u8,
         slot: u8,
@@ -229,6 +228,7 @@ impl PlaybackUpdates {
 pub(crate) struct EditorBank {
     pub node: u8,
     pub slots: Vec<Pattern>,
+    pub shuffle: bool,
     pub originals: Vec<u8>,
     pub loop_steps: Vec<u8>,
     pub selected: u8,
@@ -239,7 +239,8 @@ pub(crate) struct EditorSetup {
     pub tracks: Vec<TrackBinding>,
     pub patterns: Vec<Pattern>,
     pub taps: Vec<SignalTap>,
-    pub controls: Vec<(u8, InstrumentControls)>,
+    pub controls: Vec<(u8, Snapshot)>,
+    pub effect_settings: Vec<(u8, crate::rack::EffectSettings)>,
 }
 
 /// An in-process pattern editor with metering and waveform capture.
@@ -267,6 +268,7 @@ pub(crate) struct EditorSetup {
 pub struct Editor {
     checkpoint: u64,
     take_events: PublishedEvents,
+    catalog: crate::InstrumentCatalog,
     tracks: Vec<TrackBinding>,
     control: Control,
     playback: watch::Receiver<Playback>,
@@ -276,7 +278,9 @@ pub struct Editor {
     banks: Vec<EditorBank>,
     drum_slots: Vec<(u8, Vec<DrumSlot>)>,
     tempo: u16,
+    shuffle: wavegraph_sequencer::Shuffle,
     nodes: Vec<Node>,
+    effect_settings: Vec<(u8, crate::rack::EffectSettings)>,
     arrangement: Option<Arrangement>,
     arrangement_generation: u32,
     followed_scene: Option<u16>,
@@ -287,6 +291,7 @@ pub struct Editor {
 impl Editor {
     pub(crate) fn new(
         control: Control,
+        catalog: crate::InstrumentCatalog,
         setup: EditorSetup,
         tempo: u16,
         nodes: Vec<Node>,
@@ -297,11 +302,12 @@ impl Editor {
             mut patterns,
             taps,
             controls,
+            effect_settings,
         } = setup;
         let drum_slots = patterns
             .iter()
             .filter_map(|pattern| {
-                let map = crate::sequencer::drum_map(&pattern.kind)?;
+                let map = catalog.find(&pattern.kind)?.notes.drum_map()?;
                 let slots = banks
                     .iter()
                     .find(|bank| bank.node == pattern.node)
@@ -335,6 +341,7 @@ impl Editor {
         (
             Self {
                 take_events: PublishedEvents::default(),
+                catalog,
                 tracks,
                 checkpoint: 0,
                 control,
@@ -345,7 +352,9 @@ impl Editor {
                 banks,
                 drum_slots,
                 tempo,
+                shuffle: wavegraph_sequencer::Shuffle::default(),
                 nodes,
+                effect_settings,
                 arrangement: None,
                 arrangement_generation: 0,
                 followed_scene: None,
@@ -358,6 +367,104 @@ impl Editor {
                 captures,
             },
         )
+    }
+
+    /// The definitions used for this session's inventory and WGL graph.
+    #[must_use]
+    pub fn catalog(&self) -> crate::InstrumentCatalog {
+        self.catalog
+    }
+
+    /// Look up the definition for a bound instance, including its authored faceplate.
+    #[must_use]
+    pub fn definition(
+        &self,
+        instance: crate::InstrumentId<&str>,
+    ) -> Option<&'static InstrumentDefinition> {
+        self.instrument_binding(instance)?;
+        self.catalog.find(instance.kind)
+    }
+
+    fn instance_node(&self, id: crate::InstrumentId<&str>) -> io::Result<u8> {
+        self.instrument_binding(id).map(|b| b.voice).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "unknown instrument instance")
+        })
+    }
+
+    fn set_node_parameter(&self, node: u8, setting: Setting) -> io::Result<()> {
+        let kind = &self.nodes[usize::from(node)].kind;
+        if !self
+            .catalog
+            .find(kind)
+            .is_some_and(|d| (d.accepts)(setting))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid instrument setting",
+            ));
+        }
+        self.control
+            .enqueue(Command::Instrument(node, Input::Set(setting)))
+    }
+
+    /// Apply a faceplate gesture in native units to the instance captured on press.
+    ///
+    /// # Errors
+    /// Reports invalid instances or values, a full command queue, or a closed host.
+    pub fn set_instrument_parameter(
+        &self,
+        id: crate::InstrumentId<&str>,
+        setting: Setting,
+    ) -> io::Result<()> {
+        self.set_node_parameter(self.instance_node(id)?, setting)
+    }
+
+    /// Recall an instrument's own sound on a single instance.
+    ///
+    /// # Errors
+    /// Reports an unknown instance or preset, or a command queue failure.
+    pub fn recall_instrument_preset(
+        &self,
+        id: crate::InstrumentId<&str>,
+        preset: usize,
+    ) -> io::Result<()> {
+        let node = self.instance_node(id)?;
+        if self
+            .catalog
+            .find(id.kind)
+            .and_then(|d| (d.preset)(preset))
+            .is_none()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "unknown instrument preset",
+            ));
+        }
+        self.control
+            .enqueue(Command::Instrument(node, Input::Preset(preset)))
+    }
+
+    /// Save all bound instrument sounds from one submitted block. The checkpoint orders
+    /// this request after preceding edits, including edits made while stopped.
+    /// A caller-owned Session must be running its output loop while this awaits.
+    ///
+    /// # Errors
+    /// Reports a full queue, a stopped output worker, or a missing observation.
+    pub async fn save_instruments(&mut self) -> io::Result<Vec<crate::SavedInstrument>> {
+        self.submitted_edits()?.await?;
+        let block = self.playback();
+        self.tracks
+            .iter()
+            .map(|track| {
+                let snapshot = block
+                    .instrument_controls(track.voice)
+                    .ok_or_else(|| io::Error::other("instrument sound unavailable"))?;
+                Ok(crate::SavedInstrument {
+                    instance: track.instrument.to_string(),
+                    sound: snapshot.save(),
+                })
+            })
+            .collect()
     }
 
     /// MIDI performance commands and optional RPC for the same session.
@@ -395,6 +502,16 @@ impl Editor {
     #[must_use]
     pub fn node_alias(&self, node: u8) -> Option<&str> {
         self.nodes.get(usize::from(node)).map(|n| n.alias.as_str())
+    }
+
+    /// The validated settings used to construct an effect in this graph.
+    /// These describe its initial patch state, including omitted options.
+    #[must_use]
+    pub fn initial_effect(&self, node: u8) -> Option<crate::rack::EffectSettings> {
+        self.effect_settings
+            .iter()
+            .find(|(id, _)| *id == node)
+            .map(|(_, settings)| *settings)
     }
 
     fn require_track(&self, track: TrackId) -> io::Result<TrackBinding> {
@@ -485,7 +602,12 @@ impl Editor {
                 "invalid 303 parameter setting",
             ));
         }
-        self.control.enqueue(Command::BassParameter(node, message))
+        self.set_node_parameter(
+            node,
+            message.catalog_setting().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "invalid 303 parameter")
+            })?,
+        )
     }
 
     /// Apply a native edit to the instrument instance captured by a control.
@@ -523,8 +645,7 @@ impl Editor {
                     "invalid 909 instrument or setting",
                 )
             })?;
-        self.control
-            .enqueue(Command::Drum909Parameter(binding.voice, setting))
+        self.set_node_parameter(binding.voice, setting.catalog_setting())
     }
 
     /// Recall a factory 303 sound on a voice, its strip, and one mixer input.
@@ -646,6 +767,60 @@ impl Editor {
         Ok(())
     }
 
+    /// Global shuffle amount, from straight at zero to triplet feel at 100.
+    #[must_use]
+    pub const fn shuffle_amount(&self) -> u8 {
+        self.shuffle.amount()
+    }
+
+    /// Change the timing of shuffle-enabled tracks from the next eighth note.
+    ///
+    /// # Errors
+    /// Returns InvalidInput outside 0..=100, WouldBlock for a full queue,
+    /// or BrokenPipe after shutdown.
+    pub fn set_shuffle_amount(&mut self, amount: u8) -> io::Result<()> {
+        let shuffle = wavegraph_sequencer::Shuffle::new(amount).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "shuffle must be between 0 and 100",
+            )
+        })?;
+        if shuffle != self.shuffle {
+            self.control.enqueue(Command::ShuffleAmount(shuffle))?;
+            self.shuffle = shuffle;
+        }
+        Ok(())
+    }
+
+    /// Whether a banked musical track uses the global shuffle amount.
+    #[must_use]
+    pub fn track_shuffle(&self, track: TrackId) -> Option<bool> {
+        let node = self.track_binding(track)?.voice;
+        self.banks
+            .iter()
+            .find(|b| b.node == node)
+            .map(|b| b.shuffle)
+    }
+
+    /// Set shuffle for all pattern slots on one banked track at the next eighth.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown or unbanked track. Queue errors are
+    /// reported as for [`Self::set_shuffle_amount`].
+    pub fn set_track_shuffle(&mut self, track: TrackId, enabled: bool) -> io::Result<()> {
+        let node = self.require_track(track)?.voice;
+        let bank = self
+            .banks
+            .iter_mut()
+            .find(|b| b.node == node)
+            .ok_or_else(unknown_slot)?;
+        if bank.shuffle != enabled {
+            self.control.enqueue(Command::TrackShuffle(node, enabled))?;
+            bank.shuffle = enabled;
+        }
+        Ok(())
+    }
+
     /// Replace the notes at one zero-based step. An empty slice makes a rest.
     ///
     /// # Errors
@@ -669,7 +844,7 @@ impl Editor {
         let pattern = self.slot_pattern(node, slot).ok_or_else(unknown_slot)?;
         let notes = Step::from_slice(notes)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many notes"))?;
-        pattern.validate(index, &notes)?;
+        pattern.validate_with(self.catalog, index, &notes)?;
         let drum_mask = self.drum_slot(node, slot).map_or(0, |grid| {
             grid.retain_mask(index, &pattern.steps[index], &notes)
         });
@@ -717,7 +892,12 @@ impl Editor {
         slide: bool,
     ) -> io::Result<()> {
         self.slot_pattern(node, slot)
-            .filter(|p| p.kind == "tb303" && index < p.steps.len())
+            .filter(|p| {
+                self.catalog
+                    .find(&p.kind)
+                    .is_some_and(|d| matches!(d.notes, wavegraph_instrument::Notes::Bass))
+                    && index < p.steps.len()
+            })
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown bass step"))?;
         self.control.enqueue(Command::Slide {
             node,
@@ -870,7 +1050,11 @@ impl Editor {
             .iter()
             .find(|b| b.node == node && usize::from(slot) < b.slots.len())
             .ok_or_else(unknown_slot)?;
-        saved.validate(&self.nodes[usize::from(node)].kind, bank.slots.len())
+        saved.validate_with(
+            self.catalog,
+            &self.nodes[usize::from(node)].kind,
+            bank.slots.len(),
+        )
     }
 
     fn show_saved_slot(&mut self, node: u8, slot: u8, saved: &crate::SlotSnapshot) {
@@ -999,8 +1183,13 @@ impl Editor {
             let pattern = self
                 .slot_pattern(edit.node, edit.slot)
                 .ok_or_else(unknown_slot)?;
-            pattern.validate(edit.index, &edit.notes)?;
-            if edit.slide && pattern.kind != "tb303" {
+            pattern.validate_with(self.catalog, edit.index, &edit.notes)?;
+            if edit.slide
+                && !self
+                    .catalog
+                    .find(&pattern.kind)
+                    .is_some_and(|d| matches!(d.notes, wavegraph_instrument::Notes::Bass))
+            {
                 return Err(unknown_slot());
             }
             prepared.push((edit, drum_mask));
@@ -1556,7 +1745,9 @@ impl Monitor {
             previous.checkpoint = playback.checkpoint;
             previous.paused_step = playback.paused_step;
             previous.slots.clone_from(&playback.slots);
-            previous.controls.clone_from(&playback.controls);
+            for ((_, to), (_, from)) in previous.controls.iter_mut().zip(&playback.controls) {
+                to.clone_from(from);
+            }
             previous.arrangement = playback.arrangement;
             previous.take_events.clone_from(&playback.take_events);
             previous.peaks = playback.peaks;

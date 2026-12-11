@@ -67,6 +67,14 @@ impl<E, V> From<gesture::Edit<ParameterRef<E, Parameter>, V>> for Edit<E, V> {
 #[derive(Clone, Copy, Debug)]
 pub struct Drag<E, V = Message>(gesture::DialDrag<ParameterRef<E, Parameter>, V>);
 
+// Both the typed WG-338 gesture and the catalog faceplate use these native scales.
+pub(crate) fn env_octaves(position: f32) -> f32 {
+    ENV_OCTAVES.value(position / 127.)
+}
+pub(crate) fn decay_seconds(position: f32) -> f32 {
+    DECAY_SECONDS.value(position / 127.)
+}
+
 /// Return the continuous dial position for a supported native voice setting.
 /// The same scale supplies the pointer's drawing position and its drag origin.
 #[must_use]
@@ -95,11 +103,9 @@ impl<E: Copy> Drag<E> {
                 cutoff::Change::at_position(p).message()
             }),
             Message::Resonance(_) => (Parameter::Resonance, resonance::at_position),
-            Message::EnvOctaves(_) => (Parameter::EnvMod, |p| {
-                Message::EnvOctaves(ENV_OCTAVES.value(p / 127.0))
-            }),
+            Message::EnvOctaves(_) => (Parameter::EnvMod, |p| Message::EnvOctaves(env_octaves(p))),
             Message::DecaySeconds(_) => (Parameter::Decay, |p| {
-                Message::DecaySeconds(DECAY_SECONDS.value(p / 127.0))
+                Message::DecaySeconds(decay_seconds(p))
             }),
             _ => return None,
         };

@@ -129,6 +129,7 @@ impl Panel {
         });
         editor.launch_track_scene(lanes)?;
         self.sync.enabled = enabled;
+        self.files.manual_scene = Some(scene);
         if !self.playing {
             for (i, lane) in lanes.into_iter().enumerate() {
                 self.show_bank(editor, i, lane.slot, 0);
@@ -162,6 +163,7 @@ impl Panel {
                     editor.launch_arrangement_scene(i as u8)?;
                     let packed = self.sync.bank.song.scenes[i];
                     self.sync.enabled = packed.enabled();
+                    self.files.manual_scene = Some(packed);
                 }
                 Ok(())
             });
@@ -281,6 +283,7 @@ impl Panel {
                     e.to_string()
                 } else {
                     self.sync.bank = bank;
+                    self.files.manual_scene = Some(self.current_scene(editor));
                     self.destination = None;
                     self.undo_copy = None;
                     self.sync.received_take = true;

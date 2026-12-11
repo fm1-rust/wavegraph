@@ -24,12 +24,13 @@ use wavegraph_patterns::bank::Scene;
 use wire::{Reader, Writer, invalid};
 
 const MAGIC: &[u8; 8] = b"WG338PRJ";
-const VERSION: u16 = 3;
+const VERSION: u16 = 4;
 // Loop lengths are 1..=64. In v3 the high bit introduces one override mask per grid step.
 const HAS_DRUM_MASKS: u8 = 0x80;
 const SLOTS: usize = crate::patterns::NAMES.len();
 const LIMIT: usize = 8 * 1024 * 1024;
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct Project(pub Vec<u8>);
 pub(crate) struct Opened {
     pub session: Session,
@@ -37,8 +38,52 @@ pub(crate) struct Opened {
     pub panel: Panel,
 }
 
+fn scene_bytes(scene: Scene) -> [u8; 8] {
+    let mut bytes = [0; 8];
+    bytes[..4].copy_from_slice(&scene.slots());
+    bytes[4..].copy_from_slice(&scene.enabled().map(u8::from));
+    bytes
+}
+
 impl Panel {
+    #[cfg(test)]
     pub(crate) fn project(&self, editor: &Editor) -> io::Result<Project> {
+        self.project_with_scene(editor, self.current_scene(editor))
+            .map(|(project, _)| project)
+    }
+
+    pub(crate) fn project_for_comparison(&self, editor: &Editor) -> io::Result<Project> {
+        let scene = self
+            .files
+            .manual_scene
+            .unwrap_or_else(|| self.current_scene(editor));
+        self.project_with_scene(editor, scene)
+            .map(|(project, _)| project)
+    }
+
+    pub(crate) fn file_snapshot(
+        &self,
+        editor: &Editor,
+        action: super::FileAction,
+    ) -> io::Result<(Project, Option<Project>)> {
+        let scene = self.current_scene(editor);
+        let (project, offset) = self.project_with_scene(editor, scene)?;
+        // Save the sounding combination to disk. For comparisons after a song
+        // launch, substitute the last deliberate selection at the same instant.
+        let baseline = self
+            .files
+            .manual_scene
+            .filter(|manual| action == super::FileAction::Save && *manual != scene)
+            .map(|manual| {
+                let mut bytes = project.0.clone();
+                let scene = scene_bytes(manual);
+                bytes[offset..offset + scene.len()].copy_from_slice(&scene);
+                Project(bytes)
+            });
+        Ok((project, baseline))
+    }
+
+    fn project_with_scene(&self, editor: &Editor, scene: Scene) -> io::Result<(Project, usize)> {
         if !editor.can_save_arrangement() {
             return Err(io::Error::other(
                 "Finish recording before saving or exporting",
@@ -46,19 +91,17 @@ impl Panel {
         }
         let mut out = Writer::default();
         out.0.extend(MAGIC);
-        // Keep ordinary projects readable by v2 hosts until a slot needs explicit drum edits.
-        out.word(2);
+        // Use the oldest format that represents this project without losing edits.
+        let mut version = 2_u16;
+        out.word(version);
         out.word(editor.tempo());
         let (first, last) = self.sync.loop_bars.bounds(0);
         out.byte(first);
         out.byte(last);
         out.flag(self.sync.loop_enabled);
         out.flag(self.sync.source == Source::Song);
-        let scene = self.current_scene(editor);
-        out.0.extend(scene.slots());
-        for enabled in scene.enabled() {
-            out.flag(enabled);
-        }
+        let scene_offset = out.0.len();
+        out.0.extend(scene_bytes(scene));
         let bank = self
             .sync
             .bank
@@ -85,7 +128,7 @@ impl Panel {
                 out.grid(&state.steps, &state.slide);
                 out.byte(state.original);
                 if state.drum_masks.iter().any(|&mask| mask != 0) {
-                    out.0[MAGIC.len()..MAGIC.len() + 2].copy_from_slice(&VERSION.to_le_bytes());
+                    version = 3;
                     out.byte(state.loop_steps | HAS_DRUM_MASKS);
                     out.0.extend(state.drum_masks);
                 } else {
@@ -112,8 +155,12 @@ impl Panel {
                     .map_or(255, |i| i as u8),
             );
         }
-        for k in &self.tracks[2].knobs {
-            out.byte(k.midi_value());
+        let kit = playback
+            .instrument_controls(self.voice_nodes()[2])
+            .ok_or_else(invalid)?;
+        for control in wavegraph_808::TIMBRE_DIALS {
+            let value = kit.value(control.id).ok_or_else(invalid)?;
+            out.byte(wavegraph::catalog::instrument::byte(value, 127).ok_or_else(invalid)?);
         }
         let kit = playback
             .tr909_controls(self.voice_nodes()[3])
@@ -126,12 +173,31 @@ impl Panel {
                 }
             }
         }
-        for row in self.drum_gains {
-            out.0.extend(row);
+        for track in &self.tracks[2..] {
+            let sound = playback
+                .instrument_controls(track.binding.voice)
+                .ok_or_else(invalid)?;
+            for cc in wavegraph::rack::DRUM_GAIN_CCS {
+                let level = sound.value(u16::from(cc)).ok_or_else(invalid)?;
+                out.byte(wavegraph::catalog::instrument::byte(level, 127).ok_or_else(invalid)?);
+            }
         }
         self.devices.write_project(&mut out);
         automation::write(&mut out, &editor.take_events(), self.voice_nodes())?;
-        Ok(Project(out.0))
+        let amount = editor.shuffle_amount();
+        let mut enabled = [false; TRACKS.len()];
+        for (flag, track) in enabled.iter_mut().zip(TRACKS) {
+            *flag = editor.track_shuffle(track).ok_or_else(invalid)?;
+        }
+        if amount != 0 || enabled.contains(&true) {
+            version = 4;
+            out.byte(amount);
+            for flag in enabled {
+                out.flag(flag);
+            }
+        }
+        out.0[MAGIC.len()..MAGIC.len() + 2].copy_from_slice(&version.to_le_bytes());
+        Ok((Project(out.0), scene_offset))
     }
 }
 
@@ -272,6 +338,16 @@ impl Project {
         if version >= 2 {
             editor.set_take_events(automation::read(&mut r, panel.voice_nodes())?)?;
         }
+        if version >= 4 {
+            let amount = r.byte()?;
+            if amount > wavegraph_sequencer::Shuffle::MAX {
+                return Err(invalid());
+            }
+            editor.set_shuffle_amount(amount)?;
+            for track in TRACKS {
+                editor.set_track_shuffle(track, r.flag()?)?;
+            }
+        }
         if !r.0.is_empty() {
             return Err(invalid());
         }
@@ -297,6 +373,91 @@ mod tests {
     use super::*;
     use wavegraph::{Host, MidiMessage, Note, Step};
     use wavegraph_sequencer::drum::DrumEdit;
+
+    fn snare_onset(wav: &[u8]) -> usize {
+        wav[44..]
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .position(|&[lo, mid, hi, ..]| {
+                i32::from_le_bytes([0, lo, mid, hi]).unsigned_abs() > 1 << 20
+            })
+            .expect("audible snare")
+    }
+
+    #[test]
+    fn project_shuffle_moves_the_same_offbeat_in_playback_and_export() -> io::Result<()> {
+        let mut banks = crate::patterns::banks();
+        let clip = &mut banks[3].clips[0];
+        let snare = Note {
+            number: 40,
+            velocity: 99,
+        };
+        clip.steps.fill(Step::new());
+        clip.steps[1].push(snare).map_err(|_| invalid())?;
+        clip.events = vec![
+            ClipEvent {
+                tick: 8,
+                message: MidiMessage::On(snare),
+            },
+            ClipEvent {
+                tick: 16,
+                message: MidiMessage::Off(snare.number),
+            },
+        ];
+        let (mut session, mut editor) = Session::with_track_banks(
+            wavegraph::compile(RACK_3389)?,
+            300,
+            OutputMode::Headless,
+            banks.clone(),
+        )?;
+        let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
+        panel.sources = Arc::new(banks);
+        panel.set_loop(false, LoopBars::new(1, 1).expect("one bar"), &mut editor)?;
+        panel.recall(
+            &mut editor,
+            Scene::new([0; 4], [false, false, false, true]).expect("solo 909"),
+        )?;
+        drain(&mut session)?;
+
+        let straight = panel.project(&editor)?;
+        assert_eq!(straight.0[8..10], 2_u16.to_le_bytes());
+        let mut straight_wav = Vec::new();
+        export(&straight, &mut straight_wav)?;
+        assert!(snare_onset(&straight_wav).abs_diff(2_205) < 16);
+
+        editor.set_shuffle_amount(100)?;
+        let enabled = [true, false, false, true];
+        for (track, flag) in TRACKS.into_iter().zip(enabled) {
+            editor.set_track_shuffle(track, flag)?;
+        }
+        drain(&mut session)?;
+        let shuffled = panel.project(&editor)?;
+        assert_eq!(shuffled.0[8..10], 4_u16.to_le_bytes());
+        let mut opened = shuffled.open(OutputMode::Headless)?;
+        assert_eq!(opened.editor.shuffle_amount(), 100);
+        assert_eq!(
+            TRACKS.map(|track| opened.editor.track_shuffle(track)),
+            enabled.map(Some)
+        );
+        assert_eq!(opened.panel.project(&opened.editor)?.0, shuffled.0);
+
+        let mut wav = Vec::new();
+        export(&shuffled, &mut wav)?;
+        assert_eq!(wav.len(), straight_wav.len());
+        // At 300 BPM a swung sixteenth falls two thirds into the 4,410-frame pair.
+        assert!(snare_onset(&wav).abs_diff(2_940) < 16);
+        opened.editor.control().send(wavegraph::MidiCommand::Play)?;
+        let mut frames = wav[44..].as_chunks::<6>().0.iter();
+        while !frames.as_slice().is_empty() {
+            let (block, _) = opened.session.render_block()?;
+            for ([left, right], frame) in block.into_iter().zip(frames.by_ref()) {
+                assert_eq!(&frame[..3], &left.to_le_bytes()[..3]);
+                assert_eq!(&frame[3..], &right.to_le_bytes()[..3]);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn copied_drum_overrides_survive_reopen_and_reach_the_wav() -> io::Result<()> {
@@ -371,19 +532,9 @@ mod tests {
         export(&project, &mut quantized)?;
         export(&opened.panel.project(&opened.editor)?, &mut inherited)?;
         assert_eq!(quantized.len(), inherited.len());
-        let onset = |wav: &[u8]| {
-            wav[44..]
-                .as_chunks::<6>()
-                .0
-                .iter()
-                .position(|&[lo, mid, hi, ..]| {
-                    i32::from_le_bytes([0, lo, mid, hi]).unsigned_abs() > 1 << 20
-                })
-                .expect("audible snare")
-        };
         // At 300 BPM, three ticks of the 32-PPQN clock are 826.875 samples.
-        let grid = onset(&quantized);
-        let original = onset(&inherited);
+        let grid = snare_onset(&quantized);
+        let original = snare_onset(&inherited);
         assert!(
             grid < 16 && (820..=834).contains(&original),
             "snare onsets at {grid} and {original}"
@@ -421,6 +572,9 @@ mod tests {
             &mut editor,
         )?;
         editor.set_track_303_parameter(TRACKS[0], wavegraph_303::Message::CutoffHz(765.4321))?;
+        // Project capture also follows edits from outside the window, even before it redraws.
+        editor.set_track_control(TRACKS[2], 16, 23)?;
+        editor.set_track_control(TRACKS[2], 20, 37)?;
         panel
             .devices
             .set_field(super::super::devices::Group::Level(0), 0, 73, &editor)?;
@@ -439,6 +593,12 @@ mod tests {
         let disk = Project::read(&path)?;
         std::fs::remove_file(path)?;
         let mut opened = disk.open(OutputMode::Headless)?;
+        let drums = opened.editor.playback();
+        let sound = drums
+            .instrument_controls(opened.panel.voice_nodes()[2])
+            .expect("808");
+        assert_eq!(sound.value(16), Some(23.));
+        assert_eq!(sound.value(20), Some(37.));
         assert_eq!(
             opened
                 .editor

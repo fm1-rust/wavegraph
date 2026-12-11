@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## 0.1.0 (unreleased)
 
 ### Added
+- Add sample-accurate sixteenth-note shuffle against the rational transport clock.
 - Shared allocation-free clip playback and note ownership for desktop and FM-1.
 - Native-width rational audio clock and generation-based transport snapshots.
 - Quantized scene launches, take recording and arrangement playback.

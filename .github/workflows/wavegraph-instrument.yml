@@ -1,0 +1,37 @@
+name: wavegraph-instrument
+
+on:
+  pull_request:
+    paths: &instrument-paths
+      - 'wavegraph-instrument/**'
+      - 'wavegraph-core/**'
+      - 'wavegraph-sample/**'
+      - 'wavegraph-ui/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/wavegraph-instrument.yml'
+  push:
+    branches: [main]
+    paths: *instrument-paths
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
+      - name: Host tests
+        run: cargo +stable test -p wavegraph-instrument --locked
+      - name: no_std build
+        run: cargo +stable build -p wavegraph-instrument --lib --release --target thumbv7em-none-eabihf --locked

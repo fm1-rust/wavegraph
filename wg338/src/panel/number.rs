@@ -3,6 +3,8 @@ use super::{Bounds, Canvas, Editor, Panel};
 use winit::keyboard::{KeyCode, ModifiersState};
 
 pub(super) const TEMPO: Bounds = Bounds::new(222., 22., 87., 35.);
+pub(super) const SHUFFLE: Bounds =
+    Bounds::new(TEMPO.x + TEMPO.width + 7., TEMPO.y, 85., TEMPO.height);
 const RED: u32 = 0xff695a;
 const DIM: u32 = 0x402026;
 const GLASS: u32 = 0x211215;
@@ -11,6 +13,7 @@ const MASKS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Target {
     Tempo,
+    Shuffle,
     LoopStart,
     LoopEnd,
     Steps { track: usize, slot: u8 },
@@ -20,16 +23,21 @@ impl Target {
     pub(super) fn range(self) -> core::ops::RangeInclusive<u16> {
         match self {
             Self::Tempo => 30..=300,
+            Self::Shuffle => 0..=u16::from(wavegraph_sequencer::Shuffle::MAX),
             Self::LoopStart | Self::LoopEnd => 1..=u16::from(wavegraph_sequencer::song::MAX_BARS),
             Self::Steps { .. } => 1..=64,
         }
     }
     fn places(self) -> usize {
-        if self == Self::Tempo { 3 } else { 2 }
+        if matches!(self, Self::Tempo | Self::Shuffle) {
+            3
+        } else {
+            2
+        }
     }
     fn coarse(self) -> i16 {
         match self {
-            Self::Tempo => 10,
+            Self::Tempo | Self::Shuffle => 10,
             Self::LoopStart | Self::LoopEnd => 8,
             Self::Steps { .. } => 16,
         }
@@ -216,6 +224,7 @@ impl Panel {
     pub(super) fn numeric_value(&self, target: Target, editor: &Editor) -> u16 {
         match target {
             Target::Tempo => editor.tempo(),
+            Target::Shuffle => u16::from(editor.shuffle_amount()),
             Target::LoopStart | Target::LoopEnd => {
                 let (first, last) = self.sync.loop_bars.bounds(self.take_bars(editor));
                 u16::from(if target == Target::LoopStart {
@@ -249,6 +258,7 @@ impl Panel {
     fn set_number(&mut self, target: Target, v: u16, editor: &mut Editor) {
         let result = match target {
             Target::Tempo => editor.set_tempo(v),
+            Target::Shuffle => editor.set_shuffle_amount(v as u8),
             Target::LoopStart | Target::LoopEnd => {
                 let (first, last) = self.sync.loop_bars.bounds(0);
                 let bar = v as u8;
@@ -269,8 +279,10 @@ impl Panel {
     }
 
     fn number_at(&self, x: f32, y: f32) -> Option<(Target, Bounds, f32, f32)> {
-        if TEMPO.contains(x, y) {
-            return Some((Target::Tempo, TEMPO, x, y));
+        for (target, b) in [(Target::Tempo, TEMPO), (Target::Shuffle, SHUFFLE)] {
+            if b.contains(x, y) {
+                return Some((target, b, x, y));
+            }
         }
         for (target, end) in [(Target::LoopStart, false), (Target::LoopEnd, true)] {
             let b = self.layout.loop_counter(end);

@@ -106,6 +106,10 @@ impl Clock {
         frames
     }
 
+    pub(crate) const fn increment(&self) -> u32 {
+        self.increment
+    }
+
     /// Raw fraction of a tick at the next frame, as `(numerator, denominator)`.
     ///
     /// The numerator can reach or slightly exceed the denominator while a

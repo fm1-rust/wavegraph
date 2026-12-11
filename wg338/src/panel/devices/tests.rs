@@ -37,7 +37,12 @@ fn remapped_track_keeps_its_mixer_controls_strip_and_meter()
         .replace("mixer.temporary", "mixer.c")
         .replace("strip1", "bass_strip")
         .replace("node mixer mixer4", "node sum mixer4")
-        .replace("mixer.", "sum.");
+        .replace("mixer.", "sum.")
+        .replace(
+            "verb reverb ch=10 wet=104 decay=90",
+            "room reverb ch=10 wet=19 enabled=off",
+        )
+        .replace("verb.", "room.");
     let mixer = u8::try_from(
         wavegraph::compile(&patch)?
             .nodes
@@ -78,7 +83,22 @@ fn remapped_track_keeps_its_mixer_controls_strip_and_meter()
     assert_eq!(panel.devices.level(2), (104, true));
     let rack = &panel.devices.rack;
     assert_eq!(rack.channels[0].sends, Device::Sends([12, 0]));
-    assert_eq!(Group::Insert(0, 0).node(&editor, rack), Some(strip));
+    assert_eq!(Group::Insert(0, 0).node(rack), Some(strip));
+    let room = editor.control().graph().node("room").expect("reverb").id;
+    assert_eq!(Group::Master(0).node(rack), Some(room));
+    assert_eq!(
+        rack.master[0],
+        Device::Verb {
+            decay: 90,
+            wet: 19,
+            on: false
+        }
+    );
+    panel.devices.set_field(Group::Master(0), 1, 48, &editor)?;
+    let Some(wavegraph::rack::EffectSettings::Reverb(initial)) = editor.initial_effect(room) else {
+        return Err("missing initial reverb settings".into());
+    };
+    assert_eq!(initial.wet, 19);
     // Hold one note while stopped. The pre-fader tap keeps sounding through a
     // mute, so silence at an output cannot pass merely because the note ended.
     let input = panel.track_meter(0);
