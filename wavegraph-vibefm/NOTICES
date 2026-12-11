@@ -1,9 +1,9 @@
-WaveGraph 303
+WaveGraph VIBEFM
 
 The Rust application is available under Apache-2.0 or MIT. The following
 notices cover the Rust components distributed with the instrument under MIT.
 
-wavegraph-vibefm, wavegraph-ui and wavegraph-core
+WaveGraph application, engine, UI, and original factory patterns
     Copyright (c) 2026 WaveGraph Developers
     Copyright (c) 2026 FM-1 Rust Developers
 wavegraph-303
@@ -13,6 +13,16 @@ wavegraph-303
 wavegraph-sample (derived from dasp_sample)
     Copyright (c) 2016 RustAudio Developers
     Copyright (c) 2026 WaveGraph Developers
+AfterBirth AB-3389 arrangements
+    Acid Trip and Devil Fish, copyright (c) 2026 verytired
+    https://github.com/verytired/afterbirth/tree/7ea95d9676a757d240378e504446624c9d671cab
+libm
+    Copyright (c) 2018 Jorge Aparicio
+    Includes musl libc, copyright (c) 2005-2020 Rich Felker, et al.,
+    and routines from the CORE-MATH project. Math routines carry notices
+    from Sun Microsystems (1993, 2004), David Schultz (2003-2011),
+    Steven G. Kargl (2003-2009), Bruce D. Evans (2003-2009),
+    Stephen L. Moshier (2008), and Arm Limited (2017-2018).
 az
     Copyright © 2019–2021 Trevor Spiteri
 byteorder
@@ -59,6 +69,13 @@ Display fonts
 The panel uses WaveGraph’s rasterization of Orbitron Bold.
 Copyright (c) 2009, Matt McInerney, with Reserved Font Name "Orbitron".
 See WAVEGRAPH-FONT-LICENSE for the SIL Open Font License 1.1.
+
+909 cymbals
+
+The closed hi-hat, open hi-hat, and ride use the x0xproc1 kit created by
+Kevin B. (Fugue State Audio) for the Stargate sample pack, dedicated to
+the public domain under CC0 1.0. See CYMBAL-LICENSE.
+https://github.com/stargatedaw/stargate-sample-pack/tree/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/fugue-state-audio/drums
 
 VIBE FM SDK
 

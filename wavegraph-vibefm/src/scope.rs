@@ -86,8 +86,8 @@ impl Capture {
         clippy::cast_possible_truncation,
         reason = "The averaging counter resets at stride and samples are clamped to the signed display range"
     )]
-    pub(crate) fn push(&mut self, samples: &[f32], output: &Published) {
-        for &sample in samples {
+    pub(crate) fn push(&mut self, samples: impl Iterator<Item = f32>, output: &Published) {
+        for sample in samples {
             self.sum += sample;
             self.count += 1;
             if self.count < self.stride {
@@ -118,7 +118,7 @@ mod tests {
         for window in [&mut first, &mut second] {
             for _ in 0..5 {
                 for block in cycle.chunks(128) {
-                    capture.push(block, &output);
+                    capture.push(block.iter().copied(), &output);
                 }
             }
             output.read_into(window);
@@ -126,7 +126,7 @@ mod tests {
         assert_eq!(first, second);
         assert!(first[0] > 0 && first.iter().any(|x| *x < 0));
         for _ in 0..64 {
-            capture.push(&[0.0; 128], &output);
+            capture.push([0.0; 128].into_iter(), &output);
         }
         output.read_into(&mut second);
         assert_eq!(second, FLAT);

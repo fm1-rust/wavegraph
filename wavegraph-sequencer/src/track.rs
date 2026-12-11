@@ -3,6 +3,7 @@
 //! can change independently of these IDs.
 
 use core::{fmt, num::NonZeroU32};
+use wavegraph_core::component::ComponentStore;
 
 /// A musical track within one project. Its instrument can be reassigned.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -22,6 +23,51 @@ impl TrackId {
     #[must_use]
     pub const fn number(self) -> u32 {
         self.0.get()
+    }
+}
+
+/// An exclusive note destination attached to one musical track at a time.
+///
+/// The host supplies the destination, for example a MIDI port and channel.
+/// Systems look it up by track ID, independently of rack order or editor
+/// focus. Comparing snapshots also detects a detach and reattach between
+/// audio blocks, so the renderer can release the previous note.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NoteRoute<D> {
+    source: Option<TrackId>,
+    generation: u32,
+    /// Where the host delivers notes from the assigned track.
+    pub destination: D,
+}
+
+impl<D> NoteRoute<D> {
+    /// Start with the destination disconnected.
+    pub const fn new(destination: D) -> Self {
+        Self {
+            source: None,
+            generation: 0,
+            destination,
+        }
+    }
+
+    /// The track currently connected to this destination.
+    #[must_use]
+    pub const fn source(&self) -> Option<TrackId> {
+        self.source
+    }
+
+    /// Connect another track, or disconnect with `None`.
+    pub fn bind(&mut self, source: Option<TrackId>) {
+        if self.source != source {
+            self.source = source;
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+}
+
+impl<D> ComponentStore<TrackId, D> for NoteRoute<D> {
+    fn get(&self, track: TrackId) -> Option<&D> {
+        (self.source == Some(track)).then_some(&self.destination)
     }
 }
 
@@ -115,6 +161,24 @@ impl InstanceCounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_destination_has_one_source_and_preserves_detach_edges() {
+        let first = TrackId::new(1).expect("first track");
+        let second = TrackId::new(2).expect("second track");
+        let mut route = NoteRoute::new(7u8);
+        route.bind(Some(first));
+        let previous = route;
+        route.bind(Some(first));
+        assert_eq!(route, previous);
+        route.bind(Some(second));
+        assert_eq!(route.get(first), None);
+        assert_eq!(route.get(second), Some(&7));
+        route.bind(None);
+        route.bind(Some(first));
+        assert_eq!(route.get(first), previous.get(first));
+        assert_ne!(route, previous);
+    }
 
     #[test]
     fn saved_counters_issue_the_next_number_including_after_deletion() {

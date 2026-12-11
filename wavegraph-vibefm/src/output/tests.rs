@@ -1,0 +1,250 @@
+extern crate alloc;
+
+use super::*;
+use crate::{
+    controls::{Controls, Event},
+    link::Settings,
+    rack::Rack,
+};
+use alloc::vec::Vec;
+
+#[derive(Default)]
+struct Probe {
+    first_frame: usize,
+    midi: Vec<(usize, [u8; 3])>,
+    gate: bool,
+    volts: f32,
+    full: bool,
+}
+
+impl Port for Probe {
+    fn midi(&mut self, frame: usize, bytes: [u8; 3]) -> bool {
+        if self.full {
+            return false;
+        }
+        self.midi
+            .push((self.first_frame.saturating_add(frame), bytes));
+        true
+    }
+    fn pitch(&mut self, volts: f32) {
+        self.volts = volts;
+    }
+    fn gate(&mut self, high: bool) {
+        self.gate = high;
+    }
+}
+
+fn input(c: &mut Controls, kind: u8, id: u8, down: bool, value: f32) {
+    c.event(&Event {
+        kind,
+        id,
+        down: u8::from(down),
+        value,
+        midi: [0; 3],
+    });
+}
+
+fn accept(c: &Controls, last: &mut Settings, rack: &mut Rack<Probe>) {
+    c.settings.apply(last, rack);
+    *last = c.settings;
+}
+
+#[test]
+fn live_keys_share_one_gate_across_a_slide_and_drop_it_outside_cv_range() {
+    let mut c = Controls::new();
+    let mut last = c.settings;
+    let mut rack = Rack::with_port(48_000., Probe::default());
+    input(&mut c, 9, 36, true, 1.);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 32]);
+    assert!(rack.output.port.midi.is_empty());
+    input(&mut c, 3, 0, true, 0.); // F1 while C2 is already held.
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 32]);
+    assert!(rack.output.port.gate);
+    assert_eq!(rack.output.port.volts.to_bits(), 0.0f32.to_bits());
+    input(&mut c, 9, 48, true, 0.5);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 32]);
+    assert!(rack.output.port.gate);
+    assert_eq!(rack.output.port.volts.to_bits(), 1.0f32.to_bits());
+    assert_eq!(
+        rack.output.port.midi,
+        [
+            (0, [0x90, 36, 127]),
+            (0, [0x90, 48, 64]),
+            (0, [0x80, 36, 64])
+        ]
+    );
+    input(&mut c, 9, 97, true, 1.);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 32]);
+    assert!(!rack.output.port.gate);
+    assert_eq!(rack.output.port.volts.to_bits(), 1.0f32.to_bits());
+    assert_eq!(rack.output.port.midi[3].1, [0x90, 97, 127]);
+    input(&mut c, 9, 97, false, 0.);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 32]);
+    assert!(rack.output.port.gate);
+    input(&mut c, 3, 22, true, 0.); // STOP also silences live keys while stopped.
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 32]);
+    assert!(!rack.output.port.gate);
+    assert_eq!(
+        rack.output.port.midi.last().expect("release").1,
+        [0x80, 48, 64]
+    );
+}
+
+fn performance(blocks: &[usize], browse_drums: bool, track: usize) -> Vec<(usize, [u8; 3])> {
+    let mut c = Controls::new();
+    let mut rack = Rack::with_port(48_000., Probe::default());
+    let mut last = c.settings;
+    if track == 1 {
+        input(&mut c, 4, 4, false, 1.);
+    }
+    input(&mut c, 3, 0, true, 0.);
+    input(&mut c, 3, 23, true, 0.); // PLAY
+    accept(&c, &mut last, &mut rack);
+    let mut block = [0.; 256];
+    let mut sizes = blocks.iter().cycle();
+    for end in [12_345usize, 96_000] {
+        while rack.output.port.first_frame < end {
+            let pos = rack.output.port.first_frame;
+            let n = (*sizes.next().expect("nonempty callback sizes")).min(end.saturating_sub(pos));
+            rack.render(&mut block[..n]);
+            rack.output.port.first_frame = pos.saturating_add(n);
+        }
+        if browse_drums && end == 12_345 {
+            input(&mut c, 4, 4, false, 3.); // Encoder A selects the 909.
+            input(&mut c, 4, 1, false, 7.); // Change snare decay and strike the drum.
+            input(&mut c, 9, 38, true, 1.);
+            accept(&c, &mut last, &mut rack);
+        }
+    }
+    input(&mut c, 3, 22, true, 0.);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut block);
+    assert!(!rack.output.port.gate);
+    rack.output.port.midi
+}
+
+#[test]
+fn both_factory_bass_lines_keep_their_frame_offsets_while_editing_the_909() {
+    let first = performance(&[128], false, 0);
+    let second = performance(&[128], false, 1);
+    for line in [&first, &second] {
+        assert!(line.iter().any(|(frame, _)| *frame > 12_345));
+        assert!(line.windows(2).any(|pair| {
+            let [(on, new), (off, old)] = pair else {
+                return false;
+            };
+            on == off && new[0] == 0x90 && old[0] == 0x80 && new[1] != old[1]
+        }));
+        let mut held = [false; 128];
+        for &(_, [status, pitch, _]) in line {
+            let note = &mut held[usize::from(pitch)];
+            assert_ne!(*note, status == 0x90);
+            *note = status == 0x90;
+        }
+        assert!(!held.contains(&true));
+    }
+    assert_ne!(first, second);
+    assert!(first.iter().any(|(frame, _)| frame % 128 != 0));
+    assert_eq!(
+        first,
+        performance(&[1, 251, 37, 250, 64, 256, 128], true, 0)
+    );
+    assert_eq!(second, performance(&[47, 128, 256], true, 1));
+}
+
+#[test]
+fn coalesced_detach_and_reattach_give_a_held_note_a_low_gate_boundary() {
+    let mut c = Controls::new();
+    let mut last = c.settings;
+    let mut rack = Rack::with_port(48_000., Probe::default());
+    input(&mut c, 3, 0, true, 0.);
+    input(&mut c, 9, 96, true, 1.);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 19]);
+    assert!(rack.output.port.gate);
+    assert_eq!(rack.output.port.volts.to_bits(), 5.0f32.to_bits());
+    input(&mut c, 3, 0, true, 0.);
+    input(&mut c, 3, 0, true, 0.);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 19]);
+    assert!(!rack.output.port.gate);
+    assert_eq!(
+        rack.output.port.midi,
+        [
+            (0, [0x90, 96, 127]),
+            (0, [0x80, 96, 64]),
+            (0, [0x90, 96, 127])
+        ]
+    );
+    rack.render(&mut [0.; 19]);
+    assert!(rack.output.port.gate);
+}
+
+#[test]
+fn releasing_a_live_override_restores_the_clip_and_rebinding_transfers_ownership() {
+    let mut c = Controls::new();
+    let mut last = c.settings;
+    let mut rack = Rack::with_port(48_000., Probe::default());
+    input(&mut c, 3, 0, true, 0.);
+    input(&mut c, 3, 23, true, 0.);
+    accept(&c, &mut last, &mut rack);
+    rack.render(&mut [0.; 128]);
+    let (_, factory) = rack.output.port.midi[0];
+    input(&mut c, 9, 79, true, 1.);
+    accept(&c, &mut last, &mut rack);
+    assert_eq!(
+        rack.output.port.midi[1..],
+        [(0, [0x80, factory[1], 64]), (0, [0x90, 79, 127])]
+    );
+    input(&mut c, 9, 79, false, 0.);
+    accept(&c, &mut last, &mut rack);
+    assert_eq!(
+        rack.output.port.midi[3..],
+        [(0, factory), (0, [0x80, 79, 64])]
+    );
+    input(&mut c, 4, 4, false, 1.);
+    input(&mut c, 9, 60, true, 0.5);
+    accept(&c, &mut last, &mut rack);
+    assert_eq!(rack.output.port.midi.len(), 5);
+    input(&mut c, 3, 0, true, 0.);
+    accept(&c, &mut last, &mut rack);
+    assert_eq!(
+        rack.output.port.midi[5..],
+        [(0, [0x80, factory[1], 64]), (0, [0x90, 60, 64])]
+    );
+}
+
+#[test]
+fn a_full_midi_queue_cannot_strand_a_note_after_disconnect() {
+    let mut output = Output::new(Probe::default());
+    let track = BASS_TRACKS[0];
+    output.route.bind(Some(track));
+    output.send(
+        track,
+        0,
+        NoteChange::Play {
+            note: Note {
+                number: 48,
+                velocity: 90,
+            },
+            slide: false,
+        },
+    );
+    output.finish_block(127);
+    output.port.full = true;
+    output.disconnect();
+    output.finish_block(127);
+    assert!(!output.port.gate);
+    output.port.full = false;
+    output.finish_block(63);
+    assert_eq!(
+        output.port.midi,
+        [(0, [0x90, 48, 90]), (63, [0xb0, 123, 0])]
+    );
+}
