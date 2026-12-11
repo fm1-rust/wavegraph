@@ -14,7 +14,7 @@
 //! supplies the drag's starting position.
 
 use crate::Parameter;
-use wavegraph_ui::{Dial, Paint, Painter, PathElement, PathPainter, Point, palette::TB303_DIAL};
+mod artwork;
 
 /// The large stock dials and the smaller overdrive control, in rack order.
 pub const DIALS: [(&str, Parameter); 7] = [
@@ -100,57 +100,5 @@ impl RackDial {
         } else {
             (self.center.1 + 23.0, 11.0)
         }
-    }
-
-    /// Paint the stationary skirt, cap, bevel, and graduations for caching.
-    ///
-    /// # Errors
-    /// Returns the first painter error.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "Dial caps use integer logical pixels."
-    )]
-    pub fn paint_body<P: Painter<Color = u32>>(self, painter: &mut P) -> Result<(), P::Error> {
-        Dial {
-            center: Point::new(self.center.0 as i32, self.center.1 as i32),
-            scale: self.scale(),
-            pointer: Point::new(0, 0),
-            colors: wavegraph_ui::DialColors {
-                pointer: TB303_DIAL.cap,
-                ..TB303_DIAL
-            },
-        }
-        .paint(painter)
-    }
-
-    /// Paint only the moving pointer. A position of 0..=127 spans the travel.
-    /// Fractional positions retain fine edits and native-frequency readback.
-    ///
-    /// # Errors
-    /// Returns the painter error.
-    pub fn paint_pointer<P: PathPainter<Color = u32>>(
-        self,
-        painter: &mut P,
-        position: f32,
-    ) -> Result<(), P::Error> {
-        let scale = f32::from(self.scale());
-
-        // Positive y points down. The tip starts at the lower left (135
-        // degrees), crosses the top at half travel, and ends at lower right.
-        let angle = core::f32::consts::PI * (0.75 + 1.5 * position.clamp(0.0, 127.0) / 127.0);
-        let (dy, dx) = micromath::F32Ext::sin_cos(angle);
-
-        // Both ends of the short radial line move around the stationary cap.
-        let point = |r| {
-            (
-                self.center.0 + r * scale * dx,
-                self.center.1 + r * scale * dy,
-            )
-        };
-        let path = [
-            PathElement::MoveTo(point(2.0)),
-            PathElement::LineTo(point(7.0)),
-        ];
-        painter.stroke_path(&path, 1.8 * scale, TB303_DIAL.pointer)
     }
 }
