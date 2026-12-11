@@ -465,6 +465,7 @@ impl Session {
                                     paused_step: renderer.paused_step(),
                                     slots: renderer.slot_positions(),
                                     arrangement: renderer.arrangement_playback(),
+                                    take_events: renderer.take_events(),
                                     mixer_peaks,
                                     master_reduction,
                                     peaks,

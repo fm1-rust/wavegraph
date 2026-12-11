@@ -494,6 +494,12 @@ impl Renderer<'_, '_> {
         self.performance.as_ref().map(Performance::playback)
     }
 
+    pub(crate) fn take_events(
+        &self,
+    ) -> Option<crate::sequencer::performance_events::PublishedEvents> {
+        self.performance.as_ref().map(|p| p.events.clone())
+    }
+
     fn sync_arrangement(&mut self, restart: bool) {
         let Some(performance) = &mut self.performance else {
             return;
@@ -508,6 +514,9 @@ impl Renderer<'_, '_> {
                 scene,
                 self.clock.transport == Transport::Stopped,
             );
+        }
+        if !performance.jam.recording && performance.capture.is_some() {
+            performance.finish_capture();
         }
     }
 
@@ -668,6 +677,7 @@ impl Renderer<'_, '_> {
                 Command::RecordTake {
                     intent,
                     release_loop,
+                    buffer,
                 } => {
                     if release_loop && let Some(p) = &mut self.performance {
                         p.follow_take = false;
@@ -691,6 +701,10 @@ impl Renderer<'_, '_> {
                         }
                     }
                     if let Some(performance) = &mut self.performance {
+                        if arm {
+                            performance.capture = Some(buffer);
+                            performance.previous_bar = None;
+                        }
                         performance.recording_intent = intent;
                         performance.jam.record(self.clock.run);
                         if release_loop {
@@ -698,6 +712,12 @@ impl Renderer<'_, '_> {
                         }
                     }
                     self.sync_arrangement(false);
+                    continue;
+                }
+                Command::TakeEvents(events) => {
+                    if let Some(p) = &mut self.performance {
+                        p.events = events;
+                    }
                     continue;
                 }
                 Command::BassPreset {
@@ -712,6 +732,9 @@ impl Renderer<'_, '_> {
                     continue;
                 }
                 Command::BassParameter(node, setting) => {
+                    if let Some(p) = &mut self.performance {
+                        p.gesture(node, setting, self.clock.tick);
+                    }
                     self.tracks[usize::from(node)].command(Message::BassParameter(setting))?;
                     continue;
                 }
@@ -724,6 +747,11 @@ impl Renderer<'_, '_> {
                     continue;
                 }
                 Command::TrackControl(node, cc, value) => {
+                    if let Some(p) = &mut self.performance
+                        && let Some(parameter) = wavegraph_303::Parameter::from_cc(cc)
+                    {
+                        p.gesture(node, parameter.message(value), self.clock.tick);
+                    }
                     self.tracks[usize::from(node)]
                         .command(Message::Midi(MidiMessage::Control(cc, value)))?;
                     continue;
@@ -834,6 +862,7 @@ impl Renderer<'_, '_> {
         let was_playing = self.clock.transport == Transport::Playing;
         self.clock.advance(FRAMES, |frame, tick| {
             let tick = tick.wrapping_mul(tick_scale);
+            let mut entering = false;
             if tick.is_multiple_of(128)
                 && let Some(performance) = &mut self.performance
             {
@@ -850,30 +879,89 @@ impl Renderer<'_, '_> {
                     .jam
                     .pending(performance.player.progress)
                     .is_some();
-                if let Some(scene) =
-                    performance
-                        .player
-                        .downbeat_in(&performance.jam, region, || current)
-                {
+                let scene = performance
+                    .player
+                    .downbeat_in(&performance.jam, region, || current);
+                if let Some(scene) = scene {
                     performance.selection_intent = self.selection_intent;
                     apply_scene(&mut self.tracks, scene, false);
                 }
                 let progress = &performance.player.progress;
+                if progress.playing_take {
+                    performance.selection_intent = self.selection_intent;
+                }
+                if progress.recording {
+                    let sounding = scene.unwrap_or(current);
+                    if let Some(events) = performance
+                        .capture
+                        .as_mut()
+                        .and_then(alloc::sync::Arc::get_mut)
+                    {
+                        if let Some(previous) = &performance.previous_bar {
+                            if scene.is_none() {
+                                for (old, now) in previous.lanes().iter().zip(sounding.lanes()) {
+                                    if old.slot != now.slot {
+                                        events.edit_launch(
+                                            progress.take_bar,
+                                            now.node,
+                                            Some(now.slot),
+                                        );
+                                    }
+                                }
+                            }
+                        } else {
+                            for (node, probe) in &self.controls {
+                                if let InstrumentControls::Tb303(bass) = probe.get() {
+                                    events.initial(*node, bass.base());
+                                }
+                            }
+                        }
+                    }
+                    performance.previous_bar = Some(sounding);
+                }
                 if performance.follow_take
                     && progress.playing_take
                     && !manual
                     && progress.take_bar.saturating_add(1)
                         == region.bounds(performance.jam.song.take.bars).0
                 {
+                    entering = true;
                     locate_banks(
                         &mut self.tracks,
                         &self.bank_nodes,
                         &performance.jam.song,
+                        &performance.events.events,
                         progress.take_bar,
                         frame,
                     )?;
+                } else if progress.playing_take && !manual {
+                    for launch in performance.events.events.launches_at(progress.take_bar) {
+                        if let Some(bank) = self.tracks[usize::from(launch.node)]
+                            .sequence
+                            .as_mut()
+                            .and_then(|s| s.bank.as_mut())
+                        {
+                            bank.select(launch.slot);
+                        }
+                    }
                 }
                 performance.follow();
+                if !performance.jam.recording && performance.capture.is_some() {
+                    performance.finish_capture();
+                }
+            }
+            if let Some(p) = &self.performance
+                && p.player.progress.playing_take
+                && !p.jam.recording
+            {
+                let at = crate::sequencer::performance_events::take_tick(
+                    p.player.progress.take_bar,
+                    tick,
+                );
+                p.events.events.settings_at(at, entering, |node, setting| {
+                    self.tracks[usize::from(node)]
+                        .command_at(frame, Message::BassParameter(setting))
+                })?;
             }
             for track in &mut self.tracks {
                 let Some(sequence) = &mut track.sequence else {
@@ -959,6 +1047,7 @@ fn locate_banks(
     tracks: &mut [Track],
     nodes: &[u8],
     song: &crate::Arrangement,
+    events: &crate::TakeEvents,
     bar: u8,
     frame: usize,
 ) -> io::Result<()> {
@@ -969,26 +1058,11 @@ fn locate_banks(
             .as_mut()
             .and_then(|s| s.bank.as_mut())
             .expect("bound bank");
-        let lane = |scene: &crate::Scene| {
-            let lanes = scene.lanes();
-            lanes
-                .binary_search_by_key(&node, |lane| lane.node)
-                .ok()
-                .map(|i| (lanes[i].slot, lanes[i].enabled))
+        let Some((lane, since)) = events.lane_at(song, bar, node) else {
+            continue;
         };
-        let mut selection = lane(&song.take.initial).unwrap_or_else(|| bank.selection());
-        let mut since = 0;
-        for i in 0..=bar {
-            if let Some(id) = song.take.launch(i)
-                && let Some(next) = lane(&song.scenes[usize::from(id)])
-                && next != selection
-            {
-                selection = next;
-                since = i;
-            }
-        }
-        bank.select(selection.0);
-        bank.enable(selection.1);
+        bank.select(lane.slot);
+        bank.enable(lane.enabled);
         let mut result = Ok(());
         bank.locate(bar.saturating_sub(since), |message| {
             if result.is_ok() {
@@ -1692,6 +1766,7 @@ output right other.out";
                         Command::RecordTake {
                             intent: 1,
                             release_loop: false,
+                            buffer: Default::default(),
                         },
                     ]
                     .into_iter(),
@@ -1710,6 +1785,7 @@ output right other.out";
                     [Command::RecordTake {
                         intent: 2,
                         release_loop: false,
+                        buffer: Default::default(),
                     }]
                     .into_iter(),
                     &mut samples,

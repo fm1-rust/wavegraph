@@ -1,10 +1,12 @@
 //! Live pattern editing and output monitoring for an in-process instrument.
+use crate::sequencer::performance_events::PublishedEvents;
 use crate::voices::InstrumentControls;
 use crate::{
     Arrangement, ArrangementPlayback, Control, MidiCommand, Note, Pattern, Scene, Step,
     TrackBinding, TrackId, Waveform, scope,
     telemetry::{Measurements, SignalTap, TapBlock},
 };
+use alloc::sync::Arc;
 use std::io;
 use tokio::sync::watch;
 use wavegraph_303::Performance as BassPerformance;
@@ -41,6 +43,7 @@ pub struct Playback {
     pub measurements: Measurements,
     /// Latest bar-quantized scene and performance recording feedback.
     pub arrangement: Option<ArrangementPlayback>,
+    pub(crate) take_events: Option<PublishedEvents>,
     pub(crate) slots: heapless::Vec<(u8, SlotPlayback), 256>,
     pub(crate) controls: Vec<(u8, InstrumentControls)>,
 }
@@ -163,7 +166,9 @@ pub(crate) enum Command {
     RecordTake {
         intent: u64,
         release_loop: bool,
+        buffer: Arc<crate::TakeEvents>,
     },
+    TakeEvents(PublishedEvents),
     LockTake(bool),
     FollowTake(bool),
     TakeLoop(Option<crate::LoopBars>),
@@ -257,6 +262,7 @@ pub(crate) struct EditorSetup {
 #[derive(Debug)]
 pub struct Editor {
     checkpoint: u64,
+    take_events: PublishedEvents,
     tracks: Vec<TrackBinding>,
     control: Control,
     playback: watch::Receiver<Playback>,
@@ -304,6 +310,7 @@ impl Editor {
         let captures = waveforms.captures();
         (
             Self {
+                take_events: PublishedEvents::default(),
                 tracks,
                 checkpoint: 0,
                 control,
@@ -856,6 +863,7 @@ impl Editor {
         }
         self.arrangement = Some(song);
         self.arrangement_generation = generation;
+        self.take_events = PublishedEvents::default();
         self.followed_scene = None;
         self.recording_intent = 0;
         Ok(())
@@ -929,6 +937,7 @@ impl Editor {
             if let Some(song) = song {
                 self.arrangement = Some(song);
                 self.arrangement_generation = generation;
+                self.take_events = PublishedEvents::default();
                 self.followed_scene = None;
                 self.recording_intent = 0;
             }
@@ -1002,6 +1011,7 @@ impl Editor {
             .enqueue(Command::Arrangement(generation, song))?;
         self.arrangement = Some(song);
         self.arrangement_generation = generation;
+        self.take_events = PublishedEvents::default();
         self.followed_scene = None;
         self.recording_intent = 0;
         Ok(())
@@ -1125,8 +1135,86 @@ impl Editor {
         self.control.enqueue(Command::RecordTake {
             intent,
             release_loop,
+            buffer: Arc::new(crate::TakeEvents::recording(
+                self.banks.len(),
+                self.banks
+                    .iter()
+                    .filter(|b| self.nodes[usize::from(b.node)].kind == "tb303")
+                    .map(|b| b.node),
+            )),
         })?;
         self.recording_intent = intent;
+        Ok(())
+    }
+
+    /// Per-instrument launches and native bass movements in the last completed take.
+    #[must_use]
+    pub fn take_events(&self) -> Arc<crate::TakeEvents> {
+        let playback = self.playback.borrow();
+        if playback
+            .arrangement
+            .is_some_and(|a| a.generation == self.arrangement_generation)
+            && let Some(data) = &playback.take_events
+            && data.revision == self.take_events.revision
+        {
+            return Arc::clone(&data.events);
+        }
+        Arc::clone(&self.take_events.events)
+    }
+
+    /// Replace instrument events without changing any scene, transport locator, or other bar.
+    ///
+    /// # Errors
+    /// Rejects invalid slots or automation, events outside the take, recording in
+    /// progress, or a full command queue without changing the previous events.
+    pub fn set_take_events(&mut self, events: crate::TakeEvents) -> io::Result<()> {
+        let bars = self.arrangement().ok_or_else(unknown_slot)?.take.bars;
+        if !self.can_save_arrangement() {
+            return Err(io::Error::other("Finish recording before editing the take"));
+        }
+        let mut previous = None;
+        for launch in &events.launches {
+            let key = (launch.bar, launch.node);
+            self.check_bank(launch.node, launch.slot)?;
+            if launch.bar >= bars || previous.is_some_and(|p| p >= key) {
+                return Err(unknown_slot());
+            }
+            previous = Some(key);
+        }
+        let mut lanes = alloc::collections::BTreeSet::new();
+        for lane in &events.motion {
+            if !lanes.insert((lane.node, lane.parameter.cc()))
+                || !self
+                    .nodes
+                    .get(usize::from(lane.node))
+                    .is_some_and(|n| n.kind == "tb303")
+            {
+                return Err(unknown_slot());
+            }
+            let valid = |v| {
+                wavegraph_303::Parameter::from_message(v) == Some(lane.parameter)
+                    && wavegraph_303::Program::default().set(v)
+            };
+            if !lane.initial.is_some_and(valid) || lane.points.is_empty() {
+                return Err(unknown_slot());
+            }
+            let mut last = None;
+            for p in &lane.points {
+                if p.tick >= u16::from(bars) * crate::BAR_TICKS
+                    || last.is_some_and(|t| t >= p.tick)
+                    || !valid(p.setting)
+                {
+                    return Err(unknown_slot());
+                }
+                last = Some(p.tick);
+            }
+        }
+        let data = PublishedEvents {
+            revision: self.take_events.revision.wrapping_add(1),
+            events: Arc::new(events),
+        };
+        self.control.enqueue(Command::TakeEvents(data.clone()))?;
+        self.take_events = data;
         Ok(())
     }
 
@@ -1192,14 +1280,21 @@ impl Editor {
         }
         let scene = state.progress.scene();
         let revision = state.progress.scene_revision();
-        if self.followed_scene != Some(revision) {
+        let changed = self.followed_scene != Some(revision);
+        if changed {
             self.followed_scene = Some(revision);
             for lane in scene.lanes() {
                 self.show_slot(lane.node, lane.slot);
             }
-            return Some(scene);
         }
-        None
+        if state.progress.playing_take && playback.step.is_some() {
+            for &(node, position) in &playback.slots {
+                if self.selected_slot(node) != Some(position.slot) {
+                    self.show_slot(node, position.slot);
+                }
+            }
+        }
+        changed.then_some(scene)
     }
 
     /// The most recently requested slot, including a launch waiting for the downbeat.
@@ -1377,6 +1472,7 @@ impl Monitor {
             previous.slots.clone_from(&playback.slots);
             previous.controls.clone_from(&playback.controls);
             previous.arrangement = playback.arrangement;
+            previous.take_events.clone_from(&playback.take_events);
             previous.peaks = playback.peaks;
             previous.mixer_peaks = playback.mixer_peaks;
             previous.master_reduction = playback.master_reduction;

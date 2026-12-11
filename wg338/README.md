@@ -6,7 +6,7 @@ Play two 303 bass lines and six-voice 808 and 909 drum kits in a single
 window. The rack starts with the [3389 patch](../wavegraph/patches/3389.wg) at
 122 BPM with the transport stopped at 1.1.1. Choose starting patterns, then
 press Space or click the green Play key. The red Record key beside it captures
-scene launches. Click **SONG** in the top bar to see the recorded sequence.
+scenes, individual pattern launches, and 303 knob movements. Click **SONG** in the top bar to see the recorded sequence.
 The master oscilloscope shows about 23 ms of the stereo mix summed to mono.
 The adjacent L/R meters show
 the two output channels independently. Each instrument also has its own scope
@@ -154,8 +154,10 @@ own clips. The lane buttons mute the sequencers without changing mixer levels.
 
 Click the red **REC** key beside Play to open the song sequence and record a
 performance. Recording starts or resumes the transport and captures the next
-downbeat. The take stores the scene launches that actually sound. If you
-request several in one bar, only the last one is recorded. Click **REC**
+downbeat. The take stores the scenes and individual instrument patterns
+that actually launch. Each instrument keeps its last request for a downbeat.
+Moving a 303 control records that instrument's native setting at 32 ticks per
+quarter note, including fine adjustments between MIDI values. Click **REC**
 again to finish, or let the take fill its 32 bars.
 The opening clip and mute combination is preserved even when it differs from
 all four stored scenes.
@@ -163,12 +165,20 @@ all four stored scenes.
 Click **SONG** in the top bar to inspect the take eight bars at a time. The
 arrows page through longer takes. A letter marks a scene launch, a dash holds
 the previous bar, and an asterisk marks a custom opening combination.
+Small marks under a bar identify individual instrument launches. Click the
+bar to show four slot controls beside the project keys. Use a lane's minus
+or plus to change that launch, or click its readout to return to **HOLD**.
+The other instruments and their automation keep their take. Click the same
+bar again to close its controls.
 Song plays through once by default. With **LOOP** lit, **START** and **END**
 set the first and last bars to repeat.
 Set both to the same number to repeat one bar. Click a display to type a
 bar number, or use its stacked plus and minus keys. Turn **LOOP** off to
 continue through the end of the take and stop. These controls leave the
 recorded bars intact.
+
+WG-338 project files and WAV export include the recorded instrument events.
+The FM-1 bank transfer carries the shared scene take and pattern grids.
 
 A live scene launch overrides the current bar. On a loop jump, each
 instrument returns to the scene and phrase position that belong to that bar.

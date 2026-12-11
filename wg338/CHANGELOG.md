@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Record individual pattern launches and full-resolution 303 control values
+  on the song clock. Click a song bar to correct a single instrument launch.
+  Project files and WAV export include these performances. Earlier project
+  files reopen with empty automation lanes.
+
 - Save and reopen self-contained WG-338 projects, and export the inclusive
   transport locators to a stereo 24-bit WAV using the live rack's DSP.
 

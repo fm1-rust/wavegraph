@@ -40,6 +40,7 @@ pub(super) struct SyncControls {
     pub(super) loop_enabled: bool,
     pub(super) loop_bars: LoopBars,
     pub(super) page: u8,
+    pub(super) edit_bar: Option<u8>,
 }
 impl Default for SyncControls {
     fn default() -> Self {
@@ -56,6 +57,7 @@ impl Default for SyncControls {
             loop_enabled: false,
             loop_bars: LoopBars::WHOLE,
             page: 0,
+            edit_bar: None,
         }
     }
 }
@@ -136,6 +138,9 @@ impl Panel {
     }
     pub(super) fn sync_press(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
         if self.sync.direction == Some(Direction::Receive) {
+            return true;
+        }
+        if self.press_song_bar(x, y, editor) {
             return true;
         }
         if self.layout.store_key().contains(x, y) {
@@ -280,6 +285,7 @@ impl Panel {
                     self.undo_copy = None;
                     self.sync.received_take = true;
                     self.sync.page = 0;
+                    self.sync.edit_bar = None;
                     self.sync.performance = None;
                     // Receiving a bank installs a fresh, stopped arrangement.
                     self.sync.source = Source::Pattern;

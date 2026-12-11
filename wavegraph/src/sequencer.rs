@@ -1,6 +1,7 @@
 //! One looping, sixteenth-note pattern belonging to an instrument instance.
 
 pub(crate) mod bank;
+pub(crate) mod performance_events;
 pub(crate) mod song;
 
 use crate::nodes::Message;

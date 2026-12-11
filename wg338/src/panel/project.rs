@@ -1,5 +1,8 @@
 //! Desktop project snapshots, independent of the firmware's pattern bank format.
+mod automation;
 mod wav;
+#[cfg(test)]
+pub(super) use automation::write as write_events_for_test;
 pub(super) mod wire;
 pub(crate) use wav::{export, write_file};
 
@@ -21,7 +24,7 @@ use wavegraph_patterns::bank::Scene;
 use wire::{Reader, Writer, invalid};
 
 const MAGIC: &[u8; 8] = b"WG338PRJ";
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 const SLOTS: usize = crate::patterns::NAMES.len();
 const LIMIT: usize = 8 * 1024 * 1024;
 
@@ -118,6 +121,7 @@ impl Panel {
             out.0.extend(row);
         }
         self.devices.write_project(&mut out);
+        automation::write(&mut out, &editor.take_events(), self.voice_nodes())?;
         Ok(Project(out.0))
     }
 }
@@ -137,7 +141,9 @@ impl Project {
     /// Build a separate stopped graph. Any parse or DSP error leaves the live rack intact.
     pub(crate) fn open(&self, mode: OutputMode) -> io::Result<Opened> {
         let mut r = Reader(&self.0);
-        if r.bytes(8)? != MAGIC || r.word()? != VERSION {
+        let signature = r.bytes(8)?;
+        let version = r.word()?;
+        if signature != MAGIC || !(1..=VERSION).contains(&version) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Unsupported WG-338 project format",
@@ -246,6 +252,9 @@ impl Project {
         panel
             .devices
             .read_project(&mut r, &editor, &mut session, panel.layout)?;
+        if version >= 2 {
+            editor.set_take_events(automation::read(&mut r, panel.voice_nodes())?)?;
+        }
         if !r.0.is_empty() {
             return Err(invalid());
         }
