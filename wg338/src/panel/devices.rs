@@ -1,10 +1,10 @@
-//! Fold-away device view. Layout, painting and pointer input use the same controls.
+//! Persistent mixer strips, effects shelves, and master bus.
 mod model;
 #[cfg(test)]
 mod tests;
 mod view;
 
-use super::{Bounds, Drag, Editor, Knob, RackLayout, midi};
+use super::{Bounds, Drag, Editor, RackLayout, midi};
 pub(super) use model::Group;
 use model::{Device, Field, Rack, TYPES, Unit};
 use view::Widgets;
@@ -14,24 +14,72 @@ use wavegraph::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Page {
+pub(crate) enum Area {
     Master,
-    Sends,
-    Inserts(usize),
-    Beat(usize, Beat),
+    Mixer(usize),
+    Effects(usize),
+    Gates(usize),
+}
+
+impl Area {
+    pub(crate) const ALL: [Self; 13] = [
+        Self::Master,
+        Self::Mixer(0),
+        Self::Mixer(1),
+        Self::Mixer(2),
+        Self::Mixer(3),
+        Self::Effects(0),
+        Self::Effects(1),
+        Self::Effects(2),
+        Self::Effects(3),
+        Self::Gates(0),
+        Self::Gates(1),
+        Self::Gates(2),
+        Self::Gates(3),
+    ];
+
+    pub(crate) const fn index(self) -> usize {
+        match self {
+            Self::Master => 0,
+            Self::Mixer(t) => 1 + t,
+            Self::Effects(t) => 5 + t,
+            Self::Gates(t) => 9 + t,
+        }
+    }
+
+    pub(crate) fn bounds(self, layout: RackLayout) -> Bounds {
+        match self {
+            Self::Master => layout.master_tray(),
+            Self::Mixer(t) => layout.mixer(t),
+            Self::Effects(t) => layout.effects(t),
+            Self::Gates(t) => layout.gates(t),
+        }
+    }
+
+    pub(super) fn at(layout: RackLayout, x: f32, y: f32) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|a| a.bounds(layout).contains(x, y))
+    }
+
+    fn group(group: Group) -> Self {
+        match group {
+            Group::Master(_) => Self::Master,
+            Group::Level(t) | Group::Sends(t) => Self::Mixer(t),
+            Group::Insert(t, _) | Group::Beat(t, _) | Group::Clock(t) => Self::Effects(t),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::panel) enum Beat {
     Echo,
-    Flanger,
     Filter,
     Slicer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
-    Page(Page),
     Toggle(Group),
     Field(Group, usize),
     Type(usize, usize),
@@ -43,53 +91,35 @@ enum Action {
 
 pub(super) struct Devices {
     rack: Rack,
-    page: Option<Page>,
-    widgets: Widgets,
-    pub(super) readout_revision: u64,
-    pub(super) layout_revision: u64,
+    widgets: [Widgets; 13],
+    pub(super) revision: [u64; 13],
 }
 
 impl Devices {
     pub fn new(editor: &Editor, layout: RackLayout, bindings: [TrackBinding; 4]) -> Self {
         let mut devices = Self {
             rack: Rack::new(editor, bindings),
-            page: Some(Page::Master),
-            widgets: Widgets::default(),
-            readout_revision: 0,
-            layout_revision: 0,
+            widgets: Default::default(),
+            revision: [0; 13],
         };
-        devices.refresh(layout);
+        devices.refresh_layout(layout);
         devices
     }
 
-    pub fn open(&self) -> bool {
-        self.page.is_some()
-    }
-
-    pub fn master_open(&self) -> bool {
-        matches!(self.page, Some(Page::Master | Page::Sends))
-    }
-    pub fn track_open(&self, t: usize) -> bool {
-        matches!(self.page, Some(Page::Inserts(i) | Page::Beat(i,_)) if i==t)
-    }
-
-    pub fn show(&mut self, page: Page, layout: RackLayout) {
-        let close = match page {
-            Page::Master | Page::Sends => self.master_open(),
-            Page::Inserts(t) | Page::Beat(t, _) => self.track_open(t),
-        };
-        self.page = (!close).then_some(page);
-        self.refresh(layout);
-    }
-
     pub fn refresh_layout(&mut self, layout: RackLayout) {
-        self.widgets.build(self.page, &mut self.rack, layout);
+        for area in Area::ALL {
+            let bounds = area.bounds(layout);
+            let widget = &mut self.widgets[area.index()];
+            if !widget.place(area, bounds) {
+                widget.build(area, &self.rack, layout);
+            }
+        }
     }
 
-    fn refresh(&mut self, layout: RackLayout) {
-        self.refresh_layout(layout);
-        self.layout_revision = self.layout_revision.wrapping_add(1);
-        self.readout_revision = self.readout_revision.wrapping_add(1);
+    fn refresh(&mut self, area: Area, layout: RackLayout) {
+        let i = area.index();
+        self.widgets[i].build(area, &self.rack, layout);
+        self.revision[i] = self.revision[i].wrapping_add(1);
     }
 
     pub(super) fn load_bass_preset(
@@ -112,34 +142,10 @@ impl Devices {
                 levels[0] = 0;
             }
         }
-        if self.track_open(track) || self.page == Some(Page::Sends) {
-            self.refresh(layout);
+        for area in [Area::Mixer(track), Area::Effects(track), Area::Gates(track)] {
+            self.refresh(area, layout);
         }
         Ok(())
-    }
-
-    pub fn sends(&self, t: usize) -> [Knob; 2] {
-        let Device::Sends(levels) = self.rack.channels[t].sends else {
-            unreachable!()
-        };
-        core::array::from_fn(|i| {
-            Knob::from_midi(
-                ["Reverb", "Delay"][i],
-                20 + 4 * i as u8 + self.rack.bindings[t].input,
-                midi(f32::from(levels[i]) / 128.),
-            )
-        })
-    }
-
-    pub fn set_send(
-        &mut self,
-        t: usize,
-        index: usize,
-        value: u8,
-        editor: &Editor,
-    ) -> std::io::Result<()> {
-        let level = (i16::from(value) * 128 + 63) / 127;
-        self.set_field(Group::Sends(t), index, level, editor)
     }
 
     fn change(
@@ -173,8 +179,9 @@ impl Devices {
         });
         if next != *self.rack.device(group) {
             self.change(group, next, Some(index), editor)?;
-            if self.widgets.update_field(group, index, value) {
-                self.readout_revision = self.readout_revision.wrapping_add(1);
+            let i = Area::group(group).index();
+            if self.widgets[i].update_field(group, index, value) {
+                self.revision[i] = self.revision[i].wrapping_add(1);
             }
         }
         Ok(())
@@ -188,12 +195,14 @@ impl Devices {
         editor: &Editor,
         layout: RackLayout,
     ) -> std::io::Result<(bool, Option<Drag>)> {
-        let Some((action, bounds, field)) = self.widgets.hit(x, y) else {
+        let Some(area) = Area::at(layout, x, y) else {
+            return Ok((false, None));
+        };
+        let Some((action, bounds, field)) = self.widgets[area.index()].hit(x, y) else {
             return Ok((false, None));
         };
         let previous = shift || x < bounds.x + bounds.width * 0.35;
         match action {
-            Action::Page(page) => self.page = Some(page),
             Action::Field(group, index) => {
                 let f = field.expect("dial hit");
                 if f.unit == Unit::Volume {
@@ -286,7 +295,6 @@ impl Devices {
                 editor.edit_effect_at(self.rack.bindings[t].strip, Edit::FilterPattern(accents))?;
                 self.rack.channels[t].filter = accents;
             }
-            Action::Step(_, Beat::Flanger, _) => unreachable!(),
             Action::FilterPreset(t) => {
                 let current = self.rack.channels[t].preset;
                 let n = current.map_or(if shift { 7 } else { 0 }, |i| {
@@ -298,7 +306,15 @@ impl Devices {
                 self.rack.channels[t].preset = Some(n);
             }
         }
-        self.refresh(layout);
+        if let Action::Input(t) = action {
+            for i in 0..4 {
+                if self.rack.bindings[t].mixer == self.rack.bindings[i].mixer {
+                    self.refresh(Area::Gates(i), layout);
+                }
+            }
+        } else {
+            self.refresh(area, layout);
+        }
         Ok((true, None))
     }
 
@@ -334,6 +350,7 @@ impl Devices {
         })
     }
 
+    #[cfg(test)]
     pub fn level(&self, t: usize) -> (u8, bool) {
         let Device::Level { gain, on } = self.rack.channels[t].level else {
             unreachable!()

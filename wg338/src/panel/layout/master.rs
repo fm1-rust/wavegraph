@@ -8,20 +8,20 @@ pub(in crate::panel) struct MasterHeader {
     pub(in crate::panel) bounds: Bounds,
     scope: Slot,
     meter: Slot,
-    fx: Slot,
+    take: Slot,
 }
 
 impl MasterHeader {
     pub(super) fn new(width: f32, height: f32) -> Self {
-        let [_, scope, _, meter, _, fx, _] = Responsive::arrange(
+        let [_, scope, _, meter, _, take, _] = Responsive::arrange(
             width,
             &[
-                Track::fixed(649), // name, tempo, transport and position
+                Track::fixed(593), // name, tempo, transport and position
                 Track::flex(270, Growth::new(0, 2)),
                 Track::fixed(26), // includes the L/R labels
                 Track::flex(151, Growth::new(0, 1)),
                 Track::fixed(10),
-                Track::fixed(138), // master FX button
+                Track::fixed(138), // performance recorder
                 Track::fixed(20),
             ],
             None,
@@ -31,7 +31,7 @@ impl MasterHeader {
             bounds: Bounds::new(0., 0., width, height),
             scope,
             meter,
-            fx,
+            take,
         }
     }
 }
@@ -79,9 +79,6 @@ impl RackLayout {
     }
 
     pub(crate) fn master_scope(&self) -> Bounds {
-        if let Some(side) = self.side_scope() {
-            return side;
-        }
         let lane = self.master_scope_lane();
         if lane.height > 0. {
             Bounds::new(
@@ -100,17 +97,7 @@ impl RackLayout {
             )
         } else {
             let slot = self.header.scope;
-            let end = if self.meters_in_side() {
-                self.header.meter.end
-            } else {
-                slot.end
-            };
-            Bounds::new(
-                slot.start,
-                24.,
-                end - slot.start,
-                self.header.bounds.height - 34.,
-            )
+            Bounds::new(slot.start, 24., slot.extent(), 38.)
         }
     }
 
@@ -121,16 +108,7 @@ impl RackLayout {
     }
 
     pub(in crate::panel) fn master_meter(&self, channel: usize) -> Bounds {
-        if self.meters_in_side()
-            && let Some(meters) = self.side_meters()
-        {
-            return meters[channel];
-        }
-        // Relocating the scope frees its transport-row width for the meters.
-        let x = if self.has_lower_scope()
-            || self.has_scope_below_transport()
-            || self.side_scope().is_some()
-        {
+        let x = if self.has_lower_scope() || self.has_scope_below_transport() {
             self.header.scope.start + 16.
         } else {
             self.header.meter.start
@@ -138,26 +116,36 @@ impl RackLayout {
         Bounds::new(x, 19. + 18. * channel as f32, self.header.meter.end - x, 9.)
     }
 
-    pub(in crate::panel) fn master_fx(&self) -> Bounds {
-        let slot = self.header.fx;
-        Bounds::new(slot.start, 8., slot.extent(), 31.)
+    pub(crate) fn recorder(&self) -> Bounds {
+        Bounds::new(self.header.take.start, 7., self.header.take.extent(), 51.)
     }
 
-    pub(in crate::panel) fn pattern_keys_button(&self) -> Bounds {
-        let slot = self.header.fx;
-        Bounds::new(slot.start, 43., slot.extent(), 21.)
+    pub(in crate::panel) fn take_key(&self, record: bool) -> Bounds {
+        let slot = self.header.take;
+        let x = if record { slot.start } else { slot.start + 60. };
+        Bounds::new(x, 27., 56., 27.)
+    }
+
+    pub(in crate::panel) fn take_label(&self) -> (f32, f32) {
+        (self.header.take.start, 10.)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{FOOTER, RackSizing, RackView, WIDTH};
+    use super::super::{FOOTER, RackSizing, RackView};
     use super::*;
+    use crate::panel::RACK_WIDTH as WIDTH;
 
     #[test]
     fn wide_windows_give_the_master_bus_room_and_preserve_the_instrument_page() {
         let extra = 300.;
-        for view in [RackView::FULL, RackView::STRIPS] {
+        for view in [
+            RackView::FULL,
+            RackView {
+                fx_folded: [true, false, true, false],
+            },
+        ] {
             let page = RackLayout::for_view(view, Default::default());
             let wide =
                 RackLayout::for_window(view, Default::default(), (WIDTH + extra, view.height()));
@@ -165,12 +153,9 @@ mod tests {
             assert_eq!(wide.bank, page.bank);
             assert_eq!(wide.header.bounds.x, 0.);
             assert_eq!(wide.header.bounds.width, WIDTH + extra);
-            let button = wide.master_fx();
-            assert_eq!(button.width, page.master_fx().width);
-            assert_eq!(button.x, page.master_fx().x + extra);
-            if view.is_compact() {
-                assert_eq!(wide.master_scope().width - page.master_scope().width, extra);
-            }
+            let button = wide.take_key(true);
+            assert_eq!(button.width, page.take_key(true).width);
+            assert_eq!(button.x, page.take_key(true).x + extra);
             assert_eq!(
                 wide.window_bounds(),
                 Bounds::new(0., 0., WIDTH + extra, view.height())
@@ -180,7 +165,12 @@ mod tests {
 
     #[test]
     fn vertical_surplus_goes_to_master_and_keeps_footer_at_window_bottom() {
-        for view in [RackView::FULL, RackView::STRIPS] {
+        for view in [
+            RackView::FULL,
+            RackView {
+                fx_folded: [true, false, true, false],
+            },
+        ] {
             for folded in [[false; 4], [true, false, true, false], [true; 4]] {
                 let sizing = RackSizing {
                     folded,
@@ -211,7 +201,7 @@ mod tests {
                             assert_eq!(scope.width, WIDTH - 40.);
                             close(scope.y + scope.height + 12., rack.header.bounds.height);
                         } else {
-                            close(scope.height, base.master_scope().height + extra);
+                            close(scope.height, base.master_scope().height);
                         }
                     }
                 }

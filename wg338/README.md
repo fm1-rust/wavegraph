@@ -19,59 +19,46 @@ level. The scope traces are red and rose on the two bass lines, amber on the
 808 and orange on the 909. On the 808, four groups of colored keys sit on a
 charcoal panel. The 909 uses orange indicators on ivory.
 
-Click **PRESETS** below either 303 name to browse the seven FM-1 sounds.
-Click a row to recall its voice, both inserts, echo send and gates, and slicer
-on that channel. The button shows the last recalled sound. Pump Panel uses
-its hard saturator here. The FM-1 also has a dedicated parallel stereo return.
-With a bass track selected, **P** opens its picker. Use the arrow keys and
-**Enter** to recall a sound or **Escape** to cancel. After recall, the list
-closes and the button lights up beside **SELECTED**. Press **↑** or **↓** to
-load the neighboring sound on that 303, even during playback. **Enter** reopens
-the list. Press **Escape** or click elsewhere to return to editing.
+The seven numbered keys below each 303 name recall its FM-1 factory sounds.
+The selected key lights, and the label shows the program name. Each recall
+loads the voice, both inserts, echo send and gates, and slicer for that channel.
+Pump Panel uses its hard saturator here. The FM-1 also has a dedicated parallel stereo return.
+With a bass track selected, **P** recalls the next sound and **Shift+P** recalls
+the previous one.
 
 Drag the **LEVEL** fader beside a drum name to mix that voice. The left end
 mutes it, the center tick is unity, and the right end adds nearly 6 dB.
-The instrument's **VOL** fader sets the level of the whole kit.
+The channel fader to the right sets the level of the whole kit.
 
 Resize the window to zoom the entire rack. Knobs stay round, steps keep
 their proportions, and the vector artwork is drawn at the display's
 resolution. In a tall window the master waveform grows into the extra
-height. In a wide window the rack gains room for audio monitoring beside
-the instruments, and the master mixer faders gain travel. The transport
-and footer stay at the window edges.
+height. Each pattern bank and mixer fills its instrument's row. The fader,
+meter, and two sends share the available width of the mixer. The transport
+and master effects stay at the top and bottom of the window.
 
 The 808 and 909 start at the same height, with more space than either 303.
 Drag the grip below an open instrument to trade height with the next open
 instrument. Each faceplate zooms inside its frame. To fold one, drag the
 grip past its playable minimum by one gutter width, or click the triangle
 at the left of its faceplate. Pulling the grip back before releasing
-undoes the fold. The performance strip keeps its knobs,
-volume fader, pattern bank and running step overview. Click the triangle
-again to reopen it. Folding all four instruments gives the master scope
-the space below the strips.
-
-When the full rack would fit at less than 70% of its design size in desktop
-points (about 885 × 565), all four instruments switch to performance strips
-together. Enlarge the window to restore the previous folds and divider
-positions.
+undoes the fold. The folded strip keeps its knobs, pattern bank, and running
+step overview. Its pattern bank keeps the step counter. All four track effects
+shelves start folded. Click **FX** to open or close one shelf. The channel
+mixers and master effects stay visible, and resizing preserves your folds.
 
 ## Mixer and effects
 
-The rack starts with **MASTER FX** lit and the master devices open across
-the bottom. Click **FX** on any instrument, including a folded one, to
-show its devices while the sequencer stays playable. Click the lit FX
-button to return to the step and scene controls.
-
-| View | Controls |
+| Location | Controls |
 | --- | --- |
-| Master → Devices | Reverb decay and return. Delay feedback, return and beat or millisecond timing. Three-band EQ. Stereo-linked compression with threshold, ratio, makeup, limiter ceiling and a gain-reduction meter. The output fader controls both speakers after the limiter. |
-| Master → Mixer | Four channel faders, audio mutes and independent post-fader reverb and delay sends. Muting a channel silences its dry signal and both sends. Its clip keeps running and existing tails ring out. |
-| Instrument → Inserts | Two serial slots, followed by the channel fader and both sends. Each slot can hold a saturator, sidechain compressor, phaser, flanger, chorus or three-band EQ. Click the slot's arrows to change the device, or its ON button to bypass it. |
-| Instrument → Beat FX | Choose Echo, Flanger, Filter or Slicer. Click the sixteen cells to gate the echo send, retrigger the filter or open the slicer. The filter offers eight factory rhythms with accented triggers. |
+| Right of each instrument | A short level fader sits above the reverb and delay send knobs. The ON button mutes the channel and both post-fader sends while its clip continues and existing tails ring out. |
+| Under each instrument | Two serial inserts, beat clock, flanger, pattern filter, and slicer. Click a slot's arrows to select a device and its ON button to bypass it. |
+| Along the bottom of each open effects shelf | Three sixteen-step rows gate the echo send, trigger the filter, and open the slicer. The filter offers eight factory rhythms with accented triggers. |
+| Master bus along the bottom | Reverb, delay, three-band EQ, stereo-linked compression, limiter ceiling, gain reduction, and stereo output level. |
 
 Both 303s start with **Sidechain** keyed by **909 kick**, at 75% depth and
-a 180 Hz crossover. Open **FX → Inserts** on TB-303 A (slot 2) or TB-303 B
-(slot 1). On pattern 01, turn A’s **Depth** down to 0% and back to 75% to
+a 180 Hz crossover. Find it in TB-303 A's second insert and TB-303 B's
+first insert. On pattern 01, turn A’s **Depth** down to 0% and back to 75% to
 hear the low bass dip on each kick with the same makeup gain. The upper line
 mostly plays between kicks. Each slot can also key from its own signal, the
 808 kick or either full kit. The detector taps each kit before its channel fader.
@@ -79,13 +66,9 @@ mostly plays between kicks. Each slot can also key from its own signal, the
 Drag knobs vertically. Hold Shift for fine adjustment. On a stepped
 control, click the arrows to change the value. Delay divisions count
 quarter-note beats, so **3/4** gives a dotted eighth. **FREE** keeps the
-delay time fixed as the tempo changes. The Beat Echo page uses the shared
-delay and the selected track's send gate. Closing **INPUT OPEN** lets the
-repeats ring out. Mixer and effect edits last for the session.
-
-ReBirth placed a delay send on each mixer channel and routed its distortion,
-pattern filter and compressor in series. The fold-away device panel takes
-its cue from Live's track Device View. [ReBirth operation manual, p. 58](https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=58) · [Live Device View](https://www.ableton.com/en/manual/working-with-instruments-and-effects/#device-view)
+delay time fixed as the tempo changes. Each channel's echo gate feeds the shared
+delay. Click **ECHO OPEN** to close the gate and let the repeats ring out.
+Mixer and effect edits last for the session.
 
 ## Pattern banks
 
@@ -97,15 +80,22 @@ for editing and will sound on the first downbeat. While playing, choose a
 number to queue that clip for the next bar. The changed instrument starts at
 its own bar one while the other three keep their place. Choose a different
 number to replace the queued clip, or the sounding number to cancel. While paused, a selection
-opens for editing immediately. The arrows let you edit any bar. Resuming
+opens for editing immediately. Use the **BAR** arrows at the right of each
+303's **EDIT STEP** header or inside either drum machine's pattern bank to
+edit another bar. Resuming
 keeps queued launches on the next bar. Restarting plays the selected clips
 together from their first step.
 
-Turn on **PATTERN KEYS** beneath **MASTER FX** to launch patterns from the
-keyboard. **⌘G** on macOS or **Ctrl+G** on Windows and Linux toggles the same
-button. Each instrument has a physical keyboard row, independent of which
-step you last edited. These are the key positions on a US keyboard, from
-slot 1 through slot 8. Hold **Shift** on any row for slots 9 through 16.
+The red **STEPS** counter inside each bank sets where the displayed pattern
+loops, from 1 to 64 sixteenth notes. Click the digits and type, or use the
+stacked buttons to change one step at a time. Shift-click changes 16 steps.
+Shortening a loop keeps later notes and slides available when you extend it.
+A playing track shortened behind its playhead wraps on its next sixteenth.
+The other tracks keep time independently, and queued clips still launch on
+the shared bar boundary.
+
+Hold **Alt** (**Option** on macOS) and use the physical row for an instrument
+to launch slots 1 through 8. Add **Shift** for slots 9 through 16.
 
 | Instrument | Keys for patterns 1–8 |
 | --- | --- |
@@ -114,9 +104,8 @@ slot 1 through slot 8. Hold **Shift** on any row for slots 9 through 16.
 | TR-808 | `A S D F G H J K` |
 | TR-909 | `Z X C V B N M ,` |
 
-For example, **S** selects 808 pattern 2 and **Shift+S** selects pattern 10.
-Pattern Keys starts off so **A** and **S** are available for accent and slide
-when editing steps. The four keyboard rows come from ReBirth. [ReBirth RB-338 Operation Manual, pp. 223–224](https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=224)
+For example, **Alt+S** selects 808 pattern 2 and **Alt+Shift+S** selects
+pattern 10. The four keyboard rows come from ReBirth. [ReBirth RB-338 Operation Manual, pp. 223–224](https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=224)
 
 | Slot | FM-1 pattern | Bars |
 | --- | --- | ---: |
@@ -146,7 +135,7 @@ to read the notice in the built application. [Factory MIDI sources](../wavegraph
 
 ## Scenes and performance takes
 
-Click the lit **MASTER FX** button to reveal the step and scene controls.
+The step editor, scene launcher, lane enables, and FM-1 sync controls sit below the transport.
 Scenes **A–D** remember each lane's selected clip and sequencer enable.
 Click a scene to launch all changed lanes on the next bar; shift-click to
 store the current combination. Unchanged lanes keep their place in their
@@ -228,11 +217,11 @@ requires compositor feedback or an external measurement.
 | F11 / Escape | Toggle full screen / leave full screen |
 | Space or the green ▶ Ⅱ button | Start playback, pause, or resume at the held position. The button lights when the output accepts playing audio. |
 | Shift-Space or Shift-click the transport | Restart all four selected clips at step one |
-| Tempo − / + | Change tempo by 1 BPM, or 10 BPM with Shift |
+| Click the red BPM or STEPS digits | Type a value. Enter accepts it, Escape cancels it, and clicking another control commits a valid entry. Tempo accepts 30 to 300 BPM. |
+| Click the stacked + / - buttons | Change by 1. Shift changes tempo by 10 BPM or loop length by 16 steps. |
 | Drag a knob vertically | Adjust the parameter. Hold Shift for finer adjustments. |
-| Drag VOL | Adjust the channel's mixer level |
-| P on a selected 303 | Open its preset menu. Use ↑ and ↓ to browse, Enter to load, or Escape to cancel. |
-| ↑ / ↓ with the preset button selected | Load the previous or next sound on that 303. Enter reopens the menu. Escape returns the arrows to the sequencer. |
+| Drag the channel fader | Adjust that track's level and both post-fader sends together. |
+| Click a 303's numbered preset key | Recall that factory sound. P and Shift+P step through sounds on the selected 303. |
 | Click SAW / SQR | Switch that 303's oscillator waveform |
 | Click MUFFLER OFF / 1 / 2 | Bypass, round the strongest peaks, or catch more of each accent before OVERDRIVE |
 | Click or drag along a 303's numbered steps | Choose the step to edit |
@@ -242,8 +231,8 @@ requires compositor feedback or an external measurement.
 | Tab / Shift-Tab, Left / Right | Select an instrument and a step |
 | Up / Down | Transpose a bass step by a semitone, or select a drum lane. Shift transposes by an octave. |
 | Enter or Delete | Toggle or clear the selected note or hit |
-| Shift-click, or A with Pattern Keys off | Change accent on a 303 or 808 step. On the 808, a brighter amber LED marks an accented hit. |
-| S with Pattern Keys off | Slide into the following 303 step when it has a note, including from step 16 to step 1 |
+| Shift-click or A | Change accent on a 303 or 808 step. On the 808, a brighter amber LED marks an accented hit. |
+| S | Slide into the following 303 step when it has a note, including from the loop's last step to its first |
 
 Pattern and mixer edits last for the session. Relaunching loads the factory rack.
 
@@ -280,7 +269,9 @@ The renderer retains each instrument's paths and lettering and caches the
 static rack in a GPU texture. A proportional window resize scales that image
 in one draw. When the master bus changes shape or a divider moves, the GPU
 samples each instrument's rectangle from the same texture and the renderer
-draws the responsive controls at their new bounds. Once the drag settles,
+redraws responsive groups whose dimensions changed. Each device group's cached
+pixels include its parameter readouts, so the compact mixer strips can reuse
+their artwork when they move. Once the drag settles,
 the renderer draws the vectors at the final pixel resolution. A pattern edit
 refreshes the affected instruments and reuses the other faceplates. A second
 GPU texture holds the rack with its knob pointers, faders, and readouts
@@ -334,7 +325,9 @@ Connect an FM-1 running WaveGraph firmware with bank sync support by USB.
 Back up the FM-1 before installing new firmware. Installation restores
 the factory bank. This version can receive edits from the eight-slot firmware
 when its original eight clips per instrument match. Sending requires the
-same sixteen-slot factory bank on both devices.
+same sixteen-slot factory bank on both devices. The FM-1 bank format transfers
+notes and slides within its factory bars. Custom loop lengths and steps added
+beyond those bars are local to the desktop session.
 
 **Receive from FM-1** loads the device's last saved sequence bank into
 WG-338. Save on the FM-1 first to include hardware edits. **Send to FM-1**

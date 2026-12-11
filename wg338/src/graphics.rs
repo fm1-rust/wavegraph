@@ -22,12 +22,10 @@ use wavegraph_ui::vello_gpu::{
 use wavegraph_ui::{PathElement, PathPainter, Point, VelloPainter, VelloTarget, vello_color};
 
 use crate::panel::{
-    Bounds, Canvas, ChromeState, Control, ControlValues, Panel, RackLayout, RackView, WIDTH,
+    Area, Bounds, Canvas, ChromeState, Control, ControlValues, Panel, PerformanceState, RACK_WIDTH,
+    RackLayout, RackView,
 };
 use wavegraph_ui::layout::PanelTransform;
-
-/// Smallest full editor in desktop points per rack unit.
-const MIN_EDITOR_SCALE: f64 = 0.70;
 
 /// One transform for both HiDPI painting and pointer hit testing.
 #[derive(Clone, Copy)]
@@ -37,7 +35,6 @@ pub(crate) struct Viewport {
     pub(crate) width: f32,
     pub(crate) height: f32,
     density: f64,
-    manually_folded: [bool; 4],
 }
 
 impl Viewport {
@@ -45,31 +42,20 @@ impl Viewport {
         clippy::cast_possible_truncation,
         reason = "The rack allocator and hit targets use f32 logical units."
     )]
-    fn new(width: u16, height: u16, density: f64, manually_folded: [bool; 4]) -> Self {
+    fn new(width: u16, height: u16, density: f64, folded_effects: [bool; 4]) -> Self {
         let drawable = (f64::from(width), f64::from(height));
         // Fit the instruments, then give the entire window at that zoom to
         // the rack and master bus. The root origin is the drawable origin.
-        let width_zoom = drawable.0 / f64::from(WIDTH);
-        let zoom_for = |view: RackView| width_zoom.min(drawable.1 / f64::from(view.height()));
-        let readable = MIN_EDITOR_SCALE * density;
-        let view = if zoom_for(RackView::FULL) >= readable {
-            RackView::FULL
-        } else {
-            // An editor can stay open only if both its width and its requested
-            // height fit at the readable zoom. Trim fractional units so rounding
-            // the budget cannot admit a page taller than the drawable.
-            let budget = (drawable.0 >= f64::from(WIDTH) * readable)
-                .then(|| (drawable.1 / readable).floor() as f32);
-            RackView::compact_for(budget, manually_folded)
+        let view = RackView {
+            fx_folded: folded_effects,
         };
-        let zoom = zoom_for(view);
+        let zoom = (drawable.0 / f64::from(RACK_WIDTH)).min(drawable.1 / f64::from(view.height()));
         Self {
             zoom,
             view,
             width: (drawable.0 / zoom) as f32,
             height: (drawable.1 / zoom) as f32,
             density,
-            manually_folded,
         }
     }
 
@@ -339,9 +325,10 @@ pub(crate) struct RackRenderer {
     scene: Scene,
     backdrop: RackImage,
     controls: RackImage,
-    preset_menu: Option<(Option<crate::panel::PresetMenu>, RackImage)>,
     values: Option<ControlValues>,
     chrome_state: ChromeState,
+    device_revisions: [u64; 13],
+    performance: Option<PerformanceState>,
     damage: Damage,
     content_changed: bool,
     viewport: Viewport,
@@ -384,12 +371,13 @@ impl RackRenderer {
             scene: Scene::new(width, height),
             backdrop: RackImage::new(device, format, width, height),
             controls: RackImage::new(device, format, 1, 1),
-            preset_menu: None,
             values: None,
             chrome_state: ChromeState::default(),
+            device_revisions: [0; 13],
+            performance: None,
             damage: Damage::default(),
             content_changed: true,
-            viewport: Viewport::new(width, height, density, [false; 4]),
+            viewport: Viewport::new(width, height, density, RackView::default().fx_folded),
             font: Font::new(),
             faces: Default::default(),
             scope: scope::Trace::new(scope::Screen::master(unpositioned)),
@@ -419,19 +407,16 @@ impl RackRenderer {
         width: u16,
         height: u16,
         density: f64,
-        manually_folded: [bool; 4],
+        folded_effects: [bool; 4],
     ) -> bool {
         let drawable_changed = !self.matches_drawable(u32::from(width), u32::from(height), density);
-        if !drawable_changed
-            && (!self.viewport.view.is_compact()
-                || self.viewport.manually_folded == manually_folded)
-        {
+        if !drawable_changed && self.viewport.view.fx_folded == folded_effects {
             return false;
         }
         if self.scene.width() != width || self.scene.height() != height {
             self.scene.reset_and_resize(width, height);
         }
-        let viewport = Viewport::new(width, height, density, manually_folded);
+        let viewport = Viewport::new(width, height, density, folded_effects);
         let changed = drawable_changed || self.viewport.view != viewport.view;
         self.viewport = viewport;
         if changed {
@@ -472,26 +457,39 @@ impl RackRenderer {
         let reuse = cached
             .as_ref()
             .and_then(|cache| cache.reuse(&layout, zoom, self.refine_at.is_some()));
-        let preview_edit = self.content_changed && self.refine_at.is_some() && reuse.is_some();
+        let revisions = panel.device_revisions();
+        let devices_changed = core::array::from_fn(|i| revisions[i] != self.device_revisions[i]);
+        let edited = self.content_changed || revisions != self.device_revisions;
+        let preview_edit = edited && self.refine_at.is_some() && reuse.is_some();
         let source = match reuse {
-            Some(Blit::Rack(scale)) if !self.content_changed => {
+            Some(Blit::Rack(scale)) if !edited => {
                 return Ok(RackFrame::Cached(scale));
             }
-            Some(Blit::Faces(source)) if !self.content_changed => Some(source),
+            Some(Blit::Faces(source)) if !edited => Some(source),
             _ => None,
         };
         let changed: [bool; 4] = core::array::from_fn(|t| {
             self.content_changed && self.faces[t].update(panel.face_state(editor, t))
         });
+        let performance_changed = if self.content_changed {
+            let state = panel.performance_state(editor);
+            let changed = self.performance.as_ref() != Some(&state);
+            self.performance = Some(state);
+            changed
+        } else {
+            false
+        };
         let native = cached
             .as_ref()
             .filter(|cache| cache.exact && cache.layout == layout && cache.zoom == zoom);
-        if self.content_changed && native.is_some() && self.chrome_state == panel.chrome_state() {
+        if edited && native.is_some() && self.chrome_state == panel.chrome_state() {
             self.damage = Damage {
                 faces: changed,
-                footer: panel.step_editor_open(),
+                performance: performance_changed,
+                devices: devices_changed,
             };
             self.refresh_regions(device, queue, panel, editor)?;
+            self.device_revisions = revisions;
             self.content_changed = false;
             return Ok(RackFrame::Cached(1.));
         }
@@ -506,6 +504,21 @@ impl RackRenderer {
         };
         let mut exact = true;
         let mut sampled_backdrop = false;
+        for area in Area::ALL {
+            let b = area.bounds(layout);
+            if b.height <= 0. {
+                continue;
+            }
+            if !devices_changed[area.index()]
+                && let Some(cache) = source.or(reusable)
+                && cache.blit_area(painter.scene, area, b, transform)
+            {
+                sampled_backdrop = true;
+                exact &= native.is_some();
+            } else {
+                panel.draw_devices(&mut painter, area);
+            }
+        }
         for (t, trace) in self.channels.iter_mut().enumerate() {
             painter.set_face(Some(layout.face_fit(t)));
             if layout.collapsed(t) {
@@ -518,14 +531,7 @@ impl RackRenderer {
                 sampled_backdrop = true;
                 exact &= native.is_some();
             } else {
-                self.faces[t].paint(
-                    &mut painter,
-                    panel,
-                    editor,
-                    t,
-                    self.viewport.view.is_compact(),
-                    trace,
-                );
+                self.faces[t].paint(&mut painter, panel, editor, t, trace);
             }
         }
         if source.is_some() {
@@ -541,6 +547,7 @@ impl RackRenderer {
         });
         self.content_changed = false;
         self.chrome_state = panel.chrome_state();
+        self.device_revisions = revisions;
         self.damage = Damage::default();
         self.values = None;
         self.scene.reset();
@@ -604,9 +611,6 @@ impl RackRenderer {
             [self.scene.width(), self.scene.height()],
             scopes,
         );
-        if let Some(menu) = panel.preset_picker.menu() {
-            self.draw_preset_menu(device, &mut encoder, target, panel, menu)?;
-        }
         queue.submit([encoder.finish()]);
         Ok(())
     }
@@ -741,9 +745,11 @@ fn clear_target() -> TargetInit<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::panel::{COMPACT_HEIGHT, FULL_RACK_HEIGHT};
+    use crate::panel::FULL_RACK_HEIGHT;
     use wavegraph::{Host, OutputMode, RACK_3389};
     use wavegraph_ui::vello_gpu::kurbo::Point;
+
+    const STOCK_SIZE: (u16, u16) = (1378, 876);
 
     fn headless_rack() -> Result<(Host, Editor, Panel), Box<dyn Error>> {
         let (host, editor) = Host::start_with_track_banks(
@@ -766,11 +772,16 @@ mod tests {
             exact: true,
         };
         let mut resize = |width, height, density| {
-            let vp = Viewport::new(width, height, density, panel.manual_folds());
+            let vp = Viewport::new(width, height, density, panel.folded_effects());
             panel.set_window(vp.view, vp.width, vp.height);
             (panel.layout(), vp.zoom)
         };
-        let (retina, zoom) = resize(2528, 1612, 2.);
+        let (w, h) = STOCK_SIZE;
+        assert_eq!(
+            (f32::from(w), f32::from(h)),
+            (RACK_WIDTH, RackView::default().height())
+        );
+        let (retina, zoom) = resize(2 * w, 2 * h, 2.);
         assert!(matches!(
             cache.reuse(&retina, zoom, true),
             Some(Blit::Rack(2.))
@@ -795,8 +806,11 @@ mod tests {
         assert!(cache.reuse(&wide, zoom, false).is_none());
 
         let (strips, zoom) = resize(800, 600, 1.);
-        assert!(cache.reuse(&strips, zoom, true).is_none());
-        let (original, zoom) = resize(1264, 806, 1.);
+        assert!(matches!(
+            cache.reuse(&strips, zoom, true),
+            Some(Blit::Faces(_))
+        ));
+        let (original, zoom) = resize(w, h, 1.);
         assert!(matches!(
             cache.reuse(&original, zoom, false),
             Some(Blit::Rack(1.))
@@ -806,24 +820,23 @@ mod tests {
     }
 
     #[test]
-    fn the_root_layout_owns_the_entire_drawable_on_both_sides_of_the_fold_breakpoint()
-    -> Result<(), Box<dyn Error>> {
+    fn the_root_layout_fills_the_window_at_every_zoom() -> Result<(), Box<dyn Error>> {
         let (host, _editor, mut panel) = headless_rack()?;
-        for (w, h, density, design_height) in [
-            (1264, 806, 1., FULL_RACK_HEIGHT),
-            (1265, 806, 1., FULL_RACK_HEIGHT),
-            (1264, 807, 1., FULL_RACK_HEIGHT),
-            (2000, 806, 1., FULL_RACK_HEIGHT),
-            (4000, 1612, 2., FULL_RACK_HEIGHT),
-            (1264, 1200, 1., FULL_RACK_HEIGHT),
-            (885, 566, 1., FULL_RACK_HEIGHT),
-            (884, 566, 1., COMPACT_HEIGHT),
-            (800, 900, 1., COMPACT_HEIGHT),
-            (1600, 1800, 2., COMPACT_HEIGHT),
-            (1800, 500, 1., COMPACT_HEIGHT),
+        for (w, h, density) in [
+            (1264, 806, 1.),
+            (1265, 806, 1.),
+            (1264, 807, 1.),
+            (2000, 806, 1.),
+            (4000, 1612, 2.),
+            (1264, 1200, 1.),
+            (885, 566, 1.),
+            (884, 566, 1.),
+            (800, 900, 1.),
+            (1600, 1800, 2.),
+            (1800, 500, 1.),
         ] {
-            let viewport = Viewport::new(w, h, density, panel.manual_folds());
-            assert_eq!(viewport.view.height(), design_height);
+            let viewport = Viewport::new(w, h, density, panel.folded_effects());
+            assert_eq!(viewport.view, RackView::default());
             panel.set_window(viewport.view, viewport.width, viewport.height);
             let bounds = panel.layout().window_bounds();
             assert_eq!((bounds.x, bounds.y), (0., 0.));
@@ -847,14 +860,13 @@ mod tests {
     fn resizing_at_the_stock_aspect_ratio_scales_every_control_and_its_hit_target() {
         // These physical sizes also represent the same window at 1×, 1.5×
         // and 2× display densities. It has the same rack layout at each one.
-        for (w, h, density, scale) in [
-            (1896, 1209, 2., 1.5),
-            (1264, 806, 1., 1.),
-            (1896, 1209, 1.5, 1.5),
-            (2528, 1612, 2., 2.),
-        ] {
-            let viewport = Viewport::new(w, h, density, [false; 4]);
-            assert!(!viewport.view.is_compact());
+        let view = RackView::default();
+        for (density, halves) in [(2., 3), (1., 2), (1.5, 3), (2., 4)] {
+            let scale = f64::from(halves) / 2.;
+            let (w, h) = STOCK_SIZE;
+            let (w, h) = (w * halves / 2, h * halves / 2);
+            let viewport = Viewport::new(w, h, density, view.fx_folded);
+            assert_eq!(viewport.view, view);
             assert_eq!(viewport.point(0., 0.), (0., 0.));
             let point = Point::new(730., 515.);
             let surface = viewport.transform() * point;
@@ -878,7 +890,7 @@ mod tests {
             let screen = viewport.transform() * Point::new(f64::from(x), y);
             viewport.point(screen.x.round(), screen.y.round())
         };
-        let wide = Viewport::new(1800, 900, 1., panel.manual_folds());
+        let wide = Viewport::new(1800, 900, 1., panel.folded_effects());
         panel.set_window(wide.view, wide.width, wide.height);
         let (px, py) = pointer(wide, y.into());
         assert!(panel.resize_cursor(px, py));
@@ -917,7 +929,7 @@ mod tests {
         painter.set_face(None);
         assert_eq!(painter.transform, wide.transform());
 
-        let tall = Viewport::new(2300, 2100, 2., panel.manual_folds());
+        let tall = Viewport::new(2300, 2100, 2., panel.folded_effects());
         panel.set_window(tall.view, tall.width, tall.height);
         for i in 0..4 {
             assert_eq!(
@@ -939,12 +951,12 @@ mod tests {
     }
 
     #[test]
-    fn compact_breakpoint_uses_desktop_points_on_both_axes() {
-        for (w, h, compact) in [(885, 565, false), (884, 565, true), (885, 564, true)] {
+    fn density_and_window_size_never_fold_an_instrument_or_an_effect() {
+        for (w, h) in [(885, 565), (884, 565), (885, 240)] {
             let desktop = Viewport::new(w, h, 1., [false; 4]);
             let retina = Viewport::new(w * 2, h * 2, 2., [false; 4]);
-            assert_eq!(desktop.view.is_compact(), compact);
-            assert_eq!(retina.view.is_compact(), compact);
+            assert_eq!(desktop.view, RackView::FULL);
+            assert_eq!(retina.view, desktop.view);
             assert_eq!(retina.zoom, desktop.zoom * 2.);
             assert_eq!(retina.point(600., 400.), desktop.point(300., 200.));
         }

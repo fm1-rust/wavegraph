@@ -1,14 +1,27 @@
 //! Inputs to artwork that can outlive a frame. Inspect the visible pattern
 //! only on an edit or bank transition. Audio peak updates never scan its notes.
-use super::{Bounds, Editor, Panel, STEPS};
+use super::{
+    Bounds, Editor, Panel, STEPS,
+    number::{self, Digits, Target},
+};
 use wavegraph::{Playback, Step};
 use wavegraph_ui::layout::PanelTransform;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct ChromeState {
     playing: bool,
-    pattern_keys: bool,
-    device_layout: u64,
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct PerformanceState {
+    selection: super::Selection,
+    note: Option<wavegraph::Note>,
+    slide: bool,
+    scenes: [bool; 4],
+    lanes: [bool; 4],
+    transfer: Option<crate::sync::Direction>,
+    status: String,
+    take: (bool, bool, u8, u8),
 }
 
 #[derive(PartialEq, Eq)]
@@ -26,8 +39,7 @@ pub(crate) struct FaceState {
     square: bool,
     muffler: u8,
     preset: Option<wavegraph_303::FactoryPreset>,
-    preset_selected: bool,
-    channel_enabled: bool,
+    loop_steps: u16,
     fx_open: bool,
 }
 
@@ -37,17 +49,16 @@ const MAX_KNOBS: usize = 7;
 #[derive(Clone, Copy, Default, PartialEq)]
 struct TrackValues {
     positions: [f32; MAX_KNOBS],
-    level: u8,
+    length: (u16, Option<Digits>),
     gains: [u8; 6],
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ControlValues {
-    pub(super) tempo: u16,
+    pub(super) tempo: (u16, Option<Digits>),
     pub(super) step: u64,
     pub(super) playing: bool,
     tracks: [TrackValues; 4],
-    tray: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -55,12 +66,14 @@ pub(crate) enum Control {
     Tempo,
     Position,
     Dial(usize, usize),
-    Level(usize),
+    Length(usize),
     DrumGain(usize, usize),
-    Devices,
 }
 
 impl ControlValues {
+    pub(super) fn length(&self, t: usize) -> (u16, Option<Digits>) {
+        self.tracks[t].length
+    }
     pub(super) fn position(&self, t: usize, i: usize) -> f32 {
         self.tracks[t].positions[i]
     }
@@ -69,7 +82,7 @@ impl ControlValues {
 impl Control {
     pub(crate) fn track(self) -> Option<usize> {
         match self {
-            Self::Dial(t, _) | Self::Level(t) | Self::DrumGain(t, _) => Some(t),
+            Self::Dial(t, _) | Self::DrumGain(t, _) | Self::Length(t) => Some(t),
             _ => None,
         }
     }
@@ -79,9 +92,8 @@ impl Control {
             Self::Tempo => old.tempo != new.tempo,
             Self::Position => (old.step, old.playing) != (new.step, new.playing),
             Self::Dial(t, i) => old.position(t, i) != new.position(t, i),
-            Self::Level(t) => old.tracks[t].level != new.tracks[t].level,
+            Self::Length(t) => old.length(t) != new.length(t),
             Self::DrumGain(t, i) => old.tracks[t].gains[i] != new.tracks[t].gains[i],
-            Self::Devices => old.tray != new.tray,
         }
     }
 }
@@ -90,13 +102,50 @@ impl Panel {
     pub(crate) fn chrome_state(&self) -> ChromeState {
         ChromeState {
             playing: self.playing,
-            pattern_keys: self.pattern_keys,
-            device_layout: self.devices.layout_revision,
         }
     }
 
-    pub(crate) fn step_editor_open(&self) -> bool {
-        !self.devices.open()
+    pub(crate) fn performance_state(&self, editor: &Editor) -> PerformanceState {
+        let at = self.selected;
+        let scene = self.current_scene(editor);
+        PerformanceState {
+            selection: at,
+            note: self.note(editor, at),
+            slide: self.pattern(editor, at.track).slide[at.step],
+            scenes: self.sync.bank.song.scenes.map(|s| s == scene),
+            lanes: self.sync.enabled,
+            transfer: self.sync.direction,
+            status: self.sync.status.clone(),
+            take: self.take_display(editor),
+        }
+    }
+
+    pub(super) fn take_display(&self, editor: &Editor) -> (bool, bool, u8, u8) {
+        let bars = editor
+            .arrangement()
+            .map_or(self.sync.bank.song.take.bars, |s| s.take.bars);
+        let Some(p) = self.sync.performance else {
+            return (false, false, 0, bars);
+        };
+        let pos = if p.progress.recording || p.progress.playing_take {
+            p.progress.take_bar.saturating_add(1)
+        } else {
+            0
+        };
+        (p.recording, p.locked, pos, bars)
+    }
+
+    pub(crate) fn device_revisions(&self) -> [u64; 13] {
+        self.devices.revision
+    }
+
+    fn number_state(&self, target: Target, editor: &Editor) -> (u16, Option<Digits>) {
+        (
+            self.numeric_value(target, editor),
+            self.number_edit
+                .filter(|e| e.target == target)
+                .map(|e| e.digits),
+        )
     }
 
     pub(crate) fn face_state(&self, editor: &Editor, t: usize) -> FaceState {
@@ -118,15 +167,14 @@ impl Panel {
             square: self.tracks[t].square,
             muffler: self.tracks[t].muffler,
             preset: self.bass.get(t).and_then(|b| b.preset),
-            preset_selected: self.preset_picker.selected(t),
-            channel_enabled: self.devices.level(t).1,
-            fx_open: self.devices.track_open(t),
+            loop_steps: self.numeric_value(self.length_target(t), editor),
+            fx_open: self.layout.fx_open(t),
         }
     }
 
     pub(crate) fn control_values(&self, editor: &Editor, playback: &Playback) -> ControlValues {
         ControlValues {
-            tempo: editor.tempo(),
+            tempo: self.number_state(Target::Tempo, editor),
             step: playback.step.or(playback.paused_step).unwrap_or(0),
             playing: playback.step.is_some(),
             tracks: core::array::from_fn(|t| {
@@ -136,7 +184,7 @@ impl Panel {
                 }
                 TrackValues {
                     positions,
-                    level: self.devices.level(t).0,
+                    length: self.number_state(self.length_target(t), editor),
                     gains: if t >= 2 {
                         self.drum_gains[t - 2]
                     } else {
@@ -144,26 +192,23 @@ impl Panel {
                     },
                 }
             }),
-            tray: self.devices.readout_revision,
         }
     }
 
     pub(crate) fn controls(&self) -> impl Iterator<Item = Control> {
         use Control::*;
-        [Tempo, Position, Devices]
-            .into_iter()
-            .chain((0..4).flat_map(|t| {
-                let lanes = if t >= 2 && !self.artwork.collapsed(t) {
-                    self.drum_gains[t - 2].len()
-                } else {
-                    0
-                };
-                self.track_knobs(t)
-                    .enumerate()
-                    .map(move |(i, _)| Dial(t, i))
-                    .chain(core::iter::once(Level(t)))
-                    .chain((0..lanes).map(move |i| DrumGain(t, i)))
-            }))
+        [Tempo, Position].into_iter().chain((0..4).flat_map(|t| {
+            let lanes = if t >= 2 && !self.artwork.collapsed(t) {
+                self.drum_gains[t - 2].len()
+            } else {
+                0
+            };
+            self.track_knobs(t)
+                .enumerate()
+                .map(move |(i, _)| Dial(t, i))
+                .chain(core::iter::once(Length(t)))
+                .chain((0..lanes).map(move |i| DrumGain(t, i)))
+        }))
     }
 
     /// Enclose the full travel of the pointer, including its antialiased edge.
@@ -171,21 +216,17 @@ impl Panel {
         use Control::*;
         let header = self.layout.header.bounds;
         let b = match control {
-            Tempo => Bounds::new(header.x + 220., 29., 85., 27.),
-            Position => Bounds::new(header.x + 532., 29., 300., 27.),
+            Tempo => number::TEMPO,
+            Position => Bounds::new(header.x + 457., 29., 132., 27.),
             Dial(t, i) => {
                 let (x, y) = self.artwork.knob_center(t, i);
                 Bounds::new(x - 17., y - 17., 34., 34.)
             }
-            Level(t) => {
-                let f = self.artwork.fader(t);
-                Bounds::new(f.x - 3., f.y, f.width + 6., f.height)
-            }
+            Length(t) => self.artwork.bank_length(t),
             DrumGain(t, i) => {
                 let b = self.artwork.drum_gain(t, i);
                 Bounds::new(b.x - 3., b.y + b.height * 0.5 - 6., b.width + 6., 12.)
             }
-            Devices => self.layout.master_tray(),
         };
         (control.track().map(|t| self.layout.face_fit(t)), b)
     }
@@ -211,7 +252,12 @@ mod tests {
         let before = faces(&panel, &editor);
         let playback = Playback::default();
         let controls = panel.control_values(&editor, &playback);
-        assert!(!panel.press(350., 35., false, &mut editor));
+        assert!(panel.press(
+            number::TEMPO.x + 6.,
+            number::TEMPO.y + 6.,
+            false,
+            &mut editor
+        ));
         assert!(faces(&panel, &editor) == before);
         let tempo = panel.control_values(&editor, &playback);
         assert!(Control::Tempo.changed(&controls, &tempo));

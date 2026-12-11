@@ -1,6 +1,7 @@
 //! Resolve the device tray once per layout or device selection. The cached
 //! readouts and pointer positions can change without rebuilding the faceplate.
 use super::*;
+use crate::panel::layout::MixerStrip;
 use crate::panel::{Canvas, TITLES, draw};
 use wavegraph::telemetry::{DynamicsTap, Measurements};
 use wavegraph_ui::{
@@ -9,14 +10,19 @@ use wavegraph_ui::{
 };
 
 pub(super) enum Widget {
+    Caption(Bounds, &'static str),
     Section(Bounds, &'static str, u32),
     Button(Bounds, Action, String, bool, u32),
     Dial(Bounds, Group, usize, Field, String, u32),
-    Reduction(Bounds, Group),
+    Reduction(Bounds),
 }
 
 #[derive(Default)]
-pub(super) struct Widgets(Vec<Widget>);
+pub(super) struct Widgets {
+    items: Vec<Widget>,
+    pub(super) bounds: Option<Bounds>,
+    meters: Vec<(Bounds, Group)>,
+}
 
 fn columns<const N: usize>(b: Bounds, weights: [u8; N]) -> [Bounds; N] {
     let spans: [Slot; N] = arrange(
@@ -32,25 +38,90 @@ fn header_button(b: Bounds, offset: f32, width: f32) -> Bounds {
     Bounds::new(b.x + b.width - offset - width - 6., b.y + 6., width, 20.)
 }
 
+fn draw_level(c: &mut impl Canvas, b: Bounds, y: f32, thumb: f32, fraction: f32, accent: u32) {
+    let left = b.x + 9.;
+    let travel = b.width - 18.;
+    c.rect(left, y - 1.5, travel, 3., BACK);
+    c.rect(left, y - 1.5, fraction * travel, 3., accent);
+    c.rect(
+        left + fraction * travel - 2.5,
+        y - thumb * 0.5,
+        5.,
+        thumb,
+        TEXT,
+    );
+}
+
 impl Widgets {
+    // Retain labels and readouts when controls move or a channel strip reflows.
+    pub(super) fn place(&mut self, area: Area, bounds: Bounds) -> bool {
+        let Some(old) = self.bounds else {
+            return false;
+        };
+        if old == bounds {
+            return true;
+        }
+        if (old.width, old.height) != (bounds.width, bounds.height) {
+            if matches!(area, Area::Mixer(_)) {
+                self.place_mixer(bounds);
+                self.bounds = Some(bounds);
+                return true;
+            }
+            return false;
+        }
+        let shift = |b: &mut Bounds| {
+            b.x += bounds.x - old.x;
+            b.y += bounds.y - old.y;
+        };
+        for item in &mut self.items {
+            let b = match item {
+                Widget::Section(b, ..)
+                | Widget::Caption(b, ..)
+                | Widget::Button(b, ..)
+                | Widget::Dial(b, ..)
+                | Widget::Reduction(b) => b,
+            };
+            shift(b);
+        }
+        for (b, _) in &mut self.meters {
+            shift(b);
+        }
+        self.bounds = Some(bounds);
+        true
+    }
+
     fn channel_mix(&mut self, b: Bounds, t: usize, channel: &model::Channel, label: &'static str) {
         self.section(b, label, LEVEL);
         let Device::Level { on, .. } = channel.level else {
             unreachable!()
         };
         self.button(
-            header_button(b, 0., 36.),
+            b,
             Action::Toggle(Group::Level(t)),
             if on { "ON" } else { "OFF" },
             on,
             LEVEL,
         );
-        let [level, sends] = columns(b, [1, 2]);
-        self.fields(level, Group::Level(t), channel.level, LEVEL);
-        self.fields(sends, Group::Sends(t), channel.sends, REVERB);
+        self.fields(b, Group::Level(t), channel.level, LEVEL);
+        self.fields(b, Group::Sends(t), channel.sends, REVERB);
+        self.place_mixer(b);
     }
+
+    fn place_mixer(&mut self, bounds: Bounds) {
+        let strip = MixerStrip::new(bounds);
+        for item in &mut self.items {
+            match item {
+                Widget::Section(b, ..) => *b = bounds,
+                Widget::Button(b, ..) => *b = strip.enable,
+                Widget::Dial(b, Group::Level(_), ..) => *b = strip.level,
+                Widget::Dial(b, Group::Sends(_), index, ..) => *b = strip.sends[*index],
+                _ => unreachable!("unexpected channel mixer widget"),
+            }
+        }
+    }
+
     fn section(&mut self, b: Bounds, label: &'static str, accent: u32) {
-        self.0.push(Widget::Section(b, label, accent));
+        self.items.push(Widget::Section(b, label, accent));
     }
 
     fn button(
@@ -61,7 +132,7 @@ impl Widgets {
         active: bool,
         accent: u32,
     ) {
-        self.0
+        self.items
             .push(Widget::Button(b, action, label.into(), active, accent));
     }
 
@@ -76,7 +147,7 @@ impl Widgets {
         if count == 0 {
             return;
         }
-        let width = (b.width - 12.) / count as f32;
+        let width = b.width / count as f32;
         for (i, f) in fields.into_iter().flatten().enumerate() {
             // The second send feeds the same delay as the master return.
             let accent = if matches!(device, Device::Sends(_)) && i == 1 {
@@ -84,13 +155,8 @@ impl Widgets {
             } else {
                 accent
             };
-            let hit = Bounds::new(
-                b.x + 6. + i as f32 * width,
-                b.y + 30.,
-                width,
-                b.height - 33.,
-            );
-            self.0
+            let hit = Bounds::new(b.x + i as f32 * width, b.y, width, b.height);
+            self.items
                 .push(Widget::Dial(hit, group, i, f, f.readout(), accent));
         }
     }
@@ -128,7 +194,7 @@ impl Widgets {
         );
         if let (Group::Insert(t, s), Device::Slot(insert)) = (group, device) {
             let x = b.x + 65.;
-            let reserved = if has_reduction { 195. } else { 117. };
+            let reserved = if has_reduction { 191. } else { 110. };
             self.button(
                 Bounds::new(x, b.y + 6., (b.width - reserved).min(145.), 20.),
                 Action::Type(t, s),
@@ -138,206 +204,114 @@ impl Widgets {
             );
         }
         if has_reduction {
-            self.0.push(Widget::Reduction(
-                Bounds::new(b.x + b.width - 119., b.y + 7., 73., 18.),
-                group,
-            ));
+            let meter = Bounds::new(b.x + b.width - 119., b.y + 7., 73., 18.);
+            self.meters.push((meter, group));
+            self.items.push(Widget::Reduction(meter));
         }
-        self.fields(b, group, device, accent);
+        self.fields(
+            Bounds::new(b.x + 6., b.y + 30., b.width - 12., b.height - 33.),
+            group,
+            device,
+            accent,
+        );
     }
 
-    pub fn build(&mut self, page: Option<Page>, rack: &mut Rack, layout: RackLayout) {
-        self.0.clear();
-        let Some(page) = page else { return };
-        let area = layout.master_tray();
-        let [nav, body] = arrange(
-            area.width,
-            &[Track::fixed(132), Track::flex(0, Growth::new(0, 1))],
-            None,
-        )
-        .expect("minimum rack width fits device navigation");
-        let nav = Bounds::new(area.x + nav.start, area.y, nav.extent(), area.height);
-        let b = Bounds::new(area.x + body.start, area.y, body.extent(), area.height);
-        let t = match page {
-            Page::Inserts(t) | Page::Beat(t, _) => Some(t),
-            _ => None,
-        };
-        self.section(nav, t.map_or("MASTER BUS", |i| TITLES[i]), LEVEL);
-        let (one, two, labels) = t.map_or((Page::Master, Page::Sends, ["Devices", "Mixer"]), |i| {
-            (
-                Page::Inserts(i),
-                Page::Beat(i, Beat::Echo),
-                ["Inserts", "Beat FX"],
-            )
-        });
-        for (row, (next, label)) in [(one, labels[0]), (two, labels[1])].into_iter().enumerate() {
-            let active = next == page || matches!((next, page), (Page::Beat(..), Page::Beat(..)));
-            self.button(
-                Bounds::new(nav.x + 9., area.y + 33. + 33. * row as f32, 112., 26.),
-                Action::Page(next),
-                label,
-                active,
-                LEVEL,
-            );
+    pub fn build(&mut self, area: Area, rack: &Rack, layout: RackLayout) {
+        self.items.clear();
+        self.meters.clear();
+        let b = area.bounds(layout);
+        self.bounds = Some(b);
+        if b.height <= 0. {
+            return;
         }
-        match page {
-            Page::Master => {
-                for (i, ((box_, label), accent)) in columns(b, [15, 23, 19, 30, 9])
+        match area {
+            Area::Master => {
+                self.items.push(Widget::Caption(
+                    Bounds::new(b.x + 5., b.y - 4., 79., 14.),
+                    "MASTER BUS",
+                ));
+                let b = Bounds::new(b.x, b.y + 15., b.width, b.height - 15.);
+                for (i, ((part, label), accent)) in columns(b, [16, 23, 19, 30, 12])
                     .into_iter()
                     .zip(["REVERB", "DELAY", "3-BAND EQ", "DYNAMICS", "OUTPUT"])
                     .zip([REVERB, DELAY, EQ, DYNAMICS, LEVEL])
                     .enumerate()
                 {
-                    self.device(box_, Group::Master(i), rack.master[i], label, accent);
+                    self.device(part, Group::Master(i), rack.master[i], label, accent);
                 }
             }
-            Page::Sends => {
-                for (i, box_) in columns(b, [1; 4]).into_iter().enumerate() {
-                    self.channel_mix(box_, i, &rack.channels[i], TITLES[i]);
-                }
-            }
-            Page::Inserts(t) => {
-                let [a, b, sends] = columns(b, [4, 4, 2]);
-                for (s, box_) in [a, b].into_iter().enumerate() {
+            Area::Mixer(t) => self.channel_mix(b, t, &rack.channels[t], TITLES[t]),
+            Area::Effects(t) => {
+                let [one, two, clock, flanger, filter, slicer] = columns(b, [23, 23, 7, 16, 28, 9]);
+                let channel = &rack.channels[t];
+                for (s, part) in [one, two].into_iter().enumerate() {
                     self.device(
-                        box_,
+                        part,
                         Group::Insert(t, s),
-                        rack.channels[t].slots[s],
-                        ["SLOT 1", "SLOT 2"][s],
-                        if s == 0 { EQ } else { DYNAMICS },
+                        channel.slots[s],
+                        ["FX 1", "FX 2"][s],
+                        [EQ, DYNAMICS][s],
                     );
                 }
-                self.channel_mix(sends, t, &rack.channels[t], "CHANNEL MIX");
+                self.device(clock, Group::Clock(t), channel.clock, "CLOCK", LEVEL);
+                for (i, part) in [flanger, filter, slicer].into_iter().enumerate() {
+                    self.device(
+                        part,
+                        Group::Beat(t, i),
+                        channel.beat[i],
+                        ["FLANGER", "FILTER", "SLICER"][i],
+                        EQ,
+                    );
+                }
             }
-            Page::Beat(t, beat) => self.beat(b, rack, t, beat),
+            Area::Gates(t) => {
+                for (part, beat) in
+                    columns(b, [1, 1, 1])
+                        .into_iter()
+                        .zip([Beat::Echo, Beat::Filter, Beat::Slicer])
+                {
+                    self.section(part, "", EQ);
+                    let row =
+                        Bounds::new(part.x + 3., part.y + 4., part.width - 6., part.height - 7.);
+                    self.gate_row(row, &rack.channels[t], t, beat);
+                }
+            }
         }
     }
 
-    fn beat(&mut self, b: Bounds, rack: &Rack, t: usize, beat: Beat) {
-        let [pick, controls, pattern] = columns(b, [16, 43, 41]);
-        self.section(pick, "BEAT FX", LEVEL);
-        for (i, (fx, label)) in [
-            (Beat::Echo, "Echo"),
-            (Beat::Flanger, "Flanger"),
-            (Beat::Filter, "Filter"),
-            (Beat::Slicer, "Slicer"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let w = (pick.width - 18.) * 0.5;
-            self.button(
-                Bounds::new(
-                    pick.x + 6. + (i % 2) as f32 * w,
-                    pick.y + 34. + 33. * (i / 2) as f32,
-                    w - 3.,
-                    26.,
-                ),
-                Action::Page(Page::Beat(t, fx)),
-                label,
-                beat == fx,
-                LEVEL,
-            );
-        }
-        let channel = &rack.channels[t];
-        let index = match beat {
-            Beat::Flanger => 0,
-            Beat::Filter => 1,
-            Beat::Slicer => 2,
-            Beat::Echo => 0,
-        };
-        if beat == Beat::Echo {
-            let [depth, shared] = columns(controls, [1, 4]);
-            self.section(depth, "TRACK SEND", DELAY);
-            let Device::Sends([_, level]) = channel.sends else {
-                unreachable!()
-            };
-            let f = Field {
-                name: "Depth",
-                value: i16::from(level),
-                min: 0,
-                max: 128,
-                unit: Unit::Gain,
-            };
-            self.0.push(Widget::Dial(
-                Bounds::new(
-                    depth.x + 6.,
-                    depth.y + 30.,
-                    depth.width - 12.,
-                    depth.height - 33.,
-                ),
-                Group::Sends(t),
-                1,
-                f,
-                f.readout(),
-                DELAY,
-            ));
-            self.device(
-                shared,
-                Group::Master(1),
-                rack.master[1],
-                "SHARED DELAY",
-                DELAY,
-            );
-        } else {
-            let [clock, fx] = columns(controls, [1, 5]);
-            self.device(clock, Group::Clock(t), channel.clock, "CLOCK", LEVEL);
-            self.device(
-                fx,
-                Group::Beat(t, index),
-                channel.beat[index],
-                ["FLANGER", "PATTERN FILTER", "SLICER"][index],
-                EQ,
-            );
-        }
-        if beat == Beat::Flanger {
-            self.device(
-                pattern,
-                Group::Sends(t),
-                channel.sends,
-                "POST-FADER SENDS",
-                REVERB,
-            );
-            return;
-        }
+    fn gate_row(&mut self, row: Bounds, channel: &model::Channel, t: usize, beat: Beat) {
         let pattern_accent = if beat == Beat::Echo { DELAY } else { EQ };
-        self.section(
-            pattern,
-            match beat {
-                Beat::Echo => "ECHO SEND GATE",
-                Beat::Filter => "FILTER TRIGGERS",
-                _ => "SLICE PATTERN",
-            },
-            pattern_accent,
-        );
-        if beat == Beat::Echo {
-            self.button(
-                header_button(pattern, 0., 94.),
+        let label = Bounds::new(row.x, row.y, 103., row.height);
+        match beat {
+            Beat::Echo => self.button(
+                label,
                 Action::Input(t),
                 if channel.echo_open {
-                    "INPUT OPEN"
+                    "ECHO OPEN"
                 } else {
-                    "INPUT CLOSED"
+                    "ECHO CLOSED"
                 },
                 channel.echo_open,
                 DELAY,
-            );
-        } else if beat == Beat::Filter {
-            let label = channel
-                .preset
-                .map_or("Patch rhythm", |n| FILTER_PATTERNS[n].name);
-            let modified = channel
-                .preset
-                .is_some_and(|n| channel.filter != FILTER_PATTERNS[n].accents);
-            self.button(
-                header_button(pattern, 0., 112.),
-                Action::FilterPreset(t),
-                format!("{label}{}  ›", if modified { " *" } else { "" }),
-                false,
-                EQ,
-            );
+            ),
+            Beat::Filter => {
+                let name = channel
+                    .preset
+                    .map_or("Filter rhythm", |n| FILTER_PATTERNS[n].name);
+                let modified = channel
+                    .preset
+                    .is_some_and(|n| channel.filter != FILTER_PATTERNS[n].accents);
+                self.button(
+                    label,
+                    Action::FilterPreset(t),
+                    format!("{name}{} ›", if modified { " *" } else { "" }),
+                    false,
+                    EQ,
+                );
+            }
+            Beat::Slicer => self.items.push(Widget::Caption(label, "SLICE GATE")),
         }
-        let w = (pattern.width - 12.) / 16.;
+        let w = (row.width - 108.) / 16.;
         for step in 0..16u8 {
             let active = match beat {
                 Beat::Echo => channel.echo.active(step),
@@ -346,10 +320,10 @@ impl Widgets {
             };
             self.button(
                 Bounds::new(
-                    pattern.x + 6. + f32::from(step) * w,
-                    pattern.y + 46.,
+                    row.x + 108. + f32::from(step) * w,
+                    row.y,
                     w - if step % 4 == 3 { 4. } else { 2. },
-                    36.,
+                    row.height,
                 ),
                 Action::Step(t, beat, step),
                 (step + 1).to_string(),
@@ -360,7 +334,7 @@ impl Widgets {
     }
 
     pub fn controls(&self) -> impl Iterator<Item = (Action, Bounds, Option<Field>)> + '_ {
-        self.0.iter().filter_map(|w| match w {
+        self.items.iter().filter_map(|w| match w {
             Widget::Button(b, a, ..) => Some((*a, *b, None)),
             Widget::Dial(b, g, i, f, ..) => Some((Action::Field(*g, *i), *b, Some(*f))),
             _ => None,
@@ -373,7 +347,7 @@ impl Widgets {
 
     pub fn update_field(&mut self, group: Group, index: usize, value: i16) -> bool {
         let mut visible = false;
-        for w in &mut self.0 {
+        for w in &mut self.items {
             if let Widget::Dial(_, g, i, f, readout, _) = w
                 && (*g, *i) == (group, index)
             {
@@ -387,14 +361,24 @@ impl Widgets {
 }
 
 impl Devices {
-    pub(in crate::panel) fn draw(&self, c: &mut impl Canvas) {
-        for w in &self.widgets.0 {
+    pub(crate) fn draw_area(&self, c: &mut impl Canvas, area: Area) {
+        for w in &self.widgets[area.index()].items {
             match w {
+                Widget::Caption(b, label) => {
+                    c.centered_text(b.x + b.width * 0.5, b.y + 6., 11., label, MUTED)
+                }
                 Widget::Section(b, label, accent) => {
-                    c.rect(b.x, b.y, b.width, b.height, BACK);
-                    c.rect(b.x + 2., b.y + 2., b.width - 4., b.height - 4., PLATE);
-                    c.rect(b.x + 2., b.y + 2., b.width - 4., 2., *accent);
-                    c.text(b.x + 8., b.y + 10., 12., label, TEXT);
+                    if matches!(area, Area::Mixer(_)) {
+                        c.rect(b.x, b.y, b.width, b.height, PLATE);
+                        c.rect(b.x, b.y, b.width, 2., *accent);
+                        c.rect(b.x, b.y + b.height - 1., b.width, 1., EDGE);
+                        c.text(b.x + 5., b.y + 5., 10., label, TEXT);
+                    } else {
+                        c.rect(b.x, b.y, b.width, b.height, BACK);
+                        c.rect(b.x + 2., b.y + 2., b.width - 4., b.height - 4., PLATE);
+                        c.rect(b.x + 2., b.y + 2., b.width - 4., 2., *accent);
+                        c.text(b.x + 8., b.y + 10., 12., label, TEXT);
+                    }
                 }
                 Widget::Button(b, _, label, on, accent) => {
                     c.rect(
@@ -412,48 +396,57 @@ impl Devices {
                         if *on { BACK } else { TEXT },
                     );
                 }
-                Widget::Dial(b, _, _, f, _, _) => {
+                Widget::Dial(b, group, index, f, readout, accent) => {
                     let x = b.x + b.width * 0.5;
+                    let fraction = f32::from(f.value - f.min) / f32::from(f.max - f.min);
+                    if matches!(group, Group::Level(_)) {
+                        draw_level(c, *b, b.y + b.height * 0.5, 11., fraction, *accent);
+                        c.centered_text(b.x + b.width * 0.60, b.y - 12., 9., readout, TEXT);
+                        continue;
+                    }
+                    if matches!(group, Group::Sends(_)) {
+                        let compact = b.height < 39.;
+                        let labels = if compact { 11. } else { 21. };
+                        let radius = ((b.height - labels - 3.) * 0.5)
+                            .min((b.width - 8.) * 0.5)
+                            .clamp(5., 26.);
+                        let y = b.y + (b.height - labels) * 0.5;
+                        c.circle(x, y, radius, EDGE);
+                        c.circle(x, y, radius - 1.5, BACK);
+                        draw::knob_pointer(c, x, y, radius - 2., fraction, *accent);
+                        if compact {
+                            let name = if *index == 0 { "RV" } else { "DL" };
+                            c.text(x - 22., y + radius, 9., name, MUTED);
+                            c.centered_text(x + 8., y + radius, 9., readout, TEXT);
+                        } else {
+                            c.centered_text(x, y + radius + 1., 9., f.name, MUTED);
+                            c.centered_text(x, y + radius + 11., 10., readout, TEXT);
+                        }
+                        continue;
+                    }
                     match f.unit {
-                        Unit::Volume => c.rect(b.x + 9., b.y + 18., b.width - 18., 3., BACK),
+                        Unit::Volume => draw_level(c, *b, b.y + 19.5, 17., fraction, *accent),
                         Unit::Choices(_) | Unit::Beats => {
                             c.rect(b.x + 2., b.y + 6., b.width - 4., 26., BACK);
                             c.text(b.x + 5., b.y + 11., 12., "‹", MUTED);
                             c.text(b.x + b.width - 10., b.y + 11., 12., "›", MUTED);
+                            c.centered_text(x, b.y + 11., 12., readout, *accent);
                         }
                         _ => {
                             c.circle(x, b.y + 19., 15., EDGE);
                             c.circle(x, b.y + 19., 13., BACK);
+                            draw::dial_pointer(c, x, b.y + 19., f32::from(midi(fraction)), *accent);
                         }
                     }
-                    c.centered_text(x, b.y + 39., 11., f.name, MUTED);
+                    c.centered_text(x, b.y + 31., 10., f.name, MUTED);
+                    if !matches!(f.unit, Unit::Choices(_) | Unit::Beats) {
+                        c.centered_text(x, b.y + 42., 11., readout, TEXT);
+                    }
                 }
-                Widget::Reduction(b, _) => {
+                Widget::Reduction(b) => {
                     c.text(b.x, b.y + 1., 10., "GR", MUTED);
                     c.rect(b.x + 18., b.y + 5., b.width - 21., 5., BACK);
                 }
-            }
-        }
-    }
-
-    pub(in crate::panel) fn draw_values(&self, c: &mut impl Canvas) {
-        for w in &self.widgets.0 {
-            if let Widget::Dial(b, _, _, f, readout, accent) = w {
-                let x = b.x + b.width * 0.5;
-                let fraction = f32::from(f.value - f.min) / f32::from(f.max - f.min);
-                match f.unit {
-                    Unit::Volume => {
-                        let w = fraction * (b.width - 18.);
-                        c.rect(b.x + 9., b.y + 18., w, 3., *accent);
-                        c.rect(b.x + 6. + w, b.y + 11., 6., 17., TEXT);
-                    }
-                    Unit::Choices(_) | Unit::Beats => {
-                        c.centered_text(x, b.y + 11., 12., readout, *accent);
-                        continue;
-                    }
-                    _ => draw::dial_pointer(c, x, b.y + 19., f32::from(midi(fraction)), *accent),
-                }
-                c.centered_text(x, b.y + 56., 13., readout, TEXT);
             }
         }
     }
@@ -464,26 +457,24 @@ impl Devices {
         editor: &Editor,
         measurements: &Measurements,
     ) {
-        for widget in &self.widgets.0 {
-            if let Widget::Reduction(b, group) = widget {
-                let Some(node) = group.node(editor, &self.rack) else {
-                    continue;
-                };
-                let tap = match *group {
-                    Group::Master(_) => DynamicsTap::Master(node),
-                    Group::Insert(_, slot) => DynamicsTap::Insert {
-                        node,
-                        slot: u8::try_from(slot).expect("two insert slots"),
-                    },
-                    _ => continue,
-                };
-                let Some(reduction) = measurements.reduction(tap) else {
-                    continue;
-                };
-                let db = -20. * (1. - reduction.0).max(0.001).log10();
-                let w = (b.width - 21.) * (db / 24.).clamp(0., 1.);
-                c.rect(b.x + b.width - 3. - w, b.y + 5., w, 5., DYNAMICS);
-            }
+        for (b, group) in self.widgets.iter().flat_map(|w| &w.meters) {
+            let Some(node) = group.node(editor, &self.rack) else {
+                continue;
+            };
+            let tap = match *group {
+                Group::Master(_) => DynamicsTap::Master(node),
+                Group::Insert(_, slot) => DynamicsTap::Insert {
+                    node,
+                    slot: u8::try_from(slot).expect("two insert slots"),
+                },
+                _ => continue,
+            };
+            let Some(reduction) = measurements.reduction(tap) else {
+                continue;
+            };
+            let db = -20. * (1. - reduction.0).max(0.001).log10();
+            let w = (b.width - 21.) * (db / 24.).clamp(0., 1.);
+            c.rect(b.x + b.width - 3. - w, b.y + 5., w, 5., DYNAMICS);
         }
     }
 }

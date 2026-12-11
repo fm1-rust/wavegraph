@@ -22,8 +22,8 @@ static FACTORY: LazyLock<FactoryPage> = LazyLock::new(|| {
             Track::fixed(722), // bass controls
             Track::flex(0, Growth::new(0, 1)),
             Track::fixed(GAP),
-            Track::fixed(212), // eight 25-unit pattern keys and two margins
-            Track::fixed(20),
+            Track::fixed(232), // eight pattern keys and their margins
+            Track::fixed(GAP),
         ],
         None,
     )
@@ -139,14 +139,7 @@ impl RackLayout {
     }
 
     pub(crate) fn same_faceplates(&self, other: &Self) -> bool {
-        self.compact == other.compact && (0..4).all(|i| self.collapsed(i) == other.collapsed(i))
-    }
-
-    /// Room for the channel level beside a face narrowed by a divider edit.
-    pub(in crate::panel) fn channel_monitor(&self, track: usize) -> Bounds {
-        let row = self.rows[track];
-        let right = (self.face_fit(track).scale() * f64::from(WIDTH)) as f32;
-        Bounds::new(right, row.start, (self.width - right).max(0.), row.extent())
+        (0..4).all(|i| self.collapsed(i) == other.collapsed(i))
     }
 
     /// A captured control continues to receive coordinates outside its frame.
@@ -159,7 +152,7 @@ impl RackLayout {
         (x as f32, y as f32)
     }
 
-    /// A press in the channel monitor or a divider does not hit an instrument.
+    /// A press in the mixer or a divider does not hit an instrument.
     pub(crate) fn face_at(&self, x: f32, y: f32) -> Option<(usize, (f32, f32))> {
         let track = self
             .rows
@@ -179,7 +172,7 @@ mod tests {
     #[test]
     fn factory_faceplates_start_at_their_authored_size_and_position() {
         let rack = RackLayout::for_view(RackView::FULL, RackSizing::default());
-        assert_eq!(rack.authored(), rack);
+        assert_eq!(rack.authored().rows, rack.rows);
         let identity = PanelTransform::new(1., 0., 0.).expect("valid identity transform");
         for track in 0..4 {
             assert_eq!(rack.face_fit(track), identity);
@@ -206,7 +199,7 @@ mod tests {
                 (
                     factory.width,
                     factory.height,
-                    factory.header,
+                    factory.authored().header,
                     factory.footer_top
                 )
             );
@@ -241,10 +234,13 @@ mod tests {
         assert!(short_fit.scale() < 1.);
         assert!(rack.face_at(WIDTH / 2., rack.top(0) + 1.).is_some());
         assert!(rack.face_at(1., rack.top(1) + 10.).is_some());
-        let monitor = rack.channel_monitor(1);
-        assert!((monitor.x + monitor.width - WIDTH).abs() < 0.001);
-        assert!(monitor.width > 0.);
-        assert!(rack.face_at(monitor.x + 1., monitor.y + 10.).is_none());
+        let mixer = rack.mixer(1);
+        assert!(
+            (mixer.x + mixer.width - (rack.window_bounds().width - f32::from(GAP))).abs() < 0.001
+        );
+        assert!(mixer.width > rack.mixer(0).width);
+        assert_eq!((mixer.y, mixer.height), (rack.top(1), rack.row_height(1)));
+        assert!(rack.face_at(mixer.x + 1., mixer.y + 10.).is_none());
 
         let top = f64::from(art.top(1));
         let (left, y) = short_fit.to_surface(0., top);
@@ -294,7 +290,13 @@ mod tests {
 
     #[test]
     fn each_strip_uses_its_fixed_faceplate_and_recovers_its_own_pointer_coordinates() {
-        let rack = RackLayout::for_view(RackView::STRIPS, RackSizing::default());
+        let rack = RackLayout::for_view(
+            RackView::FULL,
+            RackSizing {
+                folded: [true; 4],
+                ..Default::default()
+            },
+        );
         let art = rack.authored();
         for track in 0..4 {
             assert!(art.collapsed(track));
