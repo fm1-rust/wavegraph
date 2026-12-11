@@ -53,7 +53,7 @@ impl Panel {
             (&self.files.status, None, false)
         }
     }
-    pub(super) fn draw_files(&self, c: &mut impl Canvas) {
+    pub(super) fn draw_files(&self, c: &mut impl Canvas, editor: &super::Editor) {
         for action in ACTIONS {
             super::draw::button(
                 c,
@@ -66,6 +66,9 @@ impl Panel {
         let strip = self.layout.step_inspector();
         let b = Bounds::new(894., strip.centered_y(25.), strip.width - 906., 25.);
         let (text, entry, replace) = self.file_revision();
+        if entry.is_none() && self.draw_bar_edits(c, editor) {
+            return;
+        }
         if entry.is_none() && self.sync.connected && !self.sync.status.is_empty() {
             return;
         }

@@ -22,6 +22,7 @@ pub(crate) struct PerformanceState {
     status: String,
     take: (bool, bool, u8, u8),
     song: Option<super::song::SongPage>,
+    edit_bar: Option<(u8, [Option<u8>; 4])>,
     loop_enabled: bool,
     locators: [(u16, Option<Digits>); 2],
 }
@@ -127,6 +128,7 @@ impl Panel {
             status: self.sync.status.clone(),
             take: self.take_display(editor),
             song: self.song_page(editor),
+            edit_bar: self.bar_edits(editor),
             loop_enabled: self.sync.loop_enabled,
             locators: [Target::LoopStart, Target::LoopEnd].map(|t| self.number_state(t, editor)),
         }

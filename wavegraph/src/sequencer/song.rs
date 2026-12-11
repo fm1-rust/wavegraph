@@ -1,6 +1,8 @@
 //! Host-owned scene snapshots and the shared performance player.
 
+use super::performance_events::PublishedEvents;
 use crate::SceneLane;
+use alloc::sync::Arc;
 use std::io;
 use wavegraph_sequencer::song::{Jam, LoopBars, Player, Progress, Song};
 
@@ -99,6 +101,9 @@ pub struct ArrangementPlayback {
 }
 
 pub(crate) struct Performance {
+    pub(crate) events: PublishedEvents,
+    pub(crate) capture: Option<Arc<crate::TakeEvents>>,
+    pub(crate) previous_bar: Option<Scene>,
     pub(crate) jam: Jam<Scene>,
     pub(crate) player: Player<Scene>,
     pub(crate) generation: u32,
@@ -112,6 +117,9 @@ impl Performance {
     pub(crate) fn new(song: Arrangement, generation: u32) -> Self {
         Self {
             jam: Jam::new(song),
+            events: PublishedEvents::default(),
+            capture: None,
+            previous_bar: None,
             player: Player::default(),
             generation,
             selection_intent: 0,
@@ -129,6 +137,35 @@ impl Performance {
             progress: self.player.progress,
             recording: self.jam.recording,
             locked: self.jam.locked,
+        }
+    }
+
+    pub(crate) fn finish_capture(&mut self) {
+        if self.previous_bar.take().is_some()
+            && let Some(mut events) = self.capture.take()
+        {
+            if let Some(e) = Arc::get_mut(&mut events) {
+                e.motion.retain(|l| !l.points.is_empty());
+            }
+            self.events.events = events;
+        } else {
+            self.capture = None;
+        }
+    }
+
+    pub(crate) fn gesture(&mut self, node: u8, setting: wavegraph_303::Message, next_tick: u64) {
+        if !self.jam.recording {
+            return;
+        }
+        if let Some(events) = self.capture.as_mut().and_then(Arc::get_mut) {
+            let p = self.player.progress;
+            events.record(
+                p.recording.then(|| {
+                    super::performance_events::take_tick(p.take_bar, next_tick.saturating_sub(1))
+                }),
+                node,
+                setting,
+            );
         }
     }
 

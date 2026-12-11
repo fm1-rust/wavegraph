@@ -507,10 +507,18 @@ impl Panel {
             } else {
                 for (i, scene) in page.cells.into_iter().enumerate() {
                     let bar = page.first + i as u8 + 1;
-                    let x = layout.page_key(false).x + 26. + 26. * i as f32;
+                    let tile = layout.song_cell(i);
+                    let x = tile.x;
                     let current = bar == position;
-                    let tile = Bounds::new(x, strip.centered_y(33.), 24., 33.);
                     fill(c, tile, if current { 0x77ceaa } else { INK });
+                    for (t, face) in FACES.iter().enumerate() {
+                        if page.launches[i] & (1 << t) != 0 {
+                            c.rect(x + 2. + 5. * t as f32, tile.y + 27., 4., 3., face.accent);
+                        }
+                    }
+                    if self.sync.edit_bar == Some(bar - 1) {
+                        c.rect(x, tile.y + tile.height - 2., tile.width, 2., 0xffab6f);
+                    }
                     if bar <= bars {
                         c.centered_text(
                             x + 12.,
@@ -691,8 +699,12 @@ impl Panel {
         fill(c, strip, ROW);
         c.rect(strip.x, strip.y, strip.width, 1., RULE);
         c.rect(strip.x, strip.y + strip.height - 1., strip.width, 1., RULE);
-        self.draw_files(c);
-        if self.sync.connected && !self.sync.status.is_empty() && self.file_revision().1.is_none() {
+        self.draw_files(c, editor);
+        if self.sync.connected
+            && !self.sync.status.is_empty()
+            && self.file_revision().1.is_none()
+            && self.sync.edit_bar.is_none()
+        {
             c.text(
                 layout.right_x(900.),
                 strip.centered_y(13.),
