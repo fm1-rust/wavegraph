@@ -22,9 +22,11 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$contents/Resources/WG-338.icns"
 cp "$1" "$contents/MacOS/wg338"
-cp "$crate/LICENSE-APACHE" "$crate/LICENSE-MIT" "$crate/Ubuntu-FONT-LICENSE.txt" "$contents/Resources/"
-# Use the native executable to read the embedded notice when cross-packaging.
-"${3:-$contents/MacOS/wg338}" --pattern-credits > "$contents/Resources/Pattern-NOTICE.txt"
+cp "$crate/LICENSE-APACHE" "$crate/LICENSE-MIT" "$contents/Resources/"
+# Use the native executable to read the embedded notices when cross-packaging.
+native=${3:-$contents/MacOS/wg338}
+"$native" --pattern-credits > "$contents/Resources/Pattern-NOTICE.txt"
+"$native" --font-licenses > "$contents/Resources/Font-LICENSES.txt"
 sed "s/@VERSION@/${version%%[-+]*}/g" "$crate/release/Info.plist" > "$contents/Info.plist"
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - --timestamp=none "$2"

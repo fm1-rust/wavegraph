@@ -89,7 +89,8 @@ impl Startup {
                     let (host, editor) = audio
                         .join()
                         .map_err(|_| io::Error::other("audio startup panicked"))??;
-                    let panel = Panel::new(&editor)?;
+                    let mut panel = Panel::new(&editor)?;
+                    panel.remember_factory_project(&editor)?;
                     Ok(Prepared {
                         host,
                         editor,
@@ -228,6 +229,8 @@ impl ApplicationHandler<AppEvent> for Startup {
 
     fn user_event(&mut self, events: &ActiveEventLoop, event: AppEvent) {
         match event {
+            #[cfg(target_os = "macos")]
+            AppEvent::CloseRequested if self.app.is_none() => events.exit(),
             AppEvent::Prepare(generation) if self.loading && generation == self.generation => {
                 if let Err(error) = self.prepare(events) {
                     self.fail(events, error.to_string());

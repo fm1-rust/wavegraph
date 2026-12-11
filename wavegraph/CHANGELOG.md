@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Set a global shuffle amount and enable it independently for each banked track.
+  The selected clips swing while transport, scene launches, and take automation
+  stay on the straight clock.
+- Register instrument definitions by stable kind. Each bound instrument owns
+  its signal ports, note mapping, controls, faceplate, and saved sound.
+  Host sessions can embed an external instrument alongside the built-in rack.
+- Read a bound effect's validated WGL construction settings with
+  `Editor::initial_effect`, including defaults for omitted options.
+
 - Keep headless playback at the selected tempo when one timer wake spans
   several audio blocks, including on Windows.
 - Route native 909 sound edits by instrument instance and report the sounding

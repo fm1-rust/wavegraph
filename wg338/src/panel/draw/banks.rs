@@ -15,6 +15,18 @@ impl Panel {
         c.rect(x, y, w, h, colors.face);
         c.rect(x, y, w, 1., face.edge);
         c.rect(x, y + h - 2., w, 2., face.seam);
+        let shuffle = self.artwork.shuffle_key(track);
+        let lamp = self.artwork.shuffle_lamp(track);
+        fill(c, shuffle, super::GRID);
+        fill(c, lamp, super::INK);
+        let label_x = (lamp.x + lamp.width + shuffle.x + shuffle.width) * 0.5;
+        c.centered_text(
+            label_x,
+            shuffle.centered_y(11.),
+            10.,
+            "SHUFFLE",
+            super::TEXT,
+        );
         let pattern = self.pattern(editor, track);
         let active = self.sounding_slot(track);
         let queued = editor

@@ -18,7 +18,10 @@ impl RackDial {
         clippy::cast_possible_truncation,
         reason = "Fixed artwork coordinates are scaled by one or one half onto whole rack pixels."
     )]
-    pub fn paint_body<P: Painter<Color = u32>>(self, painter: &mut P) -> Result<(), P::Error> {
+    pub fn paint_body<P: Painter<Color = u32> + ?Sized>(
+        self,
+        painter: &mut P,
+    ) -> Result<(), P::Error> {
         let scale = u16::from(self.scale());
         let unit = f32::from(scale) * 0.5;
         let at = |x: i16, y: i16| {
@@ -107,7 +110,7 @@ impl RackDial {
     ///
     /// # Errors
     /// Returns the painter error.
-    pub fn paint_pointer<P: PathPainter<Color = u32>>(
+    pub fn paint_pointer<P: PathPainter<Color = u32> + ?Sized>(
         self,
         painter: &mut P,
         position: f32,

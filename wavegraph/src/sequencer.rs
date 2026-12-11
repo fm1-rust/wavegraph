@@ -8,19 +8,12 @@ use crate::nodes::Message;
 use std::io;
 use wavegraph_compiler::Node;
 use wavegraph_core::midi::{MidiMessage, Note};
+use wavegraph_instrument::{InstrumentDefinition, Notes};
 
 /// Simultaneous notes on one sixteenth. An empty step is a rest.
 pub type Step = heapless::Vec<Note, 6>;
 
-pub(crate) type DrumMap = fn(u8) -> Option<usize>;
-
-pub(crate) fn drum_map(kind: &str) -> Option<DrumMap> {
-    match kind {
-        "tr808" => Some(|pitch| wavegraph_808::Voice::from_midi_note(pitch).map(|v| v as usize)),
-        "tr909" => Some(|pitch| wavegraph_909::Voice::from_midi_note(pitch).map(|v| v as usize)),
-        _ => None,
-    }
-}
+pub(crate) use wavegraph_instrument::DrumMap;
 
 /// A MIDI event at an exact musical tick (32 ticks per quarter note).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -65,8 +58,29 @@ impl SlotSnapshot {
     /// # Errors
     /// Returns InvalidInput for an unknown original, invalid grid, or invalid note.
     pub fn validate(&self, kind: &str, originals: usize) -> io::Result<()> {
+        self.validate_with(crate::BUILTINS, kind, originals)
+    }
+
+    /// Validate using the catalog that owns this slot's instrument.
+    ///
+    /// # Errors
+    /// Reports an unknown instrument or an invalid saved slot.
+    pub fn validate_with(
+        &self,
+        catalog: crate::InstrumentCatalog,
+        kind: &str,
+        originals: usize,
+    ) -> io::Result<()> {
+        let map = catalog
+            .find(kind)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown instrument kind"))?
+            .notes;
         let n = self.steps.len();
-        let drums = drum_map(kind);
+        let drums = map.drum_map();
+        let mask_lanes = match map {
+            Notes::Drums { lanes, .. } => lanes.len().min(6),
+            _ => 0,
+        };
         if usize::from(self.original) >= originals
             || !(16..=64).contains(&n)
             || !n.is_multiple_of(16)
@@ -74,10 +88,10 @@ impl SlotSnapshot {
             || !self.drum_masks.is_empty()
                 && (self.drum_masks.len() != n
                     || drums.is_none()
-                    || self.drum_masks.iter().any(|&mask| mask & !0x3f != 0))
+                    || self.drum_masks.iter().any(|&mask| mask >> mask_lanes != 0))
             || self.loop_steps == 0
             || usize::from(self.loop_steps) > n
-            || kind != "tb303" && self.slide.iter().any(|s| *s)
+            || !matches!(map, Notes::Bass) && self.slide.iter().any(|s| *s)
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -85,7 +99,7 @@ impl SlotSnapshot {
             ));
         }
         for (index, step) in self.steps.iter().enumerate() {
-            validate_notes(kind, step)
+            validate_notes(map, step)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
             if let Some(&mask) = self.drum_masks.get(index)
                 && mask != 0
@@ -93,7 +107,7 @@ impl SlotSnapshot {
             {
                 let mut seen = 0;
                 for voice in step.iter().filter_map(|n| lane(n.number)) {
-                    let bit = mask & (1 << voice);
+                    let bit = if voice < 6 { mask & (1 << voice) } else { 0 };
                     if seen & bit != 0 {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidInput,
@@ -127,7 +141,7 @@ pub struct TrackBank {
 }
 
 impl PatternClip {
-    pub(crate) fn validate(&self, kind: &str) -> io::Result<()> {
+    pub(crate) fn validate(&self, notes: Notes) -> io::Result<()> {
         let n = self.steps.len();
         let invalid = |why| io::Error::new(io::ErrorKind::InvalidInput, why);
         if !(16..=64).contains(&n) || !n.is_multiple_of(16) || self.slide.len() != n {
@@ -136,9 +150,9 @@ impl PatternClip {
             ));
         }
         for step in &self.steps {
-            validate_notes(kind, step).map_err(invalid)?;
+            validate_notes(notes, step).map_err(invalid)?;
         }
-        if kind != "tb303" && self.slide.iter().any(|&slide| slide) {
+        if !matches!(notes, Notes::Bass) && self.slide.iter().any(|&slide| slide) {
             return Err(invalid("only bass clips can contain slides"));
         }
         let ticks = n.saturating_mul(8);
@@ -153,7 +167,7 @@ impl PatternClip {
                 return Err(invalid("invalid clip MIDI data"));
             }
             if let MidiMessage::On(note) = event.message {
-                validate_notes(kind, &[note]).map_err(invalid)?;
+                validate_notes(notes, &[note]).map_err(invalid)?;
                 if usize::from(event.tick) == ticks {
                     return Err(invalid("a note cannot start past the last step"));
                 }
@@ -188,27 +202,42 @@ impl Pattern {
     /// Returns an error for an absent step, duplicate or unmapped drum hit,
     /// invalid MIDI data, or a chord on a monophonic instrument.
     pub fn validate(&self, index: usize, step: &Step) -> io::Result<()> {
+        self.validate_with(crate::BUILTINS, index, step)
+    }
+
+    /// Validate a step against the same catalog used to compile its patch.
+    ///
+    /// # Errors
+    /// Reports an unregistered kind or an invalid step, note, or chord.
+    pub fn validate_with(
+        &self,
+        catalog: crate::InstrumentCatalog,
+        index: usize,
+        step: &Step,
+    ) -> io::Result<()> {
+        let definition = catalog.find(&self.kind).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "unknown instrument kind")
+        })?;
         if index >= self.steps.len() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "step outside pattern",
             ));
         }
-        validate_notes(&self.kind, step)
+        validate_notes(definition.notes, step)
             .map_err(|reason| io::Error::new(io::ErrorKind::InvalidInput, reason))
     }
 }
 
-fn validate_notes(kind: &str, notes: &[Note]) -> Result<(), &'static str> {
-    let drums = drum_map(kind);
+fn validate_notes(map: Notes, notes: &[Note]) -> Result<(), &'static str> {
     for (index, note) in notes.iter().enumerate() {
         if note.number >= 128 || !(1..=127).contains(&note.velocity) {
             return Err("invalid MIDI note or velocity");
         }
-        let mapped = if kind == "tb303" {
-            notes.len() == 1
-        } else {
-            drums.is_some_and(|lane| lane(note.number).is_some())
+        let mapped = match map {
+            Notes::Bass => notes.len() == 1,
+            Notes::Drums { lane, lanes } => lane(note.number).is_some_and(|i| i < lanes.len()),
+            Notes::Pitched => true,
         };
         if !mapped {
             return Err("instrument cannot play these notes");
@@ -228,12 +257,18 @@ pub(crate) struct Sequence {
     pub(crate) pattern: Pattern,
     pub(crate) bank: Option<bank::Bank>,
     held: Option<u8>,
+    pub(crate) notes: Notes,
+    chord: Step,
 }
 
 impl Sequence {
-    pub(crate) fn from_node(id: u8, node: &Node) -> Result<Self, String> {
+    pub(crate) fn from_definition(
+        id: u8,
+        node: &Node,
+        definition: &InstrumentDefinition,
+    ) -> Result<Self, String> {
         let steps = match node.options.iter().find(|(key, _)| key == "steps") {
-            Some((_, text)) => Self::parse(&node.kind, text)?,
+            Some((_, text)) => Self::parse(definition, text)?,
             None => Vec::new(),
         };
         Ok(Self {
@@ -245,11 +280,14 @@ impl Sequence {
                 steps,
             },
             held: None,
+            notes: definition.notes,
+            chord: Step::new(),
             bank: None,
         })
     }
 
-    fn parse(kind: &str, text: &str) -> Result<Vec<Step>, String> {
+    fn parse(definition: &InstrumentDefinition, text: &str) -> Result<Vec<Step>, String> {
+        let kind = definition.kind;
         let mut steps = Vec::new();
         for (step, token) in (1..).zip(text.split(',')) {
             if step > 64 {
@@ -269,7 +307,7 @@ impl Sequence {
                         .push(Note { number, velocity })
                         .map_err(|_| format!("too many hits at step {step}"))?;
                 }
-                validate_notes(kind, &notes).map_err(|reason| {
+                validate_notes(definition.notes, &notes).map_err(|reason| {
                     format!("{kind} cannot play '{token}' at step {step}: {reason}")
                 })?;
             }
@@ -288,14 +326,20 @@ impl Sequence {
     }
 
     pub(crate) fn reset(&mut self) {
+        self.chord.clear();
         self.held = None;
     }
 
-    pub(crate) fn pause(&mut self) -> Option<u8> {
+    pub(crate) fn pause(&mut self, mut emit: impl FnMut(Message)) {
         if let Some(bank) = &mut self.bank {
-            bank.pause()
-        } else {
-            self.held.take()
+            bank.pause(emit);
+            return;
+        }
+        if let Some(note) = self.held.take() {
+            emit(Message::Midi(MidiMessage::Off(note)));
+        }
+        while let Some(note) = self.chord.pop() {
+            emit(Message::Midi(MidiMessage::Off(note.number)));
         }
     }
 
@@ -305,7 +349,7 @@ impl Sequence {
         }
         let index = self.index(step);
         let notes = &self.pattern.steps[index];
-        if self.pattern.kind == "tb303" {
+        if matches!(self.notes, Notes::Bass) {
             let held = self.held.take();
             let previous = index
                 .checked_sub(1)
@@ -326,6 +370,9 @@ impl Sequence {
                 });
             }
         } else {
+            if matches!(self.notes, Notes::Pitched) {
+                self.chord.clone_from(notes);
+            }
             for &note in notes {
                 emit(Message::Midi(MidiMessage::On(note)));
             }
@@ -334,6 +381,9 @@ impl Sequence {
 
     /// Release the note actually struck even if its step has since been edited.
     pub(crate) fn release(&mut self, step: u64, mut emit: impl FnMut(Message)) {
+        while let Some(note) = self.chord.pop() {
+            emit(Message::Midi(MidiMessage::Off(note.number)));
+        }
         if let Some(number) = self.held {
             let index = self.index(step);
             let next = self.index(step.wrapping_add(1));
@@ -350,7 +400,7 @@ mod tests {
     use super::*;
 
     fn sequence(kind: &str, steps: &str) -> Sequence {
-        Sequence::from_node(
+        Sequence::from_definition(
             0,
             &Node {
                 alias: "voice".into(),
@@ -358,6 +408,9 @@ mod tests {
                 options: vec![("steps".into(), steps.into())],
                 line: 1,
             },
+            crate::BUILTINS
+                .find(kind)
+                .expect("registered test instrument"),
         )
         .expect("valid test pattern")
     }
@@ -445,10 +498,10 @@ mod tests {
         sequence.step(0, |m| hits.push(m));
         sequence.release(0, |m| hits.push(m));
         assert_eq!(hits.len(), 2);
-        assert!(Sequence::parse("tr808", "36+38+42+46+39+56").is_ok());
-        assert!(Sequence::parse("tr808", "51").is_err());
-        assert!(Sequence::parse("tb303", "45+48").is_err());
-        assert!(Sequence::parse("tr909", "36+36").is_err());
-        assert!(Sequence::parse("tr909", "-,,36").is_err());
+        assert!(Sequence::parse(&wavegraph_808::INSTRUMENT, "36+38+42+46+39+56").is_ok());
+        assert!(Sequence::parse(&wavegraph_808::INSTRUMENT, "51").is_err());
+        assert!(Sequence::parse(&wavegraph_303::INSTRUMENT, "45+48").is_err());
+        assert!(Sequence::parse(&wavegraph_909::INSTRUMENT, "36+36").is_err());
+        assert!(Sequence::parse(&wavegraph_909::INSTRUMENT, "-,,36").is_err());
     }
 }

@@ -7,7 +7,7 @@ use crate::panel::project::{
 use std::io;
 use wavegraph::{
     Session,
-    rack::{Insert, StepPattern},
+    rack::{BeatDivision, Insert, StepPattern},
 };
 
 fn invalid() -> io::Error {
@@ -56,11 +56,7 @@ impl Devices {
             } = device
             {
                 w.flag(beat);
-                w.byte(
-                    (0..13)
-                        .find(|&i| super::model::division(i.into()) == beats)
-                        .expect("known beat division"),
-                );
+                w.byte(beats.index());
                 w.word(ms);
             }
             if let Some(on) = device.enabled() {
@@ -72,10 +68,9 @@ impl Devices {
             });
         }
         for c in &self.rack.channels {
-            let bits = |p: StepPattern| (0..16).fold(0, |v, i| v | (u16::from(p.active(i)) << i));
-            w.word(bits(c.echo));
+            w.word(c.echo.bits());
             w.flag(c.echo_open);
-            w.word(bits(c.slice));
+            w.word(c.slice.bits());
             w.0.extend(c.filter);
             w.byte(c.preset.map_or(255, |i| i as u8));
         }
@@ -98,12 +93,11 @@ impl Devices {
             } = &mut device
             {
                 *beat = r.flag()?;
-                let i = r.byte()?;
+                *beats = BeatDivision::from_index(r.byte()?).ok_or_else(invalid)?;
                 *ms = r.word()?;
-                if i >= 13 || !(1..=2000).contains(ms) {
+                if !(1..=2000).contains(ms) {
                     return Err(invalid());
                 }
-                *beats = super::model::division(i.into());
             }
             if let Some(on) = device.enabled() {
                 *on = r.flag()?;

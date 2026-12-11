@@ -5,11 +5,13 @@
 pub mod clip;
 mod clock;
 pub mod drum;
+mod shuffle;
 pub mod song;
 pub mod track;
 mod transport;
 
 pub use clock::Clock;
+pub use shuffle::Shuffle;
 pub use transport::Transport;
 
 /// Sequencer ticks per quarter note.

@@ -1,0 +1,253 @@
+//! An embedding application adds the organ dependency and one catalog entry.
+use core::{convert::Infallible, time::Duration};
+use instrument::ui::{Painter, PathElement, PathPainter, Point, Rect, gesture::Gesture};
+use std::io;
+use wavegraph::catalog::instrument::{self, InstrumentDefinition, Layout, Setting};
+use wavegraph::{
+    BUILTINS, Editor, Host, InstrumentCatalog, InstrumentId, Note, OutputMode, SavedInstrument,
+};
+
+const INVENTORY: &[&InstrumentDefinition] =
+    &[&wavegraph_303::INSTRUMENT, &wavegraph_organ::INSTRUMENT];
+const REORDERED: &[&InstrumentDefinition] =
+    &[&wavegraph_organ::INSTRUMENT, &wavegraph_303::INSTRUMENT];
+const LEAD: &str = "node lead organ ch=1 track=1 instance=organ_1 strip=s1 mix=desk.a steps=60+64";
+const BASS: &str = "node bass organ ch=1 track=2 instance=organ_2 strip=s2 mix=desk.b steps=-";
+const MIXER: &str = "node s1 strip\nnode s2 strip\nnode desk mixer4\nconnect lead.out s1.in\nconnect bass.out s2.in\nconnect s1.out desk.a\nconnect s2.out desk.b\nconnect lead.out s1.key\nconnect bass.out s2.key\nconnect bass.out desk.c\nconnect bass.out desk.d\noutput left s1.out\noutput right s2.out";
+
+fn save(host: &Host, editor: &mut Editor) -> io::Result<Vec<SavedInstrument>> {
+    host.runtime().block_on(async {
+        tokio::time::timeout(Duration::from_secs(3), editor.save_instruments())
+            .await
+            .map_err(io::Error::other)?
+    })
+}
+
+// Record the index marks so the test can compare what each panel actually drew.
+#[derive(Default)]
+struct Drawing {
+    lines: Vec<(Point, Point)>,
+}
+impl Painter for Drawing {
+    type Color = u32;
+    type Error = Infallible;
+    fn fill_rect(&mut self, _: Rect, _: u32) -> Result<(), Infallible> {
+        Ok(())
+    }
+    fn fill_circle(&mut self, _: Point, _: u16, _: u32) -> Result<(), Infallible> {
+        Ok(())
+    }
+    fn stroke_line(&mut self, a: Point, b: Point, _: u16, _: u32) -> Result<(), Infallible> {
+        self.lines.push((a, b));
+        Ok(())
+    }
+}
+impl PathPainter for Drawing {
+    fn fill_path(&mut self, _: &[PathElement], _: u32) -> Result<(), Infallible> {
+        Ok(())
+    }
+    fn stroke_path(&mut self, _: &[PathElement], _: f32, _: u32) -> Result<(), Infallible> {
+        Ok(())
+    }
+}
+
+#[test]
+fn external_faceplate_edits_and_restores_two_independent_voices() -> io::Result<()> {
+    let catalog = InstrumentCatalog::new(INVENTORY)?;
+    assert!(BUILTINS.find("organ").is_none());
+    assert_eq!(catalog.definitions()[1].kind, "organ");
+    let source = format!("{LEAD}\n{BASS}\n{MIXER}");
+    let (host, mut editor) =
+        Host::start_with_catalog(catalog, &source, 122, OutputMode::Headless, vec![], vec![])?;
+    let lead = InstrumentId::parse("organ_1").expect("lead ID");
+    let bass = InstrumentId::parse("organ_2").expect("bass ID");
+    let panel = editor.definition(lead).expect("registered").faceplate;
+    let first = editor.instrument_binding(lead).expect("lead").voice;
+    let second = editor.instrument_binding(bass).expect("bass").voice;
+    let initial = editor.playback();
+    let state = initial.instrument_controls(first).expect("organ");
+    let mut before = Drawing::default();
+    let Ok(()) = instrument::paint(panel, Layout::Expanded, state, &mut before);
+    assert!(!before.lines.is_empty());
+    let tone = panel
+        .hit(Layout::Expanded, Point::new(42, 45))
+        .expect("tone dial");
+    assert_eq!(tone.label, "TONE");
+    let (mut drag, press) = tone.begin(lead, state, 100.).expect("capture");
+    assert_eq!(press.gesture, Gesture::Begin);
+    let selected = bass; // Change selection while the lead still owns this drag.
+    let change = drag.move_to(70., false).expect("changed");
+    let Gesture::Change(value) = change.gesture else {
+        unreachable!()
+    };
+    assert_eq!(drag.end().target.entity, lead);
+    editor.set_instrument_parameter(
+        change.target.entity,
+        Setting {
+            id: change.target.parameter,
+            value,
+        },
+    )?;
+    let saved = save(&host, &mut editor)?;
+    let latest = editor.playback();
+    assert_eq!(
+        latest
+            .instrument_controls(first)
+            .and_then(|s| s.value(tone.id)),
+        Some(110.)
+    );
+    assert_eq!(
+        latest
+            .instrument_controls(second)
+            .and_then(|s| s.value(tone.id)),
+        Some(80.)
+    );
+    let mut after = Drawing::default();
+    let Ok(()) = instrument::paint(
+        panel,
+        Layout::Expanded,
+        latest.instrument_controls(first).expect("lead sound"),
+        &mut after,
+    );
+    assert_ne!(before.lines, after.lines);
+    assert_eq!(
+        editor.instrument_binding(selected).expect("selected").voice,
+        second
+    );
+    assert_ne!(saved[0].sound, saved[1].sound);
+    assert!(
+        editor
+            .set_instrument_parameter(
+                lead,
+                Setting {
+                    id: tone.id,
+                    value: 999.
+                }
+            )
+            .is_err()
+    );
+    editor.set_step(
+        first,
+        0,
+        &[
+            Note {
+                number: 60,
+                velocity: 90,
+            },
+            Note {
+                number: 67,
+                velocity: 96,
+            },
+        ],
+    )?;
+    let mut updates = editor.subscribe_playback();
+    editor.toggle_transport()?;
+    host.runtime()
+        .block_on(async {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while let Some(block) = updates.changed().await {
+                    if block.peaks[0] > 0. {
+                        assert_eq!(block.peaks[1], 0.);
+                        return Ok(());
+                    }
+                }
+                Err(io::Error::other("audio output closed"))
+            })
+            .await
+        })
+        .map_err(io::Error::other)??;
+    host.shutdown()?;
+
+    let catalog = InstrumentCatalog::new(REORDERED)?;
+    let source = format!("{BASS}\n{LEAD}\n{MIXER}");
+    let (host, mut reopened) = Host::start_with_catalog(
+        catalog,
+        &source,
+        122,
+        OutputMode::Headless,
+        vec![],
+        saved.clone(),
+    )?;
+    assert_ne!(
+        first,
+        reopened.instrument_binding(lead).expect("rebound").voice
+    );
+    assert_eq!(save(&host, &mut reopened)?, saved);
+    host.shutdown()
+}
+#[test]
+fn built_in_controls_round_trip_at_native_precision() -> io::Result<()> {
+    let (host, mut editor) =
+        Host::start_with_editor(wavegraph::RACK_3389, 122, OutputMode::Headless)?;
+    let bass = InstrumentId::parse("tb303_1").expect("bass ID");
+    let drum = InstrumentId::parse("tr909_1").expect("kit ID");
+    let cutoff = wavegraph_303::Message::CutoffHz(315.125)
+        .catalog_setting()
+        .expect("cutoff");
+    let kick = wavegraph_909::Setting::KickTuneHz(52.125).catalog_setting();
+    editor.set_instrument_parameter(bass, cutoff)?;
+    editor.set_instrument_parameter(drum, kick)?;
+    let saved = save(&host, &mut editor)?;
+    host.shutdown()?;
+    let (host, editor) = Host::start_with_catalog(
+        BUILTINS,
+        wavegraph::RACK_3389,
+        122,
+        OutputMode::Headless,
+        vec![],
+        saved,
+    )?;
+    let playback = editor.playback();
+    for (id, setting) in [(bass, cutoff), (drum, kick)] {
+        let voice = editor.instrument_binding(id).expect("bound").voice;
+        let sound = playback.instrument_controls(voice).expect("snapshot");
+        assert_eq!(sound.value(setting.id), Some(setting.value));
+        let definition = editor.definition(id).expect("definition");
+        assert!(
+            definition
+                .parameters
+                .iter()
+                .all(|p| sound.value(p.id).is_some())
+        );
+        assert!(definition.parameters.iter().any(|p| p.id == setting.id));
+    }
+    host.shutdown()
+}
+
+#[test]
+fn bad_registration_and_damaged_saved_sounds_fail_before_playback() -> io::Result<()> {
+    const DUPLICATES: &[&InstrumentDefinition] =
+        &[&wavegraph_organ::INSTRUMENT, &wavegraph_organ::INSTRUMENT];
+    assert!(InstrumentCatalog::new(DUPLICATES).is_err());
+    let catalog = InstrumentCatalog::new(INVENTORY)?;
+    let source = format!("{LEAD}\n{BASS}\n{MIXER}");
+    for (saved, expected) in [
+        vec![SavedInstrument {
+            instance: "organ_1".into(),
+            sound: vec![255],
+        }],
+        vec![SavedInstrument {
+            instance: "organ_3".into(),
+            sound: vec![1],
+        }],
+        vec![
+            SavedInstrument {
+                instance: "organ_1".into(),
+                sound: vec![1]
+            };
+            2
+        ],
+    ]
+    .into_iter()
+    .zip([
+        "unsupported sound version",
+        "unknown saved instrument",
+        "duplicate saved instrument",
+    ]) {
+        let error =
+            Host::start_with_catalog(catalog, &source, 122, OutputMode::Headless, vec![], saved)
+                .expect_err("invalid project");
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+    Ok(())
+}

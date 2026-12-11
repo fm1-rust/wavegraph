@@ -16,6 +16,7 @@ pub(crate) struct PerformanceState {
     scenes: [bool; 4],
     store: bool,
     file: (String, Option<super::FileAction>, bool),
+    confirm_project: bool,
     lanes: [bool; 4],
     fm1_connected: bool,
     transfer: Option<crate::sync::Direction>,
@@ -56,12 +57,14 @@ const MAX_KNOBS: usize = 7;
 struct TrackValues {
     positions: [f32; MAX_KNOBS],
     length: (u16, Option<Digits>),
+    shuffle: bool,
     gains: [u8; 6],
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ControlValues {
     pub(super) tempo: (u16, Option<Digits>),
+    pub(super) shuffle_amount: (u16, Option<Digits>),
     pub(super) step: u64,
     pub(super) song_bars: Option<u8>,
     pub(super) playing: bool,
@@ -71,6 +74,8 @@ pub(crate) struct ControlValues {
 #[derive(Clone, Copy)]
 pub(crate) enum Control {
     Tempo,
+    ShuffleAmount,
+    TrackShuffle(usize),
     Position,
     Dial(usize, usize),
     Length(usize),
@@ -78,6 +83,10 @@ pub(crate) enum Control {
 }
 
 impl ControlValues {
+    pub(super) fn track_shuffle(&self, t: usize) -> bool {
+        self.tracks[t].shuffle
+    }
+
     pub(super) fn length(&self, t: usize) -> (u16, Option<Digits>) {
         self.tracks[t].length
     }
@@ -89,7 +98,9 @@ impl ControlValues {
 impl Control {
     pub(crate) fn track(self) -> Option<usize> {
         match self {
-            Self::Dial(t, _) | Self::DrumGain(t, _) | Self::Length(t) => Some(t),
+            Self::Dial(t, _) | Self::DrumGain(t, _) | Self::Length(t) | Self::TrackShuffle(t) => {
+                Some(t)
+            }
             _ => None,
         }
     }
@@ -97,6 +108,8 @@ impl Control {
     pub(crate) fn changed(self, old: &ControlValues, new: &ControlValues) -> bool {
         match self {
             Self::Tempo => old.tempo != new.tempo,
+            Self::ShuffleAmount => old.shuffle_amount != new.shuffle_amount,
+            Self::TrackShuffle(t) => old.track_shuffle(t) != new.track_shuffle(t),
             Self::Position => {
                 (old.step, old.playing, old.song_bars) != (new.step, new.playing, new.song_bars)
             }
@@ -118,6 +131,7 @@ impl Panel {
             slide: self.pattern(editor, at.track).slide[at.step],
             scenes: self.sync.bank.song.scenes.map(|s| s == scene),
             store: self.destination == Some(super::banks::Destination::Scene),
+            confirm_project: self.confirm_project(),
             file: {
                 let (s, a, b) = self.file_revision();
                 (s.to_owned(), a, b)
@@ -225,6 +239,7 @@ impl Panel {
         });
         ControlValues {
             tempo: self.number_state(Target::Tempo, editor),
+            shuffle_amount: self.number_state(Target::Shuffle, editor),
             step,
             song_bars,
             playing: playback.step.is_some(),
@@ -236,6 +251,9 @@ impl Panel {
                 TrackValues {
                     positions,
                     length: self.number_state(self.length_target(t), editor),
+                    shuffle: editor
+                        .track_shuffle(self.tracks[t].binding.id)
+                        .unwrap_or(false),
                     gains: if t >= 2 {
                         self.drum_gains[t - 2]
                     } else {
@@ -248,27 +266,30 @@ impl Panel {
 
     pub(crate) fn controls(&self) -> impl Iterator<Item = Control> {
         use Control::*;
-        [Tempo, Position].into_iter().chain((0..4).flat_map(|t| {
-            let lanes = if t >= 2 && !self.artwork.collapsed(t) {
-                self.drum_gains[t - 2].len()
-            } else {
-                0
-            };
-            self.track_knobs(t)
-                .enumerate()
-                .map(move |(i, _)| Dial(t, i))
-                .chain(core::iter::once(Length(t)))
-                .chain((0..lanes).map(move |i| DrumGain(t, i)))
-        }))
+        [Tempo, ShuffleAmount, Position]
+            .into_iter()
+            .chain((0..4).flat_map(|t| {
+                let lanes = if t >= 2 && !self.artwork.collapsed(t) {
+                    self.drum_gains[t - 2].len()
+                } else {
+                    0
+                };
+                self.track_knobs(t)
+                    .enumerate()
+                    .map(move |(i, _)| Dial(t, i))
+                    .chain([Length(t), TrackShuffle(t)])
+                    .chain((0..lanes).map(move |i| DrumGain(t, i)))
+            }))
     }
 
     /// Enclose the full travel of the pointer, including its antialiased edge.
     pub(crate) fn control_area(&self, control: Control) -> (Option<PanelTransform>, Bounds) {
         use Control::*;
-        let header = self.layout.header.bounds;
         let b = match control {
             Tempo => number::TEMPO,
-            Position => Bounds::new(header.x + 459., 3., 111., 55.),
+            ShuffleAmount => number::SHUFFLE,
+            TrackShuffle(t) => self.artwork.shuffle_lamp(t),
+            Position => super::POSITION,
             Dial(t, i) => {
                 let (x, y) = self.artwork.knob_center(t, i);
                 Bounds::new(x - 17., y - 17., 34., 34.)
@@ -287,6 +308,74 @@ mod tests {
     use super::*;
     use wavegraph::{Host, OutputMode, RACK_3389};
     use winit::keyboard::{KeyCode, ModifiersState};
+
+    #[test]
+    fn shuffle_keys_follow_their_faceplates_and_only_repaint_the_edited_control()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_track_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let mut panel = Panel::new(&editor)?;
+        let playback = Playback::default();
+        let straight = panel.control_values(&editor, &playback);
+
+        // Enter the triplet endpoint using the same field as the +/- controls.
+        let b = number::SHUFFLE;
+        assert!(panel.number_cursor(b.x + 32., b.y + 10.));
+        assert!(panel.press(b.x + 32., b.y + 10., false, &mut editor));
+        for key in [
+            KeyCode::Digit1,
+            KeyCode::Digit0,
+            KeyCode::Digit0,
+            KeyCode::Enter,
+        ] {
+            assert!(panel.key(key, ModifiersState::empty(), &mut editor));
+        }
+        let full = panel.control_values(&editor, &playback);
+        assert_eq!(full.shuffle_amount, (100, None));
+        assert!(Control::ShuffleAmount.changed(&straight, &full));
+        assert!(!Control::Tempo.changed(&straight, &full));
+        assert!(panel.press(b.x + 5., b.y + b.height - 3., true, &mut editor));
+        assert_eq!(editor.shuffle_amount(), 90);
+
+        for (folded, width, height) in [(false, 1378., 876.), (true, 1520., 960.)] {
+            panel.set_shell_size(width, height);
+            for track in 0..4 {
+                if folded {
+                    panel.toggle_fold(track);
+                }
+                let before = panel.control_values(&editor, &playback);
+                let face = panel.face_state(&editor, track);
+                let key = panel.artwork.shuffle_key(track);
+                let (fit, lamp) = panel.control_area(Control::TrackShuffle(track));
+                assert!(key.contains(lamp.x, lamp.y));
+                let (x, y) = fit.expect("instrument face").to_surface(
+                    f64::from(key.x + key.width * 0.5),
+                    f64::from(key.y + key.height * 0.5),
+                );
+                assert!(panel.press(x as f32, y as f32, false, &mut editor));
+                panel.release();
+                let after = panel.control_values(&editor, &playback);
+                assert_eq!(
+                    editor.track_shuffle(panel.tracks[track].binding.id),
+                    Some(!folded)
+                );
+                assert!(panel.face_state(&editor, track) == face);
+                assert!(!Control::ShuffleAmount.changed(&before, &after));
+                for t in 0..4 {
+                    assert_eq!(
+                        Control::TrackShuffle(t).changed(&before, &after),
+                        t == track
+                    );
+                }
+            }
+        }
+        host.shutdown()?;
+        Ok(())
+    }
 
     #[test]
     fn edits_invalidate_only_the_artwork_that_displays_the_value()

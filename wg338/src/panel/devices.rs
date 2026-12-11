@@ -156,7 +156,7 @@ impl Devices {
         field: Option<usize>,
         editor: &Editor,
     ) -> std::io::Result<()> {
-        let node = group.node(editor, &self.rack).ok_or_else(|| {
+        let node = group.node(&self.rack).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "missing rack effect")
         })?;
         editor.edit_effect_at(node, next.edit(group, field, &self.rack))?;

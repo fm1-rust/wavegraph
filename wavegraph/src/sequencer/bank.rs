@@ -1,9 +1,10 @@
 //! Independent clip cursors driven by the host's common eight-tick sixteenth.
 
-use super::{DrumMap, PatternClip, Step, drum_map};
+use super::{PatternClip, Step};
 use crate::nodes::Message;
 use core::convert::Infallible;
 use wavegraph_core::midi::{MidiMessage, Note};
+use wavegraph_instrument::Notes as ArticulationKind;
 use wavegraph_sequencer::clip::{self, Cursor, HeldNote, Notes, Playback, Source, Suppressed};
 
 const STEP_TICKS: u16 = 8;
@@ -25,11 +26,16 @@ impl Edit {
         self.drum_mask = drum_mask;
     }
 
-    fn replaces(&self, factory: &Step, pitch: u8, drums: Option<DrumMap>) -> bool {
-        let Some(lane) = drums else {
+    fn replaces(&self, factory: &Step, pitch: u8, kind: ArticulationKind) -> bool {
+        if matches!(kind, ArticulationKind::Bass) {
             return self.notes.is_some() || self.slide.is_some();
-        };
-        if self.drum_mask != 0 && lane(pitch).is_some_and(|v| self.drum_mask & (1 << v) != 0) {
+        }
+        if self.drum_mask != 0
+            && kind
+                .drum_map()
+                .and_then(|lane| lane(pitch))
+                .is_some_and(|v| v < 6 && self.drum_mask & (1 << v) != 0)
+        {
             return true;
         }
         self.notes.as_ref().is_some_and(|notes| {
@@ -49,6 +55,9 @@ struct Slot {
 #[derive(Debug)]
 struct Articulation {
     held: Notes<bool, 1>,
+    // Keys sounding from timed clip events or step edits. Each MIDI pitch owns one bit.
+    keys: u128,
+    edited_keys: u128,
     // A released factory onset can fall in a later step, even on the same
     // pitch as the edited note now sounding.
     suppressed: Suppressed,
@@ -61,6 +70,8 @@ impl Default for Articulation {
     fn default() -> Self {
         Self {
             held: Notes::EMPTY,
+            keys: 0,
+            edited_keys: 0,
             suppressed: Suppressed::EMPTY,
             source_slide: false,
             sent_slide: false,
@@ -70,7 +81,18 @@ impl Default for Articulation {
 }
 
 impl Articulation {
+    fn release_keys(&mut self, mut keys: u128, emit: &mut impl FnMut(Message)) {
+        self.keys &= !keys;
+        self.edited_keys &= !keys;
+        while keys != 0 {
+            let note = u8::try_from(keys.trailing_zeros()).expect("a set MIDI key is below 128");
+            keys &= !(1u128 << note);
+            emit(Message::Midi(MidiMessage::Off(note)));
+        }
+    }
+
     fn release(&mut self, emit: &mut impl FnMut(Message)) {
+        self.release_keys(self.keys, emit);
         if let Some(held) = self.held.take(0) {
             emit(Message::Midi(MidiMessage::Off(held.written)));
         }
@@ -122,7 +144,7 @@ impl Source for Slot {
 struct HostPlayback<'a, F> {
     slot: &'a Slot,
     voice: &'a mut Articulation,
-    drums: Option<DrumMap>,
+    notes: ArticulationKind,
     emit: &'a mut F,
 }
 
@@ -144,7 +166,7 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
         } else {
             replaces_bass.then_some(previous_slide)
         };
-        if self.drums.is_none() {
+        if matches!(self.notes, ArticulationKind::Bass) {
             self.voice.sync_slide(self.emit);
             let notes = next
                 .notes
@@ -168,16 +190,18 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
     ) -> Result<(), Infallible> {
         let factory = &self.slot.clip.steps[usize::from(at.previous_step)];
         let replace_on =
-            matches!(message, MidiMessage::On(n) if edit.replaces(factory, n.number, self.drums));
+            matches!(message, MidiMessage::On(n) if edit.replaces(factory, n.number, self.notes));
         if !self.voice.suppressed.permits(message, replace_on, false) {
             return Ok(());
         }
         match message {
-            MidiMessage::On(note) if self.drums.is_none() => {
+            MidiMessage::On(note) if matches!(self.notes, ArticulationKind::Bass) => {
                 self.voice.strike(note, false, self.emit)
             }
             MidiMessage::Off(note) => {
-                if self.drums.is_some() {
+                if !matches!(self.notes, ArticulationKind::Bass) {
+                    self.voice.keys &= !(1u128 << note);
+                    self.voice.edited_keys &= !(1u128 << note);
                     (self.emit)(Message::Midi(message));
                 } else if self
                     .voice
@@ -188,7 +212,7 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
                     self.voice.release(self.emit);
                 }
             }
-            MidiMessage::Control(SLIDE, value) if self.drums.is_none() => {
+            MidiMessage::Control(SLIDE, value) if matches!(self.notes, ArticulationKind::Bass) => {
                 self.voice.source_slide = value >= 64;
                 if self.voice.incoming_slide.is_none() {
                     self.voice.sent_slide = self.voice.source_slide;
@@ -196,7 +220,12 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
                 }
             }
             MidiMessage::Control(cc, value) => (self.emit)(Message::ClipControl(cc, value)),
-            MidiMessage::On(_) => (self.emit)(Message::Midi(message)),
+            MidiMessage::On(n) => {
+                if matches!(self.notes, ArticulationKind::Pitched) {
+                    self.voice.keys |= 1u128 << n.number;
+                }
+                (self.emit)(Message::Midi(message));
+            }
         }
         Ok(())
     }
@@ -205,7 +234,9 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
         let i = usize::from(at.step);
         let factory = &self.slot.clip.steps[i];
         let notes = edit.notes.as_ref().unwrap_or(factory);
-        if self.drums.is_none() && (edit.notes.is_some() || edit.slide.is_some()) {
+        if matches!(self.notes, ArticulationKind::Bass)
+            && (edit.notes.is_some() || edit.slide.is_some())
+        {
             if at.phase == 0 {
                 if let Some(&note) = notes.first() {
                     self.voice.strike(note, true, self.emit);
@@ -226,10 +257,17 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
             }
         } else if at.phase == 0 && edit.notes.is_some() {
             for &note in notes {
-                if edit.replaces(factory, note.number, self.drums) {
+                if edit.replaces(factory, note.number, self.notes) {
+                    if matches!(self.notes, ArticulationKind::Pitched) {
+                        let key = 1u128 << note.number;
+                        self.voice.keys |= key;
+                        self.voice.edited_keys |= key;
+                    }
                     (self.emit)(Message::Midi(MidiMessage::On(note)));
                 }
             }
+        } else if matches!(self.notes, ArticulationKind::Pitched) && at.phase == STEP_TICKS / 2 {
+            self.voice.release_keys(self.voice.edited_keys, self.emit);
         }
         Ok(())
     }
@@ -244,13 +282,15 @@ pub(crate) struct Bank {
     requested: u8,
     enabled: bool,
     requested_enable: bool,
-    drums: Option<DrumMap>,
+    pub(crate) requested_shuffle: bool,
+    pub(crate) shuffle: bool,
+    notes: ArticulationKind,
     cursor: Cursor<Edit>,
     voice: Articulation,
 }
 
 impl Bank {
-    pub(crate) fn new(clips: Vec<PatternClip>, kind: &str) -> Self {
+    pub(crate) fn new(clips: Vec<PatternClip>, notes: wavegraph_instrument::Notes) -> Self {
         let originals: Vec<_> = clips
             .into_iter()
             .map(|mut clip| {
@@ -278,7 +318,9 @@ impl Bank {
             requested: 0,
             enabled: true,
             requested_enable: true,
-            drums: drum_map(kind),
+            requested_shuffle: false,
+            shuffle: false,
+            notes,
             cursor: Cursor::new(Edit::default()),
             voice: Articulation::default(),
         }
@@ -324,15 +366,17 @@ impl Bank {
 
     pub(crate) fn all_notes_off(&mut self) {
         self.voice.held.clear();
+        self.voice.keys = 0;
+        self.voice.edited_keys = 0;
         self.voice.incoming_slide = None;
         self.voice.source_slide = false;
         self.voice.sent_slide = false;
         self.voice.suppressed = Suppressed::EMPTY;
     }
 
-    pub(crate) fn pause(&mut self) -> Option<u8> {
+    pub(crate) fn pause(&mut self, mut emit: impl FnMut(Message)) {
         self.voice.incoming_slide = None;
-        self.voice.held.take(0).map(|held| held.written)
+        self.voice.release(&mut emit);
     }
 
     pub(crate) fn set_step(&mut self, slot: u8, index: usize, notes: Step, drum_mask: u8) {
@@ -398,7 +442,7 @@ impl Bank {
                 &mut HostPlayback {
                     slot,
                     voice: &mut self.voice,
-                    drums: self.drums,
+                    notes: self.notes,
                     emit: &mut emit,
                 },
             );
@@ -424,7 +468,7 @@ impl Bank {
                 &mut HostPlayback {
                     slot,
                     voice: &mut self.voice,
-                    drums: self.drums,
+                    notes: self.notes,
                     emit: &mut emit,
                 },
             );
@@ -486,8 +530,8 @@ mod tests {
             loop_steps: 11,
             drum_masks: Vec::new(),
         };
-        let mut original = Bank::new(vec![source.clone()], "tb303");
-        let mut copy = Bank::new(vec![source, clip(16, &[])], "tb303");
+        let mut original = Bank::new(vec![source.clone()], wavegraph_303::INSTRUMENT.notes);
+        let mut copy = Bank::new(vec![source, clip(16, &[])], wavegraph_303::INSTRUMENT.notes);
         original.set_loop_steps(0, 11);
         copy.replace(1, &saved);
         copy.select(1);
@@ -495,6 +539,35 @@ mod tests {
         for t in 0..192 {
             assert_eq!(tick(&mut original, t), tick(&mut copy, t));
         }
+    }
+
+    #[test]
+    fn pitched_edits_release_their_chord_while_a_timed_note_holds_until_pause() {
+        let held = note(60, 100);
+        let mut bank = Bank::new(
+            vec![clip(
+                16,
+                &[(0, MidiMessage::On(held)), (12, MidiMessage::Off(60))],
+            )],
+            wavegraph_instrument::Notes::Pitched,
+        );
+        bank.set_step(
+            0,
+            0,
+            Step::from_slice(&[held, note(64, 88), note(67, 96)]).expect("organ chord"),
+            0,
+        );
+        assert_eq!(tick(&mut bank, 0).len(), 3);
+        for t in 1..4 {
+            assert!(tick(&mut bank, t).is_empty());
+        }
+        assert_eq!(
+            tick(&mut bank, 4),
+            [64, 67].map(|n| Message::Midi(MidiMessage::Off(n)))
+        );
+        let mut ended = Vec::new();
+        bank.pause(|event| ended.push(event));
+        assert_eq!(ended, [Message::Midi(MidiMessage::Off(60))]);
     }
 
     #[test]
@@ -509,8 +582,8 @@ mod tests {
                 (24, outside),
             ],
         );
-        let mut three = Bank::new(vec![phrase.clone()], "tr909");
-        let mut five = Bank::new(vec![phrase], "tr909");
+        let mut three = Bank::new(vec![phrase.clone()], wavegraph_909::INSTRUMENT.notes);
+        let mut five = Bank::new(vec![phrase], wavegraph_909::INSTRUMENT.notes);
         three.set_loop_steps(0, 3);
         five.set_loop_steps(0, 5);
         for t in 0..120 {
@@ -528,7 +601,7 @@ mod tests {
     fn shortening_past_the_playhead_wraps_at_the_next_step_and_retains_edits() {
         let n = note(51, 100);
         let phrase = clip(16, &[]);
-        let mut bank = Bank::new(vec![phrase], "tb303");
+        let mut bank = Bank::new(vec![phrase], wavegraph_303::INSTRUMENT.notes);
         bank.set_loop_steps(0, 64);
         bank.set_step(0, 32, Step::from_slice(&[n]).expect("one note"), 0);
         for t in 0..256 {
@@ -552,7 +625,10 @@ mod tests {
     #[test]
     fn scene_mute_releases_the_bass_on_the_downbeat_and_reentry_starts_at_zero() {
         let n = note(48, 100);
-        let mut bank = Bank::new(vec![clip(32, &[(0, MidiMessage::On(n))])], "tb303");
+        let mut bank = Bank::new(
+            vec![clip(32, &[(0, MidiMessage::On(n))])],
+            wavegraph_303::INSTRUMENT.notes,
+        );
         assert!(tick(&mut bank, 0).contains(&Message::Midi(MidiMessage::On(n))));
         bank.enable(false);
         for at in 1..128 {
@@ -582,7 +658,7 @@ mod tests {
             16,
             &[(0, MidiMessage::On(new)), (128, MidiMessage::Off(53))],
         );
-        let mut bank = Bank::new(vec![first, second], "tb303");
+        let mut bank = Bank::new(vec![first, second], wavegraph_303::INSTRUMENT.notes);
         assert_eq!(
             tick(&mut bank, 0),
             [
@@ -641,7 +717,7 @@ mod tests {
                 (7, MidiMessage::Off(42)),
             ],
         );
-        let mut bank = Bank::new(vec![drum], "tr909");
+        let mut bank = Bank::new(vec![drum], wavegraph_909::INSTRUMENT.notes);
         let snare = note(38, 100);
         bank.set_step(0, 0, Step::from_slice(&[snare, hat]).expect("two notes"), 0);
         assert_eq!(tick(&mut bank, 0), [Message::Midi(MidiMessage::On(snare))]);
@@ -673,7 +749,7 @@ mod tests {
         // velocities live in the event stream.
         let original = Step::from_slice(&[snare, hat]).expect("two voices");
         phrase.steps[0] = original.clone();
-        let mut bank = Bank::new(vec![phrase], "tr909");
+        let mut bank = Bank::new(vec![phrase], wavegraph_909::INSTRUMENT.notes);
         let play = |bank: &mut Bank| {
             bank.reset(|_| {});
             let mut out = Vec::new();
@@ -738,7 +814,7 @@ mod tests {
                 (124, MidiMessage::Off(45)),
             ],
         );
-        let mut bank = Bank::new(vec![phrase], "tb303");
+        let mut bank = Bank::new(vec![phrase], wavegraph_303::INSTRUMENT.notes);
         bank.set_slide(0, 15, true);
         for t in 0..120 {
             tick(&mut bank, t);
@@ -773,7 +849,7 @@ mod tests {
             ],
         );
         phrase.slide[0] = true;
-        let mut bank = Bank::new(vec![phrase], "tb303");
+        let mut bank = Bank::new(vec![phrase], wavegraph_303::INSTRUMENT.notes);
         bank.set_step(0, 1, Step::from_slice(&[edited]).expect("one note"), 0);
         assert_eq!(
             tick(&mut bank, 0),

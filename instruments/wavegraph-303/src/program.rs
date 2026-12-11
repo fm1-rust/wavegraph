@@ -75,6 +75,11 @@ pub enum Parameter {
     Muffler,
 }
 
+// The center detent has 64 intervals below unison and 63 above.
+pub(crate) fn tuning_semitones(position: f32) -> f32 {
+    (position - 64.) * 12. / if position < 64. { 64. } else { 63. }
+}
+
 impl Parameter {
     /// The controls stored in an editable program.
     pub const ALL: [Self; 10] = [
@@ -163,11 +168,7 @@ impl Parameter {
             Self::Resonance => Message::Resonance(unit),
             Self::EnvMod => Message::EnvOctaves(ENV_OCTAVES.value(unit)),
             Self::Decay => Message::DecaySeconds(DECAY_SECONDS.value(unit)),
-            // There are 64 steps below unison and 63 above it. Each half of
-            // the sweep must land exactly one octave from the center detent.
-            Self::Tuning => Message::TuningSemitones(
-                (f32::from(value) - 64.0) * 12.0 / if value < 64 { 64.0 } else { 63.0 },
-            ),
+            Self::Tuning => Message::TuningSemitones(tuning_semitones(f32::from(value))),
             Self::Attack => Message::AttackSeconds(0.060 * unit),
             Self::Accent => Message::Accent(unit),
             Self::Overdrive => Message::Overdrive(unit),

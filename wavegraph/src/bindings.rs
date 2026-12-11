@@ -26,7 +26,11 @@ pub struct TrackBinding {
 
 const KEYS: [&str; 4] = ["track", "instance", "strip", "mix"];
 
-fn binding(nodes: &[Node], voice: usize) -> Result<TrackBinding, String> {
+fn binding(
+    catalog: crate::InstrumentCatalog,
+    nodes: &[Node],
+    voice: usize,
+) -> Result<TrackBinding, String> {
     let node = &nodes[voice];
     let option = |name: &str| {
         node.options
@@ -57,7 +61,9 @@ fn binding(nodes: &[Node], voice: usize) -> Result<TrackBinding, String> {
     let instance = InstrumentId::parse(text)
         .filter(|id| id.kind == node.kind)
         .ok_or_else(|| format!("expected a '{}' instance ID, found '{text}'", node.kind))?;
-    let (kind, _) = crate::voices::spec(instance.kind)
+    let kind = catalog
+        .find(instance.kind)
+        .map(|d| d.kind)
         .ok_or_else(|| format!("unsupported track instrument '{}'", instance.kind))?;
     let mix = option("mix")?;
     let (mixer, port) = mix
@@ -79,7 +85,10 @@ fn binding(nodes: &[Node], voice: usize) -> Result<TrackBinding, String> {
 }
 
 /// Consume host options so that each native processor sees only its own options.
-pub(crate) fn resolve(nodes: &mut [Node]) -> io::Result<Vec<TrackBinding>> {
+pub(crate) fn resolve(
+    catalog: crate::InstrumentCatalog,
+    nodes: &mut [Node],
+) -> io::Result<Vec<TrackBinding>> {
     let mut tracks = Vec::<TrackBinding>::new();
     for voice in 0..nodes.len() {
         let node = &nodes[voice];
@@ -92,7 +101,7 @@ pub(crate) fn resolve(nodes: &mut [Node]) -> io::Result<Vec<TrackBinding>> {
                 format!("line {} ({}): {reason}", node.line, node.alias),
             )
         };
-        let track = binding(nodes, voice).map_err(|e| invalid(&e))?;
+        let track = binding(catalog, nodes, voice).map_err(|e| invalid(&e))?;
         for existing in &tracks {
             if existing.id == track.id {
                 return Err(invalid("duplicate musical track number"));
@@ -133,7 +142,10 @@ mod tests {
         ] {
             let mut patch =
                 crate::compile(&crate::RACK_3389.replace(from, to)).expect("valid signal graph");
-            assert!(resolve(&mut patch.nodes).is_err(), "accepted {to}");
+            assert!(
+                resolve(crate::BUILTINS, &mut patch.nodes).is_err(),
+                "accepted {to}"
+            );
         }
     }
 }

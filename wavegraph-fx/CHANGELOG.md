@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Read and restore a beat division by its detent index and a step pattern by
+  its sixteen-bit gate mask. WG-338 uses these for its controls and project files.
 - Set a delay's repeat interval in audio frames. Clear delay and reverb
   histories when replacing a source while keeping their control settings.
 

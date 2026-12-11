@@ -3,9 +3,14 @@
 #![doc = include_str!("../README.md")]
 
 mod analog;
+#[cfg(feature = "catalog")]
+mod catalog;
 mod clap;
 mod controls;
 mod pattern;
+#[cfg(feature = "catalog")]
+pub use catalog::{INSTRUMENT, KitSound};
+
 #[cfg(feature = "ui")]
 pub mod ui;
 

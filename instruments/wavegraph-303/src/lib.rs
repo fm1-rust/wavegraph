@@ -55,6 +55,8 @@
     doc = "See [`presets::rack`] for the FM-1 factory channel effects."
 )]
 
+#[cfg(feature = "catalog")]
+mod catalog;
 mod dsp;
 pub mod envelopes;
 mod instrument;
@@ -64,6 +66,9 @@ pub mod presets;
 mod program;
 pub mod reverb;
 pub mod tb03;
+#[cfg(feature = "catalog")]
+pub use catalog::INSTRUMENT;
+
 #[cfg(feature = "ui")]
 pub mod ui;
 mod voice;

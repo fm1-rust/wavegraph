@@ -4,10 +4,10 @@ use crate::{
     TrackBinding,
     editor::Command,
     effects::{Effect, EffectStorage},
-    nodes::{self, Message, Transport},
+    nodes::{Message, Transport},
     sequencer::{Pattern, PatternClip, Sequence, Step, bank::Bank, song::Performance},
     telemetry::{Frame, Plan, ReductionProbe},
-    voices::{self, ControlProbe, InstrumentControls, Voice},
+    voices::{ControlProbe, Voice},
 };
 use core::{
     ops::ControlFlow,
@@ -33,24 +33,55 @@ const MAX_NODES: usize = u8::MAX as usize + 1;
 const MAX_PORTS: usize = 16;
 /// Maximum number of ordered RPC messages accepted in a render job.
 pub(crate) const MAX_COMMANDS: usize = 64;
-// The initial Start and up to six simultaneous drum strikes can share a block.
-const MAX_EVENTS: usize = 1 + MAX_COMMANDS + 6;
+// A full command queue can coincide with six released keys and six new strikes.
+pub(crate) const MAX_EVENTS: usize = 1 + MAX_COMMANDS + 12;
 type Object<'a> = dyn Process<Message, I24> + 'a;
 
 pub(crate) fn compile(source: &str) -> io::Result<CompiledPatch> {
-    wavegraph_compiler::compile(source, nodes::spec).map_err(invalid)
+    crate::BUILTINS.compile(source)
 }
 
 /// Resolved musical roles and the native patch options remaining after binding them.
 pub(crate) struct PreparedPatch {
     pub(crate) compiled: CompiledPatch,
     pub(crate) tracks: Vec<TrackBinding>,
+    pub(crate) catalog: crate::InstrumentCatalog,
+    sounds: Vec<Option<Vec<u8>>>,
 }
 
 impl PreparedPatch {
-    pub(crate) fn new(mut compiled: CompiledPatch) -> io::Result<Self> {
-        let tracks = crate::bindings::resolve(&mut compiled.nodes)?;
-        Ok(Self { compiled, tracks })
+    pub(crate) fn new(compiled: CompiledPatch) -> io::Result<Self> {
+        Self::with_catalog(compiled, crate::BUILTINS, Vec::new())
+    }
+    pub(crate) fn with_catalog(
+        mut compiled: CompiledPatch,
+        catalog: crate::InstrumentCatalog,
+        saved: Vec<crate::SavedInstrument>,
+    ) -> io::Result<Self> {
+        let tracks = crate::bindings::resolve(catalog, &mut compiled.nodes)?;
+        let mut sounds = vec![None; compiled.nodes.len()];
+        for record in saved {
+            let track = crate::InstrumentId::parse(&record.instance)
+                .and_then(|id| tracks.iter().find(|t| t.instrument == id))
+                .ok_or_else(|| {
+                    invalid(format!("unknown saved instrument '{}'", record.instance))
+                })?;
+            if sounds[usize::from(track.voice)]
+                .replace(record.sound)
+                .is_some()
+            {
+                return Err(invalid(format!(
+                    "duplicate saved instrument '{}'",
+                    record.instance
+                )));
+            }
+        }
+        Ok(Self {
+            compiled,
+            tracks,
+            catalog,
+            sounds,
+        })
     }
 }
 
@@ -74,6 +105,8 @@ pub(crate) fn with_renderer_observed<R>(
     let PreparedPatch {
         compiled,
         tracks: bindings,
+        catalog,
+        sounds,
     } = prepared;
     if !(30..=300).contains(&bpm) {
         return Err(invalid("tempo must be between 30 and 300 BPM"));
@@ -101,6 +134,7 @@ pub(crate) fn with_renderer_observed<R>(
     let mut nodes = Vec::with_capacity(storage.len());
     let mut tracks = Vec::with_capacity(storage.len());
     let mut controls = Vec::new();
+    let mut effect_settings = Vec::new();
     for (mut node, storage) in compiled.nodes.into_iter().zip(&mut storage) {
         let at_node = |msg: String| invalid(format!("line {} ({}): {msg}", node.line, node.alias));
         let channel = if let Some(index) = node.options.iter().position(|(key, _)| key == "ch") {
@@ -121,9 +155,9 @@ pub(crate) fn with_renderer_observed<R>(
         let id = u8::try_from(nodes.len()).map_err(invalid)?;
         #[cfg(feature = "media-player")]
         let mut media = None;
-        let (object, sequence): (Box<Object<'_>>, _) = match node.kind.as_str() {
+        let (object, sequence): (Box<Object<'_>>, _) = match catalog.find(&node.kind) {
             #[cfg(feature = "media-player")]
-            "media" => {
+            None if node.kind == "media" => {
                 if !node.options.is_empty() {
                     return Err(at_node("unexpected media node option".into()));
                 }
@@ -131,20 +165,29 @@ pub(crate) fn with_renderer_observed<R>(
                 media = Some(player.selection.clone());
                 (Box::new(player), None)
             }
-            kind if voices::spec(kind).is_some() => {
-                let mut voice = Voice::new(&node, RATE).map_err(at_node)?;
-                if observed && let Some(probe) = voice.observe_controls() {
-                    controls.push((id, probe));
-                }
-                (
-                    Box::new(voice),
-                    Some(Sequence::from_node(id, &node).map_err(at_node)?),
+            Some(definition) => {
+                let sequence = Sequence::from_definition(id, &node, definition).map_err(at_node)?;
+                node.options.retain(|(key, _)| key != "steps");
+                let voice = Voice::bind(
+                    definition,
+                    &node.options,
+                    RATE,
+                    sounds[usize::from(id)].as_deref(),
+                    observed,
                 )
+                .map_err(at_node)?;
+                controls.push((id, voice.buffer.clone()));
+                (Box::new(voice), Some(sequence))
             }
-            _ => (
-                Box::new(Effect::new(&node, RATE, bpm, storage).map_err(at_node)?),
-                None,
-            ),
+            None => {
+                let settings = crate::rack::EffectSettings::from_node(&node).map_err(at_node)?;
+                let effect =
+                    Effect::from_settings(settings, RATE, bpm, storage).map_err(at_node)?;
+                if observed {
+                    effect_settings.push((id, settings));
+                }
+                (Box::new(effect), None)
+            }
         };
         nodes.push(Node {
             id,
@@ -200,6 +243,7 @@ pub(crate) fn with_renderer_observed<R>(
             outputs: compiled.outputs.map(usize::from),
             reductions,
             controls,
+            effect_settings,
             bindings,
             clip_strips: Vec::new(),
             bank_nodes: Vec::new(),
@@ -294,9 +338,13 @@ impl Track {
         if let Some(sequence) = &mut self.sequence {
             match message {
                 Message::Pause => {
-                    if let Some(note) = sequence.pause() {
-                        send(Message::Midi(MidiMessage::Off(note)))?;
-                    }
+                    let mut result = Ok(());
+                    sequence.pause(|event| {
+                        if result.is_ok() {
+                            result = send(event);
+                        }
+                    });
+                    result?;
                 }
                 Message::Start | Message::Stop => {
                     sequence.reset();
@@ -339,6 +387,7 @@ pub(crate) struct Renderer<'run, 'node> {
     outputs: [usize; 2],
     reductions: Vec<ReductionProbe>,
     controls: Vec<(u8, ControlProbe)>,
+    pub(crate) effect_settings: Vec<(u8, crate::rack::EffectSettings)>,
     pub(crate) bindings: Vec<TrackBinding>,
     clip_strips: Vec<(usize, usize)>,
     bank_nodes: Vec<u8>,
@@ -424,7 +473,8 @@ impl Renderer<'_, '_> {
                         }),
                 );
         }
-        // At 300 BPM a 32-PPQN tick is still longer than a 128-frame block.
+        // At 300 BPM even the short side of full triplet shuffle takes more
+        // than 183 frames per clip tick at 44.1 kHz, longer than one block.
         // Budget the old end tick plus the new first tick, generated edited
         // notes, and releases on transport changes or a bank switch.
         let mut capacities = vec![MAX_EVENTS; self.tracks.len()];
@@ -435,9 +485,21 @@ impl Renderer<'_, '_> {
                 .map(<[_]>::len)
                 .max()
                 .unwrap_or(0);
+            // A pitched bank can release every held MIDI key at a loop or transport boundary.
+            let releases = self.tracks[usize::from(node)]
+                .sequence
+                .as_ref()
+                .map_or(0, |s| {
+                    if matches!(s.notes, wavegraph_instrument::Notes::Pitched) {
+                        128
+                    } else {
+                        0
+                    }
+                });
             let extra = largest_tick
                 .saturating_mul(2)
-                .saturating_add(12 + (MAX_COMMANDS + 1) * 3);
+                .saturating_add(12 + (MAX_COMMANDS + 1) * 3)
+                .saturating_add(releases);
             capacities[usize::from(node)] = capacities[usize::from(node)].saturating_add(extra);
             for &(_, strip) in self
                 .clip_strips
@@ -450,8 +512,15 @@ impl Renderer<'_, '_> {
                 .sequence
                 .as_mut()
                 .ok_or_else(|| invalid("unknown bank instrument"))?;
-            sequence.bank = Some(Bank::new(clips, &sequence.pattern.kind));
+            sequence.bank = Some(Bank::new(clips, sequence.notes));
             self.bank_nodes.push(node);
+        }
+        for (id, buffer) in &self.controls {
+            buffer
+                .borrow_mut()
+                .events
+                .try_reserve_exact(capacities[usize::from(*id)])
+                .map_err(io::Error::other)?;
         }
         for (track, capacity) in self.tracks.iter_mut().zip(capacities) {
             track
@@ -531,15 +600,17 @@ impl Renderer<'_, '_> {
 
     pub(crate) fn instrument_controls(
         &self,
-    ) -> impl ExactSizeIterator<Item = (u8, InstrumentControls)> + '_ {
+    ) -> impl Iterator<Item = (u8, wavegraph_instrument::Snapshot)> + '_ {
         self.controls
             .iter()
-            .map(|(node, probe)| (*node, probe.get()))
+            .filter_map(|(node, probe)| Some((*node, probe.borrow().snapshot.as_ref()?.clone())))
     }
 
     pub(crate) fn observation_buffer(&self, plan: &Plan) -> Frame {
         // A strip can expose up to two insert components.
-        plan.buffer(self.reductions.len().saturating_mul(2), self.controls.len())
+        let mut frame = plan.buffer(self.reductions.len().saturating_mul(2), self.controls.len());
+        frame.controls.extend(self.instrument_controls());
+        frame
     }
 
     pub(crate) fn measure(&self, plan: &Plan, output: &Block, frame: &mut Frame) {
@@ -548,8 +619,12 @@ impl Renderer<'_, '_> {
         for probe in &self.reductions {
             probe.capture(&mut frame.measurements.reductions);
         }
-        frame.controls.clear();
-        frame.controls.extend(self.instrument_controls());
+        for ((id, out), (node, probe)) in frame.controls.iter_mut().zip(&self.controls) {
+            debug_assert_eq!(id, node);
+            if let Some(s) = &probe.borrow().snapshot {
+                out.clone_from(s);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -731,15 +806,14 @@ impl Renderer<'_, '_> {
                     }
                     continue;
                 }
-                Command::BassParameter(node, setting) => {
-                    if let Some(p) = &mut self.performance {
-                        p.gesture(node, setting, self.clock.tick);
+                Command::Instrument(node, input) => {
+                    if let Some(p) = &mut self.performance
+                        && let wavegraph_instrument::Message::Set(setting) = input
+                        && let Some(bass) = wavegraph_303::Message::from_catalog_setting(setting)
+                    {
+                        p.gesture(node, bass, self.clock.tick);
                     }
-                    self.tracks[usize::from(node)].command(Message::BassParameter(setting))?;
-                    continue;
-                }
-                Command::Drum909Parameter(node, setting) => {
-                    self.tracks[usize::from(node)].command(Message::Drum909Parameter(setting))?;
+                    self.tracks[usize::from(node)].command(Message::Instrument(input))?;
                     continue;
                 }
                 Command::Effect(node, edit) => {
@@ -754,6 +828,19 @@ impl Renderer<'_, '_> {
                     }
                     self.tracks[usize::from(node)]
                         .command(Message::Midi(MidiMessage::Control(cc, value)))?;
+                    continue;
+                }
+                Command::ShuffleAmount(shuffle) => {
+                    self.clock.shuffle = shuffle;
+                    continue;
+                }
+                Command::TrackShuffle(node, enabled) => {
+                    self.tracks[usize::from(node)]
+                        .sequence
+                        .as_mut()
+                        .and_then(|s| s.bank.as_mut())
+                        .expect("validated bank")
+                        .requested_shuffle = enabled;
                     continue;
                 }
                 Command::Tempo(bpm) => {
@@ -861,10 +948,11 @@ impl Renderer<'_, '_> {
         }
         let tick_scale = if self.clock.clip_ticks { 1 } else { 4 };
         let was_playing = self.clock.transport == Transport::Playing;
-        self.clock.advance(FRAMES, |frame, tick| {
+        self.clock.advance(FRAMES, |frame, tick, pulse| {
             let tick = tick.wrapping_mul(tick_scale);
             let mut entering = false;
-            if tick.is_multiple_of(128)
+            if pulse != Pulse::Shuffled
+                && tick.is_multiple_of(128)
                 && let Some(performance) = &mut self.performance
             {
                 if performance.at_song_end() {
@@ -912,7 +1000,12 @@ impl Renderer<'_, '_> {
                             }
                         } else {
                             for (node, probe) in &self.controls {
-                                if let InstrumentControls::Tb303(bass) = probe.get() {
+                                if let Some(bass) = probe
+                                    .borrow()
+                                    .snapshot
+                                    .as_ref()
+                                    .and_then(|s| s.get::<wavegraph_303::Performance>())
+                                {
                                     events.initial(*node, bass.base());
                                 }
                             }
@@ -952,6 +1045,7 @@ impl Renderer<'_, '_> {
                 }
             }
             if let Some(p) = &self.performance
+                && pulse != Pulse::Shuffled
                 && p.player.progress.playing_take
                 && !p.jam.recording
             {
@@ -960,8 +1054,12 @@ impl Renderer<'_, '_> {
                     tick,
                 );
                 p.events.events.settings_at(at, entering, |node, setting| {
-                    self.tracks[usize::from(node)]
-                        .command_at(frame, Message::BassParameter(setting))
+                    self.tracks[usize::from(node)].command_at(
+                        frame,
+                        Message::Instrument(wavegraph_instrument::Message::Set(
+                            setting.catalog_setting().expect("recorded 303 parameter"),
+                        )),
+                    )
                 })?;
             }
             for track in &mut self.tracks {
@@ -981,7 +1079,14 @@ impl Renderer<'_, '_> {
                     .is_err();
                 };
                 if let Some(bank) = &mut sequence.bank {
-                    bank.tick(tick, &mut emit);
+                    if tick.is_multiple_of(16) {
+                        bank.shuffle = bank.requested_shuffle;
+                    }
+                    if pulse == Pulse::Both || (pulse == Pulse::Shuffled) == bank.shuffle {
+                        bank.tick(tick, &mut emit);
+                    }
+                } else if pulse == Pulse::Shuffled {
+                    continue;
                 } else if tick.is_multiple_of(8) {
                     sequence.step(tick / 8, &mut emit);
                 } else if tick % 8 == 4 {
@@ -1097,10 +1202,21 @@ fn apply_scene(tracks: &mut [Track], scene: crate::Scene, stopped: bool) {
     }
 }
 
-/// Integer phase for steps and their halfway gate releases. Keep the fractional
-/// sample across both block and pattern boundaries.
+/// Which lanes advance on a clock edge. The shared eighth always reaches both.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Pulse {
+    Straight,
+    Shuffled,
+    Both,
+}
+
+/// The straight audio clock also locates sub-tick events for shuffled banks.
+/// Latch settings at the shared eighth so a live edit never replays a clip tick.
 struct Clock {
     source: wavegraph_sequencer::Clock,
+    shuffle: wavegraph_sequencer::Shuffle,
+    pair_shuffle: wavegraph_sequencer::Shuffle,
+    next_shuffled: u8,
     tick: u64,
     subdivision: u8,
     clip_ticks: bool,
@@ -1116,6 +1232,9 @@ impl Clock {
             source,
             tick: 0,
             subdivision: 0,
+            shuffle: wavegraph_sequencer::Shuffle::default(),
+            pair_shuffle: wavegraph_sequencer::Shuffle::default(),
+            next_shuffled: 1,
             clip_ticks: false,
             transport: Transport::Stopped,
             run: 0,
@@ -1143,14 +1262,25 @@ impl Clock {
     fn advance(
         &mut self,
         frames: usize,
-        mut edge: impl FnMut(usize, u64) -> io::Result<ControlFlow<()>>,
+        mut edge: impl FnMut(usize, u64, Pulse) -> io::Result<ControlFlow<()>>,
     ) -> io::Result<()> {
         if self.transport == Transport::Playing {
             let mut frame = 0;
             while frame < frames {
                 if self.source.take_tick() {
                     if self.clip_ticks || self.subdivision == 0 {
-                        if edge(frame, self.tick)?.is_break() {
+                        let pair_start = self.tick.is_multiple_of(16);
+                        if pair_start {
+                            self.pair_shuffle = self.shuffle;
+                            self.next_shuffled = 1;
+                        }
+                        let pulse =
+                            if !self.clip_ticks || pair_start || self.pair_shuffle.amount() == 0 {
+                                Pulse::Both
+                            } else {
+                                Pulse::Straight
+                            };
+                        if edge(frame, self.tick, pulse)?.is_break() {
                             self.stop();
                             return Ok(());
                         }
@@ -1158,7 +1288,27 @@ impl Clock {
                     }
                     self.subdivision = self.subdivision.wrapping_add(1) & 3;
                 }
-                frame = frame.saturating_add(self.source.advance(frames.saturating_sub(frame)));
+                let mut span = frames.saturating_sub(frame);
+                if self.clip_ticks && self.pair_shuffle.amount() != 0 {
+                    let straight = self.tick.wrapping_sub(1);
+                    let relative = (straight & 15) as u8;
+                    if let Some(wait) =
+                        self.pair_shuffle
+                            .frames_until(&self.source, relative, self.next_shuffled)
+                    {
+                        if wait == 0 {
+                            let tick = (straight & !15) | u64::from(self.next_shuffled);
+                            self.next_shuffled = self.next_shuffled.saturating_add(1);
+                            if edge(frame, tick, Pulse::Shuffled)?.is_break() {
+                                self.stop();
+                                return Ok(());
+                            }
+                            continue;
+                        }
+                        span = span.min(wait);
+                    }
+                }
+                frame = frame.saturating_add(self.source.advance(span));
             }
         }
         Ok(())
@@ -1273,7 +1423,10 @@ output right desk.dry";
                 assert!(block.iter().all(|frame| frame[0] == frame[1]));
 
                 let second = graph.node("second").unwrap().id;
-                let edit = Command::Drum909Parameter(second, Setting::SnareDecay(5));
+                let edit = Command::Instrument(
+                    second,
+                    wavegraph_instrument::Message::Set(Setting::SnareDecay(5).catalog_setting()),
+                );
                 renderer.render_commands([edit].into_iter(), &mut block)?;
                 let mut energy = [0_u64; 2];
                 for _ in 0..16 {
@@ -1422,6 +1575,129 @@ output right desk.dry";
                     .iter()
                     .all(|e| e.message != Message::Midi(MidiMessage::On(note)))
             );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn amount_changes_latch_at_the_shared_eighth_without_replaying_ticks() -> io::Result<()> {
+        let mut clock = Clock::new(44_100, 300);
+        clock.clip_ticks = true;
+        clock.shuffle = wavegraph_sequencer::Shuffle::new(100).expect("full triplet shuffle");
+        clock.restart();
+        let mut straight = Vec::new();
+        let mut shuffled = Vec::new();
+        // Turn down shuffle during the delayed sixteenth. All remaining clip
+        // events in that eighth use the old setting before the paths rejoin.
+        for block in 0..50 {
+            if block == 20 {
+                clock.shuffle = wavegraph_sequencer::Shuffle::default();
+            }
+            clock.advance(FRAMES, |frame, tick, pulse| {
+                let onset = (tick, frame + block * FRAMES);
+                if pulse != Pulse::Shuffled {
+                    straight.push(onset);
+                }
+                if pulse != Pulse::Straight {
+                    shuffled.push(onset);
+                }
+                Ok(ControlFlow::Continue(()))
+            })?;
+        }
+        assert_eq!(straight.len(), shuffled.len());
+        assert_eq!(straight[8], (8, 2205));
+        assert_eq!(shuffled[8], (8, 2940));
+        assert_eq!(shuffled[16..], straight[16..]);
+        assert!(shuffled.iter().map(|e| e.0).eq(0..shuffled.len() as u64));
+        Ok(())
+    }
+
+    #[test]
+    fn shuffle_routes_off_grid_notes_slides_and_releases_across_an_odd_loop() -> io::Result<()> {
+        let patch = compile(
+            "node first tb303\nnode second tb303\noutput left first.out\noutput right second.out",
+        )?;
+        let note = |number| Note {
+            number,
+            velocity: 110,
+        };
+        let mut clip = PatternClip {
+            steps: vec![Step::new(); 3],
+            slide: vec![false; 3],
+            events: vec![
+                crate::ClipEvent {
+                    tick: 1,
+                    message: MidiMessage::On(note(42)),
+                },
+                crate::ClipEvent {
+                    tick: 8,
+                    message: MidiMessage::Control(102, 127),
+                },
+                crate::ClipEvent {
+                    tick: 9,
+                    message: MidiMessage::On(note(47)),
+                },
+                crate::ClipEvent {
+                    tick: 14,
+                    message: MidiMessage::Off(47),
+                },
+            ],
+        };
+        clip.steps[0]
+            .push(note(42))
+            .map_err(|_| invalid("test step full"))?;
+        clip.steps[1]
+            .push(note(47))
+            .map_err(|_| invalid("test step full"))?;
+        with_renderer(patch, 300, |renderer, graph| {
+            renderer.install_banks(vec![(0, vec![clip.clone()]), (1, vec![clip])], &graph)?;
+            let mut samples = [[0; 2]; FRAMES];
+            let mut times = [Vec::new(), Vec::new()];
+            for block in 0..90 {
+                if block == 0 {
+                    renderer.render_commands(
+                        [
+                            Command::TrackShuffle(1, true),
+                            Command::ShuffleAmount(wavegraph_sequencer::Shuffle::new(100).unwrap()),
+                            Command::Midi(MidiCommand::Play),
+                        ]
+                        .into_iter(),
+                        &mut samples,
+                    )?;
+                } else {
+                    renderer.render(&[], &mut samples)?;
+                }
+                for (index, lane) in times.iter_mut().enumerate() {
+                    for e in &renderer.tracks[index].events {
+                        if matches!(
+                            e.message,
+                            Message::Midi(MidiMessage::On(_) | MidiMessage::Off(_))
+                                | Message::Slide(_)
+                                | Message::ClipControl(102, 127)
+                        ) {
+                            lane.push((block * FRAMES + e.frame, e.message));
+                        }
+                    }
+                }
+            }
+            // The second pass starts at tick 24, halfway through a global eighth.
+            // Cursor wrap cannot reset the shuffle phase or leave a slide hanging.
+            let messages = [
+                Message::Midi(MidiMessage::On(note(42))),
+                Message::ClipControl(102, 127),
+                Message::Slide(note(47)),
+                Message::Midi(MidiMessage::Off(47)),
+            ];
+            for (lane, frames) in times.iter().zip([
+                [276, 2205, 2481, 3859, 6891, 8820, 9096, 10474],
+                [368, 2940, 3124, 4043, 7534, 8820, 9188, 11025],
+            ]) {
+                let expected = frames
+                    .into_iter()
+                    .zip(messages.into_iter().cycle())
+                    .collect::<Vec<_>>();
+                assert_eq!(*lane, expected);
+            }
             Ok(())
         })
     }
@@ -1708,7 +1984,7 @@ output right other.out";
         let mut edges = Vec::new();
         for block in 0..500 {
             clock
-                .advance(FRAMES, |offset, half| {
+                .advance(FRAMES, |offset, half, _| {
                     assert_eq!(half, edges.len() as u64);
                     edges.push(u64::try_from(block * FRAMES + offset).unwrap());
                     Ok(ControlFlow::Continue(()))
@@ -1979,12 +2255,12 @@ output right other.out";
                 let clock = &mut renderer.clock;
                 clock.restart();
                 let mut edges = Vec::new();
-                clock.advance(2_205, |frame, edge| {
+                clock.advance(2_205, |frame, edge, _| {
                     edges.push((frame, edge));
                     Ok(ControlFlow::Continue(()))
                 })?;
                 renderer.set_tempo(60);
-                renderer.clock.advance(2_000, |frame, edge| {
+                renderer.clock.advance(2_000, |frame, edge, _| {
                     edges.push((frame, edge));
                     Ok(ControlFlow::Continue(()))
                 })?;

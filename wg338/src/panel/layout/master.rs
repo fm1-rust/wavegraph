@@ -24,10 +24,10 @@ impl MasterHeader {
         let [_, locators, _, scope, _, meter, _] = Responsive::arrange(
             width,
             &[
-                Track::fixed(574), // name, tempo, transport, and position
+                Track::fixed(666), // name, tempo, shuffle, transport, and position
                 Track::fixed(177), // loop latch and bar locators
                 Track::fixed(16),
-                Track::flex(270, Growth::new(0, 2)),
+                Track::flex(178, Growth::new(0, 2)),
                 Track::fixed(METER_GUTTER),
                 Track::flex(151, Growth::new(0, 1)),
                 Track::fixed(20),

@@ -17,7 +17,7 @@ mod presentation;
 mod presets;
 pub(crate) mod project;
 pub(crate) use devices::Area;
-pub(crate) use files::{FileAction, FileRequest};
+pub(crate) use files::{FileAction, FileRequest, FileWork, Leave};
 mod retained;
 mod song;
 mod sync_controls;
@@ -31,6 +31,7 @@ pub(crate) use presentation::RackView;
 pub(crate) use retained::{Control, ControlValues, FaceState, PerformanceState};
 
 use crate::patterns::{TRACKS, lane_pitch};
+use wavegraph::catalog::instrument;
 use wavegraph::{Editor, InstrumentId, MidiCommand, Note, Pattern, TrackBinding};
 use wavegraph_303::{
     Performance, Program, Tb303,
@@ -107,7 +108,8 @@ impl Bounds {
     }
 }
 
-pub(crate) const DECK: Bounds = Bounds::new(323., 3., 129., 55.);
+pub(crate) const DECK: Bounds = Bounds::new(415., 3., 129., 55.);
+const POSITION: Bounds = Bounds::new(DECK.x + DECK.width + 7., 3., 111., 55.);
 const PLAY: Bounds = Bounds::new(DECK.x, 22., 73., 36.);
 const RECORD: Bounds = Bounds::new(
     PLAY.x + PLAY.width,
@@ -158,11 +160,11 @@ impl Knob {
         }
     }
 
-    fn from_midi(name: &'static str, cc: u8, value: u8) -> Self {
+    fn drum808(control: instrument::Control, sound: &instrument::Snapshot) -> Self {
         Self {
-            name,
-            cc,
-            position: f32::from(value),
+            name: control.label,
+            cc: u8::try_from(control.id).expect("808 MIDI controller"),
+            position: (control.position)(sound.value(control.id).expect("808 timbre dial")),
         }
     }
 
@@ -217,15 +219,18 @@ enum PaintMode {
 }
 
 type Instance = InstrumentId<&'static str>;
+type DrumTarget = wavegraph_core::parameter::ParameterRef<Instance, u16>;
 
 pub(crate) enum DialEdit {
     Bass(dial::Edit<Instance>),
+    Drum808(wavegraph_ui::gesture::Edit<DrumTarget, f32>),
     Drum909(drum_dial::Edit<Instance>),
 }
 
 #[derive(Clone, Copy)]
 enum DialCapture {
     Bass(dial::Drag<Instance>),
+    Drum808(wavegraph_ui::gesture::DialDrag<DrumTarget, f32>),
     Drum909(drum_dial::Drag<Instance>),
 }
 
@@ -233,6 +238,7 @@ impl DialCapture {
     fn move_to(&mut self, y: f32, fine: bool) -> Option<DialEdit> {
         match self {
             Self::Bass(drag) => drag.move_to(y, fine).map(DialEdit::Bass),
+            Self::Drum808(drag) => drag.move_to(y, fine).map(DialEdit::Drum808),
             Self::Drum909(drag) => drag.move_to(y, fine).map(DialEdit::Drum909),
         }
     }
@@ -240,6 +246,7 @@ impl DialCapture {
     fn end(self) -> DialEdit {
         match self {
             Self::Bass(drag) => DialEdit::Bass(drag.end()),
+            Self::Drum808(drag) => DialEdit::Drum808(drag.end()),
             Self::Drum909(drag) => DialEdit::Drum909(drag.end()),
         }
     }
@@ -247,6 +254,7 @@ impl DialCapture {
     fn cancel(self) -> DialEdit {
         match self {
             Self::Bass(drag) => DialEdit::Bass(drag.cancel()),
+            Self::Drum808(drag) => DialEdit::Drum808(drag.cancel()),
             Self::Drum909(drag) => DialEdit::Drum909(drag.cancel()),
         }
     }
@@ -329,21 +337,16 @@ impl Panel {
                         && p.steps.len().is_multiple_of(STEPS)
                 })
                 .ok_or_else(|| format!("WG-338 requires a {alias} pattern in complete bars"))?;
-            let option = |name, default: f32| {
-                editor
-                    .option(alias, name)
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(default)
-            };
-            let knob = Knob::from_midi;
             let knobs = match t {
                 0 | 1 => Vec::with_capacity(rack::DIALS.len()),
-                2 => vec![
-                    knob("BD tone", 74, option("kick_tone", 78.) as u8),
-                    knob("Decay", 75, option("kick_decay", 57.) as u8),
-                    knob("SD tone", 71, option("snare_tone", 58.) as u8),
-                    knob("Snappy", 16, option("snappy", 91.) as u8),
-                ],
+                2 => {
+                    let sound = playback
+                        .instrument_controls(binding.voice)
+                        .ok_or("missing 808 controls")?;
+                    wavegraph_808::TIMBRE_DIALS
+                        .map(|c| Knob::drum808(c, sound))
+                        .into()
+                }
                 _ => Vec::with_capacity(Parameter909::ALL.len()),
             };
             Ok(Track {
@@ -409,6 +412,24 @@ impl Panel {
     }
 
     fn sync_instrument_controls(&mut self, playback: &wavegraph::Playback) -> bool {
+        if let Some(sound) = playback.instrument_controls(self.tracks[2].binding.voice) {
+            for (knob, control) in self.tracks[2]
+                .knobs
+                .iter_mut()
+                .zip(wavegraph_808::TIMBRE_DIALS)
+            {
+                *knob = Knob::drum808(control, sound);
+            }
+        }
+        for (track, gains) in self.tracks[2..].iter().zip(&mut self.drum_gains) {
+            if let Some(sound) = playback.instrument_controls(track.binding.voice) {
+                for (cc, gain) in wavegraph::rack::DRUM_GAIN_CCS.zip(gains) {
+                    if let Some(level) = sound.value(u16::from(cc)) {
+                        *gain = level as u8;
+                    }
+                }
+            }
+        }
         if let Some(settings) = playback.tr909_controls(self.tracks[3].binding.voice)
             && settings != self.controls_909
         {
@@ -653,6 +674,10 @@ impl Panel {
 
     pub(crate) fn press(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
         self.drag = None;
+        if self.guarding_project() {
+            self.guard_press(x, y);
+            return true;
+        }
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
             return false;
         }
@@ -796,6 +821,11 @@ impl Panel {
                     y,
                 )
                 .map(|(drag, edit)| (DialCapture::Bass(drag), DialEdit::Bass(edit))),
+                2 => editor
+                    .playback()
+                    .instrument_controls(self.tracks[t].binding.voice)
+                    .and_then(|sound| wavegraph_808::TIMBRE_DIALS[index].begin(instance, sound, y))
+                    .map(|(drag, edit)| (DialCapture::Drum808(drag), DialEdit::Drum808(edit))),
                 3 => editor
                     .instrument_909_controls(instance)
                     .and_then(|controls| {
@@ -807,7 +837,7 @@ impl Panel {
             if let Some((drag, begin)) = capture {
                 self.dial_edit(editor, begin);
                 self.drag = Some(Drag::Dial { row: t, drag });
-            } else if t != 3 {
+            } else if t < 2 {
                 self.drag = DialMotion::new(knob.position, y).map(|motion| Drag::Knob {
                     track: t,
                     knob: index,
@@ -905,9 +935,6 @@ impl Panel {
                         // Keep the previous capture so the next event can retry the edit.
                         return false;
                     }
-                    if track == 2 {
-                        self.tracks[track].knobs[knob].position = f32::from(next);
-                    }
                     sent = next;
                 }
                 self.drag = Some(Drag::Knob {
@@ -950,6 +977,16 @@ impl Panel {
                 dial::Gesture::Change(setting) => {
                     editor.set_instrument_303_parameter(edit.target.entity, setting)
                 }
+                _ => return true,
+            },
+            DialEdit::Drum808(edit) => match edit.gesture {
+                Gesture::Change(value) => editor.set_instrument_parameter(
+                    edit.target.entity,
+                    instrument::Setting {
+                        id: edit.target.parameter,
+                        value,
+                    },
+                ),
                 _ => return true,
             },
             DialEdit::Drum909(edit) => match edit.gesture {
@@ -1546,6 +1583,52 @@ mod tests {
             }
             assert_eq!(*panel.pattern(&editor, track), pattern);
         }
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn external_808_edits_and_pointer_capture_use_the_bound_instance()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let source = RACK_3389.to_owned()
+            + "
+node spare tr808 track=5 instance=tr808_2 strip=sparestrip mix=sparemix.a ch=3 snappy=23
+node sparestrip strip
+node sparemix mixer4
+connect spare.out sparestrip.in
+connect spare.kick sparestrip.key
+connect sparestrip.out sparemix.a
+connect spare.out sparemix.b
+connect spare.out sparemix.c
+connect spare.out sparemix.d";
+        let (host, mut editor) = Host::start_with_editor(&source, 122, OutputMode::Headless)?;
+        let mut panel = Panel::new(&editor)?;
+        let control = wavegraph_808::TIMBRE_DIALS[3];
+        let spare = editor
+            .track_binding(wavegraph::TrackId::new(5).expect("track"))
+            .expect("spare");
+        let row = panel.tracks[2].binding;
+        editor.set_instrument_parameter(row.instrument, control.setting(40.))?;
+        panel.wait_for_controls(&editor, |p| p.tracks[2].knobs[3].midi_value() == 40);
+
+        let (x, y) = panel.layout().knob_center(2, 3);
+        panel.press(x, y, false, &mut editor);
+        panel.key(KeyCode::Tab, ModifiersState::empty(), &mut editor);
+        panel.drag(x, y - 12., false, &mut editor);
+        let Some(DialEdit::Drum808(end)) = panel.release() else {
+            return Err("expected an 808 dial release".into());
+        };
+        assert_eq!(end.target.entity, row.instrument);
+        assert_eq!(end.target.parameter, control.id);
+        panel.wait_for_controls(&editor, |p| p.tracks[2].knobs[3].midi_value() == 52);
+        assert_eq!(
+            editor
+                .playback()
+                .instrument_controls(spare.voice)
+                .expect("spare sound")
+                .value(control.id),
+            Some(23.)
+        );
         host.shutdown()?;
         Ok(())
     }

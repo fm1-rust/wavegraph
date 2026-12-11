@@ -10,12 +10,14 @@ on:
       - 'wavegraph-arp/v*'
       - 'wavegraph-audio/v*'
       - 'wavegraph-compiler/v*'
+      - 'wavegraph-controller/v*'
       - 'wavegraph-core/v*'
       - 'wavegraph-dsp/v*'
       - 'wavegraph-envelopes/v*'
       - 'wavegraph-fm/v*'
       - 'wavegraph-fm1-core/v*'
       - 'wavegraph-fx/v*'
+      - 'wavegraph-instrument/v*'
       - 'wavegraph-hoover/v*'
       - 'wavegraph-lfo/v*'
       - 'wavegraph-media/v*'
@@ -23,6 +25,7 @@ on:
       - 'wavegraph-organ/v*'
       - 'wavegraph-patterns/v*'
       - 'wavegraph-polysynth/v*'
+      - 'wavegraph-rbox/v*'
       - 'wavegraph-remote/v*'
       - 'wavegraph-sample/v*'
       - 'wavegraph-sampler/v*'
@@ -39,14 +42,14 @@ jobs:
     if: github.event.created
     runs-on: ubuntu-latest
     outputs:
-      package: ${{ steps.verify.outputs.package }}
+      package: ${{ steps.tag.outputs.package }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
         with:
           persist-credentials: false
 
-      - name: Verify the tagged workspace package
-        id: verify
+      - name: Identify the tagged workspace package
+        id: tag
         shell: bash
         run: |
           package=$(cargo metadata --no-deps --format-version 1 |
@@ -54,18 +57,31 @@ jobs:
               first(.packages[] | select("\(.name)/v\(.version)" == $tag) | .name)
                 // error("no workspace package matches tag \($tag)")
             ')
-          if [[ "$package" == wavegraph || "$package" == wavegraph-audio || "$package" == wavegraph-remote ]]; then
-            sudo apt-get update
-            sudo apt-get install -y pkg-config libasound2-dev
-          fi
-          cargo test --locked --all-features --package "$package"
-          cargo publish --dry-run --locked --registry crates-io --package "$package"
           echo "package=$package" >> "$GITHUB_OUTPUT"
+
+      - name: Install ALSA build dependencies
+        if: >-
+          steps.tag.outputs.package == 'wavegraph' ||
+          steps.tag.outputs.package == 'wavegraph-audio' ||
+          steps.tag.outputs.package == 'wavegraph-controller' ||
+          steps.tag.outputs.package == 'wavegraph-remote'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
+
+      - name: Verify the tagged workspace package
+        env:
+          PACKAGE: ${{ steps.tag.outputs.package }}
+        run: |
+          cargo test --locked --all-features --package "$PACKAGE"
+          cargo publish --dry-run --locked --registry crates-io --package "$PACKAGE"
 
   publish:
     needs: verify
     runs-on: ubuntu-latest
     environment: publish
+    env:
+      PACKAGE: ${{ needs.verify.outputs.package }}
     permissions:
       contents: read
       id-token: write
@@ -74,12 +90,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check for a previous crates.io publish
+        id: registry
+        uses: ./.github/actions/check-crate-publish
+        with:
+          package: ${{ env.PACKAGE }}
+
       - name: Authenticate with crates.io
+        if: steps.registry.outputs.published == 'false'
         id: auth
         uses: rust-lang/crates-io-auth-action@dc10531605597d48d51c6d1005a2b3861698940b # same runtime as v1.0.6
 
       - name: Publish the tagged package
+        if: steps.registry.outputs.published == 'false'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-          PACKAGE: ${{ needs.verify.outputs.package }}
         run: cargo publish --locked --no-verify --registry crates-io --package "$PACKAGE"

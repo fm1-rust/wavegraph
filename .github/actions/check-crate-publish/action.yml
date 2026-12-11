@@ -1,0 +1,46 @@
+name: Check a previous crates.io publish
+description: Verify the tagged package before skipping a repeated publish
+inputs:
+  package:
+    description: Workspace package selected for publication
+    required: true
+outputs:
+  published:
+    description: True if this revision and package directory already appear on crates.io
+    value: ${{ steps.check.outputs.published }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+      run: |
+        version=${GITHUB_REF_NAME#"$PACKAGE/v"}
+        manifest=$(cargo metadata --locked --no-deps --format-version 1 |
+          jq -er --arg name "$PACKAGE" --arg tag "$GITHUB_REF_NAME" '
+            .packages[] | select(.name == $name and (.name + "/v" + .version) == $tag) | .manifest_path')
+        # Cargo records the manifest directory relative to the repository root.
+        file=$(git ls-files --full-name --error-unmatch -- "$manifest")
+        directory=${file%Cargo.toml}
+        revision=$(git rev-parse HEAD)
+
+        response=$(mktemp)
+        trap 'rm -f "$response"' EXIT
+        status=$(curl -sSL --retry 3 -A "WaveGraph release ($GITHUB_REPOSITORY)" \
+          -o "$response" -w '%{http_code}' "https://crates.io/api/v1/crates/$PACKAGE/$version")
+        case "$status" in
+          404) echo "published=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          200) ;;
+          *) echo "crates.io returned HTTP $status for $PACKAGE $version" >&2; exit 1 ;;
+        esac
+        jq -e --arg name "$PACKAGE" --arg v "$version" \
+          '.version | (.crate == $name and .num == $v and .yanked == false)
+            or error("mismatched or yanked crates.io version for \($name) \($v)")' "$response"
+        curl -fsSL --retry 3 "https://static.crates.io/crates/$PACKAGE/$PACKAGE-$version.crate" |
+          tar -xzO "$PACKAGE-$version/.cargo_vcs_info.json" |
+          jq -e --arg sha "$revision" --arg dir "${directory%/}" \
+            '(.git.sha1 == $sha and .git.dirty != true and .path_in_vcs == $dir)
+              or error("published source does not match \($sha) at \($dir)")'
+        echo "published=true" >> "$GITHUB_OUTPUT"

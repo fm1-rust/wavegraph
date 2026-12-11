@@ -26,15 +26,14 @@ pub(super) struct InsertSlot {
 }
 
 impl InsertSlot {
-    pub(super) fn new(name: &str, rate: u32) -> Result<Self, String> {
-        let settings = Insert::named(name).ok_or_else(|| format!("unknown strip insert {name}"))?;
+    pub(super) fn new(settings: Insert, rate: u32) -> Self {
         let mut slot = Self {
             settings: Insert::None,
             dsp: Processor::Empty,
             shape_offset: 0,
         };
         slot.edit(settings, rate);
-        Ok(slot)
+        slot
     }
 
     #[allow(

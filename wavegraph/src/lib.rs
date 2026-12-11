@@ -56,6 +56,7 @@ extern crate alloc;
 ))]
 mod audio;
 mod bindings;
+pub mod catalog;
 #[cfg(any(unix, windows))]
 mod editor;
 mod effects;
@@ -86,6 +87,7 @@ mod voices;
 ))]
 pub use audio::SystemOutput;
 pub use bindings::TrackBinding;
+pub use catalog::{BUILTINS, InstrumentCatalog, SavedInstrument};
 #[cfg(any(unix, windows))]
 pub use editor::{
     BankEdit, BankStep, Editor, Playback, PlaybackUpdates, SceneLane, SlotPlayback, TrackSceneLane,

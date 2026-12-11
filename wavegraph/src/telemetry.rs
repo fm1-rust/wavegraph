@@ -229,7 +229,7 @@ pub(crate) struct TapBlock {
 pub(crate) struct Frame {
     pub(crate) measurements: Measurements,
     pub(crate) taps: Vec<TapBlock>,
-    pub(crate) controls: Vec<(u8, crate::voices::InstrumentControls)>,
+    pub(crate) controls: Vec<(u8, wavegraph_instrument::Snapshot)>,
 }
 
 /// Render-thread-only handles to the native dynamics processors' readings.

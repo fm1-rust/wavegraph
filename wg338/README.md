@@ -103,6 +103,15 @@ A playing track shortened behind its playhead wraps on its next sixteenth.
 The other tracks keep time independently, and queued clips still launch on
 the shared bar boundary.
 
+Set **SHUFFLE %** beside tempo and enable **SHUFFLE** on each instrument
+that should swing. At 0%, the sixteenths are evenly spaced. At 100%, the
+second sixteenth of each pair lands two thirds of the way through the eighth.
+Try a straight 909 kick with shuffled sixteenth-note hats on the 808.
+Adjustments take effect on the next eighth. Scenes and song automation follow
+the transport as usual, including when an odd-length pattern wraps. Projects
+save the amount and the four switches, and WAV export uses the same timing as
+playback. Older projects open with straight timing.
+
 Hold **Alt** (**Option** on macOS) and use the physical row for an instrument
 to launch slots 1 through 8. Add **Shift** for slots 9 through 16.
 
@@ -206,6 +215,11 @@ only the selected bars. The Loop switch can stay off.
 Ctrl+O, Ctrl+S, Ctrl+Shift+S, and Ctrl+E open, save, save as, and export.
 Use Command on macOS. Escape cancels a path entry.
 
+Closing the rack, quitting, or opening another project asks about unsaved edits.
+Choose **SAVE** to finish an active take and write the project before continuing,
+**DISCARD** to continue with the edits unsaved, or **CANCEL** to keep working.
+Canceling the save path or a failed save keeps the current project open.
+
 ## Run
 
 Download the archive for your platform from the
@@ -286,7 +300,7 @@ requires compositor feedback or an external measurement.
 | Shift-click or A | Change accent on a 303 or 808 step. On the 808, a brighter amber LED marks an accented hit. |
 | S | Slide into the following 303 step when it has a note, including from the loop's last step to its first |
 
-Pattern and mixer edits last for the session. Relaunching loads the factory rack.
+Relaunching loads the factory rack. Open a saved project to resume an edit.
 
 To build a bass line, choose a numbered step and press a pitch key. Use the
 octave buttons to reach pitches outside the displayed octave. The Accent
@@ -371,6 +385,9 @@ under the [Ubuntu Font Licence 1.0](Ubuntu-FONT-LICENSE.txt).
 The transport title uses outlines of Matt McInerney’s Orbitron Medium and Bold.
 The TB-303 and Bass Line lettering on both faceplates uses the FM-1's Orbitron Bold.
 [Font source and license](https://github.com/theleagueof/orbitron/tree/13e6a5222aa6818d81c9acd27edd701a2d744152)
+
+The desktop archives include both font notices in `Font-LICENSES.txt`. A standalone
+or Cargo-installed binary prints the same notices with `wg338 --font-licenses`.
 
 ### Synchronize with an FM-1
 

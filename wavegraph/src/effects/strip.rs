@@ -1,10 +1,13 @@
 //! Two serial inserts followed by the FM-1 flanger, pattern filter and slicer.
 
-use super::{Options, insert::InsertSlot};
-use crate::{rack::Edit, telemetry::InsertMeter};
+use super::insert::InsertSlot;
+use crate::{
+    rack::{Edit, StripSettings},
+    telemetry::InsertMeter,
+};
 use wavegraph_fx::{
     BeatClock, BeatFx, Flanger, FlangerControls, PatternFilter, PatternFilterControls, Slicer,
-    SlicerControls, StepPattern,
+    SlicerControls,
 };
 use wavegraph_lfo::Phase;
 use wavegraph_sample::I24;
@@ -28,66 +31,39 @@ pub(super) struct Strip {
 }
 
 impl Strip {
-    pub(super) fn new(
-        options: &mut Options<'_>,
-        rate: u32,
-        bpm: u16,
-        multi_key: bool,
-    ) -> Result<Self, String> {
+    pub(super) fn new(settings: StripSettings, rate: u32, bpm: u16) -> Result<Self, String> {
         let clock = BeatClock {
             bpm,
-            beats: options.division()?,
+            beats: settings.beats,
         };
         let mut flanger = Flanger::new(rate).ok_or("invalid flanger rate")?;
-        let slots = [
-            InsertSlot::new(options.take("slot1").unwrap_or("none"), rate)?,
-            InsertSlot::new(options.take("slot2").unwrap_or("none"), rate)?,
-        ];
-        let flanger_controls = FlangerControls {
-            enabled: options.switch("flanger", false)?,
-            ..FlangerControls::INITIAL
-        };
-        flanger.set_controls(flanger_controls);
+        let slots = settings.slots.map(|slot| InsertSlot::new(slot, rate));
+        flanger.set_controls(settings.flanger);
         flanger.sync(clock, Some(0));
         let mut filter = PatternFilter::new(rate).ok_or("invalid filter rate")?;
-        let filter_controls = PatternFilterControls {
-            enabled: options.switch("filter", false)?,
-            ..PatternFilterControls::INITIAL
-        };
-        filter.set_controls(filter_controls);
-        let filter_pattern = options.pattern("filter-pattern", StepPattern::from_bits(0x1111))?;
+        filter.set_controls(settings.filter);
         let mut filter_phase = Phase::default();
         filter_phase.control(clock.lfo(rate, Some(0)));
         let mut slicer = Slicer::new(rate).ok_or("invalid slicer rate")?;
-        let slicer_controls = SlicerControls {
-            enabled: options.switch("slicer", false)?,
-            ..SlicerControls::INITIAL
-        };
-        slicer.set_controls(slicer_controls);
-        slicer.set_pattern(options.pattern("slice-pattern", StepPattern::FIRST_HALF)?);
+        slicer.set_controls(settings.slicer);
+        slicer.set_pattern(settings.slice_pattern);
         slicer.sync(clock, Some(0));
         Ok(Self {
             rate,
-            multi_key,
+            multi_key: settings.multi_key,
             slots,
             reduction: None,
             clock,
             paused: false,
             flanger,
-            flanger_controls,
+            flanger_controls: settings.flanger,
             filter,
-            filter_controls,
-            filter_pattern: core::array::from_fn(|i| {
-                if filter_pattern.active(u8::try_from(i).expect("sixteen steps")) {
-                    127
-                } else {
-                    0
-                }
-            }),
+            filter_controls: settings.filter,
+            filter_pattern: settings.filter_pattern,
             filter_phase,
             last_step: None,
             slicer,
-            slicer_controls,
+            slicer_controls: settings.slicer,
         })
     }
 

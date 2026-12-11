@@ -1,10 +1,16 @@
 //! Little-endian WG-338 project records. Counts are bounded before allocation.
 use std::io;
+use wavegraph::catalog::instrument::{self, Setting};
 use wavegraph::{MidiMessage, Note, Step};
-use wavegraph_303::{Message, Muffler, Parameter, Waveform};
+use wavegraph_303::{Message, Parameter};
 
 pub(super) fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid WG-338 project data")
+}
+
+// The project format stores switches in one byte and continuous values in four.
+fn byte_setting(cc: u8) -> bool {
+    cc == Parameter::Waveform.cc() || cc == Parameter::Muffler.cc()
 }
 
 #[derive(Default)]
@@ -35,24 +41,13 @@ impl Writer {
         }
     }
     pub fn bass(&mut self, message: Message) -> io::Result<()> {
-        let parameter = Parameter::from_message(message).ok_or_else(invalid)?;
-        self.byte(parameter.cc());
-        match message {
-            Message::Waveform(w) => self.flag(w == Waveform::Square),
-            Message::Muffler(m) => self.byte(match m {
-                Muffler::Off => 0,
-                Muffler::One => 1,
-                Muffler::Two => 2,
-            }),
-            Message::CutoffHz(v)
-            | Message::Resonance(v)
-            | Message::EnvOctaves(v)
-            | Message::DecaySeconds(v)
-            | Message::TuningSemitones(v)
-            | Message::AttackSeconds(v)
-            | Message::Accent(v)
-            | Message::Overdrive(v) => self.float(v),
-            _ => return Err(invalid()),
+        let setting = message.catalog_setting().ok_or_else(invalid)?;
+        let cc = u8::try_from(setting.id).map_err(|_| invalid())?;
+        self.byte(cc);
+        if byte_setting(cc) {
+            self.byte(instrument::byte(setting.value, u8::MAX).ok_or_else(invalid)?);
+        } else {
+            self.float(setting.value);
         }
         Ok(())
     }
@@ -112,27 +107,82 @@ impl<'a> Reader<'a> {
         MidiMessage::decode(self.array()?).ok_or_else(invalid)
     }
     pub fn bass(&mut self) -> io::Result<Message> {
-        let parameter = Parameter::from_cc(self.byte()?).ok_or_else(invalid)?;
-        Ok(match parameter {
-            Parameter::Waveform => Message::Waveform(if self.flag()? {
-                Waveform::Square
-            } else {
-                Waveform::Sawtooth
-            }),
-            Parameter::Muffler => Message::Muffler(match self.byte()? {
-                0 => Muffler::Off,
-                1 => Muffler::One,
-                2 => Muffler::Two,
-                _ => return Err(invalid()),
-            }),
-            Parameter::Cutoff => Message::CutoffHz(self.float()?),
-            Parameter::Resonance => Message::Resonance(self.float()?),
-            Parameter::EnvMod => Message::EnvOctaves(self.float()?),
-            Parameter::Decay => Message::DecaySeconds(self.float()?),
-            Parameter::Tuning => Message::TuningSemitones(self.float()?),
-            Parameter::Attack => Message::AttackSeconds(self.float()?),
-            Parameter::Accent => Message::Accent(self.float()?),
-            Parameter::Overdrive => Message::Overdrive(self.float()?),
+        let cc = self.byte()?;
+        let value = if byte_setting(cc) {
+            f32::from(self.byte()?)
+        } else {
+            self.float()?
+        };
+        Message::from_catalog_setting(Setting {
+            id: u16::from(cc),
+            value,
         })
+        .ok_or_else(invalid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wavegraph_303::{Muffler, Waveform};
+
+    #[test]
+    fn bass_records_keep_the_original_project_bytes() -> io::Result<()> {
+        // These byte strings fix the historical tag, record width, and native units.
+        let records: &[(Message, &[u8])] = &[
+            (Message::CutoffHz(256.), &[74, 0, 0, 128, 67]),
+            (Message::Resonance(0.5), &[71, 0, 0, 0, 63]),
+            (Message::EnvOctaves(2.5), &[12, 0, 0, 32, 64]),
+            (Message::DecaySeconds(0.25), &[75, 0, 0, 128, 62]),
+            (Message::TuningSemitones(-1.5), &[104, 0, 0, 192, 191]),
+            (Message::AttackSeconds(0.015625), &[73, 0, 0, 128, 60]),
+            (Message::Accent(0.75), &[16, 0, 0, 64, 63]),
+            (Message::Overdrive(0.125), &[17, 0, 0, 0, 62]),
+            (Message::Waveform(Waveform::Sawtooth), &[70, 0]),
+            (Message::Waveform(Waveform::Square), &[70, 1]),
+            (Message::Muffler(Muffler::Off), &[18, 0]),
+            (Message::Muffler(Muffler::One), &[18, 1]),
+            (Message::Muffler(Muffler::Two), &[18, 2]),
+        ];
+        for &(message, bytes) in records {
+            let mut out = Writer::default();
+            out.bass(message)?;
+            assert_eq!(out.0, bytes);
+            let mut reader = Reader(bytes);
+            assert_eq!(reader.bass()?, message);
+            assert!(reader.0.is_empty());
+            for n in 0..bytes.len() {
+                assert!(Reader(&bytes[..n]).bass().is_err());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_control_records() {
+        for bytes in [
+            &[70, 2][..],
+            &[18, 3],
+            &[71, 0, 0, 0, 64],    // Resonance above 1.
+            &[74, 0, 0, 192, 127], // NaN cutoff.
+            &[255, 0, 0, 0, 0],
+        ] {
+            assert_eq!(
+                Reader(bytes)
+                    .bass()
+                    .expect_err("invalid bass record")
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        for message in [
+            Message::Reset,
+            Message::CutoffHz(f32::NAN),
+            Message::Accent(2.),
+        ] {
+            let mut out = Writer::default();
+            assert!(out.bass(message).is_err());
+            assert!(out.0.is_empty());
+        }
     }
 }

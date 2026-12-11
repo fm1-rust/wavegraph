@@ -6,6 +6,8 @@
 mod desktop;
 mod graphics;
 mod icon;
+#[cfg(target_os = "macos")]
+mod macos;
 mod panel;
 mod patterns;
 mod project_io;
@@ -52,9 +54,17 @@ fn main() -> Result<()> {
                 print!("{}", wavegraph_patterns::NOTICE);
                 return Ok(());
             }
+            "--font-licenses" => {
+                print!(
+                    "{}\n{}",
+                    include_str!("../Ubuntu-FONT-LICENSE.txt"),
+                    wavegraph_ui::lettering::FONT_LICENSE
+                );
+                return Ok(());
+            }
             "--help" | "-h" => {
                 println!(
-                    "wg338 [--headless-audio] [--timings] [--pattern-credits] [--version]\n\nRun the WaveGraph acid rack. --headless-audio uses a clocked silent output.\n--timings reports startup times and p99 frame acquisition, CPU draw, and input-to-submit times.\n--pattern-credits shows the factory pattern credits and license."
+                    "wg338 [--headless-audio] [--timings] [--pattern-credits] [--font-licenses] [--version]\n\nRun the WaveGraph acid rack. --headless-audio uses a clocked silent output.\n--timings reports startup times and p99 frame acquisition, CPU draw, and input-to-submit times.\n--pattern-credits shows the factory pattern credits and license.\n--font-licenses shows the Ubuntu and Orbitron font notices."
                 );
                 #[cfg(target_os = "linux")]
                 println!(
@@ -66,6 +76,9 @@ fn main() -> Result<()> {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    let events = macos::event_loop()?;
+    #[cfg(not(target_os = "macos"))]
     let events = EventLoop::<AppEvent>::with_user_event().build()?;
     let mut app = startup::Startup::new(events.create_proxy(), output, measure, started);
     let run = events.run_app(&mut app);
@@ -82,15 +95,14 @@ struct FrameReady {
 }
 
 enum AppEvent {
+    CloseRequested,
+    ProjectChecked(io::Result<()>),
     Prepare(u64),
     Ready(u64, Box<core::result::Result<startup::Prepared, String>>),
     Frame(FrameReady),
     AudioChanged,
     FileReady(panel::FileRequest, io::Result<()>),
-    FileFinished(
-        panel::FileRequest,
-        io::Result<Option<Box<panel::project::Opened>>>,
-    ),
+    FileFinished(panel::FileRequest, io::Result<project_io::FileOutput>),
     AudioClosed,
     Fm1Connected(bool),
     SyncProgress(u8),
@@ -416,10 +428,10 @@ impl ApplicationHandler<AppEvent> for App {
             return;
         }
         match event {
-            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::CloseRequested => self.user_event(events, AppEvent::CloseRequested),
             WindowEvent::DroppedFile(path) => {
                 self.panel.request_file(panel::FileAction::Open, path);
-                self.start_file();
+                self.start_file(events);
                 self.redraw(true);
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
@@ -474,7 +486,7 @@ impl ApplicationHandler<AppEvent> for App {
                 } else {
                     self.redraw(base_changed);
                 }
-                self.start_file();
+                self.start_file(events);
                 if let Some(job) = self.panel.take_sync_job() {
                     let proxy = self.proxy.clone();
                     self.host.runtime().spawn_blocking(move || {
@@ -519,7 +531,7 @@ impl ApplicationHandler<AppEvent> for App {
                         .panel
                         .file_input(code, event.text.as_deref(), self.modifiers)
                     {
-                        self.start_file();
+                        self.start_file(events);
                         self.redraw(true);
                         return;
                     }
@@ -562,6 +574,16 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn user_event(&mut self, events: &ActiveEventLoop, event: AppEvent) {
         let frame = match event {
+            AppEvent::CloseRequested => {
+                self.panel.request_leave(panel::Leave::Close);
+                self.start_file(events);
+                self.redraw(true);
+                return;
+            }
+            AppEvent::ProjectChecked(result) => {
+                self.checked_project(events, result);
+                return;
+            }
             AppEvent::FileReady(request, result) => {
                 match result {
                     Ok(()) => self.start_file_io(request),
@@ -572,6 +594,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::FileFinished(request, result) => {
                 self.finish_file(request, result);
+                self.start_file(events);
                 return;
             }
             AppEvent::Fm1Connected(connected) => {
@@ -586,6 +609,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::Synced(result) => {
                 self.panel.sync_finished(result, &mut self.editor);
+                self.start_file(events);
                 self.update_cursor();
                 self.redraw(true);
                 return;

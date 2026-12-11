@@ -49,29 +49,13 @@ impl Field {
             Unit::Hz => format!("{n} Hz"),
             Unit::Ms => format!("{n} ms"),
             Unit::Percent => format!("{n}%"),
-            Unit::Beats => division(n).label().into(),
+            Unit::Beats => BeatDivision::from_index(n as u8)
+                .expect("bounded beat detent")
+                .label()
+                .into(),
             Unit::Choices(labels) => labels[n as usize].into(),
         }
     }
-}
-
-pub(super) fn division(i: i16) -> BeatDivision {
-    BeatDivision::ONE.turn(i8::MIN).turn(i as i8)
-}
-
-fn patch_beats(e: &Editor, alias: &str) -> BeatDivision {
-    e.option(alias, "beats")
-        .and_then(|s| {
-            let (a, b) = s.split_once('/').unwrap_or((s, "1"));
-            BeatDivision::from_ratio(a.parse().ok()?, b.parse().ok()?)
-        })
-        .unwrap_or(BeatDivision::DOTTED_EIGHTH)
-}
-
-fn number<T: core::str::FromStr>(e: &Editor, alias: &str, key: &str, default: T) -> T {
-    e.option(alias, key)
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -149,9 +133,15 @@ impl Device {
                 }
             }
             fn beats(&mut self, v: &mut BeatDivision) {
-                let mut i = (0..=12).find(|&i| division(i) == *v).unwrap_or(7);
-                self.value("Beats", &mut i, 0, 12, Unit::Beats);
-                *v = division(i);
+                let mut i = v.index();
+                self.value(
+                    "Beats",
+                    &mut i,
+                    0,
+                    i16::from(BeatDivision::MAX_INDEX),
+                    Unit::Beats,
+                );
+                *v = BeatDivision::from_index(i).expect("bounded beat detent");
             }
         }
         let mut p = Fields(&mut visit);
@@ -331,16 +321,9 @@ pub(in crate::panel) enum Group {
 }
 
 impl Group {
-    pub(super) fn node(self, editor: &Editor, rack: &Rack) -> Option<u8> {
+    pub(super) fn node(self, rack: &Rack) -> Option<u8> {
         match self {
-            Self::Master(i) => {
-                let alias = match i {
-                    0 => "verb",
-                    1 => "echo",
-                    _ => "master",
-                };
-                editor.control().graph().node(alias).map(|n| n.id)
-            }
+            Self::Master(i) => rack.master_nodes[i.min(2)],
             Self::Sends(t) | Self::Level(t) => Some(rack.bindings[t].mixer),
             Self::Insert(t, _) | Self::Beat(t, _) | Self::Clock(t) => Some(rack.bindings[t].strip),
         }
@@ -361,103 +344,92 @@ pub(super) struct Channel {
 }
 pub(super) struct Rack {
     pub bindings: [TrackBinding; 4],
+    master_nodes: [Option<u8>; 3],
     pub master: [Device; 5],
     pub channels: [Channel; 4],
 }
 
 impl Rack {
-    pub fn new(e: &Editor, bindings: [TrackBinding; 4]) -> Self {
-        let pattern = |alias, key: &str, default| {
-            e.option(alias, key).map_or(default, |s| {
-                StepPattern::from_bits(
-                    s.bytes()
-                        .enumerate()
-                        .fold(0, |bits, (i, b)| bits | (u16::from(b == b'x') << i)),
-                )
-            })
-        };
-        let on = |alias, name, default| e.option(alias, name).map_or(default, |v| v == "on");
+    pub fn new(editor: &Editor, bindings: [TrackBinding; 4]) -> Self {
         let channels = bindings.map(|binding| {
-            let a = e.node_alias(binding.strip).expect("bound strip");
-            let mixer = e.node_alias(binding.mixer).expect("bound mixer");
+            let Some(EffectSettings::Strip(strip)) = editor.initial_effect(binding.strip) else {
+                unreachable!("validated track strip");
+            };
+            let Some(EffectSettings::Mixer(mixer)) = editor.initial_effect(binding.mixer) else {
+                unreachable!("validated track mixer");
+            };
             let input = usize::from(binding.input);
-            let active = pattern(a, "filter-pattern", StepPattern::from_bits(0x1111));
             Channel {
                 level: Device::Level {
-                    gain: e
-                        .option(mixer, "levels")
-                        .and_then(|s| s.split(',').nth(input)?.parse().ok())
-                        .unwrap_or(128),
+                    gain: mixer.levels[input],
                     on: true,
                 },
-                slots: ["slot1", "slot2"].map(|s| {
-                    Device::Slot(
-                        Insert::named(e.option(a, s).unwrap_or("none"))
-                            .expect("bound strip insert"),
-                    )
-                }),
-                sends: Device::Sends(["reverb", "delay"].map(|s| {
-                    e.option(mixer, s)
-                        .and_then(|v| v.split(',').nth(input)?.parse().ok())
-                        .unwrap_or(0)
-                })),
-                clock: Device::Clock(patch_beats(e, a)),
+                slots: strip.slots.map(Device::Slot),
+                sends: Device::Sends([mixer.reverb[input], mixer.delay[input]]),
+                clock: Device::Clock(strip.beats),
                 beat: [
-                    Device::Flanger(FlangerControls {
-                        enabled: on(a, "flanger", false),
-                        ..FlangerControls::INITIAL
-                    }),
-                    Device::Filter(PatternFilterControls {
-                        enabled: on(a, "filter", false),
-                        ..PatternFilterControls::INITIAL
-                    }),
-                    Device::Slicer(SlicerControls {
-                        enabled: on(a, "slicer", false),
-                        ..SlicerControls::INITIAL
-                    }),
+                    Device::Flanger(strip.flanger),
+                    Device::Filter(strip.filter),
+                    Device::Slicer(strip.slicer),
                 ],
-                echo: pattern(
-                    mixer,
-                    ["echo1", "echo2", "echo3", "echo4"][input],
-                    StepPattern::ALL,
-                ),
-                echo_open: on(mixer, "echo", true),
-                slice: pattern(a, "slice-pattern", StepPattern::FIRST_HALF),
-                filter: core::array::from_fn(|i| if active.active(i as u8) { 127 } else { 0 }),
+                echo: mixer.patterns[input],
+                echo_open: mixer.echo_open,
+                slice: strip.slice_pattern,
+                filter: strip.filter_pattern,
                 preset: None,
             }
         });
+        // Prefer the named rack unit. A patch can rename it when its role is unambiguous.
+        let graph = editor.control().graph();
+        let master_nodes =
+            [("verb", "reverb"), ("echo", "delay"), ("master", "master")].map(|(alias, kind)| {
+                if let Some(node) = graph.node(alias).filter(|n| n.kind == kind) {
+                    return Some(node.id);
+                }
+                let mut matches = graph.nodes.iter().filter(|n| n.kind == kind);
+                let node = matches.next()?;
+                matches.next().is_none().then_some(node.id)
+            });
+        let [verb, echo, master] =
+            master_nodes.map(|node| node.and_then(|id| editor.initial_effect(id)));
+        let verb = match verb {
+            Some(EffectSettings::Reverb(settings)) => settings,
+            _ => ReverbSettings::default(),
+        };
+        let echo = match echo {
+            Some(EffectSettings::Delay(settings)) => settings,
+            _ => DelaySettings::default(),
+        };
+        let master = match master {
+            Some(EffectSettings::Master(settings)) => settings,
+            _ => MasterSettings::default(),
+        };
+        // Retain a value for the inactive time control when the user switches modes.
+        let (beat, beats, ms) = match echo.time {
+            DelayTime::Beats(beats) => (true, beats, 369),
+            DelayTime::Milliseconds(ms) => (false, BeatDivision::DOTTED_EIGHTH, ms),
+        };
         Self {
             bindings,
+            master_nodes,
             channels,
             master: [
                 Device::Verb {
-                    decay: number(e, "verb", "decay", 90),
-                    wet: number(e, "verb", "wet", 104),
-                    on: on("verb", "enabled", true),
+                    decay: verb.decay,
+                    wet: verb.wet,
+                    on: verb.enabled,
                 },
                 Device::Delay {
-                    wet: number(e, "echo", "wet", 76),
-                    feedback: number(e, "echo", "feedback", 43),
-                    on: on("echo", "enabled", true),
-                    beat: e.option("echo", "time-ms").is_none(),
-                    beats: patch_beats(e, "echo"),
-                    ms: number(e, "echo", "time-ms", 369),
+                    wet: echo.wet,
+                    feedback: echo.feedback,
+                    on: echo.enabled,
+                    beat,
+                    beats,
+                    ms,
                 },
-                Device::Eq(EqControls {
-                    db: ["low", "mid", "high"].map(|k| number(e, "master", k, 0)),
-                    enabled: on("master", "eq", true),
-                }),
-                Device::Dynamics(
-                    Dynamics {
-                        threshold_db: number(e, "master", "threshold", -12),
-                        ratio_x2: number(e, "master", "ratio-x2", 4),
-                        makeup_db: number(e, "master", "makeup", 2),
-                        ceiling_db: number(e, "master", "ceiling", -1),
-                    },
-                    on("master", "dynamics", true),
-                ),
-                Device::Output(number(e, "master", "volume", 128)),
+                Device::Eq(master.eq),
+                Device::Dynamics(master.dynamics, master.dynamics_enabled),
+                Device::Output(master.volume),
             ],
         }
     }

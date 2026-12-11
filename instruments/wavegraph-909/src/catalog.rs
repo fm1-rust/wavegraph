@@ -1,0 +1,198 @@
+//! The rack voice exposes its driven mix and its independent dry kick.
+extern crate alloc;
+use crate::{Controls, Parameter, Samples, Setting, Tr909, Voice};
+use alloc::{boxed::Box, string::String, vec::Vec};
+use core::ops::Range;
+use wavegraph_core::{Port, Process, ProcessContext, midi::MidiMessage};
+use wavegraph_instrument::{
+    self as catalog, Control, DRUM_GAIN_CCS, DialPanel, Instrument, InstrumentDefinition, Message,
+    Notes, Setting as Edit, Snapshot, Sound,
+};
+use wavegraph_sample::I24;
+use wavegraph_ui::Colorable;
+
+const CONTROLS: [Control; 10] = catalog::drum_controls(
+    [
+        dial(
+            Parameter::KickTune,
+            |v| Setting::KickTuneHz(v).position(),
+            |p| value(Parameter::KickTune.dial_scale()(p)),
+        ),
+        dial(Parameter::KickDecay, percent_position, |p| {
+            value(Parameter::KickDecay.dial_scale()(p))
+        }),
+        dial(Parameter::SnareDecay, percent_position, |p| {
+            value(Parameter::SnareDecay.dial_scale()(p))
+        }),
+        dial(Parameter::ClapDecay, percent_position, |p| {
+            value(Parameter::ClapDecay.dial_scale()(p))
+        }),
+    ],
+    &Voice::LANES,
+);
+
+/// The catalog's 909, with its factory cymbals at their original sample rate.
+pub static INSTRUMENT: InstrumentDefinition = InstrumentDefinition {
+    kind: "tr909",
+    name: "TR-909 Rhythm Composer",
+    inputs: &[],
+    outputs: &["out", "kick"],
+    notes: Notes::Drums {
+        lanes: &Voice::LANES,
+        lane: |key| Voice::from_midi_note(key).map(|voice| voice as usize),
+    },
+    parameters: &CONTROLS,
+    faceplate: &DialPanel {
+        title: "TR-909 RHYTHM COMPOSER",
+        colors: Tr909::COLOR_SCHEME,
+        columns: 2,
+        controls: CONTROLS.split_at(4).0,
+    },
+    preset: |_| None,
+    accepts: |s| native(s).is_some() || catalog::drum_gain(s).is_some(),
+    create: |rate, options| {
+        if rate != 44_100 {
+            return Err("the TR-909 sample bank requires a 44100 Hz graph".into());
+        }
+        let mut kit = Tr909::with_decay(Samples::X0XPROC1, rate, 1, 55)
+            .ok_or("invalid TR-909 sample bank")?;
+        for (k, v) in options {
+            if k != "decay" {
+                return Err(alloc::format!("unknown tr909 option {k}"));
+            }
+            kit.set_decay([catalog::option(k, v, 0..=100)?; 3]);
+        }
+        Ok(Box::new(Rack909(kit)))
+    },
+};
+const fn dial(p: Parameter, position: fn(f32) -> f32, at: fn(f32) -> f32) -> Control {
+    Control {
+        id: p.cc() as u16,
+        label: p.label(),
+        position,
+        value: at,
+    }
+}
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "Decay is a finite percentage."
+)]
+fn percent_position(v: f32) -> f32 {
+    v * 127. / 100.
+}
+
+fn value(setting: Setting) -> f32 {
+    match setting {
+        Setting::KickTuneHz(v) => v,
+        Setting::KickDecay(v) | Setting::SnareDecay(v) | Setting::ClapDecay(v) => f32::from(v),
+    }
+}
+impl Setting {
+    /// Preserve the native Hz or decay percentage when addressing the catalog.
+    #[must_use]
+    pub fn catalog_setting(self) -> Edit {
+        Edit {
+            id: u16::from(self.parameter().cc()),
+            value: value(self),
+        }
+    }
+}
+fn native(s: Edit) -> Option<Setting> {
+    let p = Parameter::from_cc(u8::try_from(s.id).ok()?)?;
+    let v = s.value;
+    let setting = match p {
+        Parameter::KickTune => Setting::KickTuneHz(v),
+        Parameter::KickDecay => Setting::KickDecay(catalog::byte(v, 100)?),
+        Parameter::SnareDecay => Setting::SnareDecay(catalog::byte(v, 100)?),
+        Parameter::ClapDecay => Setting::ClapDecay(catalog::byte(v, 100)?),
+    };
+    setting.is_valid().then_some(setting)
+}
+
+/// The four timbre controls and six voice levels of a catalog instance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KitSound {
+    /// Native values used for fine edits and readback.
+    pub controls: Controls,
+    levels: [u8; 6],
+}
+impl Sound for KitSound {
+    fn value(&self, id: u16) -> Option<f32> {
+        let cc = u8::try_from(id).ok()?;
+        if DRUM_GAIN_CCS.contains(&cc) {
+            return Some(f32::from(
+                self.levels[usize::from(cc.saturating_sub(DRUM_GAIN_CCS.start))],
+            ));
+        }
+        Some(value(self.controls.setting(Parameter::from_cc(cc)?)))
+    }
+    fn save(&self) -> Vec<u8> {
+        catalog::save_settings(
+            Parameter::ALL
+                .map(|p| self.controls.setting(p).catalog_setting())
+                .into_iter()
+                .chain(catalog::gain_settings(self.levels)),
+        )
+    }
+}
+impl Tr909<'_> {
+    fn catalog_edit(&mut self, s: Edit) {
+        if let Some((lane, v)) = catalog::drum_gain(s) {
+            self.set_gain(Voice::ALL[lane], v);
+        } else if let Some(setting) = native(s) {
+            self.apply_setting(setting);
+        }
+    }
+    fn catalog_input(&mut self, input: Message) {
+        match input {
+            Message::Midi(MidiMessage::On(note)) | Message::Slide(note) => self.note_on(note),
+            Message::Reset
+            | Message::ClipControl(120 | 123, _)
+            | Message::Midi(MidiMessage::Control(120 | 123, _)) => self.stop(),
+            Message::Midi(MidiMessage::Control(cc, v)) | Message::ClipControl(cc, v) => {
+                if DRUM_GAIN_CCS.contains(&cc) {
+                    self.set_gain(
+                        Voice::ALL[usize::from(cc.saturating_sub(DRUM_GAIN_CCS.start))],
+                        v,
+                    );
+                } else {
+                    self.control_change(cc, v);
+                }
+            }
+            Message::Set(s) => self.catalog_edit(s),
+            _ => (),
+        }
+    }
+    fn catalog_render(&mut self, outputs: &mut [&mut [I24]], range: Range<usize>) {
+        let (mix, kick) = outputs.split_at_mut(1);
+        self.render_driven_mix(&mut mix[0][range.clone()], &mut kick[0][range], [192; 5]);
+    }
+}
+// The DSP object also implements Process<Voice, S> with seven dry outlets.
+// Its catalog presentation matches the two signal outlets used in rack patches.
+struct Rack909(Tr909<'static>);
+impl Process<Message, I24> for Rack909 {
+    fn inlets(&self) -> &[Port] {
+        &[Port::Message]
+    }
+    fn outlets(&self) -> &[Port] {
+        &[Port::Signal; 2]
+    }
+    fn process(&mut self, cx: &mut ProcessContext<'_, '_, Message, I24>) {
+        catalog::render_events(&mut self.0, cx, Tr909::catalog_input, Tr909::catalog_render);
+    }
+}
+impl Instrument for Rack909 {
+    fn capture(&self, target: &mut Snapshot) {
+        target.store(KitSound {
+            controls: self.0.controls(),
+            levels: self.0.gains,
+        });
+    }
+    fn restore(&mut self, sound: &[u8]) -> Result<(), String> {
+        for s in catalog::load_settings(sound, INSTRUMENT.accepts)? {
+            self.0.catalog_edit(s);
+        }
+        Ok(())
+    }
+}

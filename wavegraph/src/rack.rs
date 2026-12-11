@@ -1,8 +1,12 @@
 //! Live controls for the desktop rack. Values use the same units as the DSP.
 
+pub use crate::effects::settings::{
+    DelaySettings, EffectSettings, MasterSettings, MixerSettings, ReverbSettings, StripSettings,
+};
+
 /// Per-voice gain controllers in the addressed drum kit's dry-outlet order.
 /// Zero mutes, 64 is unity and 127 gives just under 6 dB of boost.
-pub const DRUM_GAIN_CCS: core::ops::Range<u8> = 20..26;
+pub use wavegraph_instrument::DRUM_GAIN_CCS;
 
 pub use wavegraph_fx::{
     BeatDivision, ChorusControls, Dynamics, EqControls, FILTER_PATTERNS, FilterMode,

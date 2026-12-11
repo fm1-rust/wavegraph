@@ -51,14 +51,15 @@ jobs:
           path: vibe-fm-sdk
           persist-credentials: false
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
-      - name: Install SDK build tools
+      - name: Install Zig
         run: |
           curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz -o "$RUNNER_TEMP/zig.tar.xz"
           echo "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea  $RUNNER_TEMP/zig.tar.xz" | sha256sum --check
           tar xf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/zig-linux-x86_64-0.13.0" >> "$GITHUB_PATH"
-          sudo apt-get update
-          sudo apt-get install -y wabt zip
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: wabt zip
       - run: cargo test --locked -p wavegraph-vibefm
       - run: ./wavegraph-vibefm/build.sh
       - name: Check the native VIBE module
