@@ -17,6 +17,12 @@ pub type Drag<E> = gesture::DialDrag<ParameterRef<E, Parameter>, Setting>;
 
 /// Capture a dial at its sounding value. Hosts retain the capture until release or cancel.
 ///
+/// Upward travel of one logical pixel moves Kick Tune by 0.25 Hz. Fine motion
+/// uses 0.12 of that distance, or 0.03 Hz per pixel. The capture starts from
+/// the native frequency, so grabbing the dial again preserves a fine edit
+/// between MIDI values. Decay dials accumulate fractional motion and emit a
+/// change when the nearest whole percent changes.
+///
 /// ```
 /// use wavegraph_909::{Controls, Parameter, Setting, ui::{Gesture, capture}};
 ///

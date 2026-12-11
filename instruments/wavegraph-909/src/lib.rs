@@ -1,6 +1,42 @@
+//! A six-voice TR-909-style drum kit. Follow a strike from the MIDI key to
+//! the [kit's signal outlets](Tr909#one-strike-seven-outlets).
+//!
+//! - [`BassDrum`] combines a pitch-swept body with a brief noise attack.
+//!   [`SnareDrum`] mixes two oscillators with filtered noise for the wires.
+//! - [`HandClap`] shapes a single noise source into a group of attacks and
+//!   a darker tail. Each of these three models can also run as its own node.
+//! - The [cymbal players](Samples#cymbal-roms-and-one-shot-playback) read
+//!   three clips. The [hat choke](Tr909::trigger) decides which of the two
+//!   hat players can sound on a particular frame.
+//! - [`Controls`] describes the tunable voice parameters. The
+//!   [rack mix](Tr909::render_driven_mix) adds parallel drive to the kick
+//!   while keeping a clean signal for the sidechain.
+//!
+//! Give each clip distinct PCM values to see where its cursor is after a
+//! strike. The six dry outputs are in [`Voice::ALL`] order.
+//!
+//! ```
+//! use wavegraph_909::{Samples, Tr909, Voice};
+//!
+//! let mut kit = Tr909::new(Samples {
+//!     closed_hat: &[3, 0, 2, 0],
+//!     open_hat: &[8, 0, 7, 0],
+//!     ride: &[12, 0, 11, 0],
+//! }).unwrap();
+//!
+//! // The simultaneous open and closed strikes select the open hat.
+//! kit.trigger(Voice::OpenHat);
+//! kit.trigger(Voice::ClosedHat);
+//! kit.trigger(Voice::Ride);
+//! assert_eq!(kit.next_voices(), [0, 0, 0, 0, 8, 12]);
+//!
+//! // One frame later the closed hat cuts off the open hat. The ride advances.
+//! kit.trigger(Voice::ClosedHat);
+//! assert_eq!(kit.next_voices(), [0, 0, 0, 3, 0, 11]);
+//! ```
+
 #![no_std]
 #![forbid(unsafe_code)]
-#![doc = include_str!("../README.md")]
 
 mod analog;
 #[cfg(feature = "catalog")]
@@ -23,7 +59,24 @@ use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::{FromSample, I24, types::i24};
 use wavegraph_sampler::Sampler;
 
-/// Send a voice to the message inlet to strike it.
+/// A drum in the [note patch], and the message that strikes it on inlet zero.
+///
+/// Each named patch outlet declares its accepted MIDI keys. The first is the
+/// preferred transmit key. The build turns those declarations into
+/// [receive](Self::from_midi_note) and [transmit](Self::midi_note) matches.
+/// The host selects the MIDI channel.
+///
+/// In [`Self::ALL`] order, the primary keys are 36, 38, 39, 42, 46, and 51.
+/// These follow the factory assignments of the [TR-8], [TR-8S], and [TR-1000].
+/// The WaveGraph patch also accepts 35 (kick), 40 (snare), and 44 (closed
+/// hat). For example, triggering the kick with note 35 sounds the same lane
+/// as 36, and a sequencer sends 36 when playing that lane externally.
+/// Alternate keys can address other sounds on a customized hardware kit.
+///
+/// [note patch]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
+/// [TR-8]: https://cdn.roland.com/assets/media/pdf/TR-8_MIDI_Imple_Chart_e02_W.pdf
+/// [TR-8S]: https://static.roland.com/assets/media/pdf/TR-8S_MIDIImpleChart_eng01_W.pdf
+/// [TR-1000]: https://static.roland.com/assets/media/pdf/TR-1000_MIDI_ImpleChart_eng01_W.pdf
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Voice {
     /// Bass drum.
@@ -86,6 +139,28 @@ macro_rules! midi_wiring {
 include!(concat!(env!("OUT_DIR"), "/midi.rs"));
 
 /// Mono s16le clips at the graph's playback rate. Empty clips are silent.
+///
+/// ## Cymbal ROMs and one-shot playback
+///
+/// On the TR-909 a hi-hat trigger resets address counters IC70 and IC71.
+/// The open/closed selection chooses a range of the shared IC69 ROM. Latch
+/// IC68 and resistor array RA9 turn each stored word into a voltage. Roland
+/// compressed the recorded dynamics before encoding them. On playback a
+/// voltage-controlled amplifier shapes the hat's decay, with VR21 (closed)
+/// or VR23 (open) setting the charging rate of C135. The ride uses its own
+/// recorded waveform and derives its envelope from the advancing ROM address.
+/// See the digital voice generators in [Roland's service notes, p. 5].
+///
+/// In WaveGraph a [`Sampler`] cursor stands in for the address counters. At
+/// the native rate a strike rewinds the clip, each frame reads the next signed
+/// little-endian sample, and the end of the clip yields silence. With a capture
+/// of a hardware output, the recording carries the decay and timbre at the
+/// settings used for the take. [`Self::X0XPROC1`] supplies Fugue State Audio's
+/// original synthesized hits with their own envelopes. The kit applies no
+/// further cymbal decay envelope. The two independent hat cursors share a
+/// [choke rule](Tr909::trigger), and the ride rings independently.
+///
+/// [Roland's service notes, p. 5]: https://notebook.zoeblade.com/Downloads/Documentation/Roland/TR-909_service_notes.pdf#page=5
 #[derive(Clone, Copy, Debug)]
 pub struct Samples<'a> {
     /// Closed hi-hat recording.
@@ -98,6 +173,13 @@ pub struct Samples<'a> {
 
 impl Samples<'static> {
     /// Fugue State Audio's CC0 `x0xproc1` kit at 44.1 kHz (148,124 bytes of PCM).
+    ///
+    /// Each stereo source was folded to mono as `0.2 * left + 0.2 * right`
+    /// to leave headroom for other voices. The full closed-hat, open-hat,
+    /// and ride takes contain 8,476, 23,223, and 42,363 mono frames,
+    /// respectively. See the [source files, license, and conversion command].
+    ///
+    /// [source files, license, and conversion command]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/samples/README.md
     pub const X0XPROC1: Self = Self {
         closed_hat: include_bytes!("../samples/closed-hat.s16le"),
         open_hat: include_bytes!("../samples/open-hat.s16le"),
@@ -106,6 +188,51 @@ impl Samples<'static> {
 }
 
 /// A hybrid drum kit with one mix and six independent voice outputs.
+///
+/// ## One strike, seven outlets
+///
+/// The graph renders up to each event's frame, calls [`trigger`](Self::trigger),
+/// and then renders starting at that frame. Several events with the same frame
+/// reach the voices before any audio advances. A strike can also enter via
+/// [`note_on`](Self::note_on), which maps a nonzero seven-bit MIDI velocity to a
+/// trigger. Every accepted velocity starts the same envelope. The per-voice
+/// [gain](Self::set_gain) sets level independently of the strike.
+///
+/// Each frame, [`next_voices`](Self::next_voices) advances the three models
+/// and three sample cursors once. A voice with raw PCM16 value `p` and gain
+/// `g` contributes `clamp_i16((p * g) >> 6)`. Gain 64 is unity, and gain
+/// 32 halves the amplitude. Outlets 1 through 6 carry those values in
+/// [`Voice::ALL`] order. Outlet 0 sums those same values in a wide accumulator
+/// and saturates on conversion to full-scale audio. Two loud voices can clip
+/// the mix while both dry outlets retain their individual waveforms.
+///
+/// The rack can take a different path through [`render_driven_mix`](Self::render_driven_mix)
+/// to apply parallel kick drive and get a dedicated compressor key.
+///
+/// Put the closed hat on frame two of a four-frame graph block. The clip
+/// contains one sample, 0x4000, or half scale. At unity gain it reaches
+/// both the hat outlet and the mono mix on exactly that frame.
+///
+/// ```
+/// use wavegraph_909::{Samples, Tr909, Voice};
+/// use wavegraph_core::{Event, Process, ProcessContext};
+///
+/// let mut kit = Tr909::new(Samples {
+///     closed_hat: &[0x00, 0x40],
+///     ..Samples::X0XPROC1
+/// }).unwrap();
+/// let mut buses = [[0.0_f32; 4]; 7];
+/// kit.process(&mut ProcessContext {
+///     frames: 4,
+///     inputs: &[],
+///     outputs: &mut buses.each_mut().map(|bus| bus.as_mut_slice()),
+///     events: &[Event { frame: 2, port: 0, message: Voice::ClosedHat }],
+///     emit: &mut Err,
+/// });
+///
+/// assert_eq!(buses[Voice::ClosedHat.outlet()], [0.0, 0.0, 0.5, 0.0]);
+/// assert_eq!(buses[0], buses[Voice::ClosedHat.outlet()]);
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Tr909<'a> {
     clock: analog::Clock,
@@ -131,6 +258,15 @@ impl<'a> Tr909<'a> {
 
     /// Use the factory x0xproc1 cymbals at their recorded pitch on an integer-Hz host clock.
     /// Returns `None` for a zero rate.
+    ///
+    /// At 44.1 kHz each output frame consumes one source frame. At another
+    /// rate [`Sampler::from_pcm16le_at_rate`] advances by approximately
+    /// `44_100 / hz` source frames per output frame. For example, at 48 kHz
+    /// the second output falls 0.91875 of the way from source frame 0 to 1.
+    /// For adjacent amplitudes `a` and `b` and fractional position `f`, the
+    /// interpolated amplitude is `a + (b - a) * f`. The sampler retains 32
+    /// fractional bits of position and uses the top 15 as the mix coefficient.
+    /// The synthesized voices use the host clock directly.
     #[cfg(feature = "resample")]
     #[must_use]
     pub fn factory_at_rate(hz: u32) -> Option<Self> {
@@ -284,6 +420,19 @@ impl<'a> Tr909<'a> {
     }
 
     /// Strike a voice at the current audio frame.
+    ///
+    /// The two hats share a choke group. Opening the hat stops any closed
+    /// sample and sets `opened_this_frame`. A closed strike on that same
+    /// frame therefore leaves the open hat sounding. In the reverse order the
+    /// open strike stops the newly triggered closed hat before its first PCM
+    /// frame is read. This priority follows the [ReBirth RB-338 manual, p. 35].
+    ///
+    /// Once audio advances, a closed strike cuts the open hat off at its
+    /// current sample and starts the closed recording from the beginning.
+    /// An empty render span leaves the two strikes on the same audio frame.
+    /// The ride rings through either event.
+    ///
+    /// [ReBirth RB-338 manual, p. 35]: https://www.deepsonic.ch/deep/docs_manuals/propellerhead_rebirth_rb338_v2.01_manual.pdf#page=35
     pub fn trigger(&mut self, voice: Voice) {
         match voice {
             Voice::Clap => self.clap.trigger(),
@@ -364,10 +513,13 @@ impl<'a> Tr909<'a> {
         if output.len() == 0 {
             return false;
         }
+
+        // A nonempty span advances audio time even for a silent stem.
         self.opened_this_frame = false;
         if !self.voice_active(voice) {
             return false;
         }
+
         match voice {
             Voice::Kick => output.for_each(|out| mix(out, self.kick.next_frame())),
             Voice::Snare => output.for_each(|out| mix(out, self.snare.next_frame())),
@@ -384,7 +536,15 @@ impl<'a> Tr909<'a> {
     /// the output level. The other five `trims` are in dry-outlet order, in
     /// units of 1/256, in addition to each voice's adjustable gain.
     ///
+    /// If the raw kick is `p` in PCM16 units, its clean contribution is
+    /// `p * gain / 64` in the same units. Q23 has eight more fractional bits,
+    /// so the corresponding integer in `key` is `p * (gain << 2)`, limited to
+    /// the signed 24-bit range. The audible bus applies the same scaling to
+    /// the result of [`BassDrum::parallel_drive`]. Moving the kick fader
+    /// changes both levels while preserving the drive's input level.
+    ///
     /// # Panics
+    ///
     /// Panics if the output buffers have different lengths.
     #[inline]
     #[allow(
@@ -398,8 +558,12 @@ impl<'a> Tr909<'a> {
             key.fill(I24::default());
             return;
         }
+
+        // PCM16 -> Q23 contributes 256 and the fader contributes gain / 64.
+        // Fold the two factors together before visiting any kick frames.
         let q23 = |s: i32| I24::new_unchecked(s.clamp(i24::MIN.inner(), i24::MAX.inner()));
         let kick_gain = i32::from(self.gains[Voice::Kick as usize]) << 2;
+
         const CHUNK: usize = 128;
         for (out, key) in out.chunks_mut(CHUNK).zip(key.chunks_mut(CHUNK)) {
             let mut sum = [0_i32; CHUNK];
@@ -410,12 +574,16 @@ impl<'a> Tr909<'a> {
             }) {
                 key.fill(I24::default());
             }
+
+            // For the other voices, the trim's divisor of 256 cancels the
+            // PCM16-to-Q23 factor. Add each contribution to the wide bus.
             for (&voice, trim) in Voice::ALL[1..].iter().zip(trims) {
                 let gain = i32::from(self.gains[voice as usize]) * i32::from(trim);
                 self.mix_raw_stem(voice, sum[..out.len()].iter_mut(), |total, pcm| {
                     *total += (i32::from(pcm) * gain) >> 6;
                 });
             }
+
             for (out, s) in out.iter_mut().zip(sum) {
                 *out = q23(s);
             }
@@ -426,6 +594,7 @@ impl<'a> Tr909<'a> {
     #[inline]
     pub fn next_voices(&mut self) -> [i16; 6] {
         self.opened_this_frame = false;
+
         let pcm = [
             self.kick.next_frame(),
             self.snare.next_frame(),
@@ -434,6 +603,7 @@ impl<'a> Tr909<'a> {
             self.open_hat.next_frame(),
             self.ride.next_frame(),
         ];
+
         core::array::from_fn(|i| scale(pcm[i], self.gains[i]))
     }
 
@@ -481,6 +651,8 @@ impl<S: FromSample<i32>> Process<Voice, S> for Tr909<'_> {
     }
 
     fn process(&mut self, cx: &mut ProcessContext<'_, '_, Voice, S>) {
+        // Leave the addressed frame for the new strike. An empty range between
+        // simultaneous events lets the hat choke resolve before either sounds.
         let mut start = 0;
         for event in cx.events {
             self.render(cx.outputs, start..event.frame);
