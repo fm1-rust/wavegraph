@@ -37,8 +37,11 @@ fn tan_terms(y: f32) -> (f32, f32) {
     (y * p, q)
 }
 
-// The ladder needs tan(x)/(1+tan(x)). Substitute the numerator and denominator
-// directly: the bounded coefficient stays smooth throughout 0..0.45π.
+// For a pole at f Hz and an internal update rate F Hz, the trapezoidal
+// one-pole uses h = tan(x), where x = pi * f / F. Solving for the current
+// output gives the coefficient G = h / (1 + h) used in DiodeLadder::stage.
+// tan_terms approximates h as p/q, so G = p/(p + q). This saves a division
+// and keeps G bounded over the ladder's working range, 0 <= x <= 0.45*pi.
 pub(crate) fn ladder_coefficient(x: f32) -> f32 {
     let (p, q) = tan_terms(x);
     p / (p + q)

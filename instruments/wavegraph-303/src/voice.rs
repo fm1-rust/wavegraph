@@ -2,6 +2,11 @@ use crate::Waveform;
 use crate::dsp::{clamp, fast_exp2, fast_tanh, midi_to_hz, tau_to_coef};
 use crate::envelopes::{CachedCoefficient, Envelopes};
 
+// Magnitudes of the four open-loop poles, in multiples of the cutoff scale.
+// CHOMPI x0x takes these from Stinchcombe's small-signal model of the TB-303
+// ladder, with C18 idealized to half the capacitance of C19, C24, and C26.
+// The physical sections load one another. Each number describes a pole of the
+// whole ladder, so a digital stage does not correspond to a single capacitor.
 const STAGE_POLES: [f32; 4] = [0.128, 1.0382, 2.3254, 3.2356];
 
 /// Voice calibration and panel settings for the TB-303.
@@ -66,6 +71,9 @@ impl Default for VoiceParams {
     }
 }
 
+/// Four digital one-pole sections sharing a resonance feedback loop.
+/// The crate's [Diode ladder filter](../index.html#diode-ladder-filter)
+/// section explains the circuit and the small-signal model.
 #[derive(Debug)]
 struct DiodeLadder {
     rate: f32,
@@ -104,25 +112,32 @@ pub(crate) struct Voice {
     oscillator_drive: CachedCoefficient,
 }
 
-// Fit the composition tanh_approx(0.75*tanh_approx(x))/0.75 to a rational
-// curve in x² over the original rails. Unity small-signal gain and odd symmetry
-// are exact. The error against the two original curves is below 0.00003.
+// At stock drive, the input clip feeds the first stage clip with no state
+// update between them. Writing T for fast_tanh, their composition is
+// T(0.75 * T(x)) / 0.75. The inner clip reaches +/-1 at |x| = 3, where
+// the composition reaches +/-49/57. Inside the rails, x times a rational
+// function of x^2 preserves odd symmetry and a slope of one at the origin.
+// stock_ladder_fits_follow_the_two_direct_clippers checks the fit against
+// the two software clips to within 0.00003 over its input sweep.
 #[inline(always)]
 fn stock_input(x: f32) -> f32 {
     if x.abs() >= 3.0 {
         return (49.0_f32 / 57.0).copysign(x);
     }
+
     let z = x * x;
     x * (1.0 + z * (0.377_580_77 + 0.011_424_99 * z)) / (1.0 + z * (0.840_034_1 + 0.123_675_29 * z))
 }
 
-// At 0.75 drive the original tanh approximation simplifies to this one
-// rational curve over the entire input range. The clip starts at |x| = 4.
+// The other stages each have one clip. Substituting 0.75 * x into fast_tanh
+// and dividing by 0.75 gives x * (48 + x^2) / (48 + 9 * x^2) before the
+// rail. The argument reaches 3 at |x| = 4, so the output levels off at +/-4/3.
 #[inline(always)]
 fn stock_stage(x: f32) -> f32 {
     if x.abs() >= 4.0 {
         return (4.0_f32 / 3.0).copysign(x);
     }
+
     let z = x * x;
     x * (48.0 + z) / (48.0 + 9.0 * z)
 }
@@ -183,6 +198,7 @@ impl DiodeLadder {
         if drive == self.stage_drive {
             return;
         }
+
         self.stage_drive = drive;
         self.stage_recip = if drive > 0.0 { 1.0 / drive } else { 0.0 };
     }
@@ -203,11 +219,21 @@ impl DiodeLadder {
         inline(never)
     )]
     fn update_cutoff_coefficients(&mut self, wc_hz: f32) {
+        // At the internal rate F = 2 * sample_rate, a pole at f Hz needs
+        // h = tan(pi * f / F) after bilinear prewarping. ladder_coefficient
+        // approximates G = h / (1 + h), the input weight used by stage().
+        // Clamp each scaled pole before prewarping, below Nyquist (F / 2).
         self.cutoff_hz = wc_hz;
         for (coeff, pole) in self.coeff.iter_mut().zip(STAGE_POLES) {
             let f = clamp(wc_hz * pole, 10.0, 0.45 * self.rate);
             *coeff = crate::dsp::ladder_coefficient(f * self.radians_per_hz);
         }
+
+        // With the states held fixed, one linear section gives G*x + (1-G)*z.
+        // Substitute this four times. The current input passes through all
+        // four gains (gamma). Each old state passes through only the stages
+        // downstream of it. For z0 the weight is (1-a)*b*c*d, while for z3
+        // it is 1-d. Cache those weights until the cutoff changes.
         let [a, b, c, d] = self.coeff;
         let cd = c * d;
         self.gamma = (a * b) * cd;
@@ -228,6 +254,12 @@ impl DiodeLadder {
         }
     }
 
+    // One trapezoidal one-pole step. With h the prewarped pole coefficient,
+    // y = z + h*(x-y). Solving for the change from the saved state gives
+    // v = y-z = G*(x-z), where G = h/(1+h) is passed here as g.
+    // Saving z_next = y+v carries this tick's half-step into the next one.
+    // Consecutive outputs then differ by v_previous + v_current, the sum of
+    // the two half-steps in the trapezoidal rule.
     fn stage(x: f32, g: f32, z: &mut f32) -> f32 {
         let v = g * (x - *z);
         let y = v + *z;
@@ -268,26 +300,41 @@ impl DiodeLadder {
 
     #[inline(always)]
     fn process<const COMPACT: bool>(&mut self, x: f32, k: f32) -> f32 {
-        // Zero-delay feedback: each stage is y = G x + (1 - G) z, so the
-        // chain's output is Gamma u + Sigma, and the loop u = x - k (y - hp)
-        // solves for this step's output directly. (Feeding back the last
-        // step's output instead made the resonance run away above ~6 kHz.)
-        // The input saturation is then applied to the solved input.
+        // At the start of this tick the four states are known. Their weighted
+        // sum, sigma, is the linear cascade's output for zero input.
         let [a, b, c, d] = self.sigma_weights;
         let sigma = a * self.state[0] + b * self.state[1] + c * self.state[2] + d * self.state[3];
+
+        // Estimate the feedback using the linear cascade. For ladder input u
+        // and output estimate y, both equations describe the current tick.
+        //   y = gamma*u + sigma
+        //   u = x - k*(y-hp)
+        // Substitution gives (1+k*gamma)*u = x + k*(hp-sigma). The stored
+        // reciprocal supplies the division. Using the previous tick's y here
+        // introduced enough delay for resonance to run away above about 6 kHz
+        // in the upstream implementation.
         let output = if COMPACT {
-            // Solve directly for the feedback-corrected input, using
-            // 1/(1+k*gamma). The input and first stage clips share no state.
             let u = (x + k * (self.hp - sigma)) * self.feedback_recip;
+
+            // With u fixed, advance the nonlinear cascade. stock_input folds
+            // the input and first stage clips together at the stock drive.
             let a = Self::stage(stock_input(u), self.coeff[0], &mut self.state[0]);
             let b = Self::stage(stock_stage(a), self.coeff[1], &mut self.state[1]);
             let c = Self::stage(stock_stage(b), self.coeff[2], &mut self.state[2]);
             Self::stage(stock_stage(c), self.coeff[3], &mut self.state[3])
         } else {
+            // Eliminating u gives (1+k*gamma)*y = gamma*(x+k*hp) + sigma.
+            // Recover u from that estimate, clip the input, then apply the
+            // configured drive at each stage. Both paths estimate feedback
+            // before saturation, so neither solves the full nonlinear loop.
             let y_est = (self.gamma * (x + k * self.hp) + sigma) * self.feedback_recip;
             let input = fast_tanh(x - k * (y_est - self.hp));
             self.direct_stages(input)
         };
+
+        // hp tracks the slow part of the actual output with a 12 Hz low-pass.
+        // On the next tick, subtracting hp high-passes the signal fed back
+        // through the resonance loop.
         self.hp += (output - self.hp) * self.hp_coef;
         output
     }
@@ -298,6 +345,7 @@ impl DiodeLadder {
             let drive = self.stage_drive;
             let reciprocal = self.stage_recip;
             let scaled = |value| fast_tanh(drive * value) * reciprocal;
+
             let a = Self::stage(scaled(input), self.coeff[0], &mut self.state[0]);
             let b = Self::stage(scaled(a), self.coeff[1], &mut self.state[1]);
             let c = Self::stage(scaled(b), self.coeff[2], &mut self.state[2]);

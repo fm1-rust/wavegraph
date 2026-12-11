@@ -143,6 +143,9 @@ impl Message {
 
 /// A monophonic 303 instrument with one message inlet and one signal outlet.
 /// The outlet supports native `f32` and signed 24-bit PCM ([`I24`]).
+///
+/// The [diode ladder filter](crate#diode-ladder-filter) walkthrough traces
+/// the original filter circuit through its four poles to the per-sample update.
 #[derive(Debug)]
 pub struct Tb303 {
     /// Panel settings and voice calibration. Send [`Message`]s to move panel
@@ -217,9 +220,10 @@ impl Tb303 {
         }
     }
 
-    /// Use fitted saturation curves for the stock ladder calibration. Both
-    /// oversampling ticks and all four integrators retain their state. Editing
-    /// the stage drive away from 0.75 selects the direct curves automatically.
+    /// Use the cheaper saturation curves at the stock stage drive of 0.75.
+    /// The [diode ladder filter](crate#diode-ladder-filter) keeps the same
+    /// four integrators and two updates per output sample. Changing the
+    /// stage drive selects the direct curves and preserves the filter state.
     #[must_use]
     pub fn with_compact_ladder(mut self) -> Self {
         self.voice.use_compact_ladder();

@@ -79,6 +79,36 @@ rate and event offsets. Check linked size and per-voice state on the target.
 Identify hardware measurements, emulator results and static estimates when
 reporting stack depth or render time.
 
+## Explaining instrument DSP
+
+Write for a reader who knows Rust and wants to learn how the instrument
+works. Give each substantial model a descriptive heading reachable from the
+instrument's public docs. Follow the [TB-303 diode ladder docs] as a reference.
+Carry the math far enough that a reader can match the terms
+of the final equation to the variables in the next lines of Rust.
+
+For a hardware recreation, start with the original signal path. Name the
+components that determine its behavior, explain how they interact, and cite
+the relevant schematic page or circuit analysis. Then show how the circuit
+becomes a digital model. Trace significant constants to their sources,
+credit upstream implementations, and identify approximations, fits, and
+choices made by ear. Say which behavior an approximation preserves and
+where its agreement with the hardware is uncertain. For a measurement,
+identify the reference and the conditions under which it was taken.
+
+Put the explanation where the question arises. Introduce the model in
+crate or module docs. Beside the calculation, define the quantities, units,
+and saved state a reader needs to follow one update. Explain a shortcut
+where it replaces a more recognizable formula. Keep these explanations in
+step with the implementation.
+
+Within functions and methods, group the statements that perform one
+logical step. Put its explanation immediately above the group and leave a
+blank line before the next step. Let names and spacing carry straightforward
+operations.
+
+[TB-303 diode ladder docs]: https://github.com/wavegraph-audio/wavegraph/pull/345
+
 ## Performance Instructions
 
 These are instructions about how to optimize the applications and their upstream
