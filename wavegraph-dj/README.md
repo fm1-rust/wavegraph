@@ -246,6 +246,16 @@ continue.
 
 ## Capturing an audio dropout
 
+Watch the dot beside Master while playing. Yellow means a block took at
+least 80% of its playback time to render and submit, or the gap between
+submissions reached 80% of the output queue's duration. Red means the
+output missed frames, the backend reported an xrun, a block missed its
+deadline, or a playing deck ran out of decoded audio.
+
+Yellow stays visible for three seconds and red for five. Further events
+of the same severity renew the hold. Red takes priority. Click the dot
+to dismiss it immediately. New incidents can light it again.
+
 Run the release build from a terminal to save the timestamped diagnostics.
 
 ```sh
@@ -262,6 +272,9 @@ heard the interruption. Include what you were doing on each deck. The default
   `device_id` matches the corresponding output-open event.
   Divide `missing_device_frames` by `device_rate_hz` to get the total seconds
   of padding in the reporting window. A backend xrun can occur with zero padding.
+- `audio output low headroom` reports the render and submission timing that
+  triggered a yellow warning. Compare `max_render_us` with the graph block
+  duration and `max_submit_gap_us` with the device queue duration.
 - `max_render_us` includes graph rendering, rate conversion and submission.
   `max_submit_gap_us` is the longest interval between rendered blocks and
   `max_device_scan_us` measures time the same worker spent refreshing devices.

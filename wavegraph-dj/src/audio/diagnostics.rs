@@ -2,11 +2,59 @@
 
 use super::{FRAMES, SAMPLE_RATE, Shared};
 use core::{
-    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
 use std::time::Instant;
-use wavegraph_audio::{Submission, cpal::OutputMonitor};
+use wavegraph_audio::{
+    Submission,
+    cpal::{OutputDropouts, OutputMonitor},
+};
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Headroom {
+    #[default]
+    Clear,
+    Low,
+    Dropout,
+}
+
+impl Headroom {
+    fn output(dropouts: OutputDropouts, late_blocks: u64, low: bool) -> Self {
+        if dropouts.missing_frames != 0 || dropouts.backend_xruns != 0 || late_blocks != 0 {
+            Self::Dropout
+        } else if low {
+            Self::Low
+        } else {
+            Self::Clear
+        }
+    }
+}
+
+/// Preserve the worst reporting window until the UI has seen it.
+#[derive(Default)]
+pub(super) struct HeadroomEvents(AtomicU8);
+
+impl HeadroomEvents {
+    fn record(&self, event: Headroom) {
+        if event != Headroom::Clear {
+            self.0.fetch_max(event as u8, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn take(&self) -> Headroom {
+        match self.0.swap(Headroom::Clear as u8, Ordering::Relaxed) {
+            n if n == Headroom::Dropout as u8 => Headroom::Dropout,
+            n if n == Headroom::Low as u8 => Headroom::Low,
+            _ => Headroom::Clear,
+        }
+    }
+}
+
+/// Compare elapsed time to 80% of a frame budget at that clock's sample rate.
+fn low_headroom(elapsed: Duration, frames: usize, rate: u32) -> bool {
+    elapsed.as_nanos().saturating_mul(u128::from(rate)) >= (frames as u128) * 800_000_000
+}
 
 /// Only the playback worker records and drains these fields. The UI shares their owner.
 #[derive(Default)]
@@ -27,7 +75,7 @@ impl SourceGap {
         self.missing.swap(0, Ordering::Relaxed)
     }
 
-    fn report(&self, deck: &str) {
+    fn report(&self, deck: &str) -> bool {
         let missing_frames = self.take_missing();
         if missing_frames != 0 {
             tracing::warn!(
@@ -39,6 +87,7 @@ impl SourceGap {
                 "deck waiting for decoded audio"
             );
         }
+        missing_frames != 0
     }
 }
 
@@ -93,10 +142,21 @@ impl Diagnostics {
     }
 
     pub(super) fn report(&mut self, shared: &Shared) {
+        let mut headroom = Headroom::Clear;
         if let Some(stream) = &mut self.stream {
             let dropouts = stream.poll();
-            if dropouts.missing_frames != 0 || dropouts.backend_xruns != 0 || self.late_blocks != 0
-            {
+            headroom = Headroom::output(
+                dropouts,
+                self.late_blocks,
+                low_headroom(self.max_render, FRAMES, SAMPLE_RATE)
+                    || low_headroom(self.max_submit_gap, stream.queue_frames, stream.sample_rate),
+            );
+            let message = match headroom {
+                Headroom::Clear => None,
+                Headroom::Low => Some("audio output low headroom"),
+                Headroom::Dropout => Some("audio output dropout"),
+            };
+            if let Some(message) = message {
                 let a = shared.position(0);
                 let b = shared.position(1);
                 tracing::warn!(
@@ -116,17 +176,69 @@ impl Diagnostics {
                     a_frame = a.frame,
                     b_playing = b.playing,
                     b_frame = b.frame,
-                    "audio output dropout"
+                    "{message}"
                 );
             }
         }
         for (gap, deck) in shared.source_gaps.iter().zip(["A", "B"]) {
-            gap.report(deck);
+            if gap.report(deck) {
+                headroom = Headroom::Dropout;
+            }
         }
+        shared.headroom.record(headroom);
         self.since = Instant::now();
         self.max_render = Duration::ZERO;
         self.max_submit_gap = Duration::ZERO;
         self.max_scan = Duration::ZERO;
         self.late_blocks = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warning_uses_the_clock_of_each_budget() {
+        // 128 graph frames at 44.1 kHz and a 512-device-frame queue at 48 kHz.
+        assert!(!low_headroom(
+            Duration::from_micros(2321),
+            FRAMES,
+            SAMPLE_RATE
+        ));
+        assert!(low_headroom(
+            Duration::from_micros(2322),
+            FRAMES,
+            SAMPLE_RATE
+        ));
+        assert!(!low_headroom(Duration::from_micros(8533), 512, 48_000));
+        assert!(low_headroom(Duration::from_micros(8534), 512, 48_000));
+    }
+
+    #[test]
+    fn confirmed_loss_wins_over_a_timing_warning() {
+        let clean = OutputDropouts::default();
+        assert_eq!(Headroom::output(clean, 0, false), Headroom::Clear);
+        assert_eq!(Headroom::output(clean, 0, true), Headroom::Low);
+        for (missing_frames, backend_xruns, late) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
+            let counts = OutputDropouts {
+                missing_frames,
+                backend_xruns,
+            };
+            assert_eq!(Headroom::output(counts, late, true), Headroom::Dropout);
+        }
+    }
+
+    #[test]
+    fn a_decoder_gap_survives_later_windows_until_observed() {
+        let shared = Shared::default();
+        let mut diagnostics = Diagnostics::new();
+        shared.source_gaps[1].record(7, 100, 100);
+        diagnostics.report(&shared);
+        shared.headroom.record(Headroom::Low);
+        diagnostics.report(&shared);
+        assert_eq!(shared.headroom.take(), Headroom::Dropout);
+        assert_eq!(shared.headroom.take(), Headroom::Clear);
+        assert_eq!(shared.source_gaps[1].take_missing(), 0);
     }
 }

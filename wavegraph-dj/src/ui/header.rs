@@ -1,6 +1,6 @@
 //! Retain the title artwork and controls across playback frames.
 
-use super::{INK, LINE, PANEL, Volume, WORDMARK_WIDTH, rack};
+use super::{HeadroomLight, INK, LINE, PANEL, Volume, WORDMARK_WIDTH, rack};
 use gpui::{
     Context, Entity, FocusHandle, Render, Role, StyleRefinement, Window, div, prelude::*, px, rgb,
     svg,
@@ -9,14 +9,20 @@ use wavegraph_ui::palette;
 
 pub(super) struct Header {
     master: Entity<Volume>,
+    headroom: Entity<HeadroomLight>,
     gear_focus: FocusHandle,
     pub(super) preferences_open: bool,
 }
 
 impl Header {
-    pub(super) fn new(master: Entity<Volume>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        master: Entity<Volume>,
+        headroom: Entity<HeadroomLight>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             master,
+            headroom,
             gear_focus: cx.focus_handle(),
             preferences_open: false,
         }
@@ -83,6 +89,11 @@ impl Render for Header {
                     .items_center()
                     .gap_2()
                     .occlude()
+                    .child(
+                        self.headroom
+                            .clone()
+                            .cached(StyleRefinement::default().w(px(24.)).h(px(32.))),
+                    )
                     .child(
                         self.master
                             .clone()
