@@ -7,6 +7,7 @@
 
 A TB-303-inspired instrument for WaveGraph, adapted from the bass voice in
 [CHOMPI x0x]. It runs without a heap and supports `no_std`.
+For the circuit and the math behind the filter, see [Diode ladder filter](#diode-ladder-filter).
 
 Use `Tb303::apply` to play a note or change a control, then `render` to fill
 a mono `f32` buffer. Accent and slide are independent. Sliding from a held
@@ -126,6 +127,86 @@ Floating-point output preserves its headroom and PCM output saturates at the
 signed 24-bit limits.
 
 [Devil Fish manual]: https://www.firstpr.com.au/rwi/dfish/Devil-Fish-Manual.pdf
+
+## Diode ladder filter
+
+The oscillator feeds a voltage-controlled low-pass filter before the VCA.
+On page 5 of the [Roland service notes], look for Q12 at the foot of the
+ladder. The oscillator drives this transistor pair. Just above it, Q13 and
+Q15 each have the base wired to the collector, so each acts as a diode.
+The cutoff control sets the current through the ladder. Around a given
+bias current, a small change in signal voltage produces a nearly
+proportional change in current. Increasing the bias lowers this effective
+resistance. The capacitors charge faster, so the filter passes higher
+frequencies. The resonance control feeds part of the output back to the
+input, producing a peak near cutoff.
+
+### From the schematic to four poles
+
+C18 bridges the two legs just above Q12. Roland specifies 18 nF here and
+33 nF for each of C19, C24, and C26 farther up the ladder. The sections
+load one another, so changing C18 moves the poles of the whole network.
+[Tim Stinchcombe's analysis] derives the small-signal response of the
+ladder core with the feedback loop open. He treats the bottom capacitance
+as half the other three, equivalent to 16.5 nF here. With complex frequency
+`s` normalized to the model's cutoff, the resulting denominator is
+
+```text
+D(s) = s^4 + 2^(11/4) s^3 + 10 sqrt(2) s^2 + 2^(13/4) s + 1.
+```
+
+The roots of `D(s)` are real and negative. Their approximate magnitudes are
+the four `STAGE_POLES` values inherited from [CHOMPI's 303 voice]. At a
+ladder cutoff of 1 kHz, for example, the four digital sections target 128,
+1,038, 2,325, and 3,236 Hz. Cascading those sections models the response
+of the coupled ladder. Each digital state belongs to one factor of that
+response, so there is no individual capacitor voltage to read out of it.
+
+### From the poles to one filter tick
+
+The [Rust voice implementation] takes two filter ticks per output frame,
+holding the oscillator input for both. For each section frequency `f` and
+this doubled rate `F`, `update_cutoff_coefficients` computes a trapezoidal
+coefficient `G = h / (1 + h)` with `h = tan(pi * f / F)`. The Rust helper
+evaluates a rational approximation to this coefficient.
+
+`DiodeLadder::stage` advances one section. For input `x`, coefficient `G`,
+and saved state `z`, its output is `y = z + G * (x - z)`. It stores
+`z + 2 * G * (x - z)` for the next tick. Expand this update through all
+four linear sections and the output becomes `y = gamma * u + sigma`.
+Here `u` is the ladder input, `gamma` is the product of the four
+coefficients, and `sigma` is the contribution from the four saved states.
+
+Resonance makes that input depend on the output of the same tick.
+In `DiodeLadder::process`, `k` is the feedback gain and `hp` holds a slow
+average of the output. Subtracting that average gives the high-pass
+feedback signal. Substituting the cascade output into the feedback equation
+gives the ladder input for the current oscillator sample `x`.
+
+```text
+u = x - k * (y - hp)
+  = (x + k * (hp - sigma)) / (1 + k * gamma).
+```
+
+The renderer uses this linear estimate to drive the nonlinear stages.
+Saturating curves round the input and stage peaks to approximate overload.
+Individual transistor currents and component tolerances lie outside the
+model. At the stock stage drive of 0.75, `Tb303::with_compact_ladder`
+combines the input and first-stage saturation into one fitted curve.
+Its error is measured against the direct software curves.
+
+The [FM-1 Pump Panel measurements] give an example of what that distinction
+means in practice. Across 345,600 frames of accented square-wave slides at
+95% resonance, the RMS difference between software revisions was 113 dB
+below the clean tap and 110 dB below the driven tap. How closely the
+driven model follows the breakup of a physical TB-303 at high resonance
+remains an open question in that comparison.
+
+[Roland service notes]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=5
+[Tim Stinchcombe's analysis]: https://www.timstinchcombe.co.uk/index.php?pge=diode
+[CHOMPI's 303 voice]: https://github.com/theotherson/chompi-x0x/blob/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x/voice.h#L55-L138
+[Rust voice implementation]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-303/src/voice.rs
+[FM-1 Pump Panel measurements]: https://github.com/wavegraph-audio/wavegraph/blob/d282390d207bdaa3292dc9ec39e2587e3e034af8/wavegraph-fm1/PERFORMANCE.md#pump-panel-with-two-tr-909s-on-982ce13e42
 
 ## Muffler
 
