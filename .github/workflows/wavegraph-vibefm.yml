@@ -6,8 +6,18 @@ on:
       - 'wavegraph-vibefm/**'
       - 'wavegraph-ui/**'
       - 'instruments/wavegraph-303/**'
+      - 'instruments/wavegraph-808/**'
+      - 'instruments/wavegraph-909/**'
+      - 'instruments/wavegraph-monosynth/**'
+      - 'instruments/wavegraph-sampler/**'
+      - 'wavegraph-compiler/**'
       - 'wavegraph-core/**'
+      - 'wavegraph-envelopes/**'
+      - 'wavegraph-fx/**'
+      - 'wavegraph-lfo/**'
+      - 'wavegraph-patterns/**'
       - 'wavegraph-sample/**'
+      - 'wavegraph-sequencer/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/wavegraph-vibefm.yml'
@@ -52,4 +62,4 @@ jobs:
       - run: cargo test --locked -p wavegraph-vibefm
       - run: ./wavegraph-vibefm/build.sh
       - name: Check the native VIBE module
-        run: node "$VIBE_SDK_DIR/tools/vibe-check.mjs" target/vibefm/wavegraph-303.wasm --manifest wavegraph-vibefm/firmware.json
+        run: node "$VIBE_SDK_DIR/tools/vibe-check.mjs" target/vibefm/wavegraph-vibefm.wasm --manifest wavegraph-vibefm/firmware.json

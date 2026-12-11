@@ -1,0 +1,136 @@
+use super::{Reader, Settings, Snapshots, Writer};
+use crate::{
+    controls::{Controls, Event},
+    rack::Rack,
+};
+use wavegraph_303::{FactoryPreset, Parameter, Program};
+
+fn event(kind: u8, id: u8, value: f32) -> Event {
+    Event {
+        kind,
+        id,
+        down: 1,
+        midi: [0; 3],
+        value,
+    }
+}
+
+fn send(c: &mut Controls, writer: &mut Writer<'_>, e: Event) {
+    c.event(&e);
+    writer.publish(&c.settings);
+}
+
+fn accept(reader: &mut Reader<'_>, last: &mut Settings, rack: &mut Rack) {
+    let snapshot = reader.receive().expect("fresh control publication");
+    snapshot.apply(last, rack);
+    *last = *snapshot;
+    assert!(reader.receive().is_none());
+}
+
+#[test]
+fn stop_then_strike_and_stop_then_play_both_survive_coalescing() {
+    let mut c = Controls::new();
+    let mut rack = Rack::new(48_000.0);
+    let mut last = c.settings;
+    let mut snapshots = Snapshots::new();
+    let (mut writer, mut reader) = snapshots.split();
+    let mut block = [0.0; 256];
+    send(&mut c, &mut writer, event(3, 23, 0.0));
+    accept(&mut reader, &mut last, &mut rack);
+    rack.render(&mut block);
+    assert_eq!(rack.sequence.position(0), Some((0, 0)));
+
+    send(&mut c, &mut writer, event(3, 22, 0.0));
+    send(&mut c, &mut writer, event(9, 50, 1.0));
+    accept(&mut reader, &mut last, &mut rack);
+    let peaks = rack.render(&mut block);
+    assert_eq!(rack.sequence.position(0), None);
+    assert!(peaks[0] > 0);
+    assert_eq!(peaks[1..], [0; 3]);
+
+    send(&mut c, &mut writer, event(3, 23, 0.0));
+    accept(&mut reader, &mut last, &mut rack);
+    for _ in 0..32 {
+        rack.render(&mut block);
+    }
+    assert!(rack.sequence.position(0).is_some_and(|(_, step)| step > 0));
+
+    send(&mut c, &mut writer, event(3, 22, 0.0));
+    send(&mut c, &mut writer, event(3, 23, 0.0));
+    accept(&mut reader, &mut last, &mut rack);
+    rack.render(&mut block);
+    assert_eq!(rack.sequence.position(0), Some((0, 0)));
+}
+
+#[test]
+fn simultaneous_drums_survive_and_stop_discards_only_prior_strikes() {
+    let mut c = Controls::new();
+    let mut rack = Rack::new(48_000.0);
+    let mut last = c.settings;
+    let mut snapshots = Snapshots::new();
+    let (mut writer, mut reader) = snapshots.split();
+    send(&mut c, &mut writer, event(4, 4, 3.0)); // encoder A, 909
+    send(&mut c, &mut writer, event(9, 36, 1.0)); // kick
+    send(&mut c, &mut writer, event(9, 38, 1.0)); // snare
+    accept(&mut reader, &mut last, &mut rack);
+    assert_eq!(rack.active_drums()[1] & 3, 3);
+
+    send(&mut c, &mut writer, event(9, 36, 1.0));
+    send(&mut c, &mut writer, event(3, 22, 0.0));
+    send(&mut c, &mut writer, event(9, 38, 1.0));
+    accept(&mut reader, &mut last, &mut rack);
+    assert_eq!(rack.active_drums()[1] & 3, 2);
+}
+
+#[test]
+fn a_recalled_preset_replaces_earlier_edits_and_keeps_later_edits() {
+    let mut c = Controls::new();
+    let mut rack = Rack::new(48_000.0);
+    let mut last = c.settings;
+    let mut snapshots = Snapshots::new();
+    let (mut writer, mut reader) = snapshots.split();
+
+    send(&mut c, &mut writer, event(3, 23, 0.0));
+    accept(&mut reader, &mut last, &mut rack);
+    rack.render(&mut [0.0; 1]);
+    assert_ne!(rack.automation(0)[Parameter::Cutoff as usize], u8::MAX);
+    c.settings.bass[0].set(Parameter::Cutoff, 127);
+    writer.publish(&c.settings);
+    c.settings.bass[0].recall(1);
+    writer.publish(&c.settings);
+    c.settings.bass[0].set(Parameter::Resonance, 9);
+    writer.publish(&c.settings);
+    accept(&mut reader, &mut last, &mut rack);
+
+    let mut expected = Program::from(FactoryPreset::ALL[1]);
+    assert!(expected.set(Parameter::Resonance.message(9)));
+    assert_eq!(rack.program(0), &expected);
+    assert_eq!(rack.automation(0)[Parameter::Cutoff as usize], u8::MAX);
+    // The following automated cutoff write must still respect the edit
+    // delivered before recall. It landed on the same audio block as the recall.
+    for _ in 0..90 {
+        rack.render(&mut [0.0; 256]);
+    }
+    assert_eq!(rack.automation(0)[Parameter::Cutoff as usize], u8::MAX);
+}
+
+#[test]
+fn midi_all_sound_off_silences_the_last_live_voice_at_the_block_boundary() {
+    let mut c = Controls::new();
+    let mut rack = Rack::new(48_000.0);
+    let mut last = c.settings;
+    let mut snapshots = Snapshots::new();
+    let (mut writer, mut reader) = snapshots.split();
+    let mut block = [0.0; 256];
+    let mut strike = event(9, 48, 1.0);
+    strike.midi = [3, 2, 0];
+    send(&mut c, &mut writer, strike);
+    accept(&mut reader, &mut last, &mut rack);
+    assert!(rack.render(&mut block)[0] > 0);
+    let mut silence = event(5, 0, 0.0);
+    silence.midi = [0xb3, 120, 0];
+    send(&mut c, &mut writer, silence);
+    accept(&mut reader, &mut last, &mut rack);
+    rack.render(&mut block);
+    assert!(block.iter().all(|v| *v == 0.0));
+}

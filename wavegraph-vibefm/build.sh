@@ -29,14 +29,15 @@ linker="$(rustc --print sysroot)/lib/rustlib/$rust_host/bin/rust-lld"
     --max-memory=67108864 -z stack-size=262144 --export=__heap_base \
     --export=__data_end --compress-relocations --strip-debug \
     "$out/obj/vibe_sdk.o" "$out/obj/vibe_font.o" \
-    "$target_dir/$target/firmware/libwavegraph_vibefm.a" -o "$out/wavegraph-303.wasm"
+    "$target_dir/$target/firmware/libwavegraph_vibefm.a" -o "$out/wavegraph-vibefm.wasm"
 
-cp wavegraph-vibefm/firmware.json "$out/wavegraph-303.json"
+cp wavegraph-vibefm/firmware.json "$out/wavegraph-vibefm.json"
 cp wavegraph-vibefm/NOTICES "$out/NOTICES"
+cp instruments/wavegraph-909/samples/LICENSE-CC0 "$out/CYMBAL-LICENSE"
 cp wavegraph-ui/assets/panel-type/OFL.txt "$out/WAVEGRAPH-FONT-LICENSE"
 cp "$sdk/sdk/NOTICE" "$out/SDK-NOTICE"
 cp "$sdk/sdk/LICENSE" "$out/SDK-LICENSE"
 cp "$sdk/sdk/LICENSE-FONTS" "$out/SDK-LICENSE-FONTS"
-(cd "$out" && zip -q -X - wavegraph-303.wasm wavegraph-303.json \
-    NOTICES WAVEGRAPH-FONT-LICENSE SDK-NOTICE SDK-LICENSE SDK-LICENSE-FONTS > wavegraph-303.zip)
-echo "Built $out/wavegraph-303.wasm and $out/wavegraph-303.zip"
+(cd "$out" && zip -q -X - wavegraph-vibefm.wasm wavegraph-vibefm.json \
+    NOTICES CYMBAL-LICENSE WAVEGRAPH-FONT-LICENSE SDK-NOTICE SDK-LICENSE SDK-LICENSE-FONTS > wavegraph-vibefm.zip)
+echo "Built $out/wavegraph-vibefm.wasm and $out/wavegraph-vibefm.zip"

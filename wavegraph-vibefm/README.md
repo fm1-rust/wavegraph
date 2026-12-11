@@ -1,48 +1,93 @@
-# WaveGraph 303 for VIBE FM
+# WaveGraph VIBEFM
 
 [![Build status][ci-badge]][ci]
 
-Play one monophonic WaveGraph 303 on the VIBE's 480 × 320 display.
-The silver 303 panel shares its dial, palette and Orbitron lettering with the FM-1.
-The four top encoders sit above a live oscilloscope of the bass voice.
-The synth and optional CV/gate outputs follow the most recently held
-note. Overlapping notes slide. Velocities of 100 or higher add accent.
+Two 303 bass lines, an 808, and a 909 share a four-channel mixer and a
+sample-clocked sequencer. Press **PLAY** to hear the factory rack. Turn
+**A** to move between instruments on the 480 x 320 display. A large
+channel number briefly appears in the upper left after a switch.
 
 ## Play
 
-Open the [VIBE FM Playground][playground]. In the top bar, click the firmware
-picker (the current instrument or **Choose a firmware**). Scroll to the
-bottom, click **+ Load your own .wasm**, and select `wavegraph-303.wasm`
-from your downloads. If you have the ZIP, extract the Wasm first. The
-display shows the **TB-303** and **Bass Line** wordmarks.
-Click the device to focus it, then hold **1** on your computer keyboard to
-sound the first pad (C2). Turn **CUTOFF** while the note is held.
-In the [VIBE FM desktop plugin or standalone host][plugin], drop
-`wavegraph-303.zip` onto the plugin window.
+In the [VIBE FM Playground][playground], open the firmware picker,
+choose **+ Load your own .wasm**, and select `wavegraph-vibefm.wasm`.
+Click the device to give it keyboard focus. In the [desktop plugin or
+standalone host][plugin], drop `wavegraph-vibefm.zip` onto the window.
+The bundle includes the touch manifest for direct fader and dial drags.
 
 | Control | Action |
 | --- | --- |
-| Keys, pads or MIDI notes | Play. Key 0 starts at C3 (MIDI 48), pad 0 at C2 (36). Releasing the newest note returns to the previous held note. |
-| − / + | Shift the VIBE keys by an octave. |
-| Encoders 1–4 | Cutoff, resonance, envelope amount, decay. Touch-enabled hosts also accept vertical drags in the dial columns. |
-| F1 | Toggle pitch CV and gate output. It starts off. |
-| STOP | Silence the voice, forget held notes and lower the gate. |
-| HOME / RETURN | Open the control guide / return to the instrument. |
+| A | Select channel 1 through 4 on any playing page. |
+| PLAY / STOP | Start the rack from the beginning or stop playback and silence held notes. The rack starts stopped. |
+| F1 OUT | Connect the selected 303 track to MIDI and CV/gate. Press again on that bass track, or press on a drum track, to disconnect. |
+| F2 / K1 / RETURN | Open the selected instrument's sound panel. |
+| F3 / K5 | Open the mixer. Encoders 1 through 4 set the four channel levels. Tap a fader to set it or drag it to ride the level. |
+| F4 | Mute or unmute the selected channel. Each mixer strip also has its own mute button. The fader setting survives mute. |
+| F6 / K6 | Open the selected channel's pattern editor. |
+| DATA | Select one of the channel's 16 factory patterns. During playback the change takes effect at the next bar. |
+| HOME | Open the control guide. |
 
-On the VIBE Box, the host's SHIFT + K1–K6 play keys also generate notes.
-To inspect the virtual outputs, enable F1 and open the Playground's
-rear panel. With C2 held, pitch is 0 V and the gate is high. The C an
-octave higher gives 1 V. MIDI notes 36–96 span 0–5 V in semitone steps.
-Notes outside that range still sound internally and lower the external
-gate. Releasing the last note holds the pitch and lowers the gate.
+### Bass lines
 
-CV carries pitch and the gate stays high across overlapping notes.
-Accent and slide shape the internal voice.
+Channels 1 and 2 have independent patches. **B** recalls an instrument
+preset, including Acid House, Harmony, and Pump Panel. **F5 ROW** steps
+through the encoder assignments. Touching a control also selects its row.
+Drag cutoff or resonance to move continuously, or hold **SHIFT** for fine
+adjustment. Turning a physical encoder uses the FM-1's native detents.
+
+| Row | Encoder 1 | Encoder 2 | Encoder 3 | Encoder 4 |
+| --- | --- | --- | --- | --- |
+| Filter | Cutoff | Resonance | Env Mod | Decay |
+| Voice | Tuning | Attack | Accent | Overdrive |
+| Switches | Saw / square | Muffler off / I / II | | |
+
+Play the selected bass line with keys, pads, or MIDI. Overlapping notes
+slide, and velocities of 100 or higher accent a note. Releasing the latest
+note returns to the previous held note. The VIBE octave buttons transpose
+the keys.
+
+To sequence an external synth, select either 303 with **A** and press
+**F1 OUT**. The footer shows **OUT 1** or **OUT 2** on every page.
+Press **PLAY**, then switch to the 909. The connected bass pattern keeps
+driving the output. A live key on that bass takes over until release,
+then its pattern resumes. Changing channel releases the departing track's
+live keys. The mixer fader and mute affect the internal audio, so you can
+listen to the external synth on its own. **STOP** releases the output.
+The output starts disconnected at each initialization.
+
+The plugin sends notes on MIDI channel 1 at their frame in the audio block.
+Route that MIDI track to a synth or MIDI-to-CV interface. Legato changes
+overlap the old and new MIDI notes. Retriggers release the old note first.
+The VIBE pitch jack spans 0 V at C2 (MIDI 36) to 5 V at C7 (96), at 1 V/octave.
+Out-of-range notes still go to MIDI and lower the CV gate. A slide keeps the
+gate high. A retrigger leaves it low across a callback boundary because the
+SDK exposes the jack as a level. The Playground rear panel shows pitch and gate.
+
+### Drums
+
+On channels 3 and 4, **B** selects a voice, **F5 HIT** auditions it, and
+**SHIFT+B** sets its gain. Each voice has a pad and a level control on the
+display. The 808 has kick tone and decay, plus snare tone and snappy on
+encoders 1 through 4. The 909 has kick, snare, and clap decay on encoders
+1 through 3 and the selected voice's gain on encoder 4.
+
+### Patterns
+
+The grid shows one bar of sixteenths. Each row is a beat. Turn **1** to
+move the edit cursor, **2** to select a bar, **3** to disable or enable
+the step, and **4** to change tempo. Push **DATA** to toggle the selected
+step. On the display, tap a bar tab, then tap an occupied step to mute
+or restore all strikes beginning on it.
+
+The edit cursor and playback indicator move independently. Step mutes
+leave the factory notes and controller data intact. Empty cells remain
+rests. Each channel remembers its edits to all 16 patterns for the
+current session.
 
 ## Build
 
-Use Rust 1.100.1, Zig 0.13.0 and the `zip` command. From the WaveGraph
-repository root:
+Use Rust 1.100.1, Zig 0.13.0, and the `zip` command. From the WaveGraph
+repository root, run the following commands.
 
 ```sh
 rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
@@ -51,38 +96,34 @@ git -C ../vibe-fm-sdk checkout --detach 1c7b938cc89b9ac505b376161244a4d4249eefec
 RUSTUP_TOOLCHAIN=1.100.1 VIBE_SDK_DIR=../vibe-fm-sdk ./wavegraph-vibefm/build.sh
 ```
 
-Find `wavegraph-303.wasm` and `wavegraph-303.zip` under `target/vibefm/`.
-Set `ZIG` to the Zig executable or `CARGO_TARGET_DIR` to another build
-directory if needed. The pinned compiler accepts Wasm atomics with an
-unstable-feature warning. VIBE's audio and display flows share memory.
+The build writes `wavegraph-vibefm.wasm` and `wavegraph-vibefm.zip` to
+`target/vibefm/`. Set `ZIG` to choose a Zig executable or
+`CARGO_TARGET_DIR` to change the build directory. The pinned compiler
+accepts Wasm atomics with an unstable-feature warning. VIBE's audio and
+display flows share memory.
 
-## Implementation
-
-The C SDK supplies the VIBE protocol entry points and buffers. Rust owns
-the instrument callbacks. The display implements `embedded_graphics::DrawTarget`
-over the borrowed RGB565 pixels, paints each `wavegraph_ui::Dial` through
-`Embedded`, and renders the same packed two-bit glyphs and wordmarks as the FM-1.
-The VIBE scales these masks at draw time and blends their coverage into the silver faceplate.
-
-The event flow tracks held notes by source, MIDI channel and pitch. It
-updates CV/gate and publishes the four controls and the active note in
-atomic words. The audio flow owns one `wavegraph_303::Tb303`, reads the
-latest state at block boundaries and renders at the host's sample rate.
-Fast input changes within one block can coalesce. The audio callback publishes
-complete 128-point windows from `wavegraph_ui::TriggeredSweep` for the display
-without waiting for a redraw.
-
-Run the Rust tests and the SDK checker (Node.js plus WABT) from the
-WaveGraph repository root:
+Run the Rust tests and the SDK checker (Node.js and WABT) from the
+repository root.
 
 ```sh
 cargo test --locked -p wavegraph-vibefm
-node ../vibe-fm-sdk/tools/vibe-check.mjs target/vibefm/wavegraph-303.wasm \
+node ../vibe-fm-sdk/tools/vibe-check.mjs target/vibefm/wavegraph-vibefm.wasm \
     --manifest wavegraph-vibefm/firmware.json
 ```
 
-The 303 voice descends from theotherson's CHOMPI x0x. The [notices](NOTICES)
-and SDK license and font notices accompany the plugin bundle.
+## Implementation and credits
+
+The instrument crates supply the voices, parameter bindings, factory sounds,
+voice identities, and faceplate colors. VIBEFM maps its encoders, screen,
+and SDK events onto those controls. The audio callback renders the four
+voices through `wavegraph-fx`'s channel mixer. It schedules the original
+factory MIDI with `wavegraph-sequencer` and `wavegraph-patterns`.
+
+The 303 descends from theotherson's CHOMPI x0x. The 909's closed hi-hat,
+open hi-hat, and ride are CC0 samples by Kevin B. (Fugue State Audio).
+The factory banks include arrangements of *Acid Trip* and *Devil Fish*
+by verytired. The ZIP includes the [notices](NOTICES), cymbal dedication,
+SDK license, and font licenses.
 
 [ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-vibefm.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-vibefm.yml

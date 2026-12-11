@@ -1,20 +1,32 @@
-//! The 303's silver faceplate, four direct encoders and post-voice scope.
+//! VIBE framebuffer, instrument views, transport strip, and softkeys.
 #![allow(
     clippy::arithmetic_side_effects,
     reason = "Panel coordinates, fixed font sizes, byte colors and 128 scope samples fit the intermediate integer types"
 )]
 
-use crate::scope::Trace;
+mod bass;
+pub(crate) mod drums;
+pub(crate) mod mixer;
+
+use crate::{
+    controls::{Controls, Page},
+    link::Meters,
+    scope::{FLAT, Trace},
+};
 use core::convert::Infallible;
+use core::{fmt::Write as _, sync::atomic::Ordering::Relaxed};
+use heapless::String;
+use wavegraph_303::{FactoryPreset, Tb303};
+use wavegraph_core::Preset as _;
 use wavegraph_ui::{
-    Dial, Embedded, Paint, dial_pointer,
-    embedded::{rgb565, tb303::*},
+    ColorScheme, Colorable,
+    embedded::rgb565,
     embedded_graphics::{
         pixelcolor::{IntoStorage, Rgb565},
         prelude::*,
         primitives::{Line, PrimitiveStyle, Rectangle},
     },
-    lettering::{AsciiFont, BASS_LINE, GRID, HEADING, LEGEND, Mask, TB303},
+    lettering::{AsciiFont, BADGES, HEADING, LEGEND, Mask},
     palette::rack,
 };
 
@@ -31,7 +43,7 @@ static FONT_NOTICE: [u8; wavegraph_ui::lettering::FONT_LICENSE.len()] =
         .expect("the notice length is known");
 
 /// Row-major RGB565 in WASM memory, shared directly with the VIBE host.
-struct Frame<'a>(&'a mut [u16; PIXELS]);
+pub(crate) struct Frame<'a>(&'a mut [u16; PIXELS]);
 
 impl OriginDimensions for Frame<'_> {
     fn size(&self) -> Size {
@@ -74,7 +86,7 @@ impl DrawTarget for Frame<'_> {
 }
 
 impl Frame<'_> {
-    fn rect(&mut self, x: i32, y: i32, width: u32, height: u32, color: Rgb565) {
+    pub(crate) fn rect(&mut self, x: i32, y: i32, width: u32, height: u32, color: Rgb565) {
         let area = Rectangle::new(Point::new(x, y), Size::new(width, height));
         let Ok(()) = self.fill_solid(&area, color);
     }
@@ -95,7 +107,14 @@ impl Frame<'_> {
         );
     }
 
-    fn text(&mut self, at: Point, text: &str, font: AsciiFont<'_>, scale: u8, colors: [Rgb565; 4]) {
+    pub(crate) fn text(
+        &mut self,
+        at: Point,
+        text: &str,
+        font: AsciiFont<'_>,
+        scale: u8,
+        colors: [Rgb565; 4],
+    ) {
         let mut pen = at;
         let advance = i32::try_from(font.width()).expect("panel glyph width") * i32::from(scale);
         for byte in text.bytes() {
@@ -106,7 +125,7 @@ impl Frame<'_> {
 }
 
 // Four coverage levels in the FM-1 panel masks, interpolated in RGB565.
-fn ink(paper: Rgb565, color: Rgb565) -> [Rgb565; 4] {
+pub(crate) fn ink(paper: Rgb565, color: Rgb565) -> [Rgb565; 4] {
     let mix = |a: u8| {
         let channel = |bg, fg| ((3 - a) * bg + a * fg + 1) / 3;
         Rgb565::new(
@@ -119,7 +138,7 @@ fn ink(paper: Rgb565, color: Rgb565) -> [Rgb565; 4] {
 }
 
 // A note name and octave fit in four ASCII bytes, including the MIDI octave -1.
-fn note_name(note: Option<u8>, buffer: &mut [u8; 4]) -> &str {
+pub(crate) fn note_name(note: Option<u8>, buffer: &mut [u8; 4]) -> &str {
     let Some(note @ 0..=127) = note else {
         return "---";
     };
@@ -137,178 +156,425 @@ fn note_name(note: Option<u8>, buffer: &mut [u8; 4]) -> &str {
     core::str::from_utf8(&buffer[..len]).expect("ASCII note")
 }
 
-fn knobs(frame: &mut Frame<'_>, values: [u8; 4]) {
-    let legend = ink(METAL, GRAPHITE);
-    let oxide = ink(METAL, OXIDE);
-    // These centers match the host's four 115-pixel touch columns from x=10.
-    // A single oxide outline groups the direct encoders on both instruments.
-    let bank = Rectangle::new(Point::new(10, 7), Size::new(460, 106));
-    let Ok(()) = bank
-        .into_styled(PrimitiveStyle::with_stroke(OXIDE, 1))
-        .draw(frame);
-    for (((label, index), x), value) in [
-        ("CUTOFF", "1"),
-        ("RESO", "2"),
-        ("ENV MOD", "3"),
-        ("DECAY", "4"),
-    ]
-    .into_iter()
-    .zip([67, 182, 297, 412])
-    .zip(values)
-    {
-        frame.text(Point::new(x - 49, 14), index, HEADING, 1, oxide);
-        let digits = [
-            b'0' + value / 100,
-            b'0' + value / 10 % 10,
-            b'0' + value % 10,
-        ];
+pub(crate) const CHANNEL_NAMES: [&str; 4] = ["TB-303", "TB-303", "TR-808", "TR-909"];
+const HEADER_TABS: i32 = 36;
+
+pub(crate) fn header_hit(x: i32, y: i32) -> Option<usize> {
+    if (0..32).contains(&y) && (0..4 * HEADER_TABS).contains(&x) {
+        usize::try_from(x / HEADER_TABS).ok()
+    } else {
+        None
+    }
+}
+
+pub(crate) fn scheme(channel: usize) -> ColorScheme {
+    match channel {
+        2 => wavegraph_808::Tr808::COLOR_SCHEME,
+        3 => wavegraph_909::Tr909::COLOR_SCHEME,
+        _ => Tb303::COLOR_SCHEME,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Header {
+    channel: usize,
+    title: &'static str,
+    slot: u8,
+    bpm: u16,
+    playing: bool,
+    note: Option<u8>,
+}
+
+impl Header {
+    fn draw(self, frame: &mut Frame<'_>) {
+        let back = rgb565(rack::BACK);
+        let print = rgb565(rack::TEXT);
+        frame.rect(0, 0, 480, 32, back);
+        for (ch, label) in ["1", "2", "3", "4"].into_iter().enumerate() {
+            let x = i32::try_from(ch).expect("four tabs") * HEADER_TABS;
+            let bg = rgb565(if ch == self.channel {
+                rack::LEVEL
+            } else {
+                rack::PLATE
+            });
+            let fg = if ch == self.channel {
+                rgb565(rack::INK)
+            } else {
+                print
+            };
+            frame.rect(x, 0, 35, 31, bg);
+            frame.text(
+                Point::new(x + 11, 7),
+                label,
+                wavegraph_ui::lettering::GRID,
+                1,
+                ink(bg, fg),
+            );
+        }
+        let secondary = ink(back, rgb565(rack::MUTED));
         frame.text(
-            Point::new(x + 26, 13),
-            core::str::from_utf8(&digits).expect("ASCII digits"),
+            Point::new(153, 2),
+            if self.channel < 2 { "PRESET" } else { "VOICE" },
+            LEGEND,
+            1,
+            secondary,
+        );
+        frame.text(
+            Point::new(153, 14),
+            self.title,
             HEADING,
             1,
-            legend,
+            ink(back, print),
         );
-
-        let dial = Dial {
-            center: wavegraph_ui::Point::new(x, 54),
-            scale: 3,
-            pointer: dial_pointer(value, 127),
-            colors: DIAL,
-        };
-        let Ok(()) = dial.paint(&mut Embedded::new(&mut *frame));
-        let width = i32::try_from(GRID.width() * label.len()).expect("encoder label width");
-        frame.text(Point::new(x - width / 2, 90), label, GRID, 1, legend);
+        frame.text(Point::new(257, 2), "PATTERN", LEGEND, 1, secondary);
+        let mut slot = String::<3>::new();
+        write!(slot, "{:02}", self.slot + 1).expect("factory pattern slot");
+        frame.text(Point::new(257, 14), &slot, HEADING, 1, ink(back, print));
+        if let Some(n) = self.note {
+            let mut buf = [0; 4];
+            frame.text(
+                Point::new(305, 10),
+                note_name(Some(n), &mut buf),
+                LEGEND,
+                1,
+                ink(back, rgb565(rack::LIVE)),
+            );
+        }
+        let mut tempo = String::<8>::new();
+        write!(tempo, "{} BPM", self.bpm).expect("bounded tempo");
+        frame.text(Point::new(350, 9), &tempo, HEADING, 1, ink(back, print));
+        frame.text(
+            Point::new(423, 9),
+            if self.playing { "PLAY" } else { "STOP" },
+            HEADING,
+            1,
+            ink(
+                back,
+                rgb565(if self.playing {
+                    rack::LIVE
+                } else {
+                    rack::MUTED
+                }),
+            ),
+        );
     }
 }
 
-fn nameplate(frame: &mut Frame<'_>, note: Option<u8>) {
-    let print = ink(METAL, GRAPHITE);
-    frame.mask(Point::new(11, 122), TB303, 2, print);
-    frame.mask(Point::new(176, 137), BASS_LINE, 1, print);
+#[derive(Clone, Copy, PartialEq)]
+struct Footer {
+    page: Page,
+    muted: bool,
+    note_source: Option<wavegraph_sequencer::track::TrackId>,
+    bass: bool,
+}
 
-    frame.rect(293, 119, 177, 45, SHADOW);
-    frame.rect(295, 121, 173, 41, GRAPHITE);
+impl Footer {
+    fn draw(self, frame: &mut Frame<'_>) {
+        let back = rgb565(rack::BACK);
+        frame.rect(0, 282, 480, 38, back);
+        let labels = [
+            match self.note_source.map(|id| id.number()) {
+                Some(1) => "OUT 1",
+                Some(2) => "OUT 2",
+                _ => "OUT OFF",
+            },
+            "SOUND",
+            "MIX",
+            "MUTE",
+            if self.bass { "ROW" } else { "HIT" },
+            "SEQ",
+        ];
+        let lit = [
+            self.note_source.is_some(),
+            self.page == Page::Sound,
+            self.page == Page::Mix,
+            self.muted,
+            false,
+            self.page == Page::Seq,
+        ];
+        for (i, (label, on)) in labels.into_iter().zip(lit).enumerate() {
+            let x = i32::try_from(i).expect("six softkeys") * 80;
+            let bg = rgb565(if on && i == 3 {
+                rack::PEAK
+            } else if on {
+                rack::LEVEL
+            } else {
+                rack::PLATE
+            });
+            let fg = rgb565(if on { rack::INK } else { rack::TEXT });
+            frame.rect(x + 2, 285, 76, 32, bg);
+            frame.text(
+                Point::new(x + 7, 288),
+                ["F1", "F2", "F3", "F4", "F5", "F6"][i],
+                LEGEND,
+                1,
+                ink(bg, fg),
+            );
+            frame.text(Point::new(x + 22, 298), label, HEADING, 1, ink(bg, fg));
+        }
+    }
+}
+
+fn scope(frame: &mut Frame<'_>, trace: &Trace, ch: usize) {
+    let theme = scheme(ch).to_rgb565();
+    let glass = theme.scope.glass;
+    frame.rect(0, 232, 480, 50, glass);
+    for x in (0..480).step_by(24) {
+        frame.rect(x, 232, 1, 50, theme.scope.grid);
+    }
+    for y in [245, 269] {
+        frame.rect(0, y, 480, 1, theme.scope.grid);
+    }
+    frame.rect(0, 257, 480, 1, theme.scope_center);
+    let step = i32::try_from(trace.len() - 1).expect("scope points");
+    let point = |i: usize| {
+        Point::new(
+            i32::try_from(i).expect("scope point") * 479 / step,
+            257 - i32::from(trace[i]) * 23 / 127,
+        )
+    };
+    let style = PrimitiveStyle::with_stroke(theme.scope.trace, 1);
+    for i in 1..trace.len() {
+        let Ok(()) = Line::new(point(i - 1), point(i))
+            .into_styled(style)
+            .draw(frame);
+    }
+    frame.rect(2, 233, 49, 11, glass);
     frame.text(
-        Point::new(302, 124),
-        "WAVEGRAPH",
-        GRID,
-        1,
-        ink(GRAPHITE, IVORY),
-    );
-    frame.text(
-        Point::new(304, 145),
-        "NOTE",
+        Point::new(4, 233),
+        "BASS OUT",
         LEGEND,
         1,
-        ink(GRAPHITE, IVORY),
+        ink(glass, theme.scope.trace),
     );
-    let mut buffer = [0; 4];
-    let text = note_name(note, &mut buffer);
-    let x = 454 - i32::try_from(text.len() * GRID.width()).expect("four-note characters");
-    frame.text(Point::new(x, 137), text, GRID, 1, ink(GRAPHITE, LAMP));
-    frame.rect(456, 126, 6, 4, if note.is_some() { LAMP } else { LAMP_OFF });
 }
 
-const SCOPE_TOP: i32 = 173;
-const CENTER_Y: i32 = 226;
-
-fn scope(frame: &mut Frame<'_>, trace: &Trace) {
-    frame.rect(0, SCOPE_TOP, 480, 108, SCOPE_BACKGROUND);
-    for x in (0..480).step_by(24) {
-        frame.rect(x, SCOPE_TOP, 1, 108, SCOPE_GRID);
-    }
-    for y in [190, 208, 244, 262] {
-        frame.rect(0, y, 480, 1, SCOPE_GRID);
-    }
-    frame.rect(0, CENTER_Y, 480, 1, SCOPE_CENTER);
-    frame.rect(0, SCOPE_TOP, 480, 1, SHADOW);
-    let step = i32::try_from(trace.len() - 1).expect("scope points");
-    let point = |index: usize, sample: i8| {
-        let x = i32::try_from(index).expect("scope index") * 479 / step;
-        // The acquisition maps audio at ±0.25 to the edges of the graticule.
-        let amplitude = i32::from(sample) * 51 / 127;
-        Point::new(x, CENTER_Y - amplitude)
-    };
-    let style = PrimitiveStyle::with_stroke(SCOPE_TRACE, 1);
-    let mut previous = point(0, trace[0]);
-    for (i, sample) in trace.iter().copied().enumerate().skip(1) {
-        let next = point(i, sample);
-        let Ok(()) = Line::new(previous, next).into_styled(style).draw(frame);
-        previous = next;
-    }
-}
-
-fn controls(frame: &mut Frame<'_>) {
-    let plate = rgb565(rack::PLATE);
-    frame.rect(0, SCOPE_TOP, 480, 108, plate);
-    frame.rect(0, SCOPE_TOP, 480, 1, rgb565(rack::EDGE));
-    let title = ink(plate, rgb565(rack::TEXT));
-    let text = ink(plate, rgb565(rack::MUTED));
-    for (x, y, key, action) in [
-        (13, 184, "PADS / KEYS / MIDI", "Play the bass voice"),
-        (246, 184, "ENCODERS 1-4", "Adjust the four dials"),
-        (13, 233, "OCTAVE - / +", "Transpose the keys"),
-        (246, 233, "STOP", "Silence the voice and gate"),
-    ] {
-        frame.text(Point::new(x, y), key, HEADING, 1, title);
-        frame.text(Point::new(x, y + 18), action, HEADING, 1, text);
+fn help(frame: &mut Frame<'_>) {
+    let bg = rgb565(rack::PLATE);
+    frame.rect(0, 32, 480, 250, bg);
+    for (row, (key, action)) in [
+        ("A / CHANNEL", "Select one of the four instruments"),
+        ("B / SOUND", "303 preset or drum voice; SHIFT+B sets gain"),
+        ("DATA / PATTERN", "Choose a pattern on the current channel"),
+        ("1-4 / SOUND", "Edit dials; F5 selects the 303 row"),
+        ("1-4 / MIX", "Set levels; tap a channel's mute switch"),
+        ("1-4 / SEQ", "Step, bar, gate, and tempo"),
+        ("PLAY / STOP", "Start or stop the four patterns"),
+        ("F1 / OUT", "Route this bass to MIDI and CV/gate"),
+        ("HOME", "Return to the previous page"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = 42 + i32::try_from(row).expect("nine help rows") * 26;
+        frame.text(
+            Point::new(10, y),
+            key,
+            HEADING,
+            1,
+            ink(bg, rgb565(rack::LEVEL)),
+        );
+        frame.text(
+            Point::new(127, y),
+            action,
+            HEADING,
+            1,
+            ink(bg, rgb565(rack::TEXT)),
+        );
     }
 }
 
-pub(crate) fn draw(
-    pixels: &mut [u16; PIXELS],
-    values: [u8; 4],
-    note: Option<u8>,
-    cv_enabled: bool,
-    help: bool,
-    trace: &Trace,
-) {
-    let mut frame = Frame(pixels);
-    frame.0.fill(METAL.into_storage());
-    knobs(&mut frame, values);
-    nameplate(&mut frame, note);
-    if help {
-        controls(&mut frame);
-    } else {
-        scope(&mut frame, trace);
+fn badge(frame: &mut Frame<'_>, channel: usize) {
+    let theme = scheme(channel).to_rgb565();
+    let bg = theme.selected.fill;
+    frame.rect(3, 35, 60, 72, theme.ink);
+    frame.rect(5, 37, 56, 68, bg);
+    frame.mask(
+        Point::new(9, 39),
+        BADGES.frame(channel).expect("four channel digits"),
+        2,
+        ink(bg, theme.selected.ink),
+    );
+}
+
+/// The frame only needs its current panel, the two common strips, and the
+/// waveform already on glass to decide which regions to restore on a draw.
+#[derive(Clone, Copy, PartialEq)]
+enum Body {
+    Bass(bass::View),
+    Drums(drums::DrumPanel),
+    Mixer(mixer::View),
+    Sequence {
+        revision: u32,
+        head: Option<u8>,
+        queued: bool,
+    },
+    Help,
+}
+
+pub(crate) struct Display {
+    header: Option<Header>,
+    footer: Option<Footer>,
+    body: Option<Body>,
+    trace: Trace,
+    badge: bool,
+}
+
+impl Display {
+    pub(crate) const fn new() -> Self {
+        Self {
+            header: None,
+            footer: None,
+            body: None,
+            trace: FLAT,
+            badge: false,
+        }
     }
 
-    let back = rgb565(rack::BACK);
-    frame.rect(0, 281, 480, 39, back);
-    frame.rect(0, 281, 480, 1, rgb565(rack::EDGE));
-    let (key, key_text) = if cv_enabled {
-        (rgb565(rack::LEVEL), rgb565(rack::INK))
-    } else {
-        (rgb565(rack::EDGE), rgb565(rack::TEXT))
-    };
-    frame.rect(4, 287, 72, 27, key);
-    frame.text(
-        Point::new(9, 293),
-        if cv_enabled { "F1 CV ON" } else { "F1 CV OFF" },
-        HEADING,
-        1,
-        ink(key, key_text),
-    );
-    frame.text(
-        Point::new(87, 293),
-        "PITCH / GATE",
-        HEADING,
-        1,
-        ink(back, rgb565(rack::TEXT)),
-    );
-    let (x, hint) = if help {
-        (361, "RETURN / BACK")
-    } else {
-        (360, "HOME / CONTROLS")
-    };
-    frame.text(
-        Point::new(x, 294),
-        hint,
-        HEADING,
-        1,
-        ink(back, rgb565(rack::MUTED)),
-    );
+    pub(crate) fn draw(
+        &mut self,
+        pixels: &mut [u16; PIXELS],
+        controls: &mut Controls,
+        meters: &Meters,
+        trace: &Trace,
+        automation: [[u8; 10]; 2],
+    ) {
+        let ch = controls.channel;
+        let state = &controls.settings;
+        let header = Header {
+            channel: ch,
+            title: if ch < 2 {
+                FactoryPreset::ALL[usize::from(state.bass[ch].preset)].name()
+            } else {
+                drums::voice_label(ch, state.kits[ch - 2].voice)
+            },
+            bpm: state.transport.bpm,
+            slot: state.slots[ch],
+            playing: state.transport.playing(),
+            note: controls.live_note().map(|n| n.0),
+        };
+        let footer = Footer {
+            page: controls.page,
+            muted: state.muted[ch],
+            note_source: state.note_route.source(),
+            bass: ch < 2,
+        };
+        let overlay = controls.overlay > 0;
+        controls.overlay = controls.overlay.saturating_sub(1);
+        let mut frame = Frame(pixels);
+        // After our callback, SDK 29 draws its SHIFT+DATA focus outline over
+        // a softkey and its caption over the bottom of the instrument. Both
+        // occupy our retained framebuffer. The affected softkey always covers
+        // its otherwise plain top margin, even when focus moves or closes.
+        let host_focus =
+            (0..6).any(|i| frame.0[282 * 480 + i * 80 + 1] != rgb565(rack::BACK).into_storage());
+        let old = self.body.filter(|_| {
+            self.header.is_some_and(|h| h.channel == ch) && (!self.badge || overlay) && !host_focus
+        });
+        let peaks = meters.take_peaks();
+        let body = match controls.page {
+            Page::Sound if ch < 2 => Body::Bass(bass::View {
+                program: state.bass[ch].program,
+                automation: automation[ch],
+                bank: controls.row[ch],
+            }),
+            Page::Sound => {
+                let mut kit = state.kits[ch - 2];
+                kit.active = meters.active.load(Relaxed).to_le_bytes()[ch - 2];
+                Body::Drums(kit)
+            }
+            Page::Mix => Body::Mixer(mixer::View {
+                levels: state.levels,
+                muted: state.muted,
+                peaks,
+                channel: ch,
+            }),
+            Page::Seq => {
+                let position = meters.position(ch).filter(|_| state.transport.playing());
+                let wanted = state.slots[ch];
+                let head = position.and_then(|(slot, step)| (slot == wanted).then_some(step));
+                Body::Sequence {
+                    revision: controls.edit_revision,
+                    head,
+                    queued: position.is_some_and(|(slot, _)| slot != wanted),
+                }
+            }
+            Page::Help => Body::Help,
+        };
+        if self.header != Some(header) {
+            header.draw(&mut frame);
+        }
+        if self.footer != Some(footer) || host_focus {
+            footer.draw(&mut frame);
+        }
+        if old != Some(body) {
+            match body {
+                Body::Bass(view) => bass::draw(
+                    &mut frame,
+                    &view,
+                    if let Some(Body::Bass(ref v)) = old {
+                        Some(v)
+                    } else {
+                        None
+                    },
+                ),
+                Body::Drums(kit) => drums::draw(
+                    &mut frame,
+                    &kit,
+                    if let Some(Body::Drums(ref prev)) = old {
+                        Some(prev)
+                    } else {
+                        None
+                    },
+                ),
+                Body::Mixer(view) => view.draw(
+                    &mut frame,
+                    if let Some(Body::Mixer(ref prev)) = old {
+                        Some(prev)
+                    } else {
+                        None
+                    },
+                ),
+                Body::Sequence {
+                    revision,
+                    head,
+                    queued,
+                } => {
+                    if let Some(Body::Sequence {
+                        revision: r,
+                        head: h,
+                        queued: was_queued,
+                    }) = old
+                        && r == revision
+                    {
+                        controls.patterns.draw_playhead(&mut frame, ch, h, head);
+                        if was_queued != queued {
+                            crate::sequence::PatternPage::draw_queued(&mut frame, queued);
+                        }
+                    } else {
+                        controls.patterns.draw(&mut frame, ch, head);
+                        if queued {
+                            crate::sequence::PatternPage::draw_queued(&mut frame, true);
+                        }
+                    }
+                }
+                Body::Help => help(&mut frame),
+            }
+        }
+        if matches!(body, Body::Bass(..))
+            && (!matches!(old, Some(Body::Bass(..))) || self.trace != *trace)
+        {
+            scope(&mut frame, trace, ch);
+            self.trace = *trace;
+        }
+        if overlay && (!self.badge || old != Some(body)) {
+            badge(&mut frame, ch);
+        }
+        self.header = Some(header);
+        self.footer = Some(footer);
+        self.body = Some(body);
+        self.badge = overlay;
+    }
 }
 
 #[cfg(test)]
@@ -316,17 +582,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repaint_tracks_note_gate_and_scope_across_pages() {
-        let mut pixels = [0; PIXELS];
-        let lamp = 127 * 480 + 457;
-        let cv_key = 289 * 480 + 6;
-        let trace = [0; 128];
-        draw(&mut pixels, [64; 4], Some(36), true, true, &trace);
-        assert_eq!(pixels[lamp], LAMP.into_storage());
-        assert_eq!(pixels[cv_key], rgb565(rack::LEVEL).into_storage());
-        draw(&mut pixels, [64; 4], None, false, false, &trace);
-        assert_eq!(pixels[lamp], LAMP_OFF.into_storage());
-        assert_eq!(pixels[cv_key], rgb565(rack::EDGE).into_storage());
-        assert_eq!(pixels[226 * 480 + 22], SCOPE_TRACE.into_storage());
+    fn changing_channels_and_expiring_the_badge_restores_each_page() {
+        let mut controls = Controls::new();
+        let meters = Meters::new();
+        let mut cache = Display::new();
+        let mut retained = [0; PIXELS];
+        let mut fresh = [0; PIXELS];
+        for page in [Page::Sound, Page::Mix, Page::Seq, Page::Help] {
+            controls.page = page;
+            for channel in 0..4 {
+                controls.channel = channel;
+                controls.overlay = 1;
+                let sounding = [[255; 10]; 2];
+                cache.draw(&mut retained, &mut controls, &meters, &FLAT, sounding);
+                assert_eq!(controls.overlay, 0);
+                let pixel = 35 * 480 + 3;
+                assert_eq!(
+                    retained[pixel],
+                    scheme(channel).to_rgb565().ink.into_storage()
+                );
+                cache.draw(&mut retained, &mut controls, &meters, &FLAT, sounding);
+                fresh.fill(0xbeef);
+                Display::new().draw(&mut fresh, &mut controls, &meters, &FLAT, sounding);
+                assert_eq!(retained.as_slice(), fresh.as_slice());
+                // Mimic the SDK modifying the footer and the view after it
+                // returns from our callback, then releasing softkey focus.
+                retained[282 * 480 + 241] = 0xffff;
+                retained[257 * 480 + 254] = 0xffff;
+                cache.draw(&mut retained, &mut controls, &meters, &FLAT, sounding);
+                assert_eq!(retained.as_slice(), fresh.as_slice());
+            }
+        }
+    }
+
+    #[test]
+    fn header_touch_respects_tab_and_status_boundaries() {
+        assert_eq!(header_hit(-1, 9), None);
+        assert_eq!(header_hit(0, 0), Some(0));
+        assert_eq!(header_hit(35, 31), Some(0));
+        assert_eq!(header_hit(36, 0), Some(1));
+        assert_eq!(header_hit(143, 14), Some(3));
+        assert_eq!(header_hit(144, 14), None);
+        assert_eq!(header_hit(0, 32), None);
     }
 }

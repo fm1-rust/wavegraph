@@ -5,12 +5,18 @@ edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "A playable WaveGraph 303 instrument built with the VIBE FM SDK"
+description = "A four-channel acid and rhythm rack for VIBE FM"
 
 [dependencies]
 heapless.workspace = true
-micromath = { version = "2.2", default-features = false }
-wavegraph-303.workspace = true
+wavegraph-303 = { workspace = true, features = ["ui"] }
+wavegraph-808 = { workspace = true, features = ["ui"] }
+wavegraph-909 = { workspace = true, features = ["ui", "resample"] }
+wavegraph-core.workspace = true
+wavegraph-fx.workspace = true
+wavegraph-patterns = { workspace = true, features = ["acid-rack"] }
+wavegraph-sample.workspace = true
+wavegraph-sequencer.workspace = true
 wavegraph-ui = { workspace = true, features = ["embedded-graphics"] }
 
 [lints]

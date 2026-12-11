@@ -1,296 +1,258 @@
-//! The four instrument callbacks and the parallel-audio declaration from vibe.h.
-//! The SDK owns the Wasm entry points, framebuffer, event translation, and I/O buffers.
-
-use crate::instrument::{DEFAULT_CONTROLS, HeldNotes, Instrument};
-use crate::panel;
-use crate::scope::{Capture, FLAT, Published, Trace};
-use core::slice;
+//! Only this adapter borrows SDK buffers and enters the two serialized flows.
+use crate::{
+    controls::{Controls, Event, Page},
+    link::{Meters, Reader, Settings, Snapshots, Writer},
+    output::Port,
+    panel::{self, Display},
+    rack::Rack,
+    scope::{Capture, FLAT, Published, Trace},
+};
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
-
-const NOTE: u8 = 9;
-const ENCODER: u8 = 4;
-const BUTTON: u8 = 3;
-const MIDI: u8 = 5;
-const TRANSPORT: u8 = 8;
-const F1: u8 = 0;
-const RETURN: u8 = 16;
-const HOME: u8 = 17;
-const STOP: u8 = 22;
-const MIDI_SOURCE: u8 = 2;
-const TRANSPORT_PLAY: u8 = 0;
-const SDK_NOTES: i32 = 1;
-const SDK_NOTES_PADS: i32 = 4;
-
-// repr(C) matches the wasm32 SDK: six one-byte fields, two padding bytes, one float.
-#[repr(C)]
-struct Event {
-    kind: u8,
-    id: u8,
-    down: u8,
-    midi: [u8; 3],
-    value: f32,
-}
-const _: () = assert!(size_of::<Event>() == 12);
-const _: () = assert!(core::mem::offset_of!(Event, value) == 8);
+use wavegraph_sample::FromSample;
 
 unsafe extern "C" {
     fn vibe_notes(flags: i32);
     fn vibe_cv_out(volts: f32);
     fn vibe_gate_out(on: i32);
+    fn vibe_midi_send_at(status: u8, key: u8, value: u8, frame: i32) -> i32;
     fn vibe_led_ring(encoder: i32, value: f32, bipolar: i32);
+    fn vibe_label(button: i32, text: *const core::ffi::c_char);
 }
 
-// Each word is a complete snapshot: the control flow publishes and the audio
-// flow reads. Relaxed ordering suffices because neither word guards other data.
-static KNOBS: AtomicU32 = AtomicU32::new(u32::from_le_bytes(DEFAULT_CONTROLS));
-static NOTE_STATE: AtomicU32 = AtomicU32::new(0);
-static SCOPE: Published = Published::new();
-
-// A note uses pitch + 1 in the low byte. Zero releases normally, HARD_STOP
-// immediately resets the voice. The upper half counts attacks so a release
-// followed by the same pitch between two audio blocks still retriggers.
-const HARD_STOP: u8 = u8::MAX;
-
-// SDK 29: init runs alone. After init, only event/draw access CONTROL, and only
-// the audio callback accesses AUDIO. The SDK serializes calls within each flow.
-static mut CONTROL: Option<Controls> = None;
-static mut AUDIO: Option<Audio> = None;
-
-struct Controls {
-    notes: HeldNotes,
-    knobs: [f32; 4],
-    attacks: u16,
-    cv_enabled: bool,
-    help: bool,
+struct ControlFlow {
+    controls: Controls,
+    writer: Writer<'static>,
+    display: Display,
     trace: Trace,
 }
 
-impl Controls {
-    fn new() -> Self {
-        Self {
-            notes: HeldNotes::new(),
-            knobs: DEFAULT_CONTROLS.map(f32::from),
-            attacks: 0,
-            cv_enabled: false,
-            help: false,
-            trace: FLAT,
-        }
+// The SDK's MIDI queue has one producer. After initialization the audio
+// callback owns MIDI, pitch, and gate, including front-panel notes.
+struct SdkPort;
+impl Port for SdkPort {
+    fn midi(&mut self, frame: usize, [status, key, value]: [u8; 3]) -> bool {
+        let frame = i32::try_from(frame).expect("bounded VIBE audio block");
+        // SAFETY: scalar arguments, called on the sole writer.
+        unsafe { vibe_midi_send_at(status, key, value, frame) == 0 }
     }
-
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "Each knob is clamped to the seven-bit range before rounding"
-    )]
-    fn values(&self) -> [u8; 4] {
-        self.knobs.map(|v| (v + 0.5) as u8)
+    fn pitch(&mut self, volts: f32) {
+        // SAFETY: scalar SDK setter on the sole writer.
+        unsafe { vibe_cv_out(volts) }
     }
-
-    fn update_cv(&self) {
-        // Keep the last pitch when lowering the gate. Out-of-range notes still
-        // play internally but must not key external gear at a different pitch.
-        if let Some((note @ 36..=96, _)) = self.notes.active().filter(|_| self.cv_enabled) {
-            // SAFETY: SDK scalar setters, called only from the control flow.
-            unsafe {
-                vibe_cv_out((f32::from(note) - 36.0) / 12.0);
-                vibe_gate_out(1);
-            }
-        } else {
-            // SAFETY: the control flow owns gate output.
-            unsafe { vibe_gate_out(0) };
-        }
-    }
-
-    fn publish_note(&self, hard_stop: bool) {
-        #[allow(
-            clippy::arithmetic_side_effects,
-            reason = "Held MIDI notes are in 0–127 and are encoded as 1–128 for audio"
-        )]
-        let (pitch, velocity) = match self.notes.active() {
-            Some((note, velocity)) => (note + 1, velocity),
-            None if hard_stop => (HARD_STOP, 0),
-            None => (0, 0),
-        };
-        let [lo, hi] = self.attacks.to_le_bytes();
-        NOTE_STATE.store(u32::from_le_bytes([pitch, velocity, lo, hi]), Relaxed);
-        self.update_cv();
-    }
-
-    fn stop(&mut self) {
-        self.notes.clear();
-        self.publish_note(true);
-    }
-
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "Positive finite velocities are clamped to 1 before conversion"
-    )]
-    fn note(&mut self, event: &Event) {
-        let [channel, source, _] = event.midi;
-        if event.down == 0 || event.value == 0.0 {
-            if self.notes.release(source, channel, event.id) {
-                self.publish_note(false);
-            }
-        } else if event.value.is_finite() && event.value > 0.0 {
-            let velocity = ((event.value.min(1.0) * 127.0 + 0.5) as u8).max(1);
-            let previous = self.notes.active();
-            if self.notes.press(source, channel, event.id, velocity) {
-                if previous.is_none_or(|(note, _)| note == event.id) {
-                    self.attacks = self.attacks.wrapping_add(1);
-                }
-                self.publish_note(false);
-            }
-        }
-    }
-
-    fn event(&mut self, event: &Event) {
-        match event.kind {
-            NOTE => self.note(event),
-            ENCODER if event.value.is_finite() => {
-                if let Some(knob) = self.knobs.get_mut(usize::from(event.id)) {
-                    // Encoders can send fractional detents. Retain that fraction
-                    // so repeated short drags eventually move the displayed value.
-                    *knob = (*knob + event.value).clamp(0.0, 127.0);
-                    KNOBS.store(u32::from_le_bytes(self.values()), Relaxed);
-                }
-            }
-            BUTTON if event.down != 0 => match event.id {
-                F1 => {
-                    self.cv_enabled = !self.cv_enabled;
-                    self.update_cv();
-                }
-                HOME => self.help = !self.help,
-                RETURN => self.help = false,
-                STOP => self.stop(),
-                _ => {}
-            },
-            TRANSPORT if event.id == TRANSPORT_PLAY && event.down == 0 => self.stop(),
-            MIDI if event.midi[0] & 0xf0 == 0xb0 && matches!(event.midi[1], 120 | 123) => {
-                let channel = event.midi[0] & 0x0f;
-                if self.notes.release_channel(MIDI_SOURCE, channel) {
-                    self.publish_note(event.midi[1] == 120);
-                }
-            }
-            _ => {}
-        }
+    fn gate(&mut self, high: bool) {
+        // SAFETY: scalar SDK setter on the sole writer.
+        unsafe { vibe_gate_out(i32::from(high)) }
     }
 }
-
-struct Audio {
-    synth: Instrument,
+struct AudioFlow {
+    rack: Rack<SdkPort>,
+    reader: Reader<'static>,
+    last: Settings,
     scope: Capture,
-    knobs: [u8; 4],
-    note_state: u32,
+    channel: usize,
 }
-
-impl Audio {
-    fn render(&mut self, output: &mut [f32]) {
-        let values = KNOBS.load(Relaxed).to_le_bytes();
-        for (index, value) in values.into_iter().enumerate() {
-            if self.knobs[index] != value {
-                self.synth.set_control(index, value);
+static mut SNAPSHOTS: Option<Snapshots> = None;
+static mut CONTROL: Option<ControlFlow> = None;
+static mut AUDIO: Option<AudioFlow> = None;
+static SCOPES: [Published; 2] = [const { Published::new() }; 2];
+static SCOPE_CHANNEL: AtomicU32 = AtomicU32::new(0);
+static STOPPED: AtomicU32 = AtomicU32::new(0);
+static APPLIED: AtomicU32 = AtomicU32::new(0);
+static METERS: Meters = Meters::new();
+static QUIET: Meters = Meters::new();
+// Clip automation is seven-bit. A free parameter retains its native Program value.
+static SOUND: [[AtomicU32; 3]; 2] = [const { [const { AtomicU32::new(0) }; 3] }; 2];
+fn publish_sound(channel: usize, values: [u8; 10]) {
+    for (word, chunk) in SOUND[channel].iter().zip(values.chunks(4)) {
+        let mut bytes = [0; 4];
+        bytes[..chunk.len()].copy_from_slice(chunk);
+        word.store(u32::from_le_bytes(bytes), Relaxed);
+    }
+}
+fn sounding() -> [[u8; 10]; 2] {
+    core::array::from_fn(|ch| {
+        let mut out = [0; 10];
+        for (chunk, word) in out.chunks_mut(4).zip(&SOUND[ch]) {
+            chunk.copy_from_slice(&word.load(Relaxed).to_le_bytes()[..chunk.len()]);
+        }
+        out
+    })
+}
+impl ControlFlow {
+    fn sync_automation(&mut self) {
+        // A second detent before the next audio block must start from the
+        // previous manual edit, even while the old CC is still published.
+        if APPLIED.load(core::sync::atomic::Ordering::Acquire) == self.controls.settings.revision {
+            self.controls.automation = sounding();
+        }
+        if STOPPED.load(core::sync::atomic::Ordering::Acquire) != self.controls.settings.panic {
+            self.controls.automation = [[u8::MAX; 10]; 2];
+        }
+    }
+    fn event(&mut self, event: &Event) {
+        self.sync_automation();
+        self.controls.event(event);
+        self.controls.settings.revision = self.controls.settings.revision.wrapping_add(1);
+        self.writer.publish(&self.controls.settings);
+    }
+    fn rings(&self, sounding: &[[u8; 10]; 2]) {
+        let c = &self.controls;
+        let ch = c.channel;
+        let mut rings = [None; 7];
+        rings[4] = Some(f32::from(u8::try_from(ch).expect("channel")) / 3.);
+        rings[6] = Some(f32::from(c.patterns.slot(ch)) / 15.);
+        match c.page {
+            Page::Sound if ch < 2 => {
+                rings[5] = Some(f32::from(c.settings.bass[ch].preset) / 6.);
+                for (i, ring) in rings[..4].iter_mut().enumerate() {
+                    *ring = wavegraph_303::ui::touch::parameter(c.row[ch], i).map(|p| {
+                        let automated = sounding[ch][p as usize];
+                        let value = if automated <= 127 {
+                            automated
+                        } else {
+                            c.settings.bass[ch].program.midi_value(p)
+                        };
+                        f32::from(value) / 127.
+                    });
+                }
+            }
+            Page::Sound => {
+                let kit = &c.settings.kits[ch.checked_sub(2).expect("drum channel")];
+                rings[5] = Some(f32::from(u8::try_from(kit.voice).expect("voice")) / 5.);
+                for (i, ring) in rings[..4].iter_mut().enumerate() {
+                    let (v, max) = kit.knob(i);
+                    *ring = Some(f32::from(v) / f32::from(max));
+                }
+            }
+            Page::Mix => {
+                for (i, ring) in rings[..4].iter_mut().enumerate() {
+                    *ring = Some(f32::from(c.settings.levels[i]) / 127.);
+                }
+            }
+            Page::Seq => {
+                for (ring, v) in rings.iter_mut().zip(c.patterns.rings(ch)) {
+                    *ring = Some(v);
+                }
+                rings[3] = Some((f32::from(c.settings.transport.bpm) - 30.) / 270.);
+            }
+            Page::Help => {}
+        }
+        for (i, value) in (0..7).zip(rings) {
+            if let Some(v) = value {
+                // SAFETY: display flow publishes scalar encoder positions.
+                unsafe {
+                    vibe_led_ring(i, v, 0);
+                }
             }
         }
-        self.knobs = values;
-
-        let next = NOTE_STATE.load(Relaxed);
-        if next != self.note_state {
-            let [pitch, velocity, lo, hi] = next.to_le_bytes();
-            let [prev, _, prev_lo, prev_hi] = self.note_state.to_le_bytes();
-            #[allow(
-                clippy::arithmetic_side_effects,
-                reason = "Only encoded pitches in 1–128 are decremented"
-            )]
-            match pitch {
-                HARD_STOP => {
-                    self.synth.reset();
-                    self.scope.reset();
-                    SCOPE.publish(&FLAT);
-                }
-                0 if (1..=128).contains(&prev) => self.synth.release(prev - 1),
-                1..=128 => {
-                    let slide = (1..=128).contains(&prev) && [lo, hi] == [prev_lo, prev_hi];
-                    self.synth.play(pitch - 1, velocity, slide);
-                }
-                _ => {}
-            }
-            self.note_state = next;
-        }
-        self.synth.render(output);
-        self.scope.push(output, &SCOPE);
     }
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn vibe_on_flows() -> i32 {
-    2 // VIBE_PARALLEL_AUDIO
+    2
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn vibe_on_init(rate: f32) {
-    // SAFETY: the host runs init before either flow starts.
+    // SAFETY: the SDK stops both flows before initialization. Drop the old
+    // endpoints before replacing their backing storage. Afterwards each
+    // callback accesses only its own flow.
     unsafe {
-        CONTROL = Some(Controls::new());
-        AUDIO = Some(Audio {
-            synth: Instrument::new(rate),
-            scope: Capture::new(rate),
-            knobs: DEFAULT_CONTROLS,
-            note_state: 0,
+        CONTROL = None;
+        let mut rack = Rack::with_port(rate, SdkPort);
+        let audio = &raw mut AUDIO;
+        if let Some(old) = (*audio).take() {
+            rack.output = old.rack.output;
+        }
+        rack.output.reset();
+        let storage = &raw mut SNAPSHOTS;
+        let storage = (*storage).insert(Snapshots::new());
+        let (writer, reader) = storage.split();
+        let controls = Controls::new();
+        for (ch, scope) in SCOPES.iter().enumerate() {
+            publish_sound(ch, [u8::MAX; 10]);
+            scope.publish(&FLAT);
+        }
+        let last = controls.settings;
+        CONTROL = Some(ControlFlow {
+            controls,
+            writer,
+            display: Display::new(),
+            trace: FLAT,
         });
-        vibe_notes(SDK_NOTES | SDK_NOTES_PADS);
-        vibe_gate_out(0);
-        vibe_cv_out(0.0);
+        AUDIO = Some(AudioFlow {
+            rack,
+            reader,
+            last,
+            scope: Capture::new(rate),
+            channel: 0,
+        });
+        SCOPE_CHANNEL.store(0, Relaxed);
+        STOPPED.store(0, Relaxed);
+        APPLIED.store(0, Relaxed);
+        METERS.clear();
+        vibe_notes(1 | 4); // SDK notes and pad notes
+        for (i, label) in (0..6).zip([c"OUT", c"SOUND", c"MIX", c"MUTE", c"ROW", c"SEQ"]) {
+            vibe_label(i, label.as_ptr());
+        }
     }
-    SCOPE.publish(&FLAT);
-    KNOBS.store(u32::from_le_bytes(DEFAULT_CONTROLS), Relaxed);
-    NOTE_STATE.store(0, Relaxed);
 }
-
 #[unsafe(no_mangle)]
 unsafe extern "C" fn vibe_on_event(event: *const Event) {
-    // SAFETY: the SDK passes a live event and serializes event/draw. We only
-    // call scalar SDK setters here; none dispatch a nested event or draw.
+    // SAFETY: events and draw are serialized by the SDK and this event is live.
     unsafe {
-        let controls = &raw mut CONTROL;
-        if let (Some(controls), Some(event)) = ((*controls).as_mut(), event.as_ref()) {
-            controls.event(event);
+        let control = &raw mut CONTROL;
+        if let (Some(c), Some(ev)) = ((*control).as_mut(), event.as_ref()) {
+            let old = c.controls.channel;
+            c.event(ev);
+            if old != c.controls.channel {
+                SCOPE_CHANNEL.store(
+                    u32::try_from(c.controls.channel).expect("rack channel"),
+                    Relaxed,
+                );
+                c.trace = FLAT;
+            }
+            if (old < 2) != (c.controls.channel < 2) {
+                vibe_label(
+                    4,
+                    if c.controls.channel < 2 {
+                        c"ROW"
+                    } else {
+                        c"HIT"
+                    }
+                    .as_ptr(),
+                );
+            }
         }
     }
 }
-
 #[unsafe(no_mangle)]
 unsafe extern "C" fn vibe_on_draw(buffer: *mut u16) {
-    // SAFETY: sdk/src/vibe_sdk.c owns a 480 x 320 u16 framebuffer and calls
-    // this on the control flow, serially with event, with exclusive access.
+    // SAFETY: the SDK gives the display flow exclusive access to its entire
+    // row-major 480 x 320 framebuffer until this callback returns.
     unsafe {
-        let controls = &raw mut CONTROL;
-        if let (Some(controls), Some(pixels)) = (
-            (*controls).as_mut(),
+        let control = &raw mut CONTROL;
+        if let (Some(c), Some(pixels)) = (
+            (*control).as_mut(),
             buffer.cast::<[u16; panel::PIXELS]>().as_mut(),
         ) {
-            let values = controls.values();
-            for (index, value) in (0i32..4).zip(values) {
-                vibe_led_ring(index, f32::from(value) / 127.0, 0);
+            let waiting_for_stop =
+                STOPPED.load(core::sync::atomic::Ordering::Acquire) != c.controls.settings.panic;
+            c.sync_automation();
+            let values = c.controls.automation;
+            c.rings(&values);
+            if waiting_for_stop {
+                c.trace = FLAT;
+            } else if let Some(scope) = SCOPES.get(c.controls.channel) {
+                scope.read_into(&mut c.trace);
             }
-            // Transport stop can also suspend audio callbacks in the host.
-            if NOTE_STATE.load(Relaxed).to_le_bytes()[0] == HARD_STOP {
-                controls.trace = FLAT;
-            } else {
-                SCOPE.read_into(&mut controls.trace);
-            }
-            panel::draw(
-                pixels,
-                values,
-                controls.notes.active().map(|(note, _)| note),
-                controls.cv_enabled,
-                controls.help,
-                &controls.trace,
-            );
+            let meters = if waiting_for_stop { &QUIET } else { &METERS };
+            c.display
+                .draw(pixels, &mut c.controls, meters, &c.trace, values);
         }
     }
 }
-
 #[unsafe(no_mangle)]
 unsafe extern "C" fn vibe_on_audio(
     _input: *const f32,
@@ -298,20 +260,52 @@ unsafe extern "C" fn vibe_on_audio(
     right: *mut f32,
     frames: i32,
 ) {
-    let frames = usize::try_from(frames).unwrap_or(0);
-    if !(1..=256).contains(&frames) || left.is_null() || right.is_null() {
+    let Ok(n @ 1..=256) = usize::try_from(frames) else {
+        return;
+    };
+    if left.is_null() || right.is_null() {
         return;
     }
-    // SAFETY: SDK io.l/io.r are distinct, aligned 256-sample arrays, borrowed
-    // exclusively for this call. Only this serialized callback accesses AUDIO.
+    // SAFETY: the SDK's stereo outputs are distinct, aligned arrays, borrowed
+    // exclusively here. Only the audio flow accesses the graph and reader.
     unsafe {
-        let left = slice::from_raw_parts_mut(left, frames);
-        let right = slice::from_raw_parts_mut(right, frames);
+        let left = core::slice::from_raw_parts_mut(left, n);
+        let right = core::slice::from_raw_parts_mut(right, n);
         let audio = &raw mut AUDIO;
-        if let Some(audio) = (*audio).as_mut() {
-            audio.render(left);
+        if let Some(a) = (*audio).as_mut() {
+            if let Some(settings) = a.reader.receive() {
+                if settings.panic != a.last.panic {
+                    a.scope.reset();
+                    for scope in &SCOPES {
+                        scope.publish(&FLAT);
+                    }
+                    METERS.take_peaks();
+                }
+                settings.apply(&a.last, &mut a.rack);
+                a.last = *settings;
+            }
+            let channel = usize::try_from(SCOPE_CHANNEL.load(Relaxed)).expect("rack channel");
+            if channel != a.channel {
+                a.scope.reset();
+                if let Some(scope) = SCOPES.get(channel) {
+                    scope.publish(&FLAT);
+                }
+                a.channel = channel;
+            }
+            let peaks = a.rack.render_with_tap(left, channel, |samples| {
+                if let Some(scope) = SCOPES.get(channel) {
+                    a.scope
+                        .push(samples.iter().copied().map(f32::from_sample_), scope);
+                }
+            });
+            METERS.publish(&a.rack, peaks);
+            for ch in 0..2 {
+                publish_sound(ch, a.rack.automation(ch));
+            }
+            STOPPED.store(a.last.panic, core::sync::atomic::Ordering::Release);
+            APPLIED.store(a.last.revision, core::sync::atomic::Ordering::Release);
         } else {
-            left.fill(0.0);
+            left.fill(0.);
         }
         right.copy_from_slice(left);
     }

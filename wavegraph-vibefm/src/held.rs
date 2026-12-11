@@ -1,13 +1,5 @@
-//! A monophonic 303 with the same four primary controls as the FM-1.
-
+//! Last-note priority for overlapping VIBE note sources.
 use heapless::Vec;
-use micromath::F32Ext;
-use wavegraph_303::{Message, Tb303};
-
-// Seven-bit values for cutoff (~500 Hz), resonance (~50%), envelope (~2 octaves)
-// and decay (~600 ms). Use these for the voice, panel, and host parameters.
-pub(crate) const DEFAULT_CONTROLS: [u8; 4] = [54, 64, 42, 36];
-
 #[derive(Clone, Copy, Debug)]
 struct Held {
     source: u8,
@@ -72,55 +64,6 @@ impl HeldNotes {
     }
 }
 
-/// The audio flow owns the DSP state and renders in the host's sample clock.
-pub(crate) struct Instrument(Tb303);
-
-impl Instrument {
-    pub(crate) fn new(sample_rate: f32) -> Self {
-        let mut voice = Self(
-            Tb303::new(sample_rate)
-                .with_idle_suspension()
-                .with_compact_ladder()
-                .with_output_gain(0.5),
-        );
-        for (index, value) in DEFAULT_CONTROLS.into_iter().enumerate() {
-            voice.set_control(index, value);
-        }
-        voice
-    }
-
-    pub(crate) fn set_control(&mut self, index: usize, value: u8) {
-        let unit = f32::from(value.min(127)) / 127.0;
-        self.0.apply(match index {
-            0 => Message::CutoffHz(62.5 * F32Ext::exp2(7.0 * unit)),
-            1 => Message::Resonance(unit),
-            2 => Message::EnvOctaves(6.0 * unit),
-            3 => Message::DecaySeconds(0.05 + 1.95 * unit),
-            _ => return,
-        });
-    }
-
-    pub(crate) fn play(&mut self, note: u8, velocity: u8, slide: bool) {
-        self.0.apply(Message::NoteOn {
-            note,
-            accent: velocity >= 100,
-            slide,
-        });
-    }
-
-    pub(crate) fn release(&mut self, note: u8) {
-        self.0.apply(Message::NoteOff(note));
-    }
-
-    pub(crate) fn reset(&mut self) {
-        self.0.apply(Message::Reset);
-    }
-
-    pub(crate) fn render(&mut self, output: &mut [f32]) {
-        self.0.render(output);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,23 +83,5 @@ mod tests {
         assert!(notes.press(0, 0, 48, 80));
         notes.clear();
         assert_eq!(notes.active(), None);
-    }
-
-    #[test]
-    fn voice_plays_and_resets_without_losing_the_panel_settings() {
-        let mut voice = Instrument::new(48_000.0);
-        voice.set_control(0, 127);
-        voice.set_control(1, 127);
-        voice.play(36, 120, false);
-        let mut block = [0.0; 256];
-        voice.render(&mut block);
-        assert!(block.iter().all(|x| x.is_finite()));
-        assert!(block.iter().any(|x| x.abs() > 0.001));
-        voice.release(36);
-        voice.reset();
-        voice.render(&mut block);
-        assert!(block.iter().all(|&x| x == 0.0));
-        assert_eq!(voice.0.params.cutoff_hz, 8000.0);
-        assert_eq!(voice.0.params.resonance, 1.0);
     }
 }
