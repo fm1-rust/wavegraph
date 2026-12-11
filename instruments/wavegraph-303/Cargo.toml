@@ -6,8 +6,8 @@ edition = "2024"
 rust-version.workspace = true
 license = "MIT"
 repository.workspace = true
-# The README displays the separately licensed circuit photo from the repository.
-exclude = ["/images/BA662A-x0xb0x.jpg"]
+# The README loads its illustrations from the repository.
+exclude = ["/images/"]
 
 [dependencies]
 wavegraph-instrument = { workspace = true, optional = true }
