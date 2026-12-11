@@ -453,8 +453,8 @@ impl RackLayout {
             .map(|(_, pair)| pair)
     }
 
-    pub(super) fn drum_ruler_y(&self) -> Option<f32> {
-        (self.ruler.extent() > 0.).then_some(self.ruler.start + 2.)
+    pub(super) fn drum_ruler(&self) -> Option<Slot> {
+        (self.ruler.extent() > 0.).then_some(self.ruler)
     }
 
     pub(super) fn fold_button(&self, track: usize) -> Bounds {
@@ -1026,7 +1026,8 @@ mod tests {
     #[test]
     fn the_bass_faceplate_keeps_its_proportions_when_the_drums_release_height() {
         let rack = RackLayout::new(WIDTH, HEIGHT);
-        assert_eq!(rack.master_scope().x, 593.);
+        let locators = rack.locators();
+        assert_eq!(rack.master_scope().x, locators.x + locators.width + 16.);
         assert_eq!(rack.master_scope().height, 38.);
 
         let bass = RackLayout::resolve(

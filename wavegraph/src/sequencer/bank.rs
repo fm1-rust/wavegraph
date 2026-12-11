@@ -320,6 +320,31 @@ impl Bank {
         self.enabled = self.requested_enable;
     }
 
+    /// Locate without rendering skipped ticks on the audio thread. Keep the
+    /// gate on a lane already crossing the requested boundary.
+    pub(crate) fn locate(&mut self, elapsed_bars: u8, mut emit: impl FnMut(Message)) {
+        let slot = &self.slots[usize::from(self.requested)];
+        let length = u16::from(slot.loop_steps) * STEP_TICKS;
+        let elapsed = u16::from(elapsed_bars) * (16 * STEP_TICKS);
+        let tick = elapsed
+            .checked_rem(length)
+            .expect("validated nonempty clip");
+        if self.requested == self.active
+            && self.requested_enable == self.enabled
+            && (self.cursor.tick() == tick || (tick == 0 && self.cursor.tick() == length))
+        {
+            return;
+        }
+        self.reset(&mut emit);
+        if tick == 0 {
+            return;
+        }
+        let slot = &self.slots[usize::from(self.active)];
+        let event = slot.clip.events.partition_point(|event| event.tick < tick);
+        let step = tick / STEP_TICKS;
+        self.cursor = Cursor::at_step(step, event, slot.edit(step.saturating_sub(1)));
+    }
+
     pub(crate) fn tick(&mut self, global_tick: u64, mut emit: impl FnMut(Message)) {
         let slot = &self.slots[usize::from(self.active)];
         let tick = self.cursor.tick();

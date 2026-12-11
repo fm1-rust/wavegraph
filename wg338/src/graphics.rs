@@ -16,14 +16,14 @@ use wavegraph::{Editor, Playback, telemetry::SignalTap};
 use wavegraph_ui::vello_gpu::{
     ClearSettings, Image, ImageSource, RenderOptions, RenderTarget, RenderTargetConfig, Renderer,
     Resources, Scene, TargetInit, TextureBindings, TextureId, TextureRegion,
-    kurbo::{Affine, BezPath, Circle, Line, Rect, Shape, Stroke},
+    kurbo::{Affine, BezPath, Circle, Line, Rect, RoundedRectRadii, Shape, Stroke},
     peniko::Gradient,
 };
 use wavegraph_ui::{PathElement, PathPainter, Point, VelloPainter, VelloTarget, vello_color};
 
 use crate::panel::{
-    Area, Bounds, Canvas, ChromeState, Control, ControlValues, Panel, PerformanceState, RACK_WIDTH,
-    RackLayout, RackView,
+    Area, Bounds, Canvas, Control, ControlValues, Panel, PerformanceState, RACK_WIDTH, RackLayout,
+    RackView,
 };
 use wavegraph_ui::layout::PanelTransform;
 
@@ -163,16 +163,14 @@ impl<'a> ScenePainter<'a> {
         self.text(master.x, master.y - 17., 10., "MASTER SCOPE", 0xABB4AE);
         scope.background(self);
     }
-    fn fill_rounded(&mut self, b: Bounds, radius: f32) {
+    fn fill_rounded(&mut self, b: Bounds, radii: impl Into<RoundedRectRadii>) {
         let rect = Rect::new(
             b.x.into(),
             b.y.into(),
             (b.x + b.width).into(),
             (b.y + b.height).into(),
         );
-        self.emit(Command::Fill(
-            rect.to_rounded_rect(f64::from(radius)).to_path(0.1),
-        ));
+        self.emit(Command::Fill(rect.to_rounded_rect(radii).to_path(0.1)));
     }
 }
 
@@ -220,14 +218,15 @@ impl Canvas for ScenePainter<'_> {
 
     fn rounded_rect(&mut self, b: Bounds, radius: f32, color: u32) {
         self.color(color);
-        self.fill_rounded(b, radius);
+        self.fill_rounded(b, f64::from(radius));
     }
 
-    fn rounded_gradient(&mut self, b: Bounds, radius: f32, colors: [u32; 3]) {
+    fn rounded_gradient(&mut self, b: Bounds, left: f32, right: f32, colors: [u32; 3]) {
         let gradient = Gradient::new_linear((b.x, b.y), (b.x, b.y + b.height))
             .with_stops(colors.map(vello_color));
         self.emit(Command::Gradient(gradient));
-        self.fill_rounded(b, radius);
+        let (l, r) = (f64::from(left), f64::from(right));
+        self.fill_rounded(b, (l, r, r, l));
     }
 
     fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: u32) {
@@ -326,7 +325,6 @@ pub(crate) struct RackRenderer {
     backdrop: RackImage,
     controls: RackImage,
     values: Option<ControlValues>,
-    chrome_state: ChromeState,
     device_revisions: [u64; 13],
     performance: Option<PerformanceState>,
     damage: Damage,
@@ -372,7 +370,6 @@ impl RackRenderer {
             backdrop: RackImage::new(device, format, width, height),
             controls: RackImage::new(device, format, 1, 1),
             values: None,
-            chrome_state: ChromeState::default(),
             device_revisions: [0; 13],
             performance: None,
             damage: Damage::default(),
@@ -482,7 +479,7 @@ impl RackRenderer {
         let native = cached
             .as_ref()
             .filter(|cache| cache.exact && cache.layout == layout && cache.zoom == zoom);
-        if edited && native.is_some() && self.chrome_state == panel.chrome_state() {
+        if edited && native.is_some() {
             self.damage = Damage {
                 faces: changed,
                 performance: performance_changed,
@@ -546,7 +543,6 @@ impl RackRenderer {
             exact,
         });
         self.content_changed = false;
-        self.chrome_state = panel.chrome_state();
         self.device_revisions = revisions;
         self.damage = Damage::default();
         self.values = None;

@@ -105,6 +105,18 @@ impl<E> Cursor<E> {
         }
     }
 
+    /// Locate to a sixteenth. Supply the index of the first event at or after
+    /// the new tick and the preceding step's edit snapshot.
+    #[must_use]
+    pub const fn at_step(step: u16, event: usize, previous_edit: E) -> Self {
+        Self {
+            tick: step.saturating_mul(STEP_TICKS),
+            event,
+            step: step.saturating_sub(1),
+            edit: previous_edit,
+        }
+    }
+
     /// Tick at which the next call to [`advance`](Self::advance) will play.
     #[must_use]
     pub const fn tick(&self) -> u16 {

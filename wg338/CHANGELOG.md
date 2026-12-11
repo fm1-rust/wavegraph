@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Join Play and Record in a single illuminated transport. A Pattern/Song
+  rocker opens the song sequence from the rack. Set inclusive Start and End
+  bar locators to repeat a phrase, or switch Loop off to play through once.
+- Center scene keys, lane keys, and song bars on the same row.
+- Place the drum ruler's rhythm and level headings directly above their
+  controls and remove the recorder instructions from the faceplate.
 - Place scenes above the step inspector, show FM-1 sync when the device
   connects, and align the master scope with the stereo meters. Anchor the
   pattern lengths, bar selectors, and FX buttons to their panel edges.

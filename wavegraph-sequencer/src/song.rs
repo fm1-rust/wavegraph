@@ -15,6 +15,39 @@ pub const SCENES: usize = 4;
 /// Maximum length of the compact performance take.
 pub const MAX_BARS: u8 = 32;
 
+/// Inclusive, one-based transport locators, independent of the recorded take.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LoopBars {
+    first: u8,
+    last: u8,
+}
+
+impl LoopBars {
+    /// Play every recorded bar, following changes to the take's length.
+    pub const WHOLE: Self = Self {
+        first: 1,
+        last: MAX_BARS,
+    };
+
+    /// Both locators must name valid bars. A single-bar loop is valid.
+    #[must_use]
+    pub const fn new(first: u8, last: u8) -> Option<Self> {
+        if first > 0 && first <= last && last <= MAX_BARS {
+            Some(Self { first, last })
+        } else {
+            None
+        }
+    }
+
+    /// Clamp the locators to an existing take. An empty take leaves the
+    /// full range available so a musician can set up a loop before recording.
+    #[must_use]
+    pub fn bounds(self, bars: u8) -> (u8, u8) {
+        let limit = if bars == 0 { MAX_BARS } else { bars };
+        (self.first.min(limit), self.last.min(limit))
+    }
+}
+
 /// Host-owned scene snapshot, independent of the DSP graph's node identities.
 ///
 /// Implementations may use packed lane selections, fixed arrays, or handles
@@ -380,21 +413,35 @@ impl<S: Scene> Player<S> {
     /// Apply the next audible downbeat and return any scene that must launch.
     /// The closure captures current track selections only when recording needs it.
     pub fn downbeat(&mut self, jam: &Jam<S>, current: impl FnOnce() -> S) -> Option<S> {
+        self.downbeat_in(jam, LoopBars::WHOLE, current)
+    }
+
+    /// Apply a downbeat within the playback range. On a jump to a held bar,
+    /// recall the last recorded launch there. Locators never trim a recording.
+    pub fn downbeat_in(
+        &mut self,
+        jam: &Jam<S>,
+        region: LoopBars,
+        current: impl FnOnce() -> S,
+    ) -> Option<S> {
         let manual = (self.progress.request != jam.request).then_some(jam.scene);
         self.progress.request = jam.request;
         let mut launch = manual;
         let mut opening = None;
         if jam.locked && jam.song.take.bars != 0 {
             let take = &jam.song.take;
-            let bar = if self.progress.playing_take {
-                self.progress.take_bar.saturating_add(1) % take.bars
-            } else {
-                0
-            };
+            let (first, last) = region.bounds(take.bars);
+            let start = first - 1;
+            let prev = self.progress.take_bar;
+            let entering = !self.progress.playing_take || prev < start || prev >= last - 1;
+            let bar = if entering { start } else { prev + 1 };
             self.progress.take_bar = bar;
             self.progress.playing_take = true;
             launch = manual.or_else(|| take.launch(bar));
-            if bar == 0 && launch.is_none() {
+            if entering && launch.is_none() {
+                launch = (0..bar).rev().find_map(|i| take.launch(i));
+            }
+            if entering && launch.is_none() {
                 let active = jam
                     .song
                     .scenes
@@ -467,6 +514,52 @@ mod tests {
         assert_eq!(player.override_scene(&jam), None);
         player.verify_active(&jam, Rack([99; 6]));
         assert_eq!(player.progress.active, None);
+    }
+
+    #[test]
+    fn loop_locators_restore_holds_and_follow_edits_on_downbeats() {
+        let mut jam = Jam::<Rack>::INITIAL;
+        jam.song.take.initial = Rack([55; 6]);
+        jam.song.take.bars = 6;
+        jam.song.take.set_launch(1, Some(1));
+        jam.song.take.set_launch(4, Some(2));
+        jam.lock(true);
+        let original = jam.song.take;
+        let mut player = Player::default();
+        player.setup(&jam, 1, true);
+        let region = LoopBars::new(3, 5).expect("three-bar loop");
+        for (bar, scene) in [(2, Some(1)), (3, None), (4, Some(2)), (2, Some(1))] {
+            assert_eq!(
+                player.downbeat_in(&jam, region, Rack::default),
+                scene.map(|id| Rack::INITIAL[id])
+            );
+            assert_eq!(player.progress.take_bar, bar);
+        }
+        let single = LoopBars::new(6, 6).expect("single-bar loop");
+        jam.launch(3, 1);
+        assert_eq!(
+            player.downbeat_in(&jam, single, Rack::default),
+            Some(Rack::INITIAL[3])
+        );
+        assert_eq!(
+            player.downbeat_in(&jam, single, Rack::default),
+            Some(Rack::INITIAL[2])
+        );
+        assert_eq!(player.progress.take_bar, 5);
+        assert_eq!(
+            player.downbeat_in(
+                &jam,
+                LoopBars::new(1, 1).expect("opening bar"),
+                Rack::default
+            ),
+            Some(original.initial)
+        );
+        assert_eq!(jam.song.take, original);
+        assert_eq!(single.bounds(2), (2, 2));
+        assert_eq!(LoopBars::WHOLE.bounds(0), (1, MAX_BARS));
+        for pair in [(0, 1), (3, 2), (1, MAX_BARS + 1)] {
+            assert!(LoopBars::new(pair.0, pair.1).is_none());
+        }
     }
 
     #[test]

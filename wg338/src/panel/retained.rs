@@ -7,13 +7,9 @@ use super::{
 use wavegraph::{Playback, Step};
 use wavegraph_ui::layout::PanelTransform;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct ChromeState {
-    playing: bool,
-}
-
 #[derive(PartialEq, Eq)]
 pub(crate) struct PerformanceState {
+    playing: bool,
     selection: super::Selection,
     note: Option<wavegraph::Note>,
     slide: bool,
@@ -23,6 +19,9 @@ pub(crate) struct PerformanceState {
     transfer: Option<crate::sync::Direction>,
     status: String,
     take: (bool, bool, u8, u8),
+    song: Option<super::song::SongPage>,
+    loop_enabled: bool,
+    locators: [(u16, Option<Digits>); 2],
 }
 
 #[derive(PartialEq, Eq)]
@@ -58,6 +57,7 @@ struct TrackValues {
 pub(crate) struct ControlValues {
     pub(super) tempo: (u16, Option<Digits>),
     pub(super) step: u64,
+    pub(super) song_bars: Option<u8>,
     pub(super) playing: bool,
     tracks: [TrackValues; 4],
 }
@@ -91,7 +91,9 @@ impl Control {
     pub(crate) fn changed(self, old: &ControlValues, new: &ControlValues) -> bool {
         match self {
             Self::Tempo => old.tempo != new.tempo,
-            Self::Position => (old.step, old.playing) != (new.step, new.playing),
+            Self::Position => {
+                (old.step, old.playing, old.song_bars) != (new.step, new.playing, new.song_bars)
+            }
             Self::Dial(t, i) => old.position(t, i) != new.position(t, i),
             Self::Length(t) => old.length(t) != new.length(t),
             Self::DrumGain(t, i) => old.tracks[t].gains[i] != new.tracks[t].gains[i],
@@ -100,16 +102,11 @@ impl Control {
 }
 
 impl Panel {
-    pub(crate) fn chrome_state(&self) -> ChromeState {
-        ChromeState {
-            playing: self.playing,
-        }
-    }
-
     pub(crate) fn performance_state(&self, editor: &Editor) -> PerformanceState {
         let at = self.selected;
         let scene = self.current_scene(editor);
         PerformanceState {
+            playing: self.playing,
             selection: at,
             note: self.note(editor, at),
             slide: self.pattern(editor, at.track).slide[at.step],
@@ -119,13 +116,20 @@ impl Panel {
             transfer: self.sync.direction,
             status: self.sync.status.clone(),
             take: self.take_display(editor),
+            song: self.song_page(editor),
+            loop_enabled: self.sync.loop_enabled,
+            locators: [Target::LoopStart, Target::LoopEnd].map(|t| self.number_state(t, editor)),
         }
     }
 
-    pub(super) fn take_display(&self, editor: &Editor) -> (bool, bool, u8, u8) {
-        let bars = editor
+    pub(super) fn take_bars(&self, editor: &Editor) -> u8 {
+        editor
             .arrangement()
-            .map_or(self.sync.bank.song.take.bars, |s| s.take.bars);
+            .map_or(self.sync.bank.song.take.bars, |s| s.take.bars)
+    }
+
+    pub(super) fn take_display(&self, editor: &Editor) -> (bool, bool, u8, u8) {
+        let bars = self.take_bars(editor);
         let Some(p) = self.sync.performance else {
             return (false, false, 0, bars);
         };
@@ -141,7 +145,7 @@ impl Panel {
         self.devices.revision
     }
 
-    fn number_state(&self, target: Target, editor: &Editor) -> (u16, Option<Digits>) {
+    pub(super) fn number_state(&self, target: Target, editor: &Editor) -> (u16, Option<Digits>) {
         (
             self.numeric_value(target, editor),
             self.number_edit
@@ -175,9 +179,31 @@ impl Panel {
     }
 
     pub(crate) fn control_values(&self, editor: &Editor, playback: &Playback) -> ControlValues {
+        let mut step = playback.step.or(playback.paused_step).unwrap_or(0);
+        let song_bars = (self.sync.source == super::song::Source::Song).then(|| {
+            let state = playback
+                .arrangement
+                .as_ref()
+                .filter(|p| Some(p.generation) == editor.arrangement_generation());
+            let bars = state
+                .and_then(|p| p.progress.take())
+                .map_or(self.sync.bank.song.take.bars, |take| take.bars);
+            if let Some(p) = state
+                && (p.progress.playing_take || p.progress.recording)
+            {
+                step = u64::from(p.progress.take_bar) * STEPS as u64 + step % STEPS as u64;
+            } else if playback.step.is_none()
+                && playback.paused_step.is_none()
+                && self.sync.loop_enabled
+            {
+                step = u64::from(self.sync.loop_bars.bounds(bars).0 - 1) * STEPS as u64;
+            }
+            bars
+        });
         ControlValues {
             tempo: self.number_state(Target::Tempo, editor),
-            step: playback.step.or(playback.paused_step).unwrap_or(0),
+            step,
+            song_bars,
             playing: playback.step.is_some(),
             tracks: core::array::from_fn(|t| {
                 let mut positions = [0.0; MAX_KNOBS];
@@ -219,7 +245,7 @@ impl Panel {
         let header = self.layout.header.bounds;
         let b = match control {
             Tempo => number::TEMPO,
-            Position => Bounds::new(header.x + 457., 29., 132., 27.),
+            Position => Bounds::new(header.x + 459., 3., 111., 55.),
             Dial(t, i) => {
                 let (x, y) = self.artwork.knob_center(t, i);
                 Bounds::new(x - 17., y - 17., 34., 34.)

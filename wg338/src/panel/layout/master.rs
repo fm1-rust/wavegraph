@@ -1,6 +1,7 @@
 //! The transport and master bus share a header across the available window.
 
 use super::{Bounds, Growth, RackLayout, Slot, Track};
+use crate::panel::song::Source;
 use wavegraph_ui::layout::Responsive;
 
 const SCENES_HEIGHT: f32 = 44.;
@@ -15,20 +16,20 @@ pub(in crate::panel) struct MasterHeader {
     pub(in crate::panel) bounds: Bounds,
     scope: Slot,
     meter: Slot,
-    take: Slot,
+    locators: Slot,
 }
 
 impl MasterHeader {
     pub(super) fn new(width: f32, height: f32) -> Self {
-        let [_, scope, _, meter, _, take, _] = Responsive::arrange(
+        let [_, locators, _, scope, _, meter, _] = Responsive::arrange(
             width,
             &[
-                Track::fixed(593), // name, tempo, transport and position
+                Track::fixed(574), // name, tempo, transport, and position
+                Track::fixed(177), // loop latch and bar locators
+                Track::fixed(16),
                 Track::flex(270, Growth::new(0, 2)),
                 Track::fixed(METER_GUTTER),
                 Track::flex(151, Growth::new(0, 1)),
-                Track::fixed(10),
-                Track::fixed(138), // performance recorder
                 Track::fixed(20),
             ],
             None,
@@ -38,7 +39,7 @@ impl MasterHeader {
             bounds: Bounds::new(0., 0., width, height),
             scope,
             meter,
-            take,
+            locators,
         }
     }
 }
@@ -53,6 +54,13 @@ impl RackLayout {
             self.header.bounds.width,
             height,
         )
+    }
+
+    pub(in crate::panel) fn scene_row(&self) -> Bounds {
+        Bounds {
+            height: SCENES_HEIGHT,
+            ..self.performance_strip()
+        }
     }
 
     pub(in crate::panel) fn step_inspector(&self) -> Bounds {
@@ -147,18 +155,32 @@ impl RackLayout {
         )
     }
 
-    pub(crate) fn recorder(&self) -> Bounds {
-        Bounds::new(self.header.take.start, 7., self.header.take.extent(), 51.)
+    pub(crate) fn locators(&self) -> Bounds {
+        let slot = self.header.locators;
+        Bounds::new(slot.start, 3., slot.extent(), 55.)
     }
 
-    pub(in crate::panel) fn take_key(&self, record: bool) -> Bounds {
-        let slot = self.header.take;
-        let x = if record { slot.start } else { slot.start + 60. };
-        Bounds::new(x, 27., 56., 27.)
+    pub(in crate::panel) fn loop_latch(&self) -> Bounds {
+        Bounds::new(self.header.locators.start, 22., 35., 35.)
     }
 
-    pub(in crate::panel) fn take_label(&self) -> (f32, f32) {
-        (self.header.take.start, 10.)
+    pub(in crate::panel) fn loop_counter(&self, end: bool) -> Bounds {
+        let x = self.header.locators.start + if end { 111. } else { 40. };
+        Bounds::new(x, 22., 66., 35.)
+    }
+
+    pub(in crate::panel) fn source_key(&self, source: Source) -> Bounds {
+        use crate::panel::{DECK, SOURCE_SWITCH};
+        let x = SOURCE_SWITCH.x + SOURCE_SWITCH.width;
+        match source {
+            Source::Pattern => Bounds::new(
+                DECK.x,
+                DECK.y,
+                SOURCE_SWITCH.x - DECK.x,
+                SOURCE_SWITCH.height,
+            ),
+            Source::Song => Bounds::new(x, DECK.y, DECK.x + DECK.width - x, SOURCE_SWITCH.height),
+        }
     }
 }
 
@@ -184,9 +206,29 @@ mod tests {
             assert_eq!(wide.bank, page.bank);
             assert_eq!(wide.header.bounds.x, 0.);
             assert_eq!(wide.header.bounds.width, WIDTH + extra);
-            let button = wide.take_key(true);
-            assert_eq!(button.width, page.take_key(true).width);
-            assert_eq!(button.x, page.take_key(true).x + extra);
+            for source in Source::ALL {
+                let key = page.source_key(source);
+                let wider = wide.source_key(source);
+                assert_eq!(wider.width, key.width);
+                assert_eq!(wider.x, key.x);
+            }
+            assert_eq!(wide.locators(), page.locators());
+            use crate::panel::{PLAY, RECORD, SOURCE_SWITCH, sync_controls::RECEIVE};
+            assert_eq!(PLAY.x + PLAY.width, RECORD.x);
+            assert_eq!((PLAY.y, PLAY.height), (RECORD.y, RECORD.height));
+            assert_eq!(SOURCE_SWITCH.y + SOURCE_SWITCH.height, PLAY.y);
+            for rack in [page, wide] {
+                let row = rack.scene_row();
+                for key in [
+                    rack.scene_key(0),
+                    rack.lane_key(3),
+                    rack.page_key(true),
+                    rack.sync_button(RECEIVE),
+                ] {
+                    assert_eq!(key.y, row.centered_y(key.height));
+                }
+                assert!(rack.locators().x + rack.locators().width <= rack.master_scope().x);
+            }
             assert_eq!(
                 wide.window_bounds(),
                 Bounds::new(0., 0., WIDTH + extra, view.height())

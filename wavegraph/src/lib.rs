@@ -107,6 +107,7 @@ pub use wavegraph_core::midi::{MidiMessage, Note};
 #[cfg(feature = "media-player")]
 pub use wavegraph_media as media;
 pub use wavegraph_remote::{Channel, Graph, MidiCommand};
+pub use wavegraph_sequencer::song::LoopBars;
 pub use wavegraph_sequencer::track::{InstrumentId, TrackId};
 
 #[cfg(feature = "media-player")]

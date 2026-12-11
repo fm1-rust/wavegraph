@@ -5,8 +5,10 @@
 Play two 303 bass lines and six-voice 808 and 909 drum kits in a single
 window. The rack starts with the [3389 patch](../wavegraph/patches/3389.wg) at
 122 BPM with the transport stopped at 1.1.1. Choose starting patterns, then
-press Space or click the green transport button to play. The master oscilloscope
-shows about 23 ms of the stereo mix summed to mono. The adjacent L/R meters show
+press Space or click the green Play key. The red Record key beside it captures
+scene launches. Click **SONG** in the top bar to see the recorded sequence.
+The master oscilloscope shows about 23 ms of the stereo mix summed to mono.
+The adjacent L/R meters show
 the two output channels independently. Each instrument also has its own scope
 directly below its level meter. Both tap the channel after its inserts and
 before its volume fader, so you can see a bass line or drum hit with its
@@ -26,7 +28,7 @@ Pump Panel uses its hard saturator here. The FM-1 also has a dedicated parallel 
 With a bass track selected, **P** recalls the next sound and **Shift+P** recalls
 the previous one.
 
-Drag the **LEVEL** fader beside a drum name to mix that voice. The left end
+Under **LEVELS**, drag the fader beside a drum name to mix that voice. The left end
 mutes it, the center tick is unity, and the right end adds nearly 6 dB.
 The channel fader to the right sets the level of the whole kit.
 
@@ -80,7 +82,7 @@ for editing and will sound on the first downbeat. While playing, choose a
 number to queue that clip for the next bar. The changed instrument starts at
 its own bar one while the other three keep their place. Choose a different
 number to replace the queued clip, or the sounding number to cancel. While paused, a selection
-opens for editing immediately. Use the **BAR** arrows at the right of each
+opens for editing immediately. Use the **BAR** arrows at the left of each
 303's **EDIT STEP** header or inside either drum machine's pattern bank to
 edit another bar. Resuming
 keeps queued launches on the next bar. Restarting plays the selected clips
@@ -133,7 +135,7 @@ Slots 5–13 include parts from **Acid Trip** and **Devil Fish** by verytired. T
 notes and MIT notice accompany the factory clips. Run `wg338 --pattern-credits`
 to read the notice in the built application. [Factory MIDI sources](../wavegraph-patterns/midi/)
 
-## Scenes and performance takes
+## Patterns, songs, and scenes
 
 The scene launcher and lane enables sit above the selected-step inspector.
 The inspector stays directly above the first 303 as the rack resizes.
@@ -142,19 +144,28 @@ Click a scene to launch all changed lanes on the next bar; shift-click to
 store the current combination. Unchanged lanes keep their place in their
 own clips. The lane buttons mute the sequencers without changing mixer levels.
 
-Click **REC** to start a performance take. A stopped transport starts; a paused
-transport resumes. Recording begins at the next downbeat and stores the scene
-launches that actually sound, so several requests within a bar record only the
-last one. Click **REC** again to finish, or let the take fill its 32 bars.
+Click the red **REC** key beside Play to open the song sequence and record a
+performance. Recording starts or resumes the transport and captures the next
+downbeat. The take stores the scene launches that actually sound. If you
+request several in one bar, only the last one is recorded. Click **REC**
+again to finish, or let the take fill its 32 bars.
 The opening clip and mute combination is preserved even when it differs from
 all four stored scenes.
 
-Click **LOOP** to play the take. A live scene launch overrides the current bar;
-playback rejoins the take at its next recorded launch and restores its opening
-combination on every wrap. Turn LOOP off before recording another take. Pause
-holds the arrangement position; restarting returns to its first bar. The
-readout beside LOOP shows the current bar and take length. These controls use
-the same `wavegraph-sequencer` arrangement player as the FM-1.
+Click **SONG** in the top bar to inspect the take eight bars at a time. The
+arrows page through longer takes. A letter marks a scene launch, a dash holds
+the previous bar, and an asterisk marks a custom opening combination.
+With **LOOP** lit, **START** and **END** set the first and last bars to repeat.
+Set both to the same number to repeat one bar. Click a display to type a
+bar number, or use its stacked plus and minus keys. Turn **LOOP** off to
+continue through the end of the take and stop. These controls leave the
+recorded bars intact.
+
+A live scene launch overrides the current bar. On a loop jump, each
+instrument returns to the scene and phrase position that belong to that bar.
+Choose **PATTERN** on the switch above the transport to play the
+four instruments' selected patterns independently. Switching to Pattern
+during recording leaves **REC** lit. Press it again to finish the take.
 
 ## Run
 
