@@ -365,6 +365,12 @@ impl Performance {
         self.ownership.owner(parameter as usize)
     }
 
+    /// Seven-bit clip value currently driving the parameter, when automation owns it.
+    #[must_use]
+    pub fn automated(&self, parameter: Parameter) -> Option<u8> {
+        self.ownership.automated(parameter as usize)
+    }
+
     /// Read the sounding value before modulation.
     #[must_use]
     pub fn effective(&self, parameter: Parameter) -> Message {

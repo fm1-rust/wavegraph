@@ -10,6 +10,7 @@ categories = ["embedded", "multimedia::audio", "no-std"]
 keywords = ["audio", "sampler", "pcm", "no-std"]
 
 [features]
+resample = []
 ui = ["dep:wavegraph-ui"]
 stereo = []
 recording = []

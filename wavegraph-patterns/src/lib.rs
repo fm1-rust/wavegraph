@@ -47,6 +47,10 @@ const _: () = assert!(Bank::ALL.len() == FM1_BANKS.len());
 pub mod fm1;
 
 impl Bank {
+    /// Factory track order for the two acid bass lines and two rhythm machines.
+    #[cfg(feature = "wg338")]
+    pub const ACID_RACK: [Self; 4] = [Self::Tb303Low, Self::Tb303High, Self::Tr808, Self::Tr909];
+
     /// Read a zero-based slot, including its original note-offs and controller changes.
     #[must_use]
     #[allow(

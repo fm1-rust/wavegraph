@@ -117,6 +117,16 @@ pub enum Message {
 }
 
 impl Message {
+    /// Strike a MIDI note with WaveGraph's 303 velocity-to-accent convention.
+    #[must_use]
+    pub const fn note_on(note: wavegraph_core::midi::Note, slide: bool) -> Self {
+        Self::NoteOn {
+            note: note.number,
+            accent: note.velocity >= 100,
+            slide,
+        }
+    }
+
     pub(crate) fn is_valid(self) -> bool {
         match self {
             Self::NoteOn { note, .. } | Self::NoteOff(note) => note <= 127,

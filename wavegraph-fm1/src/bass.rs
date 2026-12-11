@@ -59,10 +59,10 @@ impl PresetSelection {
     }
 }
 
-pub(super) const CC_SLIDE: u8 = 102;
+pub(super) use wavegraph_303::tb03::SLIDE_CC as CC_SLIDE;
 pub(super) const CC_WAVE: u8 = Parameter::Waveform.cc();
 // TB-03 delay time and feedback are sent only to the external instrument.
-const DELAY_CCS: [u8; 2] = [18, 19];
+use wavegraph_303::tb03::DELAY_CCS;
 // Each local control uses its instrument-defined slot. The remaining two
 // slots latch CC18 and CC19 for the external delay.
 pub(super) const VOICE_COUNT: usize = Parameter::Muffler as usize;
@@ -335,12 +335,10 @@ impl Controls {
         let next = voice.sounding();
         if before != next || voice.gate.phrase != old_voice.gate.phrase {
             let message = match (before, next) {
-                (_, Some(note)) => Message::NoteOn {
-                    note: note.number,
-                    accent: note.velocity >= 100,
-                    slide: self.slide
-                        || (before.is_some() && voice.gate.phrase == old_voice.gate.phrase),
-                },
+                (_, Some(note)) => Message::note_on(
+                    note,
+                    self.slide || (before.is_some() && voice.gate.phrase == old_voice.gate.phrase),
+                ),
                 (Some(old), None) => Message::NoteOff(old.number),
                 (None, None) => return batch,
             };
@@ -362,9 +360,7 @@ impl Voice {
 
 /// Translate the TB-03 voice controls at the graph boundary.
 pub(super) fn midi_parameter(cc: u8, value: u8) -> Option<Message> {
-    let parameter = Parameter::from_cc(cc)?;
-    // CC18 controls delay time on the external TB-03.
-    (parameter != Parameter::Muffler).then(|| midi_voice_value(parameter, value))
+    wavegraph_303::tb03::parameter(cc).map(|parameter| midi_voice_value(parameter, value))
 }
 
 fn midi_voice_value(parameter: Parameter, value: u8) -> Message {

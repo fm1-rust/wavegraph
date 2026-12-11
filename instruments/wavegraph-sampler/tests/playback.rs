@@ -71,3 +71,27 @@ fn empty_clips_are_silent_and_partial_frames_are_rejected() {
     process(&mut voice, &mut out, &[event(0, Message::Trigger)]);
     assert_eq!(out, [32768; 2]);
 }
+
+#[cfg(feature = "resample")]
+#[test]
+fn one_shot_keeps_recorded_duration_across_output_rates() {
+    let samples = [0, 0, 40, 0, 80, 0, 120, 0];
+    for (rate, expected) in [
+        (4, &[0, 40, 80, 120][..]),
+        (8, &[0, 20, 40, 60, 80, 100, 120, 60]),
+        (2, &[0, 80]),
+    ] {
+        let mut voice = Sampler::from_pcm16le_at_rate(&samples, 4, rate).expect("valid PCM");
+        voice.trigger();
+        for &sample in expected {
+            assert!(voice.is_active());
+            assert_eq!(voice.next_frame(), sample);
+        }
+        assert!(!voice.is_active());
+        voice.trigger();
+        assert_eq!(voice.next_frame(), 0);
+        voice.stop();
+        assert_eq!(voice.next_frame(), 0);
+    }
+    assert!(Sampler::from_pcm16le_at_rate(&samples, 0, 0).is_none());
+}

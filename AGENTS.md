@@ -6,6 +6,32 @@ Consult [wavegraph-ui/DESIGN.md](wavegraph-ui/DESIGN.md) when making UI
 design decisions in this workspace. It describes how to measure an
 instrument, allocate rack space, and keep drawing and input aligned.
 
+## Sharing instrument controls across hosts
+
+The instrument crate owns a control's typed parameter, native units, range,
+response curve, MIDI mapping, and encoder detents. Use those definitions
+for both edits and readback. Round only at a boundary that requires discrete
+values. Use `wavegraph-ui` for widget mechanics shared across instruments.
+Draw and hit-test each faceplate variant from the same geometry.
+
+Before adding a control to a host, trace how existing hosts edit the
+parameter and display its sounding value. When a second host needs the same
+musical rule, move the existing formula, table, or gesture to its owning
+crate, switch the callers, and remove their copies in the same change.
+Changing the 303 cutoff curve should require a production edit only in
+`wavegraph-303`.
+
+For a pointer gesture, capture the instrument instance and typed parameter
+on press. Emit a begin event, changes in native units, and an end or cancel
+event for that target. Reading the sounding value must be side-effect free.
+Each host binds input, places the panel, routes edits, and decides how
+gestures participate in automation, recording, and undo.
+
+Test endpoints, rounding, and readback in the owning crate. Exercise each
+host's routing and automation policy through its normal input path. For
+multi-instance controls, cover two instruments on the same MIDI channel
+and a change of selection during a drag.
+
 ## Composing WaveGraph instruments
 
 Build composite instruments from small voices that can also be used independently.

@@ -121,6 +121,25 @@ impl<'a> Tr909<'a> {
         Self::with_sample_rate(samples, 44_100, 1)
     }
 
+    /// Use the factory x0xproc1 cymbals at their recorded pitch on an integer-Hz host clock.
+    /// Returns `None` for a zero rate.
+    #[cfg(feature = "resample")]
+    #[must_use]
+    pub fn factory_at_rate(hz: u32) -> Option<Self> {
+        let samples = Samples::X0XPROC1;
+        let cymbal = |bytes| Sampler::from_pcm16le_at_rate(bytes, 44_100, hz);
+        Self::with_cymbals(
+            [
+                cymbal(samples.closed_hat)?,
+                cymbal(samples.open_hat)?,
+                cymbal(samples.ride)?,
+            ],
+            hz,
+            1,
+            100,
+        )
+    }
+
     /// Use a graph clock of `numerator / denominator` frames per second.
     /// Supply PCM at that rate. A zero clock or incomplete PCM frame returns `None`.
     #[must_use]
