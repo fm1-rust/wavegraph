@@ -1,5 +1,17 @@
-//! The 303 rack dial bank, in authored faceplate coordinates. Use the same
-//! layout for painting and hit testing after applying the host's transform.
+//! Drawing and hit testing the desktop 303 rack.
+//!
+//! Choose a [`Layout`], then call [`Layout::dial`] with the rack origin and
+//! an index in [`DIALS`]. Both layouts retain the six original front-panel
+//! knobs and the smaller Overdrive knob. In the expanded rack, Overdrive
+//! sits beside the stock dials. Folding the rack puts all seven on one row.
+//!
+//! Each [`RackDial`] carries its parameter, label, and center in logical
+//! pixels. The host transforms the faceplate to the screen for drawing and
+//! maps a pointer through the inverse transform for [`RackDial::contains`].
+//! The half-open hit rectangle includes its left and top edges. A host can
+//! cache [`RackDial::paint_body`], then use [`RackDial::paint_pointer`] for
+//! the current value. The [filter-dial scale](super::dial::position) also
+//! supplies the drag's starting position.
 
 use crate::Parameter;
 use wavegraph_ui::{Dial, Paint, Painter, PathElement, PathPainter, Point, palette::TB303_DIAL};
@@ -68,7 +80,7 @@ impl RackDial {
         }
     }
 
-    /// Half-open hit area including the printed legend of a full-size dial.
+    /// Half-open hit area of the control in the same logical pixels as its center.
     #[must_use]
     pub fn contains(self, x: f32, y: f32) -> bool {
         let (cx, cy) = self.center;
@@ -122,8 +134,13 @@ impl RackDial {
         position: f32,
     ) -> Result<(), P::Error> {
         let scale = f32::from(self.scale());
+
+        // Positive y points down. The tip starts at the lower left (135
+        // degrees), crosses the top at half travel, and ends at lower right.
         let angle = core::f32::consts::PI * (0.75 + 1.5 * position.clamp(0.0, 127.0) / 127.0);
         let (dy, dx) = micromath::F32Ext::sin_cos(angle);
+
+        // Both ends of the short radial line move around the stationary cap.
         let point = |r| {
             (
                 self.center.0 + r * scale * dx,

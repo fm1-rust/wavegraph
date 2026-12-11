@@ -1,4 +1,44 @@
 //! Factory sounds in the FM-1's original program order.
+//!
+//! Each [`FactoryPreset`] describes a WaveGraph bass sound. The first two
+//! come from the FM-1's original bass channels. The square-wave Pump Panel
+//! sound takes its cue from the remix of *Confusion*. The bank selects
+//! controls on the modeled voice and can be used with any note pattern.
+//!
+//! [`FactoryPreset::patch`] supplies integer settings in the panel's units.
+//! [`Program::from`] converts them to native units for the voice. For example,
+//! Pump Panel's cutoff is already 500 Hz, its envelope depth of 36 semitones
+//! becomes three octaves, and its 24 drive steps become `24 / 36` of full drive.
+//! Recall sends the ten controls at the current frame and leaves a held note
+//! playing. For recall under automation, use [`crate::Performance::recall`].
+//!
+//! # Browsing the bank
+//!
+//! A host can display and recall sounds through [`PresetBank`] without
+//! knowing the shape of a 303 patch.
+//!
+//! ```rust
+//! use wavegraph_303::Tb303;
+//! use wavegraph_core::{Preset, PresetBank};
+//!
+//! fn recall_named<B: PresetBank + ?Sized>(instrument: &mut B, name: &str) -> bool {
+//!     let Some(preset) = instrument.presets().iter().find(|p| p.name() == name).cloned() else {
+//!         return false;
+//!     };
+//!     instrument.load_preset(preset);
+//!     true
+//! }
+//!
+//! let mut bass = Tb303::new(44_100.0);
+//! assert!(bass.presets().iter().all(|p| !p.description().is_empty()));
+//! assert!(recall_named(&mut bass, "PUMP PANEL"));
+//! assert_eq!(bass.params.cutoff_hz, 500.0);
+//! assert_eq!(bass.overdrive(), 24.0 / 36.0);
+//! ```
+//!
+//! Enable the `rack-presets` feature for `FactoryPreset::rack`, which supplies
+//! the matching channel inserts, sends, and Beat FX. The host owns their
+//! routing, buffers, and effect state.
 
 use crate::{Muffler, Parameter, Program, Tb303, Waveform};
 use wavegraph_core::{Preset, PresetBank};
@@ -26,6 +66,10 @@ pub enum FactoryPreset {
 }
 
 /// Voice controls recalled by a factory preset, in panel units.
+///
+/// These integer units preserve the original FM-1 program values. Use a
+/// [`Program`] to edit with sub-Hz or sub-millisecond precision. All entries
+/// in the bank use concert pitch, so tuning is supplied during conversion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Patch {
     /// Oscillator shape.
@@ -74,6 +118,9 @@ impl FactoryPreset {
             accent: 85,
             overdrive: 18,
         };
+
+        // The two bass channels and the later variations share the first
+        // channel's panel values wherever the sound does not override them.
         match self {
             Self::AcidHouse => ACID,
             Self::Harmony => Patch {
@@ -174,6 +221,9 @@ impl PresetBank for Tb303 {
 
     fn load_preset(&mut self, preset: Self::Preset) {
         let program = Program::from(preset);
+
+        // Apply the same native controls as a panel edit at this frame.
+        // No note or gate message interrupts a line already playing.
         for parameter in Parameter::ALL {
             self.apply(program.message(parameter));
         }

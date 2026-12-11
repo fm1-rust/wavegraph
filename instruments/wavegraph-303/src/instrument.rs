@@ -11,8 +11,26 @@ pub enum Waveform {
     Square,
 }
 
-/// Destination of a bipolar modulation message. The stored panel settings remain
-/// the center of the sweep, including when automation changes them mid-note.
+/// The panel control varied by [`Message::Modulate`].
+///
+/// A message supplies one destination and a signed amount `a` in `-1..=1`.
+/// At the start of each span between events the renderer takes the current
+/// panel value `v` and computes the sounding value below. For example,
+/// `a = 1/3` doubles the cutoff, raising it by one octave. A panel edit while
+/// the note is held moves the starting point of the next calculation.
+///
+/// | Destination | Sounding value | Limits during modulation |
+/// | --- | --- | --- |
+/// | Pitch | `v + 2*a` semitones | Unclamped tuning offset |
+/// | Cutoff | `v * 2^(3*a)` Hz | 62 to 8000 Hz |
+/// | Resonance, Accent, Overdrive | `v + a` | 0 to 1 |
+/// | EnvMod | `v + 6*a` octaves | 0 to 6 octaves |
+/// | Decay | `v + 1.95*a` seconds | 0.05 to 2 s |
+/// | Attack | `v + 0.060*a` seconds | 0 to 60 ms |
+/// | FilterDrive | `v + 36*a` dB | 0 to 36 dB |
+///
+/// Selecting another destination releases the previous one. Zero uses the
+/// stored settings directly, including any native values outside these limits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Destination {
     /// Oscillator pitch, up to two semitones either side of the tuned pitch.
@@ -49,6 +67,8 @@ impl Destination {
             *overdrive = (*overdrive + amount).clamp(0.0, 1.0);
             return stored;
         }
+
+        // Edit a span-local copy so releasing modulation restores the panel value.
         let p = effective.insert(*stored);
         match self {
             Self::Pitch => p.tuning_st += 2.0 * amount,
@@ -71,7 +91,12 @@ impl Destination {
 }
 
 /// Notes and panel changes for the 303's message inlet.
-/// Out-of-range notes and controls are ignored.
+///
+/// The gate belongs to the most recent note-on. With an open gate, `slide`
+/// changes the pitch target while carrying the envelopes across the interval.
+/// A late note-off for the old pitch cannot cut the new note short. With a
+/// closed gate even a slide begins a fresh attack. See [`Tb303`] for a timed
+/// slide rendered to PCM. Out-of-range notes and controls are ignored.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Message {
     /// Open the gate on a MIDI note in 0..=127.
@@ -99,9 +124,9 @@ pub enum Message {
     FilterDriveDb(f32),
     /// Select bass-preserving clipping after the VCA and before the overdrive.
     Muffler(Muffler),
-    /// Set the compact post-VCA overdrive amount in 0..=1.
-    /// Zero returns to exact dry bypass after a short crossfade. This is an
-    /// approximation, independent of [`Self::FilterDriveDb`]'s filter input gain.
+    /// Set the [post-VCA overdrive](Tb303::overdrive) amount in 0..=1.
+    /// Zero returns to dry bypass. [`Self::FilterDriveDb`] acts earlier,
+    /// at the input to the resonant ladder.
     Overdrive(f32),
     /// Set the accent amount in 0..=1.
     Accent(f32),
@@ -112,12 +137,15 @@ pub enum Message {
     Modulate(Destination, f32),
     /// Select the oscillator shape using the voice's existing crossfade.
     Waveform(Waveform),
-    /// Reset the voice at a transport discontinuity, retaining the panel settings.
+    /// Release the held note and clear the oscillator phase, ladder, envelopes,
+    /// and output filter history at a transport discontinuity. Panel settings,
+    /// effect selections, and the current modulation survive the reset.
     Reset,
 }
 
 impl Message {
-    /// Strike a MIDI note with WaveGraph's 303 velocity-to-accent convention.
+    /// Strike a MIDI note, enabling accent at velocity 100 and above.
+    /// Use [`Self::NoteOn`] to supply the accent bit directly from a pattern.
     #[must_use]
     pub const fn note_on(note: wavegraph_core::midi::Note, slide: bool) -> Self {
         Self::NoteOn {
@@ -142,10 +170,51 @@ impl Message {
 }
 
 /// A monophonic 303 instrument with one message inlet and one signal outlet.
-/// The outlet supports native `f32` and signed 24-bit PCM ([`I24`]).
 ///
-/// The [diode ladder filter](crate#diode-ladder-filter) walkthrough traces
-/// the original filter circuit through its four poles to the per-sample update.
+/// The oscillator feeds the [diode ladder filter](crate::VoiceParams#diode-ladder-filter),
+/// then the VCA shapes the note's amplitude. [`Muffler`] and the optional
+/// [overdrive](Self::overdrive) process that voice before the final output gain.
+/// Set [`params`](Self::params) for the initial calibration. To turn a panel knob
+/// at a particular frame, send a [`Message`] to inlet zero.
+///
+/// # Playing a timed patch
+///
+/// This one-object patch renders a 128-frame block at the FM-1's physical
+/// sample rate. Frame 0 strikes an accented C. Frames 0 through 52 belong to
+/// that note. At frame 53 the slide changes the target to G, a fifth above,
+/// with the gate still open. Events tied at one frame take effect in slice order.
+///
+/// ```rust
+/// use wavegraph_303::{Message, Tb303};
+/// use wavegraph_dsp::{Event, Process, bytecode::Program, dsp::Software};
+/// use wavegraph_sample::I24;
+///
+/// let mut bass = Tb303::new(24_000_000.0 / 544.0);
+/// let program = Program::<1>::decode(&[1, 1, 0, 0, 1])?; // Call object 0 into bus 0.
+/// let mut objects: [&mut dyn Process<Message, I24>; 1] = [&mut bass];
+/// let mut patch = program.bind(&mut objects)?;
+///
+/// let notes = [
+///     Event {
+///         frame: 0, port: 0,
+///         message: Message::NoteOn { note: 36, accent: true, slide: false },
+///     },
+///     Event {
+///         frame: 53, port: 0,
+///         message: Message::NoteOn { note: 43, accent: false, slide: true },
+///     },
+/// ];
+/// let mut buses = [[I24::default(); 128]; 1];
+/// patch.render(&mut Software, &mut buses, &[&notes], |_, e| Err(e))?;
+/// # assert!(buses[0].iter().any(|sample| sample.inner() != 0));
+/// # Ok::<(), wavegraph_dsp::bytecode::Error>(())
+/// ```
+///
+/// The same messages drive an `f32` outlet. Floating-point output preserves
+/// peaks beyond unity. At an [`I24`] outlet, one unit of amplitude corresponds
+/// to `2^23` PCM counts. Conversion truncates toward zero and saturates at
+/// `-8_388_608` and `8_388_607`. [`with_output_gain`](Self::with_output_gain)
+/// sets the headroom before this conversion.
 #[derive(Debug)]
 pub struct Tb303 {
     /// Panel settings and voice calibration. Send [`Message`]s to move panel
@@ -185,6 +254,7 @@ impl Tb303 {
         if !message.is_valid() {
             return;
         }
+
         match message {
             Message::NoteOn {
                 note,
@@ -221,7 +291,7 @@ impl Tb303 {
     }
 
     /// Use the cheaper saturation curves at the stock stage drive of 0.75.
-    /// The [diode ladder filter](crate#diode-ladder-filter) keeps the same
+    /// The [diode ladder filter](crate::VoiceParams#diode-ladder-filter) keeps the same
     /// four integrators and two updates per output sample. Changing the
     /// stage drive selects the direct curves and preserves the filter state.
     #[must_use]
@@ -230,19 +300,25 @@ impl Tb303 {
         self
     }
 
-    /// Let the oscillator and ladder sleep once the released VCA is below the Q23 floor.
-    /// The accent circuit continues to discharge between notes.
+    /// Let the oscillator and ladder sleep during quiet spans between notes.
+    ///
+    /// By default the oscillator phase and ladder states advance throughout a
+    /// rest. With suspension enabled, a span that begins with a closed gate
+    /// and VCA amplitude below `1e-8` freezes that phase and filter state.
+    /// Residual accent charge can color the next note, so the envelopes keep
+    /// advancing while that charge or its source is significant. The Muffler
+    /// and overdrive also render their own tails before their outputs go silent.
     #[must_use]
     pub fn with_idle_suspension(mut self) -> Self {
         self.suspend_idle = true;
         self
     }
 
-    /// Attenuate the voice after its filter, Muffler and overdrive, before output conversion.
+    /// Attenuate the voice after its filter, Muffler, and overdrive, before output conversion.
     ///
     /// The default gain is `1.0`. A smaller gain reserves mixing headroom and
-    /// avoids clipping a hot resonant voice at the [`I24`] rails; it leaves the
-    /// filter drive and post-VCA overdrive unchanged. The same gain applies to
+    /// avoids clipping a hot resonant voice at the [`I24`] rails. Both distortion
+    /// stages run at their own internal levels. The same gain applies to
     /// native `f32` output. A gain of `0.0` mutes the output while the voice runs.
     ///
     /// # Panics
@@ -264,6 +340,33 @@ impl Tb303 {
     }
 
     /// Stored post-VCA overdrive amount, before any modulation offset.
+    ///
+    /// # Post-VCA overdrive
+    ///
+    /// This WaveGraph effect takes the post-Muffler signal as its dry input.
+    /// Its filter frequencies and gain were tuned against dry 303 phrases.
+    /// The stock TB-303 voice ends upstream, and the selected frequencies
+    /// describe the digital effect.
+    ///
+    /// 1. Divide the dry amplitude by 16 and limit it to `+/-8`. This fixes
+    ///    the input reference for the clipper independently of the final
+    ///    output gain. Subtract a 330 Hz one-pole low-pass from this signal to
+    ///    high-pass it, keeping deep bass from dominating the distortion.
+    /// 2. For a positive amount `a`, multiply by `12 + 660*a^2`. The squared
+    ///    control gives finer adjustment at small settings. Shape the result
+    ///    `x` with the symmetric cubic `x - 4*x^3/27` between `-1.5` and
+    ///    `1.5`. At those endpoints the slope reaches zero and the curve
+    ///    joins the flat output rails at `+/-1`.
+    /// 3. A 1.8 kHz low-pass softens the resulting harmonics. A 110 Hz
+    ///    high-pass removes DC, and `16 * 0.14` scales the wet output back
+    ///    into voice units with a listening-level trim. The clipper runs at
+    ///    the output sample rate. Harmonics beyond Nyquist can fold back
+    ///    before the tone filter acts.
+    ///
+    /// Positive amounts select the wet path. Zero selects exact dry bypass.
+    /// Changes ramp gain and dry/wet mix from their current values over 64
+    /// frames, so crossing zero does not switch abruptly. To adjust the
+    /// level *entering the ladder*, use [`Message::FilterDriveDb`].
     #[must_use]
     pub fn overdrive(&self) -> f32 {
         self.overdrive_amount
@@ -271,7 +374,11 @@ impl Tb303 {
 
     /// Zero-based frame of the last oscillator wrap in the most recent process block,
     /// or `None` if the oscillator did not wrap.
-    /// A scope can trigger here while displaying the filtered signal, including during slides.
+    ///
+    /// A scope can trigger here while displaying the filtered waveform.
+    /// Resonance or clipping can add zero crossings to that signal. The
+    /// oscillator phase supplies one trigger per cycle even during a slide.
+    /// Each render block starts a fresh search, including a zero-frame block.
     #[must_use]
     pub fn last_cycle_start(&self) -> Option<usize> {
         self.last_cycle_start
@@ -297,6 +404,9 @@ impl Tb303 {
         if output.is_empty() {
             return;
         }
+
+        // No event can change the controls inside this span. Derive the sounding
+        // values once and leave the stored panel controls ready for the next event.
         let mut effective;
         let mut overdrive = self.overdrive_amount;
         let (target, amount) = self.modulation;
@@ -308,11 +418,16 @@ impl Tb303 {
         };
         self.overdrive.set_amount(overdrive);
         let gain = self.output_gain;
+
+        // A sleeping VCA feeds zero into the output stages, which can still ring.
         let voice_sleeping = self.suspend_idle && self.voice.skip_silence(params, output.len());
         if voice_sleeping {
             self.render_silence(output, clean);
             return;
         }
+
+        // Both outlets hear the same oscillator and envelopes. Branch after
+        // the Muffler so a host can mix the clean tap with other distortion.
         let mut tap = clean.iter_mut();
         if let Some(frame) = self.voice.render_with(params, output, |dst, x| {
             let x = self.muffler.sample(x);
@@ -321,16 +436,25 @@ impl Tb303 {
             }
             S::write(dst, self.overdrive.sample(x) * gain);
         }) {
+            // A scope addresses the whole block. Later spans that have no wrap
+            // leave the most recent trigger intact.
             self.last_cycle_start = start.checked_add(frame);
         }
     }
 
-    /// Render the driven voice and its post-Muffler, pre-overdrive signal into equally sized
-    /// Q23 buffers. Both taps share one oscillator, envelope and output gain.
-    /// Events have the same sample offsets as on the normal message inlet.
+    /// Render the driven voice and its post-Muffler, pre-overdrive signal into
+    /// equally sized signed 24-bit PCM buffers. The taps share one voice and
+    /// output gain. The clean tap includes any clipping selected by [`Muffler`].
+    ///
+    /// Supply events for inlet zero in nondecreasing frame order. Each event
+    /// takes effect immediately before its frame, with ties applied in slice
+    /// order. As on the [`Process`] inlet, an event at the end of a nonempty
+    /// block belongs to frame zero of the next block. A zero-frame call can
+    /// deliver events at offset zero without advancing the voice.
     ///
     /// # Panics
-    /// Panics if the lengths differ or event offsets are outside the block or out of order.
+    /// Panics if the lengths differ, event offsets decrease, or an offset
+    /// exceeds the buffer length.
     pub fn process_with_clean_tap(
         &mut self,
         driven: &mut [I24],
@@ -350,13 +474,17 @@ impl Tb303 {
         self.last_cycle_start = None;
         let mut start = 0;
         for event in events {
+            // The previous settings own [start, event.frame). With tied
+            // events the span is empty and no sample is generated between them.
             let span = &mut output[start..event.frame];
             let (tap, rest) = clean.split_at_mut(span.len().min(clean.len()));
             self.render_span(span, tap, start);
             clean = rest;
+
             self.apply(event.message);
             start = event.frame;
         }
+
         self.render_span(&mut output[start..], clean, start);
     }
 
@@ -364,6 +492,7 @@ impl Tb303 {
     // inlined sample operation here must not consume the active renderer's SRAM.
     #[inline(never)]
     fn render_silence<S: OutputSample>(&mut self, output: &mut [S], clean: &mut [S]) {
+        // Stored crossover energy can reach both taps even with zero input.
         if !self.muffler.bypassed() && !self.muffler.skip_silence(output.len()) {
             let mut tap = clean.iter_mut();
             for sample in output {
@@ -375,9 +504,13 @@ impl Tb303 {
             }
             return;
         }
+
+        // The clean tap is now silent. Only the overdrive's own filter
+        // states can contribute to the driven tap.
         for sample in clean {
             S::write(sample, 0.0);
         }
+
         let sleeping = self.overdrive.skip_silence(output.len());
         for sample in output {
             let value = if sleeping {

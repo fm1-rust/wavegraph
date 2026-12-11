@@ -1,4 +1,31 @@
-//! The compact 303 faceplate and its four direct encoders.
+//! The compact 303 faceplate and its physical encoder scales.
+//!
+//! [`Knob::PANEL`] gives the printed order. Its four middle dials, Cutoff,
+//! Resonance, Env Mod, and Decay, are directly bound to the numbered
+//! encoders. [`Knob::ALL`] gives the storage order of the eight settings.
+//! Each [`Cell`] carries the binding beside the geometry so labels, pointers,
+//! and encoder input agree on which knob occupies the tile.
+//!
+//! # From a detent to a native voice setting
+//!
+//! [`Knob::turn`] adds a signed number of encoder clicks and stops at the
+//! ends. [`Knob::message`] then converts the resulting integer position.
+//!
+//! | Knob | Physical scale |
+//! | --- | --- |
+//! | Cutoff | 43 frequencies from 63 to 8000 Hz, roughly one sixth of an octave per click. See [`super::cutoff::ENCODER_HZ`]. |
+//! | Resonance and Accent | 0 to 100%, one percentage point per click. |
+//! | Env Mod | 0 to 72 semitones, converted to octaves. |
+//! | Decay | 50 to 2000 ms, in 10 ms steps. |
+//! | Tuning | -1200 to +1200 cents, in 10 cent steps, with concert pitch at detent 120. |
+//! | Attack | 18 entries in [`ATTACK_US`], from zero to 60 ms, including 1.5 ms. |
+//! | Overdrive | 0 to 36, divided by 36 for the drive amount. |
+//!
+//! [`Knob::from_message`] recovers the closest detent when a performer takes
+//! over a knob set by a preset or automation. [`Knob::indication`] draws
+//! the retained detent and, when supplied, a separate marker for the
+//! seven-bit automation value. Reading the two pointers leaves ownership
+//! and the sounding control alone.
 
 use crate::{Destination, Message, Parameter};
 use wavegraph_ui::{Dial, DialColors, Point, dial_pointer};
@@ -241,6 +268,8 @@ impl Knob {
             }
             Message::AttackSeconds(s) => {
                 let us = (1_000_000.0 * s + 0.5) as u16;
+                // At an exact midpoint, visiting the larger setting first
+                // gives this table the same upward tie break as cutoff.
                 let nearest = ATTACK_US
                     .iter()
                     .enumerate()
@@ -270,6 +299,9 @@ impl Knob {
     pub fn indication(self, detent: u8, automation: Option<u8>) -> Indication {
         let (min, max) = self.limits();
         let range = max - min;
+
+        // Cutoff's MIDI and encoder anchors use different frequencies. Put
+        // its automation marker on the encoder scale by looking up Hz first.
         let marker = automation.filter(|&midi| midi <= 127).map(|midi| {
             let value = if self == Self::Cutoff {
                 super::cutoff::encoder_detent(Parameter::MIDI_CUTOFF[usize::from(midi)])
@@ -279,6 +311,7 @@ impl Knob {
             let tip = dial_pointer(value, range);
             Point::new(tip.x * 13 / 7 - 1, tip.y * 11 / 7)
         });
+
         Indication {
             pointer: dial_pointer(detent.saturating_sub(min), range),
             marker,

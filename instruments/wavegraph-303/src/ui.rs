@@ -1,5 +1,30 @@
-//! Faceplate controls in instrument coordinates. Hosts position the faceplate,
-//! read its values from the performance, and decide how to apply each live edit.
+//! The 303 faceplate, from a performer's hand to the voice.
+//!
+//! Enable the `ui` feature for the artwork, hit areas, and input scales. Each
+//! presentation describes a control by its [parameter](crate::Parameter), so
+//! a host can ask the selected instance's [performance](crate::Performance)
+//! for its current value before painting the control or starting a gesture.
+//!
+//! | Presentation | Where to start |
+//! | --- | --- |
+//! | Desktop rack | [`rack::Layout::dial`] places the same dial for painting and hit testing. [`dial::Drag`] captures a filter control on press. |
+//! | Compact encoder panel | [`encoder::cells`] lays out the eight rotary controls. [`encoder::Knob::message`] converts a physical detent into native units. |
+//! | Wide touch panel | [`touch::cells`] supplies screen rectangles, switch stops, and encoder assignments. [`touch::turn`] edits the sounding setting by whole detents. |
+//!
+//! # Follow a cutoff edit
+//!
+//! A cutoff can be stored at 500 Hz even though its nearest MIDI anchors are
+//! 492 and 511 Hz. A pointer press reads the exact native setting with
+//! [`Performance::effective`](crate::Performance::effective). [`dial::Drag::capture`]
+//! locates it between the anchors and remembers which instrument the pointer
+//! pressed. Subsequent motion emits a [`Message::CutoffHz`](crate::Message::CutoffHz)
+//! for that same instance. See [`cutoff`] for the interpolation.
+//!
+//! The host owns pointer capture, recording, undo, and the policy for a
+//! manual edit during clip playback. Route a change through
+//! [`Performance::edit`](crate::Performance::edit) on the captured instance
+//! and send its returned message, if any, to [`Tb303::apply`]. Reading a
+//! dial, beginning a gesture, and ending it each leave the setting alone.
 
 pub mod cutoff;
 pub mod dial;
@@ -15,7 +40,7 @@ use wavegraph_ui::{
 };
 
 /// The boundaries and native changes of one pointer gesture. The original
-/// cutoff API uses `cutoff::Change`. A shared dial emits a voice `Message`.
+/// cutoff API uses [`cutoff::Change`]. A shared dial emits a voice [`Message`](crate::Message).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Gesture<V = cutoff::Change> {
     /// The pointer captured the dial. Its value has not changed.

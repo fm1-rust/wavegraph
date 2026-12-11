@@ -1,4 +1,26 @@
 //! Channel settings for hosts that recall the complete FM-1 sound.
+//!
+//! The voice recalled by [`FactoryPreset::patch`] ends at its mono output.
+//! [`FactoryPreset::rack`] describes how the FM-1 treats that signal. The
+//! first insert is a channel saturator. The next slot can use the 909 kick
+//! to duck the low band, sweep the saturated bass through a phaser, or pass
+//! it through. The host supplies the sidechain and effect processors.
+//!
+//! The echo send uses 1/128 units and a repeating 16-step gate. Bit zero
+//! selects the first step. Thus `0x1111` sends steps 1, 5, 9, and 13
+//! when counted on the faceplate. The slicer has its own gate and depth.
+//! The `spatial` switch requests the parallel Pump Panel bass and stereo
+//! return from hosts that implement that routing.
+//!
+//! ```rust
+//! use wavegraph_303::FactoryPreset;
+//!
+//! let rack = FactoryPreset::AcidPluck.rack();
+//! assert!(rack.echo_steps.active(0));
+//! assert!(!rack.echo_steps.active(1));
+//! assert!(rack.echo_steps.active(4));
+//! assert_eq!(rack.echo_send, 100);
+//! ```
 
 use super::FactoryPreset;
 use wavegraph_fx::{PhaserControls, SaturatorControls, SlicerControls, StepPattern};
@@ -59,6 +81,9 @@ impl FactoryPreset {
             slicer: SlicerControls::INITIAL,
             slicer_steps: StepPattern::FIRST_HALF,
         };
+
+        // Other sounds inherit the first channel's routing except where
+        // their insert, send, or step settings call for a different effect.
         match self {
             Self::AcidHouse => FACTORY,
             Self::Harmony => RackPreset {

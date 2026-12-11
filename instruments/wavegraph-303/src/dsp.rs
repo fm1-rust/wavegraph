@@ -1,3 +1,9 @@
+//! Scalar math used by the oscillator, filter, envelopes, and plate.
+//!
+//! Frequencies are in Hz, oscillator phase is in turns, and filter time
+//! constants are in seconds. The short approximations below keep those
+//! calculations available on the instrument's `no_std` targets.
+
 pub(crate) fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
     if x < lo {
         lo
@@ -8,20 +14,29 @@ pub(crate) fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
     }
 }
 
+/// Evaluate `2^x` over the pitch and gain range used by the voice.
 pub(crate) fn fast_exp2(mut x: f32) -> f32 {
     x = clamp(x, -30.0, 30.0);
+
     // Floats around 1.5 * 2^23 are one integer apart. Adding the bias rounds
     // to the nearest octave and leaves that signed offset in the low bits.
     const BIAS: f32 = 12_582_912.0;
     let biased = x + BIAS;
     let integral = biased - BIAS;
+
+    // Write x = n + f with integer n = floor(x) and 0 <= f < 1.
+    // If rounding selected the upper integer, start f one octave lower.
     let below = x < integral;
     let f = if below {
         x - (integral - 1.0)
     } else {
         x - integral
     };
+
+    // For the fractional octave use the first five Taylor terms of
+    // exp(f * ln(2)). The remaining factor 2^n is exact in this range.
     let p = 1.0 + f * (core::f32::consts::LN_2 + f * (0.2402265 + f * (0.0555041 + f * 0.0096181)));
+
     // The shift discards the bias's upper bits. Step down if rounding went up.
     let exponent = biased
         .to_bits()
@@ -30,6 +45,8 @@ pub(crate) fn fast_exp2(mut x: f32) -> f32 {
     p * f32::from_bits(exponent << 23)
 }
 
+// Odd numerator and even denominator of a rational approximation of tan(y).
+// Keep the terms separate to form the trapezoidal coefficient directly.
 fn tan_terms(y: f32) -> (f32, f32) {
     let z = y * y;
     let p = 135_135.0 + z * (-17_325.0 + z * (378.0 - z));
@@ -47,22 +64,32 @@ pub(crate) fn ladder_coefficient(x: f32) -> f32 {
     p / (p + q)
 }
 
+/// Odd soft clip with unit slope at zero. At x = 3 the rational curve
+/// reaches one with zero slope, so extending it flat leaves a smooth join.
 pub(crate) fn fast_tanh(x: f32) -> f32 {
     if x.abs() > 3.0 {
         return 1.0_f32.copysign(x);
     }
+
     let x2 = x * x;
     x * (27.0 + x2) / (27.0 + 9.0 * x2)
 }
 
+/// Equal temperament relative to A4 (MIDI 69, 440 Hz). A fractional note
+/// lets glide follow the same pitch law between chromatic steps.
 pub(crate) fn midi_to_hz(note: f32) -> f32 {
     440.0 * fast_exp2((note - 69.0) * (1.0 / 12.0))
 }
 
+/// Convert a continuous first-order time constant into the fraction of a
+/// step covered in one sample. With `state += (target - state) * coef`, the
+/// remaining error after n frames is its initial value times
+/// `exp(-n / (seconds * sr))`. One time constant leaves about 37%.
 pub(crate) fn tau_to_coef(seconds: f32, sr: f32) -> f32 {
     if seconds <= 0.0 {
         return 1.0;
     }
+
     1.0 - decay_exp(-1.0 / (seconds * sr))
 }
 
@@ -72,6 +99,7 @@ pub(crate) fn decay_exp(x: f32) -> f32 {
     if x >= -0.0625 {
         return micromath::F32Ext::exp(x);
     }
+
     // Short filter time constants need a more accurate result than one
     // micromath exponential over the full argument. exp(x) = exp(x/8)^8.
     let eighth = micromath::F32Ext::exp(x * 0.125);
@@ -80,7 +108,8 @@ pub(crate) fn decay_exp(x: f32) -> f32 {
     half * half
 }
 
-// CHOMPI's parabola approximation, with phase measured in turns.
+// CHOMPI's plate uses a low-frequency sine to modulate the delay tap.
+// Wrap the phase to one turn and fold it into signed half-cycles.
 pub(crate) fn fast_sin(mut phase: f32) -> f32 {
     phase -= micromath::F32Ext::floor(phase);
     let t = if phase < 0.5 {
@@ -88,6 +117,9 @@ pub(crate) fn fast_sin(mut phase: f32) -> f32 {
     } else {
         2.0 * phase - 2.0
     };
+
+    // The parabola has its extrema at t = +/-0.5. A correction proportional
+    // to y*|y| - y improves its shape while preserving those peaks and zeros.
     let y = 4.0 * t * (1.0 - t.abs());
     0.225 * (y * y.abs() - y) + y
 }

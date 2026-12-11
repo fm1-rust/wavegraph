@@ -28,8 +28,29 @@ impl LinearRange {
     }
 }
 
-/// An editable 303 program parameter. Notes, slide gates and modulation offsets
-/// are performance events delivered directly to the voice.
+/// One of the ten controls stored in a [`Program`].
+///
+/// [`message`](Self::message) converts a seven-bit controller position
+/// `v` to a [`Message`] in native voice units. In the table, `u = v / 127`.
+/// WaveGraph uses these CC numbers for its own 303 voice. Hardware adapters
+/// can assign other meanings, as the TB-03 does for CC18.
+///
+/// | Parameter | CC | Controller sweep |
+/// | --- | --- | --- |
+/// | Cutoff | 74 | Seven octaves, tabulated in whole Hz from 62 to 8000 |
+/// | Resonance | 71 | `u` of full feedback setting |
+/// | Env Mod | 12 | `6*u` octaves of filter envelope |
+/// | Decay | 75 | `0.05 + 1.95*u` seconds |
+/// | Tuning | 104 | -12 to +12 semitones, with unison at 64 |
+/// | Attack | 73 | `60*u` milliseconds |
+/// | Accent | 16 | `u` of full accent amount |
+/// | Overdrive | 17 | `u` of full post-VCA drive |
+/// | Waveform | 70 | Sawtooth at 0 through 63, square at 64 through 127 |
+/// | Muffler | 18 | Off at 0 through 42, I at 43 through 84, II at 85 through 127 |
+///
+/// Notes, slide gates, and modulation offsets are performance events sent
+/// directly to the voice. The oscillator's filter input drive is a calibration
+/// setting distinct from the program's [`Overdrive`](Self::Overdrive).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Parameter {
     /// Filter cutoff.
@@ -70,6 +91,8 @@ impl Parameter {
     ];
 
     /// Filter cutoff in whole Hz for each position of a seven-bit controller.
+    /// The sweep follows `62.5 * 2^(7*v/127)` Hz, so a fixed distance on the
+    /// controller covers the same musical interval anywhere on the dial.
     pub const MIDI_CUTOFF: [u16; 128] = [
         62, 65, 67, 70, 73, 76, 79, 82, 85, 88, 92, 95, 99, 103, 107, 111, 115, 120, 124, 129, 134,
         139, 145, 150, 156, 162, 169, 175, 182, 189, 197, 204, 212, 221, 229, 238, 247, 257, 267,
@@ -106,12 +129,13 @@ impl Parameter {
     }
 
     /// Parameter addressed by a valid editable control message. Returns
-    /// `None` for out-of-range values, calibration, modulation and note events.
+    /// `None` for out-of-range values, calibration, modulation, and note events.
     #[must_use]
     pub fn from_message(message: Message) -> Option<Self> {
         if !message.is_valid() {
             return None;
         }
+
         Some(match message {
             Message::CutoffHz(_) => Self::Cutoff,
             Message::Resonance(_) => Self::Resonance,
@@ -133,11 +157,14 @@ impl Parameter {
     pub fn message(self, value: u8) -> Message {
         let value = value.min(127);
         let unit = f32::from(value) / 127.0;
+
         match self {
             Self::Cutoff => Message::CutoffHz(f32::from(Self::MIDI_CUTOFF[usize::from(value)])),
             Self::Resonance => Message::Resonance(unit),
             Self::EnvMod => Message::EnvOctaves(ENV_OCTAVES.value(unit)),
             Self::Decay => Message::DecaySeconds(DECAY_SECONDS.value(unit)),
+            // There are 64 steps below unison and 63 above it. Each half of
+            // the sweep must land exactly one octave from the center detent.
             Self::Tuning => Message::TuningSemitones(
                 (f32::from(value) - 64.0) * 12.0 / if value < 64 { 64.0 } else { 63.0 },
             ),
@@ -158,8 +185,18 @@ impl Parameter {
     }
 }
 
-/// Editable instrument settings in native voice units. These values retain
-/// the precision of patch options and factory sounds across clip changes.
+/// The ten editable panel settings, held in native voice units.
+///
+/// A fine gesture can set a cutoff between adjacent MIDI positions.
+/// [`Program::set`] and [`Program::message`] retain that value in Hz.
+/// [`Program::midi_value`] rounds only for a display or controller that
+/// needs a seven-bit position. Factory presets use their own panel units,
+/// converted once when building a program from a [`FactoryPreset`].
+///
+/// Capture the current controls with [`Tb303::program`]. To recall them under
+/// a clip's active automation, use [`Performance::recall_program`]. The note,
+/// oscillator phase, envelope state, and component calibration live with the
+/// voice. A program can therefore be recalled during a sustained note.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Program {
     /// Oscillator shape.
@@ -208,8 +245,9 @@ impl Program {
         }
     }
 
-    /// Copy the oscillator, filter and envelope controls into a voice
-    /// calibration, preserving its circuit settings.
+    /// Copy the oscillator, filter, and envelope controls into a voice
+    /// calibration. The Muffler and post-VCA overdrive live on [`Tb303`]
+    /// outside [`VoiceParams`]. Use all ten control messages for a full recall.
     pub fn apply_to_voice(&self, params: &mut VoiceParams) {
         params.waveform = self.waveform;
         params.cutoff_hz = self.cutoff_hz;
@@ -244,6 +282,7 @@ impl Program {
         if !message.is_valid() {
             return false;
         }
+
         match message {
             Message::CutoffHz(v) => self.cutoff_hz = v,
             Message::Resonance(v) => self.resonance = v,
@@ -268,6 +307,9 @@ impl Program {
         reason = "The nearest controller position is bounded to 0..=127."
     )]
     pub fn midi_value(&self, parameter: Parameter) -> u8 {
+        // Invert the native control sweeps. Taking log2(f/62.5) recovers
+        // octaves above the nominal bottom of the dial. The two switches
+        // return representative positions inside their controller regions.
         let unit = match parameter {
             Parameter::Cutoff => micromath::F32Ext::log2(self.cutoff_hz / 62.5) / 7.0,
             Parameter::Resonance => self.resonance,
@@ -299,6 +341,8 @@ impl Program {
                 };
             }
         };
+
+        // Clamp and round only at the seven-bit boundary.
         (127.0 * unit.clamp(0.0, 1.0) + 0.5) as u8
     }
 }
@@ -312,6 +356,9 @@ impl Default for Program {
 impl From<FactoryPreset> for Program {
     fn from(preset: FactoryPreset) -> Self {
         let p = preset.patch();
+
+        // Factory patches encode the panel in integers. Keep the original
+        // Hz and convert each time, interval, or ratio straight to voice units.
         Self {
             waveform: p.waveform,
             muffler: p.muffler,
@@ -335,7 +382,43 @@ impl Tb303 {
     }
 }
 
-/// The program and parameter owners of one performing 303.
+/// The editable program and the source of each sounding control for one 303.
+///
+/// The FM-1 and WG-338 share the same controls and handle live edits
+/// differently. Each parameter starts with [`ParameterOwner::Program`].
+/// A valid clip write takes ownership and sounds its seven-bit value.
+/// A live edit always updates [`base`](Self::base). Its policy determines
+/// what the listener hears.
+///
+/// | Live edit policy | While the clip owns the parameter | Following clip writes |
+/// | --- | --- | --- |
+/// | [`ManualPolicy::RetainBase`] (FM-1) | Store the edit under the sounding clip value | Continue to sound |
+/// | [`ManualPolicy::TakeOver`] (WG-338) | Sound the edit and give the performer ownership | Suppressed until release |
+///
+/// With no clip owner, either policy sounds the edit. `RetainBase` preserves
+/// the current owner, while `TakeOver` makes a manual claim even before the
+/// first clip write. Hosts keep owners across repeats and call
+/// [`release_clip`](Self::release_clip) at their chosen clip boundary.
+/// Send each returned message to the voice at the frame of the edit.
+///
+/// # Keeping a fine cutoff edit under automation
+///
+/// ```rust
+/// use wavegraph_303::{Message, Parameter, Performance, Program};
+/// use wavegraph_core::parameter::ManualPolicy;
+///
+/// let mut performance = Performance::new(Program::default()).unwrap();
+/// let cutoff = Parameter::Cutoff;
+/// let clip = performance.automate(cutoff, 90).unwrap();
+///
+/// let fine = Message::CutoffHz(701.25);
+/// assert_eq!(performance.edit(fine, ManualPolicy::RetainBase), None);
+/// assert_eq!(performance.base().message(cutoff), fine);
+/// assert_eq!(performance.effective(cutoff), clip);
+///
+/// assert_eq!(performance.release(cutoff), Some(fine));
+/// assert_eq!(performance.effective(cutoff), fine);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Performance {
     base: Program,
@@ -380,9 +463,12 @@ impl Performance {
     }
 
     /// Snapshot all sounding controls before modulation.
+    /// Use this to capture a clip's audible settings as a new program.
+    /// [`base`](Self::base) keeps the native settings hidden by the clip.
     #[must_use]
     pub fn effective_program(&self) -> Program {
         let mut program = self.base;
+
         for p in Parameter::ALL {
             if let Some(v) = self.ownership.automated(p as usize) {
                 program.set(p.message(v));
@@ -413,6 +499,8 @@ impl Performance {
         if !self.base.set(message) {
             return None;
         }
+
+        // The edit is now retained even when the host keeps the clip audible.
         self.ownership
             .manual(parameter as usize, policy)
             .then_some(message)
@@ -437,10 +525,15 @@ impl Performance {
         if !program.is_valid() {
             return false;
         }
+
+        // Install every control before replaying any active clip values.
+        // A manual claim still blocks automation, but its value comes from
+        // the newly recalled program.
         self.base = program;
         for parameter in Parameter::ALL {
             send(self.base.message(parameter));
         }
+
         // Restore overrides at the same frame after installing the whole
         // program. The Muffler begins a new crossfade on each switch change.
         for parameter in Parameter::ALL {

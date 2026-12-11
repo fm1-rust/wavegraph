@@ -1,4 +1,159 @@
-//! Control signals shared by the audio voice and silent envelope previews.
+//! How a gate, an accent, and a slide shape a 303 note.
+//!
+//! On the original instrument, the main envelope sweeps the voltage-controlled
+//! filter (VCF), and a second envelope controls the voltage-controlled amplifier
+//! (VCA). An accent selects a short main-envelope decay and sends some of that
+//! envelope to both the VCA and the filter's accent circuit. The accent
+//! circuit can remember the previous note, as the repeated-accent example
+//! below shows. See the [Roland schematic, p. 5].
+//!
+//! WaveGraph follows the [CHOMPI x0x voice] in representing these paths with
+//! four normalized quantities in [`Envelopes`]. `filter` and `amplitude` are
+//! the main and volume envelopes, `capacitor` stores the accent sweep, and
+//! `accent_gain` smooths the extra VCA gain. The software time constants
+//! describe the behavior of this model. In particular, the VCA accent is a
+//! gain multiplier, while the hardware adds an envelope to its control current.
+//!
+//! # What a gate changes
+//!
+//! A fresh note sets `filter` to one and starts the VCA attack from its current
+//! amplitude. A slide from an open gate carries both states into the new note.
+//! Either kind of note can select or clear the accent. Note-off closes the VCA
+//! gate. The filter envelope continues falling, and the accent circuit can
+//! carry charge across the gap before the next note.
+//!
+//! Each envelope advances once per output frame. For a target `t`, a time
+//! constant `tau` in seconds, and a sample rate `F` in Hz, the ideal update is
+//! `y += (t - y) * (1 - exp(-1 / (F * tau)))`. After one time constant the
+//! remaining distance to the target is about 37% of the starting distance.
+//! The code computes the coefficient once for a span of constant controls.
+//!
+//! | State | Target and timing |
+//! | --- | --- |
+//! | Filter | Decays toward zero. The decay control sets the time to about 1%. Accented notes use 200 ms regardless of the decay control. |
+//! | Amplitude | Attacks toward 1.05 with [`VoiceParams::attack_s`], stops at 1, then decays with a 1.34 s time constant while held. Closing the gate selects a 4 ms release time constant. |
+//! | Accent capacitor | Follows the filter envelope on an accented note and zero on a plain note. A rise uses 12 ms. A fall uses `80 + 350 * resonance` ms, so high resonance retains more charge between accents. |
+//! | Accent gain | Slews toward `1 + 0.9 * accent` on an accented note and unity otherwise, with a 2 ms time constant. |
+//!
+//! # From envelope level to sound
+//!
+//! [`EnvelopeLevels::vca_gain`] is the product of the amplitude envelope and
+//! the accent gain. The filter path adds the main and accent sweeps in octaves
+//! before converting to Hz. Ignoring numeric approximation and the 5 to
+//! 16,000 Hz clamp, the target is
+//!
+//! ```text
+//! cutoff = (1.6 * cutoff_hz) * 2^(env_oct * filter + 3 * accent * capacitor)
+//! ```
+//!
+//! For example, a fresh plain note at 500 Hz, with two octaves of envelope and
+//! no residual accent, starts with a target near 3,200 Hz and settles near
+//! 800 Hz. The 1.6 factor is CHOMPI's calibration of the ladder's frequency
+//! scale. On the hardware, turning ENV MOD changes both the sweep depth and
+//! the bias at Q10, which shifts the base cutoff. In this model, `env_oct`
+//! scales the sweep and the base term stays fixed. See [Roland's explanation
+//! of VCF envelope modulation, p. 8].
+//!
+//! The audio renderer samples the target every fourth output frame.
+//! [`Envelopes::advance`] reports the target at the end of the requested span.
+//!
+//! # Why repeated accents squelch harder
+//!
+//! Robin Whittle's [single- and repeated-accent diagrams] show what happens
+//! if you play the same short accented note several times at high resonance.
+//! The first sweep rises and falls. Each of the next two reaches a higher
+//! peak, which Whittle likens to a creature crying out more insistently.
+//! The pitch of the note can stay fixed. What moves is the cutoff, which
+//! shifts the resonant peak across the oscillator's harmonics.
+//!
+//! On the [schematic][Roland schematic, p. 5], follow the accented envelope
+//! through the diode and 47 kOhm resistor to the second section of the
+//! resonance pot. Its wiper feeds the filter's cutoff summing node through
+//! 100 kOhm. At low resonance, the wiper picks up much of the envelope pulse
+//! directly. At high resonance, it picks up the voltage on the 1 uF capacitor
+//! C13. The capacitor takes time to charge and discharge. Another pulse
+//! arriving before it has drained starts the next sweep from a higher level.
+//! Whittle identifies this as the stock TB-303 response under [Sweep Speed
+//! Normal] in the Devil Fish manual (pp. 4-5).
+//!
+//! In [`Envelopes`], a fresh accent refills `filter` but preserves `capacitor`.
+//! The model uses the same 12 ms charging time at every resonance setting.
+//! Resonance acts on the discharge time, reaching 430 ms at maximum. A later
+//! accent climbs a shorter distance from a higher starting level and still
+//! reaches a higher peak. At regular spacing the peaks approach a repeatable
+//! height as each pulse replaces the charge lost since the last one. The
+//! hardware pot's changing blend of direct and smoothed pulse is a detail
+//! the model omits.
+//!
+//! The FM-1 envelope preview plots one plain note followed by three accents
+//! 96 ms apart. ENV MOD is zero so the VCF trace shows the cutoff movement
+//! from the accent alone. Read the ACC trace for that contribution in octaves.
+//!
+//! ![FM-1 preview with VCF, ACC, and VCA traces for one plain note and three accents][FM-1 envelope preview]
+//!
+//! The example below uses the same 56 ms accented gates, then lengthens the
+//! 40 ms rests to four seconds so the capacitor can drain. At full accent
+//! and resonance, the short rests give peaks of about 1.84, 2.24, and 2.37
+//! octaves. With long rests each strike peaks near 1.84 octaves.
+//!
+//! ```rust
+//! use wavegraph_303::{VoiceParams, envelopes::Envelopes};
+//!
+//! fn sweep_peaks(rest_ms: usize) -> [f32; 3] {
+//!     let params = VoiceParams {
+//!         resonance: 1.0,
+//!         accent: 1.0,
+//!         env_oct: 0.0,
+//!         ..VoiceParams::default()
+//!     };
+//!     let mut env = Envelopes::new(48_000.0);
+//!     let mut peaks = [0.0_f32; 3];
+//!
+//!     for peak in &mut peaks {
+//!         env.note_on(true, false);
+//!         for _ in 0..56 {
+//!             *peak = peak.max(env.advance(&params, 48).accent_octaves);
+//!         }
+//!
+//!         env.note_off();
+//!         let _ = env.advance(&params, rest_ms * 48);
+//!     }
+//!     peaks
+//! }
+//!
+//! let [first, second, third] = sweep_peaks(40);
+//! assert!(first < second && second < third);
+//!
+//! let isolated = sweep_peaks(4_000);
+//! assert!(isolated.iter().all(|peak| (peak - first).abs() < 0.001));
+//! ```
+//!
+//! # Preview a legato accent change
+//!
+//! A display can use its own [`Envelopes`], applying gate events and changes
+//! to the effective [`VoiceParams`] at the same frame offsets as playback.
+//!
+//! ```rust
+//! use wavegraph_303::{VoiceParams, envelopes::Envelopes};
+//!
+//! let params = VoiceParams::default();
+//! let mut env = Envelopes::new(48_000.0);
+//! env.note_on(true, false);
+//! let accented = env.advance(&params, 960); // 20 ms
+//! assert!(accented.accent_octaves > 0.0);
+//!
+//! env.note_on(false, true); // Slide to a plain note while the gate is open.
+//! assert_eq!(env.advance(&params, 0), accented);
+//! let sliding = env.advance(&params, 960);
+//! assert!(sliding.accent_octaves < accented.accent_octaves);
+//! ```
+//!
+//! [Roland schematic, p. 5]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=5
+//! [Roland's explanation of VCF envelope modulation, p. 8]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=8
+//! [single- and repeated-accent diagrams]: https://www.firstpr.com.au/rwi/dfish/303-unique.html
+//! [Sweep Speed Normal]: https://www.firstpr.com.au/rwi/dfish/Devil-Fish-Manual.pdf#page=5
+//! [FM-1 envelope preview]: https://raw.githubusercontent.com/wavegraph-audio/wavegraph/1087a7264f099efa449892826f6ced840676ca60/wavegraph-fm1/assets/tb-303-accent-sweep.png
+//! [CHOMPI x0x voice]: https://github.com/theotherson/chompi-x0x/blob/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x/voice.h#L158-L265
 
 use crate::{
     VoiceParams,
@@ -16,8 +171,10 @@ pub struct EnvelopeLevels {
     pub vca_gain: f32,
 }
 
-/// The 303's filter, accent and amplitude envelopes, independent of the oscillator.
-/// A display can run its own instance without touching a sounding voice.
+/// The 303's filter, accent, and amplitude state.
+///
+/// Use [`Self::note_on`] and [`Self::note_off`] to change the gate, then
+/// [`Self::advance`] to observe the levels after a given number of audio frames.
 #[derive(Clone, Copy, Debug)]
 pub struct Envelopes {
     sample_rate: f32,
@@ -110,19 +267,24 @@ impl Envelopes {
         self.gate = true;
     }
 
-    /// Close the VCA gate. The filter envelope and accent sweep continue to decay.
+    /// Close the VCA gate and begin its release on the next frame.
+    ///
+    /// The most recent accent selection still applies. Its capacitor can keep
+    /// charging while the decaying filter envelope exceeds the stored level.
     pub fn note_off(&mut self) {
         self.gate = false;
     }
 
     /// Advance only the control signals, returning their levels after `frames` samples.
-    /// Passing zero reads the current levels.
+    /// Passing zero reads the current levels. Hold `params` constant over
+    /// this span and split the call wherever a note or control changes.
     #[must_use]
     pub fn advance(&mut self, params: &VoiceParams, frames: usize) -> EnvelopeLevels {
         let coefficients = self.coefficients(params);
         for _ in 0..frames {
             self.step(&coefficients);
         }
+
         EnvelopeLevels {
             cutoff_hz: self.cutoff_hz(params, params.base_octaves()),
             accent_octaves: self.accent_octaves(params),
@@ -144,8 +306,9 @@ impl Envelopes {
     }
 
     pub(super) fn advance_silence(&mut self, p: &VoiceParams, frames: usize) {
-        // An accented note can leave the sweep capacitor charged after the VCA closes.
-        // Keep its control circuit running until the residual is below 0.01 cent.
+        // A closed VCA can still leave charge for the next accent. At maximum
+        // accent, 1e-6 of capacitor level adds only 3e-6 octaves (0.00036 cent).
+        // Check the filter too because it can still feed charge into the capacitor.
         if self.capacitor > 1.0e-6 || (self.accent && self.filter > 1.0e-6) {
             let coefficients = self.coefficients(p);
             for _ in 0..frames {
@@ -157,6 +320,8 @@ impl Envelopes {
     pub(super) fn coefficients(&mut self, p: &VoiceParams) -> Coefficients {
         let sample_rate = self.sample_rate;
         Coefficients {
+            // DECAY specifies a time to about 1%, so exp(-time/tau) = 0.01
+            // gives tau = time / ln(100). The reference rounds ln(100) to 4.6.
             filter_decay: if self.accent {
                 self.accented_decay
             } else {
@@ -188,6 +353,9 @@ impl Envelopes {
     #[inline]
     pub(super) fn step(&mut self, c: &Coefficients) {
         self.filter -= self.filter * c.filter_decay;
+
+        // Aim above one so the exponential attack reaches full level in a
+        // finite time. Clamp there and start the slower held-note decay.
         if self.gate {
             if self.attacking {
                 self.amplitude += (1.05 - self.amplitude) * c.attack;
@@ -201,6 +369,10 @@ impl Envelopes {
         } else {
             self.amplitude -= self.amplitude * self.release;
         }
+
+        // The diode path charges or drains according to the difference in
+        // levels. Even on a held accent, the falling filter envelope can
+        // cross below the capacitor and move it onto the slower drain curve.
         let input = if self.accent { self.filter } else { 0.0 };
         let rate = if input > self.capacitor {
             self.accent_charge
@@ -208,6 +380,7 @@ impl Envelopes {
             c.accent_drain
         };
         self.capacitor += (input - self.capacitor) * rate;
+
         // A slide can switch accent mid-note. Slew its gain to avoid a click.
         self.accent_gain += (c.accent_gain - self.accent_gain) * self.accent_glide;
     }

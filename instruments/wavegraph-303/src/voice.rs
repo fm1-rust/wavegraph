@@ -10,17 +10,161 @@ use crate::envelopes::{CachedCoefficient, Envelopes};
 const STAGE_POLES: [f32; 4] = [0.128, 1.0382, 2.3254, 3.2356];
 
 /// Voice calibration and panel settings for the TB-303.
+///
 /// Supply positive cutoff and ladder input gain, resonance and accent in
-/// 0..=1, and pulse width in 0.05..=0.95.
+/// `0..=1`, and pulse width in `0.05..=0.95`. Follow one note from the
+/// pitch control through the oscillator, filter, and amplifier below.
+///
+/// ## Oscillator and glide
+///
+/// On page 5 of the [Roland service notes], follow the note voltage to C35.
+/// When slide is engaged, this capacitor charges through a resistance. The
+/// pitch voltage approaches the new note along an exponential curve. Farther
+/// along the path, the transistor pair Q26 converts pitch voltage to a current
+/// that discharges the timing capacitor C33. For a nearly constant current
+/// `I`, the voltage falls at `I / C33` volts per second. Q24, Q25, and Q27
+/// trip at a threshold and quickly recharge C33 to start a new cycle. Twice
+/// the current takes half as long to cross the same voltage range, raising
+/// pitch one octave. Q28 buffers the ramp. The waveform switch selects the
+/// saw or a pulse shaped from it by Q8. [The oscillator circuit analysis]
+/// follows this path through the original transistors.
+///
+/// Here the equivalent of pitch voltage is a fractional MIDI note number.
+/// A fresh note sets `pitch = target`. Sliding from an open gate preserves
+/// the envelopes and closes a fraction of the remaining interval each frame.
+/// For sample rate `F` in Hz and `tau = slide_s / 3`, the update is
+///
+/// ```text
+/// glide = 1 - exp(-1 / (tau * F))
+/// pitch += (target - pitch) * glide
+/// frequency = 440 * 2^((pitch + tuning_st - 69) / 12)
+/// ```
+///
+/// After [`slide_s`](Self::slide_s) seconds, about 5% of the original
+/// interval in semitones remains. The oscillator adds `frequency / F` turns
+/// to its phase each frame and wraps at one turn. A note changes the increment
+/// while the phase continues. The model uses a rising ramp `2 * phase - 1`.
+/// Subtracting a second ramp shifted by [`pulse_width`](Self::pulse_width)
+/// gives two levels whose durations sum to one period and whose mean is zero.
+/// At width 0.5, each level lasts half a cycle.
+///
+/// The sharp edge of an ideal ramp contains harmonics above Nyquist that fold
+/// into the audible band when sampled. A polynomial band-limited step correction (PolyBLEP)
+/// rounds the ramp on the samples bordering each wrap. Both ramps receive it,
+/// so both pulse edges are corrected. `Voice::osc` scales the pulse by 0.7
+/// and crossfades a change of waveform with a 1.5 ms time constant. These
+/// are choices in the [CHOMPI oscillator]. The pulse width is a control in
+/// the model. The original shaper's duty cycle and edge shape vary with pitch.
+///
+/// [The oscillator circuit analysis]: https://synth-diy.org/pipermail/synth-diy/2019-May/162806.html
+/// [CHOMPI oscillator]: https://github.com/theotherson/chompi-x0x/blob/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x/voice.h
+///
+/// ## Diode ladder filter
+///
+/// The oscillator feeds a voltage-controlled low-pass filter before the VCA.
+/// On page 5 of the [Roland service notes], look for Q12 at the foot of the
+/// ladder. The oscillator drives this transistor pair. Just above it, Q13 and
+/// Q15 each have the base wired to the collector, so each acts as a diode.
+/// The cutoff control sets the current through the ladder. Around a given
+/// bias current, a small change in signal voltage produces a nearly
+/// proportional change in current. Increasing the bias lowers this effective
+/// resistance. The capacitors charge faster, so the filter passes higher
+/// frequencies. The resonance control feeds part of the output back to the
+/// input, producing a peak near cutoff.
+///
+/// ### From the schematic to four poles
+///
+/// C18 bridges the two legs just above Q12. Roland specifies 18 nF here and
+/// 33 nF for each of C19, C24, and C26 farther up the ladder. The sections
+/// load one another, so changing C18 moves the poles of the whole network.
+/// [Tim Stinchcombe's analysis] derives the small-signal response of the
+/// ladder core with the feedback loop open. He treats the bottom capacitance
+/// as half the other three, equivalent to 16.5 nF here. With complex frequency
+/// `s` normalized to the model's cutoff, the resulting denominator is
+///
+/// ```text
+/// D(s) = s^4 + 2^(11/4) s^3 + 10 sqrt(2) s^2 + 2^(13/4) s + 1.
+/// ```
+///
+/// The roots of `D(s)` are real and negative. Their approximate magnitudes are
+/// the four `STAGE_POLES` values inherited from [CHOMPI's 303 voice]. At a
+/// ladder cutoff of 1 kHz, for example, the four digital sections target 128,
+/// 1,038, 2,325, and 3,236 Hz. Cascading those sections models the response
+/// of the coupled ladder. Each digital state belongs to one factor of that
+/// response, so there is no individual capacitor voltage to read out of it.
+///
+/// ### From the poles to one filter tick
+///
+/// The [Rust voice implementation] advances the oscillator and envelopes once
+/// per host frame and samples the cutoff target every fourth frame. It takes
+/// two filter ticks per frame, holding the oscillator input for both.
+/// For each section frequency `f` and
+/// this doubled rate `F`, `update_cutoff_coefficients` computes a trapezoidal
+/// coefficient `G = h / (1 + h)` with `h = tan(pi * f / F)`. The Rust helper
+/// evaluates a rational approximation to this coefficient.
+///
+/// `DiodeLadder::stage` advances one section. For input `x`, coefficient `G`,
+/// and saved state `z`, its output is `y = z + G * (x - z)`. It stores
+/// `z + 2 * G * (x - z)` for the next tick. Expand this update through all
+/// four linear sections and the output becomes `y = gamma * u + sigma`.
+/// Here `u` is the ladder input, `gamma` is the product of the four
+/// coefficients, and `sigma` is the contribution from the four saved states.
+///
+/// Resonance makes that input depend on the output of the same tick.
+/// In `DiodeLadder::process`, `k` is the feedback gain and `hp` holds a slow
+/// average of the output. Subtracting that average gives the high-pass
+/// feedback signal. Substituting the cascade output into the feedback equation
+/// gives the ladder input for the current oscillator sample `x`.
+///
+/// ```text
+/// u = x - k * (y - hp)
+///   = (x + k * (hp - sigma)) / (1 + k * gamma).
+/// ```
+///
+/// The renderer uses this linear estimate to drive the nonlinear stages.
+/// Saturating curves round the input and stage peaks to approximate overload.
+/// Individual transistor currents and component tolerances lie outside the
+/// model. At the stock stage drive of 0.75, [`Tb303::with_compact_ladder`](crate::Tb303::with_compact_ladder)
+/// combines the input and first-stage saturation into one fitted curve.
+/// Its error is measured against the direct software curves.
+///
+/// The [FM-1 Pump Panel measurements] give an example of what that distinction
+/// means in practice. Across 345,600 frames of accented square-wave slides at
+/// 95% resonance, the RMS difference between software revisions was 113 dB
+/// below the clean tap and 110 dB below the driven tap. How closely the
+/// driven model follows the breakup of a physical TB-303 at high resonance
+/// remains an open question in that comparison.
+///
+/// [Roland service notes]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=5
+/// [Tim Stinchcombe's analysis]: https://www.timstinchcombe.co.uk/index.php?pge=diode
+/// [CHOMPI's 303 voice]: https://github.com/theotherson/chompi-x0x/blob/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x/voice.h#L55-L138
+/// [Rust voice implementation]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-303/src/voice.rs
+/// [FM-1 Pump Panel measurements]: https://github.com/wavegraph-audio/wavegraph/blob/d282390d207bdaa3292dc9ec39e2587e3e034af8/wavegraph-fm1/PERFORMANCE.md#pump-panel-with-two-tr-909s-on-982ce13e42
+///
+/// ## From the filter to the VCA
+///
+/// The filter input is the oscillator times [`ladder_in`](Self::ladder_in)
+/// and the panel drive gain `10^(filter_drive_db / 20)`. Raising that gain
+/// pushes the ladder farther into saturation. The voice sums the two ladder
+/// ticks, divides by `ladder_in`, and applies `0.4 * (1 + bass_makeup * k)`,
+/// where `k = max_loop_gain * resonance`. This restores some of the low
+/// end lost as resonance rises. An optional output high-pass removes a
+/// one-pole average from the signal and applies 1.25x gain.
+///
+/// On the schematic, control current determines the gain of the BA662A
+/// voltage-controlled amplifier (IC15). Here multiplication serves that
+/// role. The sample is multiplied by the [amplitude envelope and accent
+/// gain](crate::envelopes), then by the fixed 0.265 voice trim before
+/// reaching the [`Muffler`](crate::Muffler) and output overdrive.
 #[derive(Debug, Clone, Copy)]
 pub struct VoiceParams {
-    /// Filter cutoff in Hz.
+    /// Base filter setting in Hz, before the 1.6x calibration and both envelope sweeps.
     pub cutoff_hz: f32,
     /// Resonance amount, from 0 to 1.
     pub resonance: f32,
     /// Filter-envelope depth in octaves.
     pub env_oct: f32,
-    /// Unaccented filter-envelope decay in seconds.
+    /// Unaccented filter-envelope decay in seconds, measured to about 1% of peak.
     pub decay_s: f32,
     /// VCA attack time constant in seconds.
     pub attack_s: f32,
@@ -30,7 +174,7 @@ pub struct VoiceParams {
     pub accent: f32,
     /// Tuning offset in semitones.
     pub tuning_st: f32,
-    /// Slide time in seconds.
+    /// Time in seconds to cross about 95% of a legato pitch interval.
     pub slide_s: f32,
     /// Oscillator waveform. The voice crossfades when this changes.
     pub waveform: Waveform,
@@ -38,7 +182,7 @@ pub struct VoiceParams {
     pub pulse_width: f32,
     /// Ladder feedback gain at full resonance.
     pub max_loop_gain: f32,
-    /// Saturation inside each ladder stage.
+    /// Drive of each stage's saturating curve. Zero leaves the stages linear.
     pub stage_drive: f32,
     /// Fraction of the low-frequency loss compensated at resonance.
     pub bass_makeup: f32,
@@ -72,8 +216,8 @@ impl Default for VoiceParams {
 }
 
 /// Four digital one-pole sections sharing a resonance feedback loop.
-/// The crate's [Diode ladder filter](../index.html#diode-ladder-filter)
-/// section explains the circuit and the small-signal model.
+/// The [diode ladder walkthrough](crate::VoiceParams#diode-ladder-filter)
+/// explains the circuit and the small-signal model.
 #[derive(Debug)]
 struct DiodeLadder {
     rate: f32,
@@ -91,7 +235,7 @@ struct DiodeLadder {
     stage_recip: f32,
 }
 
-/// Monophonic oscillator, resonant ladder, envelopes, accent circuit and glide.
+/// Monophonic oscillator, resonant ladder, envelopes, accent circuit, and glide.
 #[derive(Debug)]
 pub(crate) struct Voice {
     sr: f32,
@@ -361,7 +505,7 @@ impl Voice {
         self.ladder.compact = true;
     }
 
-    /// Reset oscillator phase, gates and envelopes as in the upstream transport reset.
+    /// Reset oscillator phase, gates, and envelopes as in the upstream transport reset.
     pub(crate) fn reset(&mut self) {
         self.phase = 0.0;
         self.ladder.reset();
@@ -405,8 +549,9 @@ impl Voice {
         out: &mut [S],
         mut write: impl FnMut(&mut S, f32),
     ) -> Option<usize> {
-        // Check public parameters at every span boundary, while retaining
-        // coefficients whose individual inputs have not changed.
+        // The panel settings are constant until the next event. Prepare each
+        // coefficient once per span and reuse it when its input is unchanged.
+        // Glide closes 1 - exp(-3) of the interval in slide_s seconds.
         let sample_rate = self.sr;
         let glide = if self.sliding {
             self.glide_coefficient
@@ -415,14 +560,21 @@ impl Voice {
             1.0
         };
         let envelopes = self.envelopes.coefficients(p);
+
+        // A change of d dB scales oscillator amplitude by 10^(d/20).
+        // In base two the same gain is 2^(d / (20 * log10(2))).
         let input_gain = p.ladder_in
             * self.oscillator_drive.get(p.filter_drive_db, || {
                 fast_exp2(p.filter_drive_db / (20.0 * core::f32::consts::LOG10_2))
             });
         let k = p.max_loop_gain * p.resonance;
         self.ladder.set_drive(p.stage_drive);
+
         // Resonance can change on an event boundary before the next cutoff update.
         self.ladder.set_feedback(k);
+
+        // For a one-pole filter at f Hz, the time constant is 1 / (2*pi*f).
+        // The output high-pass below subtracts this low-pass estimate.
         let post_hp = if p.post_hp_hz > 0.0 {
             self.post_hp_coefficient.get(p.post_hp_hz, || {
                 tau_to_coef(
@@ -433,6 +585,9 @@ impl Voice {
         } else {
             0.0
         };
+
+        // Fixed notes share one phase increment for the span. A slide needs a
+        // new one each frame because the smoothing acts on pitch in semitones.
         let base_oct = self.cutoff_octaves.get(p.cutoff_hz, || p.base_octaves());
         let note = self.target + p.tuning_st;
         let fixed_inc = self
@@ -440,6 +595,7 @@ impl Voice {
             .get(note, || midi_to_hz(note) / sample_rate);
         let square = f32::from(p.waveform == Waveform::Square);
         let mut last_cycle = None;
+
         for (frame, sample) in out.iter_mut().enumerate() {
             let inc = if self.sliding {
                 self.pitch += (self.target - self.pitch) * glide;
@@ -447,7 +603,10 @@ impl Voice {
             } else {
                 fixed_inc
             };
+
+            // Envelopes move at the host rate, even between cutoff updates.
             self.envelopes.step(&envelopes);
+
             // Refresh all four coefficients every fourth frame. The resonant
             // feedback and all four integrators advance twice per frame.
             if self.until_cutoff == 0 {
@@ -457,6 +616,9 @@ impl Voice {
             } else {
                 self.until_cutoff = self.until_cutoff.saturating_sub(1);
             }
+
+            // Keep one phase for both waveforms. Report the latest wrap
+            // relative to this span so an oscilloscope can align its trace.
             self.square_mix += (square - self.square_mix) * self.waveform_slew;
             self.phase += inc;
             if self.phase >= 1.0 {
@@ -464,35 +626,48 @@ impl Voice {
                 last_cycle = Some(frame);
             }
             let x = self.osc(inc, self.square_mix, p.pulse_width) * input_gain;
-            // Hold the input for both filter steps and retain the upstream sum and gain.
+
+            // Hold x for two filter ticks at twice the host rate and sum both
+            // outputs. The downstream trims include the gain from this sum.
             let mut y = self.ladder.pair(x, k);
             y /= p.ladder_in;
-            // Make up some of the level resonance takes (a ladder's gain at
-            // low frequencies is 1 / (1 + k)); the rest of the bass loss is
-            // the 303's own.
+
+            // Where the open-loop response is near unity and the 12 Hz
+            // feedback high-pass passes the signal, linear feedback reduces
+            // gain toward 1 / (1 + k). bass_makeup restores part of that loss.
             y *= 0.4 * (1.0 + p.bass_makeup * k);
+
+            // Track the slow component and subtract it for AC coupling.
             if post_hp > 0.0 {
                 self.post_lp += (y - self.post_lp) * post_hp;
                 y = 1.25 * (y - self.post_lp);
             }
+
+            // Apply the VCA envelope, accent gain, and fixed voice trim.
             write(sample, self.envelopes.amplify(y) * 0.265);
         }
         last_cycle
     }
 
     fn osc(&self, inc: f32, square: f32, pw: f32) -> f32 {
+        // The ideal saw rises from -1 to +1. Subtract a short correction on
+        // either side of the downward jump to reduce aliases at the wrap.
         let saw = 2.0 * self.phase - 1.0 - Self::blep(self.phase, inc);
         if square < 1e-4 {
             return saw;
         }
+
+        // A second saw wraps pw turns earlier. Subtracting cancels the slopes.
         let mut p2 = self.phase + pw;
         if p2 >= 1.0 {
             p2 -= 1.0;
         }
         let saw2 = 2.0 * p2 - 1.0 - Self::blep(p2, inc);
-        // The difference of the saws is a pulse between -2pw and 2 - 2pw,
-        // whose average is zero at any width.
+
+        // Away from the corrected edges, the pulse is -2*pw for 1-pw of
+        // the cycle and 2*(1-pw) for pw. The two signed areas sum to zero.
         let pulse = 0.7 * (saw - saw2);
+
         if square > 0.9999 {
             pulse
         } else {
@@ -501,10 +676,14 @@ impl Voice {
     }
 
     fn blep(mut t: f32, dt: f32) -> f32 {
+        // Phase t is in turns and dt is one frame's advance. Just after the
+        // wrap, the correction is -(1 - t/dt)^2. Just before it, the matching
+        // lobe is (1 + (t-1)/dt)^2. Both vanish one frame from the edge.
         if t < dt {
             t /= dt;
             return t + t - t * t - 1.0;
         }
+
         if t > 1.0 - dt {
             t = (t - 1.0) / dt;
             return t * t + t + t + 1.0;

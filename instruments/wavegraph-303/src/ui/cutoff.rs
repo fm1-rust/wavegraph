@@ -1,4 +1,27 @@
-//! The cutoff knob's native values and input gestures.
+//! How the cutoff knob maps travel to Hz.
+//!
+//! Equal musical intervals occupy roughly equal distances on the dial. MIDI
+//! supplies 128 whole-Hz anchors from 62 through 8000 Hz in
+//! [`Parameter::MIDI_CUTOFF`]. For a pointer position `i + t`, with integer
+//! index `i` and fraction `0 <= t < 1`, the requested frequency is
+//! `F[i] + t * (F[i+1] - F[i])`. The top stop is exactly `F[127]`.
+//! [`position`] inverts the interpolation between adjacent entries. A press
+//! between anchors can therefore start at the exact stored or automated cutoff
+//! before the envelopes move it.
+//!
+//! The physical encoder has 43 detents in [`ENCODER_HZ`], about two semitones
+//! apart. [`encoder_detent`] finds the closest entry by distance in Hz.
+//! This rounding applies when placing a discrete encoder on its scale. A
+//! pointer drag retains the fractional position, and either input sends Hz.
+//!
+//! ```rust
+//! use wavegraph_303::{Message, ui::cutoff};
+//!
+//! // The 500 Hz setting sits exactly at encoder index 18.
+//! assert_eq!(cutoff::Change::from_encoder(18).message(), Message::CutoffHz(500.0));
+//! // MIDI anchors 54 and 55 are 492 Hz and 511 Hz.
+//! assert!((cutoff::position(500.0) - (54.0 + 8.0 / 19.0)).abs() < 0.0001);
+//! ```
 
 use super::dial;
 use crate::{Message, Parameter};
@@ -19,6 +42,9 @@ pub const ENCODER_HZ: [u16; 43] = [
 pub fn encoder_detent(hz: u16) -> u8 {
     let upper = ENCODER_HZ.partition_point(|&point| point < hz).min(42);
     let lower = upper.saturating_sub(1);
+
+    // At either end, the closest listed frequency is also the end stop.
+    // A strict comparison gives the upper detent an exact midpoint.
     let index = if hz.abs_diff(ENCODER_HZ[lower]) < hz.abs_diff(ENCODER_HZ[upper]) {
         lower
     } else {
@@ -93,6 +119,8 @@ pub fn position(hz: f32) -> f32 {
     if upper == table.len() {
         return 127.0;
     }
+
+    // Recover the fractional travel from the two frequencies bracketing Hz.
     let lower = upper.saturating_sub(1);
     let lo = f32::from(table[lower]);
     f32::from(lower as u8) + (hz - lo) / (f32::from(table[upper]) - lo)

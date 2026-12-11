@@ -1,6 +1,31 @@
-//! Wide two-row 303 faceplate for four encoders and a touch display.
-//! The same control cells place the artwork, select the encoder bank, and
-//! dispatch touch edits. Coordinates include the host's 32-pixel status strip.
+//! The 480 by 320 touch panel and its four banked encoders.
+//!
+//! [`cells`] places eight dials in two rows and two switches above them.
+//! Coordinates include the 32-pixel status strip. Painting and [`hit`]
+//! share the same half-open rectangles so a touch on a boundary selects
+//! a single cell. Each [`Cell`] gives the control's printed label and
+//! zero-based encoder number.
+//!
+//! | Bank | Encoder bindings, left to right |
+//! | --- | --- |
+//! | 0 | Cutoff, Resonance, Env Mod, Decay |
+//! | 1 | Tuning, Attack, Accent, Overdrive |
+//! | 2 | Waveform, Muffler |
+//!
+//! A tap on a control selects its [`bank`]. Within a switch tile,
+//! [`switch_value`] also reports which printed stop was touched. Each stop
+//! carries the seven-bit value accepted by [`Parameter::message`]. When a
+//! numbered encoder turns, [`parameter`] identifies the bound control and
+//! [`turn`] starts from its current native setting. [`readout`] formats
+//! that setting in panel units without quantizing what the voice receives.
+//!
+//! ```rust
+//! use wavegraph_303::{Message, ui::touch};
+//!
+//! let attack = Message::AttackSeconds(0.0015);
+//! assert_eq!(touch::readout(attack), Some((1500, "US")));
+//! assert_eq!(touch::turn(attack, 1), Some(Message::AttackSeconds(0.002)));
+//! ```
 #![allow(
     clippy::arithmetic_side_effects,
     reason = "The authored cells lie within a fixed 480 by 320 pixel display."
@@ -152,14 +177,19 @@ fn contains(r: Rect, x: i32, y: i32) -> bool {
 /// move between their physical switch positions in one detent.
 #[must_use]
 pub fn turn(current: Message, delta: i32) -> Option<Message> {
+    // A stationary encoder leaves a valid native value between detents intact.
     if delta == 0 {
         return Parameter::from_message(current).map(|_| current);
     }
+
     let move_by = |from: u8, max: u8| {
         u8::try_from(i32::from(from).saturating_add(delta).max(0))
             .unwrap_or(max)
             .min(max)
     };
+
+    // Count switch stops in physical order. Translate back to MIDI anchors
+    // only after moving, so one click always reaches the neighboring stop.
     Some(match current {
         Message::Waveform(wave) => {
             Parameter::Waveform.message(move_by(u8::from(wave == Waveform::Square), 1) * 127)

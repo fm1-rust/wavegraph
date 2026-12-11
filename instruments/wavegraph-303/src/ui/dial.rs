@@ -1,5 +1,29 @@
-//! Pointer gestures for 303 dials. Each capture binds one instrument and one
-//! parameter until the host releases or cancels it.
+//! Relative pointer motion for Cutoff, Resonance, Env Mod, and Decay.
+//!
+//! [`Drag::capture`] takes the instrument under the pointer and its sounding
+//! native setting. The press creates a [`Gesture::Begin`]. Every later event
+//! carries the same [`Edit::target`], even when the pointer leaves the
+//! faceplate or the user selects another 303. Release and interruption close
+//! the gesture with [`Drag::end`] and [`Drag::cancel`], respectively.
+//!
+//! [`position`] expresses dial travel in fractional controller intervals
+//! from 0 to 127. Moving up one logical pixel adds one interval, or 0.12 in
+//! fine mode. [`cutoff`] interpolates in Hz between neighboring MIDI values.
+//! Resonance spans 0 to 1, Env Mod spans 0 to 6 octaves, and Decay spans
+//! 0.05 to 2 seconds, each linearly across the dial. A valid setting beyond
+//! the panel's travel starts at its nearest end stop. Capture alone emits no
+//! change to that setting.
+//!
+//! ```rust
+//! use wavegraph_303::{Message, ui::dial::{Drag, Gesture}};
+//!
+//! let (mut drag, press) = Drag::capture(2, Message::Resonance(0.5), 40.0).unwrap();
+//! let movement = drag.move_to(39.0, true).unwrap();
+//! assert_eq!(movement.target, press.target);
+//! let Gesture::Change(Message::Resonance(amount)) = movement.gesture else { unreachable!() };
+//! assert!((amount - (0.5 + 0.12 / 127.0)).abs() < 0.000001);
+//! assert_eq!(drag.end().target.entity, 2);
+//! ```
 
 use crate::{
     Message, Parameter,
@@ -98,11 +122,15 @@ impl<E: Copy, V> Drag<E, V> {
         if !y.is_finite() {
             return None;
         }
+
+        // Screen y grows down. Keep the physical pointer's latest y even at
+        // an end stop so reversing direction moves the dial immediately.
         let next = (self.position + (self.y - y) * if fine { 0.12 } else { 1.0 }).clamp(0.0, 127.0);
         self.y = y;
         if self.position == next {
             return None;
         }
+
         self.position = next;
         Some(self.edit(Gesture::Change((self.value_at)(next))))
     }

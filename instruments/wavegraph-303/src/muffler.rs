@@ -3,6 +3,33 @@
 use crate::dsp::tau_to_coef;
 
 /// Positions of the Devil Fish-inspired Muffler switch.
+///
+/// Robin Whittle describes a three-position switch at the VCA output. It
+/// softens loud notes and accents while leaving quiet notes and bass largely
+/// intact. WaveGraph models this behavior with a crossover and two soft
+/// clipping curves. Their 145 Hz corner and thresholds were tuned on the
+/// WaveGraph voice. See the [Devil Fish manual, p. 6].
+///
+/// The oscillator and resonant filter can generate peaks well above the
+/// average level of a note. After the VCA shapes their amplitude, the Muffler
+/// tracks a low-frequency component and clips the remainder. Both the clean
+/// tap and the [post-VCA overdrive](crate::Tb303::overdrive) receive the
+/// result. Final output attenuation therefore leaves the clipping threshold
+/// in the same place.
+///
+/// | Position | Linear up to | Upper-band rail |
+/// | --- | ---: | ---: |
+/// | One | 0.125 | 0.21875 |
+/// | Two | 0.0625 | 0.09375 |
+///
+/// These are magnitudes in native VCA sample units. The low-frequency
+/// component passes around the clipper, so the complete signal can exceed
+/// the upper-band rail. Changing position crossfades over 64 samples.
+/// Settled [`Off`](Self::Off) passes each sample exactly. [`Message::Reset`]
+/// clears the crossover history and settles immediately at the selected position.
+///
+/// [Devil Fish manual, p. 6]: https://www.firstpr.com.au/rwi/dfish/Devil-Fish-Manual.pdf#page=6
+/// [`Message::Reset`]: crate::Message::Reset
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Muffler {
     /// Pass the original VCA output.
@@ -87,8 +114,13 @@ impl Stage {
         if self.bypassed() {
             return dry;
         }
+
+        // Take the residual against the *previous* low-pass state. Since
+        // dry = old_low + high, subtracting the clipped excess from dry
+        // preserves old_low and leaves every below-threshold sample untouched.
         let high = dry - self.low;
         self.low += self.coefficient * high;
+
         if self.remaining != 0 {
             return self.transition(dry, high);
         }
@@ -113,6 +145,7 @@ impl Stage {
         } else {
             self.position += self.step;
         }
+
         let one = rounded_peaks(high);
         let removed = if self.position <= 1.0 {
             self.position * one
@@ -138,6 +171,11 @@ fn removed(high: f32, threshold: f32, width: f32, curvature: f32) -> f32 {
     if over <= 0.0 {
         return 0.0;
     }
+
+    // Remove over^2/(2*width) inside the knee. The remaining magnitude
+    // starts with slope one and reaches slope zero when over = width.
+    // Beyond that point, subtracting over - width/2 leaves the fixed
+    // rail threshold + width/2. Restore the sign for the negative half.
     let delta = if over < width {
         over * over * curvature
     } else {
