@@ -1,21 +1,31 @@
-use super::{Bounds, Panel};
+use super::{Bounds, Panel, RackLayout};
 use crate::sync::{Bank, Direction, Job, Outcome, host_scene};
 use std::io;
 use wavegraph::Editor;
 use wavegraph_patterns::bank::Scene;
 
-pub(super) const SEND: Bounds = Bounds::new(944., 102., 132., 27.);
-pub(super) const RECEIVE: Bounds = Bounds::new(1082., 102., 163., 27.);
-pub(super) fn scene_key(i: usize) -> Bounds {
-    Bounds::new(98. + 39. * i as f32, 102., 34., 27.)
-}
-pub(super) fn lane_key(i: usize) -> Bounds {
-    Bounds::new(334. + 53. * i as f32, 102., 48., 27.)
+const KEY_Y: f32 = 4.;
+pub(super) const SEND: Bounds = Bounds::new(944., KEY_Y, 132., 27.);
+pub(super) const RECEIVE: Bounds = Bounds::new(1082., KEY_Y, 163., 27.);
+
+impl RackLayout {
+    fn scene_row_key(&self, left: f32, width: f32) -> Bounds {
+        Bounds::new(left, self.performance_strip().y + KEY_Y, width, 27.)
+    }
+
+    pub(super) fn scene_key(&self, i: usize) -> Bounds {
+        self.scene_row_key(98. + 39. * i as f32, 34.)
+    }
+
+    pub(super) fn lane_key(&self, i: usize) -> Bounds {
+        self.scene_row_key(334. + 53. * i as f32, 48.)
+    }
 }
 
 pub(super) struct SyncControls {
     pub(super) bank: Bank,
     pub(super) enabled: [bool; 4],
+    pub(super) connected: bool,
     pub(super) direction: Option<Direction>,
     pub(super) job: Option<Job>,
     pub(super) status: String,
@@ -27,6 +37,7 @@ impl Default for SyncControls {
         Self {
             bank: Bank::default(),
             enabled: [true; 4],
+            connected: false,
             direction: None,
             job: None,
             status: String::new(),
@@ -37,6 +48,11 @@ impl Default for SyncControls {
 }
 
 impl Panel {
+    pub(crate) fn set_fm1_connected(&mut self, connected: bool) {
+        self.sync.connected = connected;
+        self.sync.status.clear();
+    }
+
     fn ensure_arrangement(&self, editor: &mut Editor) -> io::Result<()> {
         if editor.arrangement().is_none() {
             editor.set_arrangement(self.sync.bank.arrangement(self.voice_nodes())?)?;
@@ -100,7 +116,7 @@ impl Panel {
         if self.sync.direction == Some(Direction::Receive) {
             return true;
         }
-        if let Some(i) = (0..4).find(|&i| scene_key(i).contains(x, y)) {
+        if let Some(i) = (0..4).find(|&i| self.layout.scene_key(i).contains(x, y)) {
             let result = self.ensure_arrangement(editor).and_then(|()| {
                 if shift {
                     let packed = self.current_scene(editor);
@@ -117,11 +133,11 @@ impl Panel {
                 Ok(())
             });
             if let Err(e) = result {
-                self.sync.status = e.to_string();
+                self.error = Some(e.to_string());
             }
             return true;
         }
-        if let Some(i) = (0..4).find(|&i| lane_key(i).contains(x, y)) {
+        if let Some(i) = (0..4).find(|&i| self.layout.lane_key(i).contains(x, y)) {
             let current = self.current_scene(editor);
             let mut enabled = current.enabled();
             enabled[i] = !enabled[i];
@@ -129,7 +145,7 @@ impl Panel {
                 editor,
                 Scene::new(current.slots(), enabled).expect("factory slot"),
             ) {
-                self.sync.status = e.to_string();
+                self.error = Some(e.to_string());
             }
             return true;
         }
@@ -138,7 +154,7 @@ impl Panel {
                 .ensure_arrangement(editor)
                 .and_then(|()| editor.record_take())
             {
-                self.sync.status = e.to_string();
+                self.error = Some(e.to_string());
             }
             return true;
         }
@@ -147,9 +163,12 @@ impl Panel {
                 .ensure_arrangement(editor)
                 .and_then(|()| editor.toggle_take())
             {
-                self.sync.status = e.to_string();
+                self.error = Some(e.to_string());
             }
             return true;
+        }
+        if !self.sync.connected {
+            return false;
         }
         let direction = if self.layout.sync_button(SEND).contains(x, y) {
             Direction::Send
@@ -208,6 +227,10 @@ impl Panel {
                     "Received rack patterns, 4 scenes, and the performance take".into()
                 }
             }
+            Err(error) if !self.sync.connected => {
+                self.error = Some(error);
+                String::new()
+            }
             Err(error) => error,
         };
     }
@@ -253,7 +276,7 @@ mod tests {
         }
         let scene = Scene::new([15, 8, 11, 7], [false, true, false, true]).expect("valid scene");
         panel.recall(&mut editor, scene)?;
-        let key = scene_key(3);
+        let key = panel.layout.scene_key(3);
         assert!(panel.press(key.x + 1., key.y + 1., true, &mut editor));
         panel.recall(
             &mut editor,
@@ -261,14 +284,29 @@ mod tests {
         )?;
         panel.set_shell_size(1900., 1400.);
         let short = panel.layout();
+        let key = short.scene_key(3);
         assert!(panel.press(key.x + 1., key.y + 1., false, &mut editor));
         assert_eq!(panel.current_scene(&editor), scene);
         assert_eq!(panel.sync.enabled, [false, true, false, true]);
         let send = short.sync_button(SEND);
+        let receive = short.sync_button(RECEIVE);
+        let disconnected = panel.performance_state(&editor);
+        for key in [send, receive] {
+            assert!(!panel.press(key.x + 1., key.y + 1., false, &mut editor));
+            assert!(panel.take_sync_job().is_none());
+        }
+        panel.set_fm1_connected(true);
+        assert!(disconnected != panel.performance_state(&editor));
         assert!(panel.press(send.x + 1., send.y + 1., false, &mut editor));
         assert!(matches!(panel.take_sync_job(), Some(Job::Send(_, false))));
         panel.sync_finished(Ok(Outcome::Unchanged), &mut editor);
-        let receive = short.sync_button(RECEIVE);
+        assert!(panel.press(receive.x + 1., receive.y + 1., false, &mut editor));
+        assert!(matches!(panel.take_sync_job(), Some(Job::Receive)));
+        panel.set_fm1_connected(false);
+        panel.sync_finished(Err("Cable disconnected".into()), &mut editor);
+        assert_eq!(panel.error.as_deref(), Some("Cable disconnected"));
+        assert!(!panel.press(receive.x + 1., receive.y + 1., false, &mut editor));
+        panel.set_fm1_connected(true);
         assert!(panel.press(receive.x + 1., receive.y + 1., false, &mut editor));
         assert!(matches!(panel.take_sync_job(), Some(Job::Receive)));
         host.shutdown()

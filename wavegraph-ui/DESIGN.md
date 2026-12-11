@@ -171,7 +171,9 @@ can choose either policy for each child.
 
 WG-338 composes the two. A wide window buys the master scope and stereo
 meters more horizontal resolution. They divide the extra header width
-two to one. The transport buttons keep their size, the take recorder stays at
+two to one. The top of the left meter and the bottom of the right meter
+line up with the scope glass, even when the pair moves into its own row.
+The transport buttons keep their size, the take recorder stays at
 the right, and each channel mixer fills the space beside its instrument.
 The full-height pattern bank shares spare height between the keys and the
 footer that holds the loop counter. The channel fader and meter span the

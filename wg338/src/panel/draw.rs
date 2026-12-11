@@ -224,8 +224,8 @@ impl Panel {
         self.draw_lower_meters(c, None);
         for (channel, label) in ["L", "R"].into_iter().enumerate() {
             let b = layout.master_meter(channel);
-            c.text(b.x - 16., b.y - 2., 10., label, MUTED);
-            fill(c, b, INK);
+            c.text(b.x - 16., b.y + (b.height - 12.) * 0.5, 10., label, MUTED);
+            c.monitor_glass(b, INK);
         }
         self.drum_ruler(c, None);
         for t in 0..3 {
@@ -242,8 +242,8 @@ impl Panel {
     }
 
     pub(crate) fn draw_performance(&self, c: &mut impl Canvas, editor: &Editor) {
-        self.draw_step_inspector(c, editor);
         self.scene_strip(c, editor);
+        self.draw_step_inspector(c, editor);
     }
 
     pub(crate) fn draw_devices(&self, c: &mut impl Canvas, area: Area) {
@@ -266,13 +266,15 @@ impl Panel {
         c.rect(20., base + height - 2., width, 2., face.seam);
         let folded = art.collapsed(t);
         fold_indicator(c, art.fold_button(t), folded, face.accent);
-        button(
-            c,
-            art.channel_fx(t),
-            "FX",
-            self.layout.fx_open(t),
-            rack::LEVEL,
+        let fx = art.channel_fx(t);
+        c.rect(
+            fx.x - 1.,
+            fx.y - 1.,
+            fx.width + 2.,
+            fx.height + 2.,
+            face.seam,
         );
+        button(c, fx, "FX", self.layout.fx_open(t), rack::LEVEL);
         self.draw_bank(c, t, editor);
         if t < 2 {
             self.bass_dials(c, t);
@@ -301,7 +303,13 @@ impl Panel {
             return;
         }
         c.text(36., base + 7., 21., TITLES[t], colors.ink);
-        c.rect(247., base + 10., 1., height - 20., face.seam);
+        c.rect(
+            art.voice_panel_end(t),
+            base + 10.,
+            1.,
+            height - 20.,
+            face.seam,
+        );
         let meter_y = art.channel_scope(t).y - 7.;
         c.text(36., meter_y - 5., 9., "VU", face.legend);
         c.rect(f.x, meter_y, f.width, 3., INK);
@@ -355,20 +363,19 @@ impl Panel {
     }
 
     fn scene_strip(&self, c: &mut impl Canvas, editor: &Editor) {
-        use super::sync_controls::{RECEIVE, SEND, lane_key, scene_key};
+        use super::sync_controls::{RECEIVE, SEND};
         use crate::sync::Direction;
         let layout = self.layout;
-        let y = 97.;
-        let label_y = 110.;
-        let hint_y = 130.;
-        c.rect(0., y, layout.header.bounds.width, 44., ROW);
-        c.rect(0., y, layout.header.bounds.width, 1., RULE);
+        let strip = layout.performance_strip();
+        let label_y = strip.y + 11.;
+        fill(c, strip, ROW);
+        c.rect(strip.x, strip.y, strip.width, 1., RULE);
         c.text(23., label_y, 12., "SCENES", TEXT);
         let scene = self.current_scene(editor);
         for (i, label) in ["A", "B", "C", "D"].into_iter().enumerate() {
             button(
                 c,
-                scene_key(i),
+                layout.scene_key(i),
                 label,
                 self.sync.bank.song.scenes[i] == scene,
                 0x77ceaa,
@@ -376,24 +383,24 @@ impl Panel {
         }
         c.text(274., label_y, 12., "LANES", TEXT);
         for (i, label) in ["303 A", "303 B", "808", "909"].into_iter().enumerate() {
-            button(c, lane_key(i), label, self.sync.enabled[i], 0x92b8b1);
+            button(c, layout.lane_key(i), label, self.sync.enabled[i], 0x92b8b1);
         }
         c.text(565., label_y, 11., "Shift-click a scene to store it", MUTED);
-        c.text(layout.right_x(828.), label_y, 12., "FM-1 BANK SYNC", TEXT);
-        button(
-            c,
-            layout.sync_button(SEND),
-            "Send to FM-1",
-            self.sync.direction == Some(Direction::Send),
-            0x77ceaa,
-        );
-        button(
-            c,
-            layout.sync_button(RECEIVE),
-            "Receive from FM-1",
-            self.sync.direction == Some(Direction::Receive),
-            0x77ceaa,
-        );
+        if self.sync.connected {
+            c.text(layout.right_x(828.), label_y, 12., "FM-1 BANK SYNC", TEXT);
+            for (key, label, direction) in [
+                (SEND, "Send to FM-1", Direction::Send),
+                (RECEIVE, "Receive from FM-1", Direction::Receive),
+            ] {
+                button(
+                    c,
+                    layout.sync_button(key),
+                    label,
+                    self.sync.direction == Some(direction),
+                    0x77ceaa,
+                );
+            }
+        }
         let (recording, locked, position, bars) = self.take_display(editor);
         fill(c, layout.recorder(), ROW);
         button(c, layout.take_key(true), "REC", recording, 0xf07b72);
@@ -405,7 +412,7 @@ impl Panel {
             &format!("TAKE  {position:02} / {bars:02}"),
             TEXT,
         );
-        let status = if !self.sync.status.is_empty() {
+        let status = if self.sync.connected && !self.sync.status.is_empty() {
             &self.sync.status
         } else if recording {
             "Recording scene launches. Click REC to finish; the take holds 32 bars."
@@ -413,6 +420,11 @@ impl Panel {
             "Looping the take. Turn LOOP off to record a new performance."
         } else {
             "REC records scene launches. LOOP replays the take."
+        };
+        let hint_y = if self.sync.connected {
+            strip.y + 31.
+        } else {
+            label_y
         };
         c.text(layout.right_x(828.), hint_y, 11., status, TEXT);
     }
@@ -536,31 +548,39 @@ impl Panel {
         let n = self.note(editor, at);
         let color = FACES[at.track].accent;
         let layout = self.layout;
-        c.rect(0., 62., layout.header.bounds.width, 34., ROW);
-        c.text(23., 74., 15., TITLES[at.track], color);
-        c.text(133., 76., 12., &format!("Step {:02}", at.step + 1), TEXT);
+        let strip = layout.step_inspector();
+        c.rect(strip.x, strip.y, strip.width, 1., RULE);
+        c.rect(strip.x, strip.y + strip.height - 1., strip.width, 1., RULE);
+        c.text(23., strip.y + 11., 15., TITLES[at.track], color);
+        c.text(
+            133.,
+            strip.y + 13.,
+            12.,
+            &format!("Step {:02}", at.step + 1),
+            TEXT,
+        );
         let name = if at.track < 2 {
             n.map_or_else(|| "Rest".into(), |v| pitch_name(v.number))
         } else {
             lanes(at.track)[at.lane].1.into()
         };
-        c.text(243., 73., 16., &name, TEXT);
+        c.text(243., strip.y + 10., 16., &name, TEXT);
         if at.track < 2 {
-            button(c, MINUS, "-", false, color);
-            button(c, PLUS, "+", false, color);
+            button(c, layout.inspector_key(MINUS), "-", false, color);
+            button(c, layout.inspector_key(PLUS), "+", false, color);
             button(
                 c,
-                SLIDE,
+                layout.inspector_key(SLIDE),
                 "Slide",
                 self.pattern(editor, at.track).slide[at.step],
                 color,
             );
         }
-        button(c, HIT, "Hit", n.is_some(), color);
+        button(c, layout.inspector_key(HIT), "Hit", n.is_some(), color);
         if at.track != 3 {
             button(
                 c,
-                ACCENT,
+                layout.inspector_key(ACCENT),
                 "Accent",
                 n.is_some_and(|v| v.velocity >= 100),
                 color,
@@ -573,7 +593,7 @@ impl Panel {
         } else {
             "Drag to paint hits  /  Enter toggles the selected step"
         };
-        c.text(layout.right_x(708.), 74., 12., hint, MUTED);
+        c.text(layout.right_x(708.), strip.y + 11., 12., hint, MUTED);
     }
 
     pub(crate) fn draw_value(&self, c: &mut impl Canvas, control: Control, values: &ControlValues) {
@@ -732,12 +752,18 @@ impl Panel {
         if let Some(error) = &self.error {
             c.rect(
                 self.layout.right_x(700.),
-                STEP_BUTTON_Y,
+                self.layout.inspector_key(HIT).y,
                 self.layout.width - 700.,
                 28.,
                 ROW,
             );
-            c.text(self.layout.right_x(708.), 74., 11., error, 0xFFA481);
+            c.text(
+                self.layout.right_x(708.),
+                self.layout.step_inspector().y + 11.,
+                11.,
+                error,
+                0xFFA481,
+            );
         }
     }
 }

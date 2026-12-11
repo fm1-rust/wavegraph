@@ -1,7 +1,14 @@
 //! The transport and master bus share a header across the available window.
 
-use super::{Bounds, GAP, Growth, HEADER, RackLayout, Slot, Track};
+use super::{Bounds, Growth, RackLayout, Slot, Track};
 use wavegraph_ui::layout::Responsive;
+
+const SCENES_HEIGHT: f32 = 44.;
+const INSPECTOR_HEIGHT: f32 = 40.;
+const TRANSPORT_BOTTOM: f32 = 62.;
+const MONITOR_TOP: f32 = 22.;
+const MONITOR_HEIGHT: f32 = 38.;
+const METER_GUTTER: u16 = 26; // L/R legends between the two displays
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::panel) struct MasterHeader {
@@ -18,7 +25,7 @@ impl MasterHeader {
             &[
                 Track::fixed(593), // name, tempo, transport and position
                 Track::flex(270, Growth::new(0, 2)),
-                Track::fixed(26), // includes the L/R labels
+                Track::fixed(METER_GUTTER),
                 Track::flex(151, Growth::new(0, 1)),
                 Track::fixed(10),
                 Track::fixed(138), // performance recorder
@@ -37,6 +44,34 @@ impl MasterHeader {
 }
 
 impl RackLayout {
+    /// The inspector follows the first instrument even when the scope gets a taller header.
+    pub(crate) fn performance_strip(&self) -> Bounds {
+        let height = SCENES_HEIGHT + INSPECTOR_HEIGHT;
+        Bounds::new(
+            0.,
+            self.header.bounds.height - height,
+            self.header.bounds.width,
+            height,
+        )
+    }
+
+    pub(in crate::panel) fn step_inspector(&self) -> Bounds {
+        let strip = self.performance_strip();
+        Bounds::new(
+            strip.x,
+            strip.y + SCENES_HEIGHT,
+            strip.width,
+            INSPECTOR_HEIGHT,
+        )
+    }
+
+    pub(in crate::panel) fn inspector_key(&self, key: Bounds) -> Bounds {
+        Bounds {
+            y: self.step_inspector().y + key.y,
+            ..key
+        }
+    }
+
     pub(crate) fn window_bounds(&self) -> Bounds {
         Bounds::new(0., 0., self.header.bounds.width, self.height)
     }
@@ -64,7 +99,7 @@ impl RackLayout {
         })
     }
 
-    /// When every editor is folded, the master waveform has a lane of its own.
+    /// When every editor is folded, the master scope and meters share their own lane.
     pub(in crate::panel) fn master_scope_lane(&self) -> Bounds {
         Bounds::new(
             self.header.bounds.x,
@@ -80,40 +115,36 @@ impl RackLayout {
 
     pub(crate) fn master_scope(&self) -> Bounds {
         let lane = self.master_scope_lane();
+        let wide =
+            self.header.bounds.width - 40. - f32::from(METER_GUTTER) - self.header.meter.extent();
         if lane.height > 0. {
-            Bounds::new(
-                lane.x + 20.,
-                lane.y + 25.,
-                lane.width - 40.,
-                lane.height - 25.,
-            )
+            Bounds::new(lane.x + 20., lane.y + 25., wide, lane.height - 25.)
         } else if self.has_scope_below_transport() {
-            let y = f32::from(HEADER - GAP) + 17.;
-            Bounds::new(
-                20.,
-                y,
-                self.header.bounds.width - 40.,
-                self.header.bounds.height - 12. - y,
-            )
+            let y = TRANSPORT_BOTTOM + 17.;
+            Bounds::new(20., y, wide, self.performance_strip().y - 12. - y)
         } else {
             let slot = self.header.scope;
-            Bounds::new(slot.start, 24., slot.extent(), 38.)
+            Bounds::new(slot.start, MONITOR_TOP, slot.extent(), MONITOR_HEIGHT)
         }
     }
 
-    /// Once there is room for the header scope, its legend and both margins
-    /// below the transport, let it use the full width of that header.
+    /// Move the scope and meters into their own row when its legend and glass
+    /// fit between the transport and the scene keys.
     fn has_scope_below_transport(&self) -> bool {
-        self.header.bounds.height >= f32::from(HEADER - GAP) + 17. + 38. + 12.
+        self.performance_strip().y >= TRANSPORT_BOTTOM + 17. + MONITOR_HEIGHT + 12.
     }
 
     pub(in crate::panel) fn master_meter(&self, channel: usize) -> Bounds {
-        let x = if self.has_lower_scope() || self.has_scope_below_transport() {
-            self.header.scope.start + 16.
-        } else {
-            self.header.meter.start
-        };
-        Bounds::new(x, 19. + 18. * channel as f32, self.header.meter.end - x, 9.)
+        let scope = self.master_scope();
+        let x = scope.x + scope.width + f32::from(METER_GUTTER);
+        let gap = 6_f32.min(scope.height * 0.25);
+        let height = (scope.height - gap) * 0.5;
+        Bounds::new(
+            x,
+            scope.y + (height + gap) * channel as f32,
+            self.header.meter.extent(),
+            height,
+        )
     }
 
     pub(crate) fn recorder(&self) -> Bounds {
@@ -133,7 +164,7 @@ impl RackLayout {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{FOOTER, RackSizing, RackView};
+    use super::super::{FOOTER, GAP, RackSizing, RackView};
     use super::*;
     use crate::panel::RACK_WIDTH as WIDTH;
 
@@ -191,6 +222,17 @@ mod tests {
                     }
                     let scope = rack.master_scope();
                     assert!(scope.height > 0. && scope.y + scope.height <= rack.footer_top);
+                    let left = rack.master_meter(0);
+                    let right = rack.master_meter(1);
+                    close(scope.y, left.y);
+                    close(scope.y + scope.height, right.y + right.height);
+                    close(left.height, right.height);
+                    close(scope.x + scope.width + f32::from(METER_GUTTER), left.x);
+                    assert!(left.y + left.height < right.y);
+                    let inspector = rack.step_inspector();
+                    let scene = rack.scene_key(0);
+                    assert!(scene.y + scene.height <= inspector.y);
+                    close(inspector.y + inspector.height + f32::from(GAP), rack.top(0));
                     if lower {
                         close(scope.height, base.master_scope().height + extra);
                         close(scope.y + scope.height + f32::from(GAP), rack.footer_top);
@@ -198,8 +240,8 @@ mod tests {
                         close(rack.header.bounds.height, base.header.bounds.height + extra);
                         close(rack.header.bounds.height + f32::from(GAP), rack.top(0));
                         if rack.has_scope_below_transport() {
-                            assert_eq!(scope.width, WIDTH - 40.);
-                            close(scope.y + scope.height + 12., rack.header.bounds.height);
+                            close(right.x + right.width, WIDTH - 20.);
+                            close(scope.y + scope.height + 12., rack.performance_strip().y);
                         } else {
                             close(scope.height, base.master_scope().height);
                         }

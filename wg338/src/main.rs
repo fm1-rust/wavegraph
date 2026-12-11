@@ -86,6 +86,7 @@ enum AppEvent {
     Frame(FrameReady),
     AudioChanged,
     AudioClosed,
+    Fm1Connected(bool),
     SyncProgress(u8),
     Synced(core::result::Result<sync::Outcome, String>),
 }
@@ -536,6 +537,11 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn user_event(&mut self, events: &ActiveEventLoop, event: AppEvent) {
         let frame = match event {
+            AppEvent::Fm1Connected(connected) => {
+                self.panel.set_fm1_connected(connected);
+                self.redraw(true);
+                return;
+            }
             AppEvent::SyncProgress(p) => {
                 self.panel.sync_progress(p);
                 self.redraw(true);

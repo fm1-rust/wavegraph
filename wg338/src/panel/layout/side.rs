@@ -55,6 +55,7 @@ impl RackLayout {
     pub(in crate::panel) fn sync_button(&self, bounds: Bounds) -> Bounds {
         Bounds {
             x: self.right_x(bounds.x),
+            y: self.performance_strip().y + bounds.y,
             ..bounds
         }
     }
@@ -91,10 +92,6 @@ impl RackLayout {
             (self.header.bounds.width - f32::from(GAP) - x).max(0.),
             self.row_height(t),
         )
-    }
-
-    pub(crate) fn performance_strip(&self) -> Bounds {
-        Bounds::new(0., 62., self.header.bounds.width, 80.)
     }
 
     pub(in crate::panel) fn fx_open(&self, t: usize) -> bool {

@@ -162,7 +162,7 @@ impl Panel {
         wave_switch(c, self.artwork.waveform(t), track.square);
         muffler(c, self.artwork, t, track.muffler);
         c.rect(
-            203.,
+            self.artwork.voice_panel_end(t),
             y + 7.,
             1.,
             self.artwork.row_height(t) - 15.,
@@ -192,23 +192,25 @@ impl Panel {
             }
         }
 
-        c.text(self.artwork.time.start, y + 4., 12., "EDIT STEP", BASS.ink);
+        let bar = self.artwork.bar_selector(t);
+        let label = bar.x + bar.width + 7.;
+        self.draw_bar_selector(c, t, editor);
+        c.text(label, y + 4., 12., "EDIT STEP", BASS.ink);
         c.text(
-            784.,
+            label + 69.,
             y + 4.,
             12.,
             &format!("{:02}", first_step + step + 1),
             BASS.ink,
         );
         let note_text = note.map_or_else(|| "Rest".into(), |n| pitch_name(n.number));
-        c.text(809., y + 4., 12., &note_text, BASS.ink);
+        c.text(label + 94., y + 4., 12., &note_text, BASS.ink);
         let octave_label = format!(
             "{} – {}",
             pitch_name(octave),
             pitch_name((octave + 12).min(127))
         );
-        c.text(857., y + 4., 11., &octave_label, BASS.legend);
-        self.draw_bar_selector(c, t, editor);
+        c.text(label + 142., y + 4., 11., &octave_label, BASS.legend);
         for (s, notes) in pattern
             .steps
             .iter()
