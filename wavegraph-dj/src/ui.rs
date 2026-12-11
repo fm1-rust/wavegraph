@@ -4,6 +4,7 @@ mod deck;
 mod effects;
 mod envelope;
 mod header;
+mod headroom;
 mod library_order;
 mod mixer;
 mod pads;
@@ -39,6 +40,7 @@ use crate::{
 use deck::{COLORS, Deck, TrackUpdate};
 use effects::Effects;
 use header::Header;
+use headroom::HeadroomLight;
 use library_order::{Column, LibraryRows};
 use mixer::Volume;
 use wavegraph_ui::palette::rack;
@@ -247,7 +249,8 @@ impl DjApp {
             }
         };
         let master = cx.new(|_| Volume::new(crate::audio::Bus::Master, audio.clone()));
-        let header = cx.new(|cx| Header::new(master, cx));
+        let headroom = cx.new(|_| HeadroomLight::default());
+        let header = cx.new(|cx| Header::new(master, headroom.clone(), cx));
         cx.observe(&header, |_, _, cx| cx.notify()).detach();
         let effects: [_; 2] =
             core::array::from_fn(|index| cx.new(|_| Effects::new(index, audio.clone())));
@@ -361,7 +364,10 @@ impl DjApp {
                     executor.timer(Duration::from_secs(1)).await;
                     if app
                         .update(cx, |app, cx| {
-                            let error = app.audio.as_ref().and_then(|output| output.error());
+                            let Some(output) = &app.audio else { return };
+                            headroom
+                                .update(cx, |light, cx| light.sample(output.take_headroom(), cx));
+                            let error = output.error();
                             if error != app.audio_error {
                                 app.audio_error = error;
                                 app.performance.update(cx, |performance, cx| {

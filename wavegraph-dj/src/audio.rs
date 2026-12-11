@@ -18,7 +18,8 @@ use core::{
     sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     time::Duration,
 };
-use diagnostics::{Diagnostics, SourceGap};
+pub(crate) use diagnostics::Headroom;
+use diagnostics::{Diagnostics, HeadroomEvents, SourceGap};
 pub(crate) use level::UNITY;
 use level::{Channel, Gain};
 pub(crate) use pitch::{Pitch, SUBFRAMES};
@@ -329,6 +330,7 @@ struct Shared {
     cues: [AtomicUsize; 2],
     meters: [AtomicU32; 2],
     source_gaps: [SourceGap; 2],
+    headroom: HeadroomEvents,
     error: Mutex<Option<String>>,
 }
 
@@ -600,6 +602,10 @@ impl Audio {
 
     pub(crate) fn meter(&self, deck: usize) -> ([u16; 2], bool) {
         level::read(&self.shared.meters[deck])
+    }
+
+    pub(crate) fn take_headroom(&self) -> Headroom {
+        self.shared.headroom.take()
     }
 
     /// Copy the source track and transport to the other deck at the next block
