@@ -1,8 +1,8 @@
 //! System MIDI port discovery for desktop hosts.
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use core::fmt;
-use midir::{Ignore, MidiIO, MidiInput, MidiInputConnection, MidiInputPort};
+use midir::{Ignore, MidiIO, MidiInput, MidiInputConnection, MidiInputPort, PortInfoError};
 use std::io;
 
 /// A change in the system MIDI input used by the controller.
@@ -74,7 +74,21 @@ impl MixUltraInput {
     /// Returns the MIDI error if opening the discovered port fails. Later polls retry.
     pub fn poll(
         &mut self,
-        mut receive: impl FnMut(u64, &[u8]) + Send + 'static,
+        receive: impl FnMut(u64, &[u8]) + Send + 'static,
+    ) -> io::Result<Option<PortChange>> {
+        self.poll_with_ports(|_, _| receive, |_, _, _| {})
+    }
+
+    /// Poll the input and report every visible endpoint, its name lookup, and
+    /// whether it matches the Mix Ultra. Construct the packet handler only when
+    /// opening a connection so it can own state specific to that connection.
+    ///
+    /// # Errors
+    /// Returns the MIDI error if opening the discovered input fails.
+    pub fn poll_with_ports<F: FnMut(u64, &[u8]) + Send + 'static>(
+        &mut self,
+        handler: impl FnOnce(&MidiInputPort, &str) -> F,
+        inspect: impl FnMut(&MidiInputPort, Result<&str, PortInfoError>, bool),
     ) -> io::Result<Option<PortChange>> {
         // CoreMIDI delivers topology notifications on the run loop of the
         // thread which created its client. CLI and worker threads lack a GUI loop.
@@ -83,16 +97,23 @@ impl MixUltraInput {
             use objc2_foundation::{NSDate, NSRunLoop};
             NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.001));
         });
-        let port = mix_ultra_port(&self.discovery);
-        if self.source.as_ref().map(|(current, _, _)| current) == port.as_ref() {
+        let found = scan_mix_ultra_ports(&self.discovery, inspect);
+        if self.source.as_ref().map(|(current, _, _)| current) == found.as_ref().map(|p| &p.0) {
             return Ok(None);
         }
         if let Some((_, name, _)) = self.source.take() {
             return Ok(Some(PortChange::Disconnected(name)));
         }
-        let Some(port) = port else { return Ok(None) };
-        let name = self.discovery.port_name(&port).map_err(io::Error::other)?;
-        let mut client = MidiInput::new(self.client_name).map_err(io::Error::other)?;
+        let Some((port, name)) = found else {
+            return Ok(None);
+        };
+        let mut receive = handler(&port, &name);
+        let mut client = MidiInput::new(self.client_name).map_err(|err| {
+            io::Error::other(alloc::format!(
+                "creating input client for {name} ({}): {err}",
+                port.id()
+            ))
+        })?;
         client.ignore(Ignore::None);
         let connection = client
             .connect(
@@ -101,7 +122,12 @@ impl MixUltraInput {
                 move |time, bytes, ()| receive(time, bytes),
                 (),
             )
-            .map_err(|err| io::Error::other(err.to_string()))?;
+            .map_err(|err| {
+                io::Error::other(alloc::format!(
+                    "connecting input {name} ({}): {err}",
+                    port.id()
+                ))
+            })?;
         self.source = Some((port, name.clone(), connection));
         Ok(Some(PortChange::Connected(name)))
     }
@@ -110,13 +136,23 @@ impl MixUltraInput {
 /// Find a single matching input or output. Multiple matching endpoints are
 /// ambiguous when the controller is available on both USB and Bluetooth.
 pub fn mix_ultra_port<T: MidiIO>(client: &T) -> Option<T::Port> {
-    let mut ports = client.ports().into_iter().filter(|port| {
-        client
-            .port_name(port)
-            .is_ok_and(|name| matches_mix_ultra(&name))
+    scan_mix_ultra_ports(client, |_, _, _| {}).map(|(port, _)| port)
+}
+
+/// Inspect all system MIDI endpoints and select the sole matching port, if any.
+/// The observer sees unreadable names and every candidate in an ambiguous scan.
+pub fn scan_mix_ultra_ports<T: MidiIO>(
+    client: &T,
+    mut inspect: impl FnMut(&T::Port, Result<&str, PortInfoError>, bool),
+) -> Option<(T::Port, String)> {
+    let mut matches = client.ports().into_iter().filter_map(|port| {
+        let name = client.port_name(&port);
+        let matched = name.as_deref().is_ok_and(matches_mix_ultra);
+        inspect(&port, name.as_deref().map_err(|err| *err), matched);
+        name.ok().filter(|_| matched).map(|name| (port, name))
     });
-    let first = ports.next()?;
-    ports.next().is_none().then_some(first)
+    let first = matches.next()?;
+    (matches.count() == 0).then_some(first)
 }
 
 fn matches_mix_ultra(name: &str) -> bool {
@@ -149,7 +185,44 @@ fn matches_mix_ultra(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::matches_mix_ultra;
+    use super::*;
+    use alloc::vec::Vec;
+
+    struct MidiPorts<'a>(&'a [Result<&'a str, PortInfoError>]);
+
+    impl MidiIO for MidiPorts<'_> {
+        type Port = usize;
+        fn ports(&self) -> Vec<usize> {
+            (0..self.0.len()).collect()
+        }
+        fn port_count(&self) -> usize {
+            self.0.len()
+        }
+        fn port_name(&self, port: &usize) -> Result<String, PortInfoError> {
+            self.0[*port].map(String::from)
+        }
+    }
+
+    #[test]
+    fn reports_unreadable_and_ambiguous_endpoints_without_picking_a_transport() {
+        let entries = [
+            Err(PortInfoError::InvalidPort),
+            Ok("Through"),
+            Ok("DJControl Mix Ultra"),
+            Ok("Hercules DJControl Mix Ultra"),
+            Ok("Unrelated"),
+        ];
+        let mut observed = Vec::new();
+        let selected = scan_mix_ultra_ports(&MidiPorts(&entries), |id, name, matched| {
+            observed.push((*id, name.map(String::from), matched));
+        });
+        assert!(selected.is_none());
+        assert_eq!(observed.len(), entries.len());
+        assert_eq!(observed[0].1, Err(PortInfoError::InvalidPort));
+        assert_eq!(observed.iter().filter(|p| p.2).count(), 2);
+        assert_eq!(mix_ultra_port(&MidiPorts(&entries[..3])), Some(2));
+        assert_eq!(mix_ultra_port(&MidiPorts(&entries[..2])), None);
+    }
 
     #[test]
     fn match_only_the_ultra_across_os_port_names() {

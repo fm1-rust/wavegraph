@@ -25,7 +25,9 @@ actions!(
     wavegraph_dj,
     [
         /// Close the decks and quit the desktop application.
-        Quit
+        Quit,
+        /// Reopen the Mix Ultra's system MIDI clients.
+        ReconnectMidiController
     ]
 );
 
@@ -44,7 +46,7 @@ fn main() {
         std::process::exit(2);
     }
     let initial_path = initial_path.map(PathBuf::from);
-    let _log_guard = init_tracing();
+    let (log_guard, dropped) = init_tracing();
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         debug_assertions = cfg!(debug_assertions),
@@ -59,10 +61,19 @@ fn main() {
         } else {
             "ctrl-q"
         };
-        cx.bind_keys([KeyBinding::new(quit_key, Quit, None)]);
-        cx.set_menus([
-            Menu::new("WaveGraph DJ").items([MenuItem::action("Quit WaveGraph DJ", Quit)])
+        let reconnect_key = if cfg!(target_os = "macos") {
+            "cmd-alt-r"
+        } else {
+            "ctrl-alt-r"
+        };
+        cx.bind_keys([
+            KeyBinding::new(quit_key, Quit, None),
+            KeyBinding::new(reconnect_key, ReconnectMidiController, None),
         ]);
+        cx.set_menus([Menu::new("WaveGraph DJ").items([
+            MenuItem::action("Reconnect MIDI Controller", ReconnectMidiController),
+            MenuItem::action("Quit WaveGraph DJ", Quit),
+        ])]);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -89,9 +100,19 @@ fn main() {
         };
         startup::open(initial_path, options, cx);
     });
+    // The nonblocking writer can discard lines under load. Report an incomplete
+    // capture directly after draining it, even if its queue was full.
+    drop(log_guard);
+    let count = dropped.dropped_lines();
+    if count != 0 {
+        eprintln!("ERROR diagnostic capture dropped {count} log lines");
+    }
 }
 
-fn init_tracing() -> tracing_appender::non_blocking::WorkerGuard {
+fn init_tracing() -> (
+    tracing_appender::non_blocking::WorkerGuard,
+    tracing_appender::non_blocking::ErrorCounter,
+) {
     use std::io::{self, IsTerminal as _};
     use tracing_subscriber::EnvFilter;
 
@@ -100,6 +121,7 @@ fn init_tracing() -> tracing_appender::non_blocking::WorkerGuard {
     let (writer, guard) = tracing_appender::non_blocking::NonBlockingBuilder::default()
         .buffered_lines_limit(1024)
         .finish(stderr);
+    let dropped = writer.error_counter();
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("warn,wavegraph_dj=info,wavegraph::audio=info"));
     tracing_subscriber::fmt()
@@ -107,5 +129,5 @@ fn init_tracing() -> tracing_appender::non_blocking::WorkerGuard {
         .with_ansi(ansi)
         .with_writer(writer)
         .init();
-    guard
+    (guard, dropped)
 }

@@ -288,6 +288,7 @@ impl Deck {
                 Some(load)
             }
             Err(error) => {
+                tracing::error!(deck = self.index, %name, %error, "could not start deck load");
                 self.status = format!("Couldn’t load {name}: {error}");
                 None
             }
@@ -402,6 +403,9 @@ impl Deck {
                 },
                 cx,
             );
+        } else {
+            tracing::debug!(target: crate::controller::LOG_TARGET, deck = self.index, slot, clear,
+                reason = ?self.cue_error, "hot cue ignored, cue bank unavailable");
         }
     }
 
@@ -438,6 +442,7 @@ impl Deck {
             self.adopt(load, cx);
             self.settle();
         } else if let Some(error) = error {
+            tracing::error!(deck = self.index, %error, "deck load failed");
             self.status = format!("Couldn’t load track: {error}");
             self.pending = None;
         }
@@ -491,6 +496,11 @@ impl Deck {
         if let Some(audio) = audio {
             audio.transport(self.index, action);
             self.changed(cx);
+        } else {
+            tracing::debug!(target: crate::controller::LOG_TARGET, deck = self.index,
+                loaded = self.active.is_some(), loading = self.pending.is_some(),
+                audio_worker = self.audio.is_some(), output_error = ?self.audio.as_ref().and_then(|a| a.error()),
+                "deck transport ignored");
         }
     }
 

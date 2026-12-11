@@ -7,6 +7,7 @@
 //! [Mix Ultra mapping]: https://github.com/openwave-studio/opendj/blob/11954956bd23acab7854ac408a00c877f2a821de/res/controllers/Hercules%20DJControl%20Mix%20Ultra.midi.xml
 //! [hardware capture]: https://community.hercules.com/community/djcontrol-mix-ultra/mixxx-midi-mapping/
 
+use core::fmt;
 use wavegraph_core::midi::{MidiMessage, Note};
 
 pub use crate::Jog;
@@ -15,6 +16,49 @@ use crate::{Control, Deck};
 const CUE: u8 = 0x06;
 const PLAY: u8 = 0x07;
 const LOAD: u8 = 0x0d;
+
+/// A complete Mix Ultra input message, formatted as hex bytes and its decoded gesture.
+#[derive(Clone, Copy, Debug)]
+pub struct Message<'a>(pub &'a [u8]);
+
+impl fmt::Display for Message<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Print every byte, including releases, unmapped controls and SysEx.
+        write!(f, "{:02X?}", self.0)?;
+        let control = decode(self.0);
+        if let Some(Control::Jog {
+            deck,
+            shifted,
+            gesture,
+        }) = control
+        {
+            write!(
+                f,
+                "  Deck {deck:?} {}jog ",
+                if shifted { "Shift+" } else { "" }
+            )?;
+            return match gesture {
+                Jog::Touch(true) => f.write_str("touch"),
+                Jog::Touch(false) => f.write_str("release"),
+                Jog::Ring(ticks) => write!(f, "ring {ticks:+}"),
+                Jog::Top(ticks) => write!(f, "top {ticks:+}"),
+            };
+        }
+        if let Some(action) = control {
+            return write!(f, "  {action:?}");
+        }
+        if let [status, key @ 0..=127, value @ 0..=127] = *self.0 {
+            let channel = (status & 15).saturating_add(1);
+            match (status >> 4, value) {
+                (8, _) | (9, 0) => return write!(f, "  Ch {channel} Note Off {key}"),
+                (9, _) => return write!(f, "  Ch {channel} Note On {key} velocity {value}"),
+                (11, _) => return write!(f, "  Ch {channel} CC {key} = {value}"),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Decode the deck, Shift layer and physical gesture for a jog-wheel message.
 #[must_use]
@@ -242,6 +286,29 @@ mod tests {
             }
             assert_eq!(decode(&[status, 0x10, 127]), None); // Loop mode.
             assert_eq!(hot_cue_led(deck, 8, true), None);
+        }
+    }
+}
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+    extern crate alloc;
+    use alloc::string::ToString as _;
+
+    #[test]
+    fn displays_raw_traffic_and_jog_gestures() {
+        for (bytes, line) in [
+            (&[0xb1, 9, 1][..], "[B1, 09, 01]  Deck A jog ring +1"),
+            (&[0xb5, 10, 127], "[B5, 0A, 7F]  Deck B Shift+jog top -1"),
+            (&[0x92, 8, 127], "[92, 08, 7F]  Deck B jog touch"),
+            (&[0x92, 8, 0], "[92, 08, 00]  Deck B jog release"),
+            (&[0x91, 7, 127], "[91, 07, 7F]  PlayPause(A)"),
+            (&[0x81, 7, 64], "[81, 07, 40]  Ch 2 Note Off 7"),
+            (&[0xb0, 99, 17], "[B0, 63, 11]  Ch 1 CC 99 = 17"),
+            (&[0xf0, 0x7d, 0x01, 0xf7], "[F0, 7D, 01, F7]"),
+            (&[0xf8], "[F8]"),
+        ] {
+            assert_eq!(Message(bytes).to_string(), line);
         }
     }
 }
