@@ -1,6 +1,48 @@
+//! A six-voice, allocation-free rhythm section modeled on the Roland TR-808.
+//!
+//! Build a kick and open-hat downbeat, close the hat on the next sixteenth,
+//! and keep an isolated kick for a sidechain detector. At 120 BPM and
+//! 48 kHz, a sixteenth lasts 6,000 frames.
+//!
+//! ```
+//! use wavegraph_808::{Message, Tr808, Voice};
+//!
+//! let mut kit = Tr808::new(48_000, 1).unwrap();
+//! let mut mix = [0_i16; 6_000];
+//! let mut sidechain = [0_i16; 6_000];
+//!
+//! kit.send(Message::Accent(96));
+//! kit.trigger(Voice::Kick, 110);
+//! kit.trigger(Voice::OpenHat, 80);
+//! kit.render_mix_kick(&mut mix, &mut sidechain);
+//! # assert!(sidechain.iter().any(|&v| v != 0));
+//!
+//! kit.send(Message::Accent(0));
+//! kit.trigger(Voice::ClosedHat, 90);
+//! kit.render_mix_kick(&mut mix, &mut sidechain);
+//! ```
+//!
+//! ## Follow a strike
+//!
+//! - [Bass drum](BassDrum#from-the-bridged-t-network-to-a-ringing-body).
+//!   Follow a trigger through the bridged-T network and the pitch transient.
+//!   [Two equal strikes](BassDrum#why-the-second-kick-can-get-softer) show
+//!   what happens when the second pulse arrives at a different phase.
+//! - [Snare head and wires](SnareDrum#head-and-wires). Trace Tone and Snappy
+//!   into two decaying resonances and a separate noise envelope.
+//! - [Metal bank](Metal#one-metal-source-for-the-hats-and-cowbell). Follow
+//!   the same six oscillators into the [hats](HiHat#why-an-open-hat-closes)
+//!   and two of them into the [cowbell](Cowbell#from-the-oscillator-pair-to-the-bell).
+//! - [Handclap](HandClap#four-attacks-and-a-tail). One trigger makes four
+//!   short attacks and a diffuse tail from the same filtered noise.
+//!
+//! [`Tr808`] connects these paths. See [`Voice::outlet`] for the dry stems,
+//! [`Message::note_on`] for MIDI input, and [`Controls`] for the panel.
+//! The [shared percussion primitives](wavegraph_monosynth::percussion)
+//! derive the resonator and filter updates used by these voices.
+
 #![no_std]
 #![forbid(unsafe_code)]
-#![doc = include_str!("../README.md")]
 
 #[cfg(feature = "ui")]
 mod ui;
@@ -11,7 +53,15 @@ pub use voices::{BassDrum, Cowbell, HandClap, HiHat, Metal, SnareDrum};
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::FromSample;
 
-/// The drum voices in signal-outlet order.
+/// The drum voices in signal-outlet order. Outlet 0 carries the mono mix.
+///
+/// The [note patch] supplies both the receive keys ([`from_midi_note`](Self::from_midi_note))
+/// and the preferred transmit key ([`midi_note`](Self::midi_note)). A host
+/// can use the same voice for an incoming note, a sequencer lane, and a dry
+/// [signal outlet](Self::outlet). The first stem is outlet 1 and index 0 in
+/// [`Tr808::next_voices`].
+///
+/// [note patch]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-808/tr808.wg
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Voice {
     /// Bass drum.
@@ -81,13 +131,13 @@ fn mix_pcm(sum: i32) -> i16 {
 /// Bass and snare panel settings, each in the range 0 to 127.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Controls {
-    /// Kick transient brightness.
+    /// Kick transient brightness. Scales the [attack click](BassDrum::set_tone).
     pub kick_tone: u8,
-    /// Kick body decay.
+    /// Kick body decay. Sets the [ringing time constant](BassDrum::set_decay).
     pub kick_decay: u8,
-    /// Balance between the two snare resonances.
+    /// Balance between the [two snare resonances](SnareDrum::set_tone).
     pub snare_tone: u8,
-    /// Snare wire level.
+    /// Level of the [snare-wire noise](SnareDrum::set_snappy).
     pub snappy: u8,
 }
 
@@ -126,7 +176,31 @@ impl Message {
     }
 }
 
-/// Six playable children with a shared metal source, mono sum and six dry stems.
+/// Six playable voices, a shared [`Metal`] bank, a mono sum, and six dry stems.
+///
+/// ## From trigger to outlets
+///
+/// In a graph, inlet 0 receives [`Message`] events. The kit renders up to
+/// each event, applies it, and renders the addressed frame with the new state.
+/// [`Message::note_on`] translates MIDI keys from the kit's note patch.
+/// A one-shot keeps ringing after key release. Supply the graph's sample
+/// clock to [`new`](Self::new), e.g. `24_000_000 / 544` Hz on the FM-1,
+/// as separate numerator and denominator.
+///
+/// The six voice outputs are dry signed PCM16 samples. Outlet 0 sums them in
+/// `i32` and clips once to the PCM16 range. Outlets 1 through 6 expose the
+/// same samples in [`Voice::ALL`] order. An insert can take a stem and return
+/// the processed signal to a mix built from stems. A sidechain can tap the
+/// kick alongside the full mix with [`render_mix_kick`](Self::render_mix_kick).
+///
+/// ## Wiring the individual voices
+///
+/// Each drum also implements [`Process`] with a velocity message of type
+/// `u8`. Feed both [`HiHat`]s from the first signal outlet of a single
+/// [`Metal`] node. Enable [`Metal::with_cowbell_outlet`] and feed its second
+/// outlet to [`Cowbell`]. This reproduces the kit's shared oscillator phases.
+/// When driving standalone hats, implement the kit's
+/// [open/closed interaction](Self::trigger) in the caller.
 #[derive(Clone, Copy, Debug)]
 pub struct Tr808 {
     kick: BassDrum,
@@ -163,6 +237,21 @@ impl Tr808 {
     }
 
     /// Apply a message immediately before the next sample.
+    ///
+    /// On the 808, the shared accent level is present before the instrument
+    /// trigger. Each voice's gate takes a pulse from that common line.
+    /// [Roland's pulse common circuit, p. 5][accent-circuit], shows how one
+    /// setting can drive several drums on a step.
+    ///
+    /// WaveGraph's Accent scales the *next strike*. With velocity and accent
+    /// normalized to 0 through 1, its strength is `velocity * (1 + 0.25 * accent)`.
+    /// Raising it can change the kick's attack pitch as well as its level.
+    /// Send Accent before Strike to accent that beat. [`Message::Level`]
+    /// instead scales the outgoing voice, including its current tail, with
+    /// unity at 127. The host fader [`set_gain`](Self::set_gain) writes the
+    /// same gain with unity at 64.
+    ///
+    /// [accent-circuit]: https://notebook.zoeblade.com/Downloads/Documentation/Roland/TR-808_service_notes.pdf#page=5
     pub fn send(&mut self, message: Message) {
         match message {
             Message::Strike(voice, velocity) => self.trigger(voice, velocity),
@@ -188,16 +277,21 @@ impl Tr808 {
     }
 
     /// Set a voice's output gain, including its ringing tail. Zero mutes,
-    /// 64 is unity and 127 gives just under 6 dB of boost.
+    /// 64 is unity, and 127 gives just under 6 dB of boost.
     pub fn set_gain(&mut self, voice: Voice, value: u8) {
         self.set_amplitude(voice, f32::from(value.min(127)) / 64.0);
     }
 
     /// Strike a child at the current frame.
+    ///
+    /// A closed hit chokes a ringing open hat. An open hit stops the closed
+    /// hat. If both arrive before the next sample, only the open hat sounds,
+    /// with its fast choke decay, in either event order.
     pub fn trigger(&mut self, voice: Voice, velocity: u8) {
         if velocity == 0 {
             return;
         }
+
         let strength = voices::unit(velocity) * self.accent;
         match voice {
             Voice::Kick => self.kick.excite(strength),
@@ -205,6 +299,7 @@ impl Tr808 {
             Voice::Clap => self.clap.excite(strength),
             Voice::Cowbell => self.cowbell.excite(strength),
             Voice::ClosedHat => {
+                // Remember the hit even if an open hit follows on this frame.
                 self.closed_this_frame = true;
                 self.open.choke();
                 if !self.opened_this_frame {
@@ -215,6 +310,8 @@ impl Tr808 {
                 self.opened_this_frame = true;
                 self.closed.stop();
                 self.open.excite(strength);
+
+                // A closed hit already seen on this frame still wins the choke.
                 if self.closed_this_frame {
                     self.open.choke();
                 }
@@ -246,7 +343,9 @@ impl Tr808 {
         if Voice::ALL.into_iter().any(|v| self.voice_active(v)) {
             return false;
         }
-        // Phase arithmetic is modulo 2^32, including on 64-bit hosts.
+
+        // Defer free-running metal until it is audible again. Both elapsed
+        // frames and oscillator phase wrap modulo 2^32, even on 64-bit hosts.
         #[allow(clippy::cast_possible_truncation)]
         let advance = frames as u32;
         self.silent_metal_frames = self.silent_metal_frames.wrapping_add(advance);
@@ -258,6 +357,8 @@ impl Tr808 {
     pub fn next_voices(&mut self) -> [i16; 6] {
         self.closed_this_frame = false;
         self.opened_this_frame = false;
+
+        // Advance the bank once and read both taps at the same phase.
         let (closed, open, bell) =
             if self.closed.is_active() || self.open.is_active() || self.cowbell.is_active() {
                 self.resume_metal();
@@ -271,6 +372,7 @@ impl Tr808 {
                 self.silent_metal_frames = self.silent_metal_frames.wrapping_add(1);
                 (0, 0, 0)
             };
+
         [
             self.kick.next_frame(),
             self.snare.next_frame(),
@@ -282,6 +384,11 @@ impl Tr808 {
     }
 
     /// Render the mono sum and isolated kick together, e.g. for a sidechain detector.
+    ///
+    /// The two outputs share a single advance of the kick resonator. In each
+    /// span of up to 32 frames the kit accumulates the dry samples in `i32`
+    /// before clipping the sum. The kick tap comes from its own dry output,
+    /// even when other voices drive the mix into clipping.
     ///
     /// # Panics
     /// Panics if the two buffers have different lengths.
@@ -302,6 +409,7 @@ impl Tr808 {
         }
         self.closed_this_frame = false;
         self.opened_this_frame = false;
+
         // Keep each active voice's state hot across a span. The wide sum lets
         // simultaneous hits cancel before the single PCM16 clip at the output.
         for (mix, kick) in mix.chunks_mut(SPAN).zip(kick.chunks_mut(SPAN)) {
@@ -316,6 +424,7 @@ impl Tr808 {
             } else {
                 kick.fill(S::from_sample_(0));
             }
+
             if self.snare.is_active() {
                 for sum in &mut *sums {
                     *sum += i32::from(self.snare.next_frame());
@@ -326,6 +435,7 @@ impl Tr808 {
                     *sum += i32::from(self.clap.next_frame());
                 }
             }
+
             if self.closed.is_active() || self.open.is_active() || self.cowbell.is_active() {
                 self.resume_metal();
                 for sum in &mut *sums {
@@ -338,6 +448,7 @@ impl Tr808 {
                 let frames = u32::try_from(mix.len()).expect("at most one span");
                 self.silent_metal_frames = self.silent_metal_frames.wrapping_add(frames);
             }
+
             for (out, &sum) in mix.iter_mut().zip(sums.iter()) {
                 *out = S::from_sample_(mix_pcm(sum));
             }
@@ -352,12 +463,14 @@ impl Tr808 {
         if frames.is_empty() {
             return;
         }
+
         if self.skip_silence(frames.len()) {
             for out in outputs {
                 out[frames.clone()].fill(S::from_sample_(0));
             }
             return;
         }
+
         let (mix, stems) = outputs.split_at_mut(1);
         for frame in frames {
             let voices = self.next_voices();

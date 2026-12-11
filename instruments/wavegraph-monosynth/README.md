@@ -17,11 +17,11 @@ one-inlet, one-outlet process or renders a sample at a time. The 909 uses it
 for the kick body and adds a short noise transient. Its snare uses two
 instances of the same `RoundedTriangle` oscillator.
 
-`percussion::DampedResonator` adds a pulse to an oscillation already in
-progress. The 808 uses one resonator for its kick and two for its snare.
-Each voice sets its own pitch, damping and excitation limit.
-`percussion::LfsrNoise` supplies bipolar noise for the 808 snare wires
-and the noise layers of the 909 kick, snare and clap.
+The [percussion module][percussion] follows a pulse through the 808 kick and
+snare resonators. Its six-sample example shows why a second strike can
+reinforce or cancel a ringing tone. The same module derives the band-pass
+filter used by the 808 clap and cowbell, and explains the bipolar noise
+source shared by the 808 and 909 voice implementations.
 
 `Message::OscillatorShape(0)` selects each waveform's original shape.
 Increasing it toward 100 narrows the square's duty cycle from 50% to 12.5%,
@@ -95,6 +95,7 @@ license) under both licenses above, without additional terms or conditions.
 
 [voice]: https://github.com/fm1-rust/fm1-rust/blob/a4a770c8743cee972cfbfb5478145e5198be4550/fm1-rticx/examples/rticx-waveform/voice.rs
 [engine]: https://github.com/wavegraph-audio/wavegraph/tree/main/wavegraph-dsp#rendering-a-compiled-patch
+[percussion]: https://docs.rs/wavegraph-monosynth/latest/wavegraph_monosynth/percussion/
 [SH-101]: https://support.roland.com/hc/en-us/articles/201921519-SH-101-Technical-Specifications
 [apache]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-APACHE
 [mit]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-monosynth/LICENSE-MIT

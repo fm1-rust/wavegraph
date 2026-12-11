@@ -1,3 +1,7 @@
+//! Faceplate legends and colors for the same voice identities used by MIDI
+//! and the dry stems. Deriving lane metadata from `Voice::ALL` keeps the
+//! sequencer's rows in signal-outlet order.
+
 use crate::Tr808;
 use wavegraph_ui::{
     ColorPair, ColorScheme, Colorable,

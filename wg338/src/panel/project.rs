@@ -286,11 +286,9 @@ impl Project {
     }
 }
 
-/// Two queued blocks, a pending send, and the next fresh block publish all preceding edits.
+/// Apply the queued project edits and publish their state before reading it back.
 pub(super) fn drain(session: &mut Session) -> io::Result<()> {
-    for _ in 0..4 {
-        session.render_block()?;
-    }
+    session.render_block()?;
     Ok(())
 }
 
@@ -485,7 +483,11 @@ mod tests {
         let mut excerpt = Vec::new();
         export(&opened.panel.project(&opened.editor)?, &mut excerpt)?;
         assert_eq!(excerpt.len(), 44 + 2 * 35_280 * 6);
-        assert_eq!(&excerpt[44..], &audio[44 + 35_280 * 6..44 + 3 * 35_280 * 6]);
+        let (excerpt_frames, _) = excerpt[44..].as_chunks::<6>();
+        let (full_frames, _) = audio[44 + 35_280 * 6..44 + 3 * 35_280 * 6].as_chunks::<6>();
+        for (frame, (actual, expected)) in excerpt_frames.iter().zip(full_frames).enumerate() {
+            assert_eq!(actual, expected, "excerpt frame {frame}");
+        }
         for end in [0, 10, project.0.len() - 1] {
             assert!(
                 Project(project.0[..end].to_vec())
