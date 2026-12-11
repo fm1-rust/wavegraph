@@ -4,8 +4,10 @@
 //! [`DampedResonator`] keeps its phase and adds the new strike to the old motion.
 //! The [worked example](DampedResonator#striking-a-ringing-body) shows how
 //! the same positive pulse can double a tone or silence it. This is the body
-//! used by the [WaveGraph 808 kick and snare][kit]. The 909 kick uses
-//! [`SweptTone`], whose [`RoundedTriangle`] restarts at a rising zero crossing.
+//! used by the [WaveGraph 808 kick and snare][kit]. The [909 kick][kick]
+//! restarts a [`SweptTone`] at a rising zero crossing. Its pitch can fall
+//! while its amplitude holds steady. The [909 snare][snare] uses two
+//! [`RoundedTriangle`] oscillators to give its shell two pitches.
 //!
 //! For an unpitched source, [`LfsrNoise`] produces a repeatable sequence of
 //! positive and negative pulses. The 808 snare shapes this into the sound of
@@ -13,6 +15,8 @@
 //! then opens and closes an envelope several times on a single strike.
 //!
 //! [kit]: https://docs.rs/wavegraph-808/latest/wavegraph_808/
+//! [kick]: https://docs.rs/wavegraph-909/latest/wavegraph_909/struct.BassDrum.html
+//! [snare]: https://docs.rs/wavegraph-909/latest/wavegraph_909/struct.SnareDrum.html
 
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::FromSample;
@@ -250,12 +254,26 @@ impl LfsrNoise {
 pub struct Strike {
     /// Initial frequency above the fundamental, in multiples of that fundamental.
     pub bend: f32,
-    /// Number of frames at full amplitude before the decay begins.
+    /// Number of frame updates that leave the amplitude at its initial value.
     pub hold_frames: u32,
 }
 
-/// A triangle oscillator with cubic rounding at the peaks. Reset begins at
-/// the rising zero crossing, so a retrigger has a repeatable attack.
+/// A phase-reset oscillator with a rounded triangle waveform.
+///
+/// ## Rounding a triangle
+///
+/// Let `p` be phase in cycles. The triangle `t = 1 - 4 * abs(p - 0.5)`
+/// rises from -1 to +1 in the first half-cycle and falls back in the second.
+/// At each peak its slope changes sign abruptly. The cubic
+/// `y = t * (1.5 - 0.5 * t * t)` preserves the zero crossings and peak
+/// levels. Its slope with respect to `t` is `1.5 * (1 - t * t)`, so both
+/// peaks have a horizontal tangent. Halfway up the positive ramp, for
+/// example, a triangle value of 0.5 becomes 0.6875. This gives a sine-like
+/// drum tone using only multiplies and adds after the triangle is formed.
+///
+/// A reset sets `phase` to 0.25, the rising zero crossing.
+/// [`next_frame`](Self::next_frame) advances before reading the wave,
+/// so the first sample is already partway up the ramp at ordinary drum pitches.
 #[derive(Clone, Copy, Debug)]
 pub struct RoundedTriangle {
     phase: f32,
@@ -280,18 +298,60 @@ impl RoundedTriangle {
     /// Advance at the supplied multiple of the fundamental, limited to Nyquist.
     #[inline]
     pub fn next_frame(&mut self, pitch: f32) -> f32 {
+        // step is the resting frequency divided by the sample rate. A frame
+        // advances by at most half a cycle, so wrapping takes one subtraction.
         self.phase += (self.step * pitch).clamp(0.0, 0.5);
         if self.phase >= 1.0 {
             self.phase -= 1.0;
         }
+
         let triangle = 1.0 - 4.0 * (self.phase - 0.5).abs();
         triangle * (1.5 - 0.5 * triangle * triangle)
     }
 }
 
 /// A monophonic one-shot with independent pitch and amplitude decays.
-/// The oscillator resets on every strike. No keyboard tuning table, filter,
-/// or block buffer is required.
+///
+/// ## Pitch sweep and amplitude hold
+///
+/// A [`Strike`] resets the oscillator and opens its amplitude to one. Count
+/// frames from `n = 0` at that strike. With fixed settings, the state used
+/// to render frame `n` is
+///
+/// ```text
+/// bend[n]  = initial_bend * pitch_decay^n
+/// level[n] = amp_decay^max(0, n - hold_frames)
+/// ```
+///
+/// The oscillator runs at `1 + bend[n]` times the resting frequency, up to
+/// Nyquist. Its output is multiplied by `level[n] - floor` while
+/// `level[n] > floor`. A higher floor cuts a decaying tail sooner. The
+/// graph node uses 1/32768, and an embedding instrument can supply its own
+/// cutoff.
+///
+/// The order matters. Each frame sounds at the current pitch and level,
+/// then advances both envelopes. With a hold of one frame, the first frame
+/// consumes the hold, the second initiates the decay, and the *third* uses
+/// the reduced level. The pitch can already fall on the second frame.
+///
+/// Choose a resting period of sixteen frames so the phase is easy to follow.
+/// The first step is four times normal, taking the oscillator from its
+/// rising zero crossing to its positive peak. Setting `pitch_decay` to zero
+/// removes the bend for the remaining frames.
+///
+/// ```
+/// use wavegraph_monosynth::percussion::{Strike, SweptTone};
+///
+/// let mut tone = SweptTone::new(1.0 / 16.0, 0.5, 0.0);
+/// let hit = Strike { bend: 3.0, hold_frames: 1 };
+/// tone.trigger(hit);
+/// assert_eq!(tone.next_frame(0.0), Some(1.0));           // phase 8/16
+/// assert_eq!(tone.next_frame(0.0), Some(117.0 / 128.0)); // phase 9/16
+/// assert_eq!(tone.next_frame(0.0), Some(11.0 / 32.0));   // phase 10/16, half level
+///
+/// tone.trigger(hit);
+/// assert_eq!(tone.next_frame(0.0), Some(1.0));           // same first sample
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct SweptTone {
     oscillator: RoundedTriangle,
@@ -355,7 +415,11 @@ impl SweptTone {
         if !self.is_active(floor) {
             return None;
         }
+
         let sample = self.oscillator.next_frame(1.0 + self.bend) * (self.level - floor);
+
+        // Consume the hold after rendering. Pitch decays on every sounding
+        // frame, including the frames spent at full amplitude.
         if self.hold == 0 {
             self.level *= self.amp_decay;
         } else {
@@ -379,6 +443,9 @@ impl<S: FromSample<f32>> Process<Strike, S> for SweptTone {
         let render = |tone: &mut Self, span: &mut [S]| {
             span.fill_with(|| S::from_sample_(tone.next_frame(1.0 / 32768.0).unwrap_or(0.0)));
         };
+
+        // Render up to each strike. The addressed frame starts the new tone,
+        // so the start of a host block has no special meaning to its envelopes.
         let out = &mut cx.outputs[0];
         let mut start = 0;
         for event in cx.events {

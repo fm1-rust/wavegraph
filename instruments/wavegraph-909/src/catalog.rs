@@ -1,4 +1,5 @@
 //! The rack voice exposes its driven mix and its independent dry kick.
+
 extern crate alloc;
 use crate::{Controls, Parameter, Samples, Setting, Tr909, Voice};
 use alloc::{boxed::Box, string::String, vec::Vec};
@@ -32,6 +33,22 @@ const CONTROLS: [Control; 10] = catalog::drum_controls(
 );
 
 /// The catalog's 909, with its factory cymbals at their original sample rate.
+///
+/// The `tr909` rack instrument requests a 44.1 kHz graph for the bundled
+/// one-shots. Its modeled drums start at 55 percent of their stock decay
+/// times. Pass the `decay` option (0 to 100) to change all three at creation,
+/// or use a [`Parameter`] to change one voice while it rings.
+///
+/// The `out` port mixes the parallel-driven kick with the five other drums.
+/// Their rack trim is `192 / 256` (three quarters) in addition to their
+/// individual faders. The `kick` port carries the clean, post-fader kick
+/// so a compressor can follow its envelope independently of the drive.
+/// [`Tr909::render_driven_mix`] computes both ports from the same strike.
+///
+/// MIDI and clip controller events share the same mapping. CCs 20 through 25
+/// set the six faders in [`Voice::ALL`] order. The four timbre controls take
+/// seven-bit MIDI values, while [`Setting::catalog_setting`] preserves
+/// native Hz or percent for automation and save/restore.
 pub static INSTRUMENT: InstrumentDefinition = InstrumentDefinition {
     kind: "tr909",
     name: "TR-909 Rhythm Composer",
@@ -110,6 +127,8 @@ fn native(s: Edit) -> Option<Setting> {
 }
 
 /// The four timbre controls and six voice levels of a catalog instance.
+/// Restoring this snapshot reapplies the controls. Sample cursors, oscillator
+/// phases, and ringing envelopes belong to the running voices.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KitSound {
     /// Native values used for fine edits and readback.

@@ -23,10 +23,32 @@ pub(crate) fn decay_from_midi(value: u8) -> u8 {
 }
 
 fn decay_to_midi(percent: u8) -> u8 {
+    // Choose the first MIDI value in this percent's bucket. Rounding down here
+    // would send some settings back to the previous percent on the next read.
     u8::try_from((u16::from(percent) * 127).div_ceil(100)).expect("decay is at most 100 percent")
 }
 
 /// A sound control on the 909. Voice levels are independent of these settings.
+///
+/// # Controller mapping
+///
+/// These are WaveGraph controller assignments. A MIDI value `m` (0 to 127)
+/// becomes a native [`Setting`] before it reaches the voice.
+///
+/// | CC | Control | What changes on a sounding strike |
+/// | --- | --- | --- |
+/// | 16 | Kick tune | The fundamental of the [bass drum](crate::BassDrum) becomes `33.5 + 0.25 * m` Hz. Its phase and pitch envelope carry on from the current frame. |
+/// | 17 | Kick decay | The amplitude decay after the initial hold scales with the knob. The pitch sweep keeps its own time constant. |
+/// | 18 | Snare decay | The [snare](crate::SnareDrum) scales its shell and wire decay times together. Their different stock times give the pitched tone and the noise different lengths. |
+/// | 19 | Clap decay | The [clap](crate::HandClap) scales its final burst and darker tail, and adjusts the remaining duration of the hit. The spacing of the four bursts stays fixed. |
+///
+/// For each decay, `p = floor(100 * m / 127)` is a whole percent of the
+/// voice's stock decay time. For example, MIDI 64 gives 50 percent. On the
+/// kick this shortens the 70 ms amplitude time constant to 35 ms, while the
+/// level still holds for 49 ms after a strike. Turning the knob halfway
+/// through a ringing tail changes the rate at which the remaining level falls.
+/// [`Tr909::control_change`](crate::Tr909::control_change) also accepts CC 75
+/// to set all three decays at once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Parameter {
@@ -164,6 +186,10 @@ impl Controls {
     }
 
     /// Seven-bit readback. Kick tuning rounds to the nearest quarter Hz.
+    ///
+    /// Multiple MIDI values can select the same decay. For example, both 70
+    /// and 71 select 55 percent, so either edit reads back as 70. Use
+    /// [`Self::setting`] to read a native setting for display or automation.
     #[must_use]
     pub fn midi_value(self, parameter: Parameter) -> u8 {
         let setting = self.setting(parameter);
