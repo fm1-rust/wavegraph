@@ -12,6 +12,16 @@ use wavegraph_core::midi::{MidiMessage, Note};
 /// Simultaneous notes on one sixteenth. An empty step is a rest.
 pub type Step = heapless::Vec<Note, 6>;
 
+pub(crate) type DrumMap = fn(u8) -> Option<usize>;
+
+pub(crate) fn drum_map(kind: &str) -> Option<DrumMap> {
+    match kind {
+        "tr808" => Some(|pitch| wavegraph_808::Voice::from_midi_note(pitch).map(|v| v as usize)),
+        "tr909" => Some(|pitch| wavegraph_909::Voice::from_midi_note(pitch).map(|v| v as usize)),
+        _ => None,
+    }
+}
+
 /// A MIDI event at an exact musical tick (32 ticks per quarter note).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClipEvent {
@@ -42,6 +52,9 @@ pub struct SlotSnapshot {
     pub steps: Vec<Step>,
     /// Outgoing slide flags in grid order.
     pub slide: Vec<bool>,
+    /// Explicit drum overrides per step in native voice order. An empty vector
+    /// leaves every lane implicit, as in projects saved before per-voice edits.
+    pub drum_masks: Vec<u8>,
     /// Playback length in sixteenths.
     pub loop_steps: u8,
 }
@@ -53,10 +66,15 @@ impl SlotSnapshot {
     /// Returns InvalidInput for an unknown original, invalid grid, or invalid note.
     pub fn validate(&self, kind: &str, originals: usize) -> io::Result<()> {
         let n = self.steps.len();
+        let drums = drum_map(kind);
         if usize::from(self.original) >= originals
             || !(16..=64).contains(&n)
             || !n.is_multiple_of(16)
             || self.slide.len() != n
+            || !self.drum_masks.is_empty()
+                && (self.drum_masks.len() != n
+                    || drums.is_none()
+                    || self.drum_masks.iter().any(|&mask| mask & !0x3f != 0))
             || self.loop_steps == 0
             || usize::from(self.loop_steps) > n
             || kind != "tb303" && self.slide.iter().any(|s| *s)
@@ -66,9 +84,25 @@ impl SlotSnapshot {
                 "invalid saved slot",
             ));
         }
-        for step in &self.steps {
+        for (index, step) in self.steps.iter().enumerate() {
             validate_notes(kind, step)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+            if let Some(&mask) = self.drum_masks.get(index)
+                && mask != 0
+                && let Some(lane) = drums
+            {
+                let mut seen = 0;
+                for voice in step.iter().filter_map(|n| lane(n.number)) {
+                    let bit = mask & (1 << voice);
+                    if seen & bit != 0 {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "two hits on an overridden drum voice",
+                        ));
+                    }
+                    seen |= bit;
+                }
+            }
         }
         Ok(())
     }
@@ -166,15 +200,15 @@ impl Pattern {
 }
 
 fn validate_notes(kind: &str, notes: &[Note]) -> Result<(), &'static str> {
+    let drums = drum_map(kind);
     for (index, note) in notes.iter().enumerate() {
         if note.number >= 128 || !(1..=127).contains(&note.velocity) {
             return Err("invalid MIDI note or velocity");
         }
-        let mapped = match kind {
-            "tb303" => notes.len() == 1,
-            "tr808" => wavegraph_808::Voice::from_midi_note(note.number).is_some(),
-            "tr909" => wavegraph_909::Voice::from_midi_note(note.number).is_some(),
-            _ => false,
+        let mapped = if kind == "tb303" {
+            notes.len() == 1
+        } else {
+            drums.is_some_and(|lane| lane(note.number).is_some())
         };
         if !mapped {
             return Err("instrument cannot play these notes");

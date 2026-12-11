@@ -30,7 +30,7 @@ use layout::{DividerDrag, RackSizing};
 pub(crate) use presentation::RackView;
 pub(crate) use retained::{Control, ControlValues, FaceState, PerformanceState};
 
-use crate::patterns::TRACKS;
+use crate::patterns::{TRACKS, lane_pitch};
 use wavegraph::{Editor, InstrumentId, MidiCommand, Note, Pattern, TrackBinding};
 use wavegraph_303::{
     Performance, Program, Tb303,
@@ -40,6 +40,7 @@ use wavegraph_808::{Tr808, Voice as Drum808};
 use wavegraph_909::{
     Controls as Controls909, Parameter as Parameter909, Tr909, Voice as Drum909, ui as drum_dial,
 };
+use wavegraph_sequencer::drum::DrumEdit;
 use wavegraph_ui::{
     ColorScheme, Colorable,
     gesture::{DialMotion, Gesture},
@@ -140,14 +141,6 @@ fn lanes(track: usize) -> &'static [(u8, &'static str)] {
     }
 }
 
-fn lane_pitch(track: usize, note: u8) -> u8 {
-    if track == 3 {
-        Drum909::from_midi_note(note).map_or(note, Drum909::midi_note)
-    } else {
-        note
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Knob {
     name: &'static str,
@@ -218,6 +211,7 @@ struct Selection {
 enum PaintMode {
     Write(Note),
     Clear,
+    Restore,
     Accent(bool),
     Slide(bool),
 }
@@ -562,23 +556,28 @@ impl Panel {
                 Some(note)
             }
             PaintMode::Write(note) => Some(note),
-            PaintMode::Clear => None,
+            PaintMode::Clear | PaintMode::Restore => None,
         };
-        let mut notes = pattern.steps[at.step].clone();
-        if at.track < 2 {
-            notes.clear();
-        } else {
-            notes.retain(|n| lane_pitch(at.track, n.number) != lanes(at.track)[at.lane].0);
-        }
-        if let Some(note) = replacement {
-            // Each displayed lane has one unique note in the factory drum maps.
-            if notes.push(note).is_err() {
-                return;
-            }
-        }
-        if notes != pattern.steps[at.step] {
+        let slot = self.visible_slot(at.track);
+        if at.track >= 2 {
+            let edit = if matches!(mode, PaintMode::Restore) {
+                DrumEdit::Inherit
+            } else {
+                replacement.map_or(DrumEdit::Erase, DrumEdit::Hit)
+            };
             self.error = editor
-                .set_slot_step(pattern.node, self.visible_slot(at.track), at.step, &notes)
+                .set_drum_edit(
+                    pattern.node,
+                    slot,
+                    at.step,
+                    lanes(at.track)[at.lane].0,
+                    edit,
+                )
+                .err()
+                .map(|e| e.to_string());
+        } else if replacement.as_slice() != pattern.steps[at.step].as_slice() {
+            self.error = editor
+                .set_slot_step(pattern.node, slot, at.step, replacement.as_slice())
                 .err()
                 .map(|e| e.to_string());
         }
@@ -1047,6 +1046,9 @@ impl Panel {
                     lane: 0,
                     step,
                 };
+            }
+            KeyCode::Delete | KeyCode::Backspace if shift && at.track >= 2 => {
+                self.write(editor, at, PaintMode::Restore)
             }
             KeyCode::Delete | KeyCode::Backspace => self.write(editor, at, PaintMode::Clear),
             KeyCode::Enter => self.toggle(editor, false),

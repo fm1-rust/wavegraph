@@ -138,7 +138,7 @@ to the same control. Put mix-wide edits on a visibly global page.
 | REC in JAM | Record a take of scene changes. Press REC again to finish, or stop with PLAY. |
 | SAVE in SEQ | Stop playback, then tap SAVE once to store kept pattern edits, scenes and the take. Reinstalling the firmware restores the factory bank. |
 | EDIT in SEQ | Tap for the step editor. Hold EDIT in the bank for the pattern generator. KNOB 1 moves the cursor and KNOB 2 selects a bar. Play a key to write at the cursor. |
-| SEL held in the step editor | Tap a key to erase, or press EDIT to restore the factory step. |
+| SEL held in the step editor | Tap a key to erase. Tap an erased drum pad again to restore that voice's original hits. Press EDIT to undo the step's unsaved changes. |
 | PRESETS in SEQ | Browse channels 1–4 while staying in the sequence view. |
 | KNOB 2 in the pattern bank | Browse the bars of the selected clip while stopped. While playing, the view follows the audio playhead. |
 | SEL in the pattern bank | Mute/unmute the displayed pattern. The other patterns and master clock continue. |
@@ -956,6 +956,8 @@ own voice, so adding a hat preserves the kick and snare. Factory controller
 automation continues through edits.
 
 Hold **SEL** and tap a key to write a melodic rest or clear that drum voice.
+Tap an erased drum pad again with **SEL** held to restore its factory timing
+and velocities. This also works after saving the erase.
 Hold **SEL** and press **EDIT** to undo edits to that step since the last save.
 The panel can hold 16 changed bars at once. Restoring all changes to a bar or
 saving the bank frees that working space.

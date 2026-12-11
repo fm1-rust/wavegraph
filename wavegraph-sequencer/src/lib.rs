@@ -4,6 +4,7 @@
 
 pub mod clip;
 mod clock;
+pub mod drum;
 pub mod song;
 pub mod track;
 mod transport;

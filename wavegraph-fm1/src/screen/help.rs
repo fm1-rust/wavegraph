@@ -292,6 +292,7 @@ fn card(labels: &Labels) -> (&'static str, &'static [&'static str]) {
                     "K1 / K2   Step / bar",
                     "Keys      Write at cursor",
                     "SEL + key Erase",
+                    "SEL + erased pad  Restore",
                     "SAVE      Store bank when stopped",
                     "EDIT      Back to pattern",
                 ],

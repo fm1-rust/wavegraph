@@ -401,6 +401,82 @@ mod tests {
     }
 
     #[test]
+    fn restoring_a_saved_snare_replays_the_exact_source_midi() {
+        use crate::sequencer::{Lane, Navigation, PatternSource, Route, Track};
+        use wavegraph_dsp::midi::MidiMessage;
+
+        // A one-bar WGS1 clip. The alternate snare rings into the next step.
+        // CC20 comes immediately before the second closed hat on the same tick.
+        let clip = Clip::read(
+            &[
+                b'W', b'G', b'S', b'1', 42, 0, 8, 0, 1, 2, 7, 0, 42, 40, 0x19, 0, 40, 99, 0x29, 0,
+                42, 61, 0x38, 0, 42, 0, 0x5b, 0, 20, 76, 0x59, 0, 42, 111, 0x78, 0, 42, 0, 0x98, 0,
+                40, 0,
+            ],
+            0,
+        )
+        .expect("valid test performance");
+        let original: Vec<_> = clip
+            .events
+            .iter()
+            .map(|e| (usize::from(e.tick()), e.message()))
+            .collect();
+        let saved = Box::leak(Box::new(SavedSteps::new()));
+        let edits = Edits::with_saved(saved);
+        let at = address(0x3310).expect("first 909 bar on channel four");
+        let pad = Note {
+            number: 38,
+            velocity: 99,
+        };
+        let track = &Track::rack(Navigation::INITIAL.rack.assignments)[at.channel.index()];
+        let play = || {
+            let mut lane = Lane::EMPTY;
+            let mut midi = Vec::new();
+            let source = PatternSource {
+                clip: &clip,
+                edits: Some((&edits, at)),
+            };
+            for tick in 0..16 {
+                lane.advance(
+                    &source,
+                    true,
+                    &mut Route {
+                        frame: tick,
+                        channel: at.channel,
+                        track,
+                        graph: &mut |_, _| Ok(()),
+                        wire: &mut |_, e| midi.push((e.frame, e.message)),
+                    },
+                )
+                .expect("drum playback");
+            }
+            midi
+        };
+        assert_eq!(play(), original);
+        let without_snare: Vec<_> = original
+            .iter()
+            .copied()
+            .filter(|(_, m)| {
+                !matches!(
+                    m,
+                    MidiMessage::On(Note { number: 40, .. }) | MidiMessage::Off(40)
+                )
+            })
+            .collect();
+        assert!(edits.write(at, pad, true));
+        assert_eq!(play(), without_snare);
+        let mut image = vec![0; CAPACITY];
+        commit(&edits, saved, &mut image);
+        assert_eq!(play(), without_snare);
+        assert!(edits.write(at, pad, true));
+        assert!(edits.has_changes());
+        assert_eq!(play(), original);
+        let len = commit(&edits, saved, &mut image);
+        assert!(split(&image[..len]).expect("cold mount").0.is_empty());
+        assert_eq!(play(), original);
+    }
+
+    #[test]
     fn old_house_chord_edits_and_polysynth_edits_keep_distinct_bank_ids() {
         // Slot 1 on channel 1. Existing records use bank 10 for the sampler's
         // House m7 clips, even though Polysynth is now instrument 10.

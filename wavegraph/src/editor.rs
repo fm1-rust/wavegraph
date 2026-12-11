@@ -1,4 +1,5 @@
 //! Live pattern editing and output monitoring for an in-process instrument.
+mod drums;
 use crate::sequencer::performance_events::PublishedEvents;
 use crate::voices::InstrumentControls;
 use crate::{
@@ -7,6 +8,8 @@ use crate::{
     telemetry::{Measurements, SignalTap, TapBlock},
 };
 use alloc::sync::Arc;
+pub use drums::BankEdit;
+use drums::DrumSlot;
 use std::io;
 use tokio::sync::watch;
 use wavegraph_303::Performance as BassPerformance;
@@ -151,7 +154,7 @@ pub(crate) enum Command {
         input: u8,
         preset: wavegraph_303::FactoryPreset,
     },
-    BankSteps(Vec<BankStep>, Option<(u32, Arrangement)>),
+    BankSteps(Vec<(BankStep, u8)>, Option<(u32, Arrangement)>),
     ImportSlots(Vec<(u8, u8, crate::SlotSnapshot)>, u32, Arrangement),
     ReplaceSlot {
         node: u8,
@@ -187,6 +190,7 @@ pub(crate) enum Command {
         slot: u8,
         index: usize,
         notes: Step,
+        drum_mask: u8,
     },
     Slide {
         node: u8,
@@ -270,6 +274,7 @@ pub struct Editor {
     waveforms: scope::Waveforms,
     patterns: Vec<Pattern>,
     banks: Vec<EditorBank>,
+    drum_slots: Vec<(u8, Vec<DrumSlot>)>,
     tempo: u16,
     nodes: Vec<Node>,
     arrangement: Option<Arrangement>,
@@ -293,6 +298,25 @@ impl Editor {
             taps,
             controls,
         } = setup;
+        let drum_slots = patterns
+            .iter()
+            .filter_map(|pattern| {
+                let map = crate::sequencer::drum_map(&pattern.kind)?;
+                let slots = banks
+                    .iter()
+                    .find(|bank| bank.node == pattern.node)
+                    .map_or_else(
+                        || vec![DrumSlot::new(&pattern.steps, map)],
+                        |bank| {
+                            bank.slots
+                                .iter()
+                                .map(|p| DrumSlot::new(&p.steps, map))
+                                .collect()
+                        },
+                    );
+                Some((pattern.node, slots))
+            })
+            .collect();
         for bank in &mut banks {
             let current = patterns
                 .iter_mut()
@@ -319,6 +343,7 @@ impl Editor {
                 waveforms,
                 patterns,
                 banks,
+                drum_slots,
                 tempo,
                 nodes,
                 arrangement: None,
@@ -645,13 +670,29 @@ impl Editor {
         let notes = Step::from_slice(notes)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many notes"))?;
         pattern.validate(index, &notes)?;
+        let drum_mask = self.drum_slot(node, slot).map_or(0, |grid| {
+            grid.retain_mask(index, &pattern.steps[index], &notes)
+        });
+        self.queue_step(node, slot, index, notes, drum_mask)
+    }
+
+    fn queue_step(
+        &mut self,
+        node: u8,
+        slot: u8,
+        index: usize,
+        notes: Step,
+        drum_mask: u8,
+    ) -> io::Result<()> {
         self.control.enqueue(Command::Step {
             node,
             slot,
             index,
             notes: notes.clone(),
+            drum_mask,
         })?;
         self.slot_pattern_mut(node, slot).steps[index] = notes;
+        self.store_drum_mask(node, slot, index, drum_mask);
         Ok(())
     }
 
@@ -777,6 +818,9 @@ impl Editor {
         Some(crate::SlotSnapshot {
             original: *bank.originals.get(usize::from(slot))?,
             loop_steps: bank.loop_steps[usize::from(slot)],
+            drum_masks: self
+                .drum_slot(node, slot)
+                .map_or_else(Vec::new, |grid| grid.masks[..pattern.steps.len()].to_vec()),
             steps: pattern.steps.clone(),
             slide: pattern.slide.clone(),
         })
@@ -840,6 +884,7 @@ impl Editor {
         let pattern = self.slot_pattern_mut(node, slot);
         pattern.steps.clone_from(&saved.steps);
         pattern.slide.clone_from(&saved.slide);
+        self.restore_drum_masks(node, slot, &saved.drum_masks);
     }
 
     /// Restore source clips and edits together with an imported arrangement in one block.
@@ -892,7 +937,7 @@ impl Editor {
     /// # Errors
     /// Invalid slots, steps, pitches, slides or a full queue leave every lane intact.
     pub fn apply_bank_steps(&mut self, edits: Vec<BankStep>) -> io::Result<()> {
-        self.apply_bank(edits, None)
+        self.apply_bank(edits.into_iter().map(BankEdit::Notes), None)
     }
 
     /// Import bank edits and their scene memories as one audio-side transaction.
@@ -906,11 +951,50 @@ impl Editor {
         edits: Vec<BankStep>,
         song: Arrangement,
     ) -> io::Result<()> {
-        self.apply_bank(edits, Some(song))
+        self.apply_bank(edits.into_iter().map(BankEdit::Notes), Some(song))
     }
 
-    fn apply_bank(&mut self, edits: Vec<BankStep>, song: Option<Arrangement>) -> io::Result<()> {
-        for edit in &edits {
+    /// Import mixed drum and melodic edits and their scene memories in one audio block.
+    ///
+    /// # Errors
+    /// Invalid lanes, notes, addresses, or scenes and a full queue leave the bank intact.
+    pub fn apply_bank_edits_and_arrangement(
+        &mut self,
+        edits: Vec<BankEdit>,
+        song: Arrangement,
+    ) -> io::Result<()> {
+        self.apply_bank(edits.into_iter(), Some(song))
+    }
+
+    fn apply_bank(
+        &mut self,
+        edits: impl ExactSizeIterator<Item = BankEdit>,
+        song: Option<Arrangement>,
+    ) -> io::Result<()> {
+        let mut prepared = Vec::with_capacity(edits.len());
+        for change in edits {
+            let (edit, drum_mask) = match change {
+                BankEdit::Notes(step) => (step, 0),
+                BankEdit::Drums {
+                    node,
+                    slot,
+                    index,
+                    edits,
+                } => {
+                    let grid = self.drum_slot(node, slot).ok_or_else(unknown_slot)?;
+                    let (notes, mask) = grid.project(index, edits)?;
+                    (
+                        BankStep {
+                            node,
+                            slot,
+                            index,
+                            notes,
+                            slide: false,
+                        },
+                        mask,
+                    )
+                }
+            };
             self.check_bank(edit.node, edit.slot)?;
             let pattern = self
                 .slot_pattern(edit.node, edit.slot)
@@ -919,17 +1003,19 @@ impl Editor {
             if edit.slide && pattern.kind != "tb303" {
                 return Err(unknown_slot());
             }
+            prepared.push((edit, drum_mask));
         }
         if let Some(song) = &song {
             self.validate_arrangement(song)?;
         }
         let generation = self.arrangement_generation.wrapping_add(1);
-        if !edits.is_empty() || song.is_some() {
+        if !prepared.is_empty() || song.is_some() {
             self.control.enqueue(Command::BankSteps(
-                edits.clone(),
+                prepared.clone(),
                 song.map(|song| (generation, song)),
             ))?;
-            for edit in edits {
+            for (edit, mask) in prepared {
+                self.store_drum_mask(edit.node, edit.slot, edit.index, mask);
                 let pattern = self.slot_pattern_mut(edit.node, edit.slot);
                 pattern.steps[edit.index] = edit.notes;
                 pattern.slide[edit.index] = edit.slide;
@@ -1672,6 +1758,70 @@ mod tests {
             rx.try_recv().map_err(io::Error::other)?,
             Command::BankSteps(_, Some(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_rejected_drum_edit_preserves_the_lane_and_its_slot() -> io::Result<()> {
+        use wavegraph_sequencer::drum::{DrumEdit, DrumStep};
+        let clip = PatternClip {
+            steps: vec![Step::new(); 16],
+            slide: vec![false; 16],
+            events: vec![],
+        };
+        let bank = PatternBank {
+            alias: "kit".into(),
+            clips: vec![clip.clone(), clip],
+        };
+        let patch = crate::compile("node kit tr909\noutput left kit.out\noutput right kit.out")?;
+        let (_session, mut editor) =
+            Session::with_pattern_banks(patch, 122, OutputMode::Headless, vec![bank])?;
+        let (tx, mut rx) = mpsc::channel(1);
+        editor.control.commands = tx;
+        editor.set_drum_edit(0, 1, 3, 38, DrumEdit::Erase)?;
+        let mut invalid = editor.snapshot_slot(0, 1).expect("kit slot");
+        invalid.steps[3] = Step::from_slice(&[
+            Note {
+                number: 38,
+                velocity: 99,
+            },
+            Note {
+                number: 40,
+                velocity: 99,
+            },
+        ])
+        .map_err(|_| io::Error::other("two-note fixture"))?;
+        assert_eq!(
+            editor
+                .replace_slot(0, 1, &invalid, false)
+                .expect_err("two snare aliases on one explicit hit")
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let wrong_voice = DrumEdit::Hit(Note {
+            number: 42,
+            velocity: 90,
+        });
+        for (edit, reason) in [
+            (wrong_voice, io::ErrorKind::InvalidInput),
+            (DrumEdit::Inherit, io::ErrorKind::WouldBlock),
+        ] {
+            assert_eq!(
+                editor
+                    .set_drum_edit(0, 1, 3, 40, edit)
+                    .expect_err("edit rejected")
+                    .kind(),
+                reason
+            );
+        }
+        assert_eq!(
+            editor.drum_step(0, 1, 3).expect("step").lanes[1],
+            DrumEdit::Erase
+        );
+        assert_eq!(editor.drum_step(0, 0, 3), Some(DrumStep::INHERIT));
+        rx.try_recv().map_err(io::Error::other)?;
+        editor.set_drum_edit(0, 1, 3, 40, DrumEdit::Inherit)?;
+        assert_eq!(editor.drum_step(0, 1, 3), Some(DrumStep::INHERIT));
         Ok(())
     }
 

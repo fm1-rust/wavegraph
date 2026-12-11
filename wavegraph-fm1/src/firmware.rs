@@ -1401,13 +1401,8 @@ mod app {
             } else if edit == Some(PageButton::Edit) {
                 if self.seq.page == Some(SeqPage::Step) && scan.is_down(Button::Sel) {
                     if let Some(at) = self.seq.edit_address(self.nav.part(), house_m7, None) {
-                        if EDITS.restore(at) && self.seq.save != SaveStatus::Unavailable {
-                            self.seq.save =
-                                if EDITS.has_changes() || self.seq.jam.song != self.saved_song {
-                                    SaveStatus::Changed
-                                } else {
-                                    SaveStatus::Clean
-                                };
+                        if EDITS.restore(at) {
+                            self.update_edit_status();
                         }
                         self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
                         self.seq.full = false;
@@ -1643,6 +1638,16 @@ mod app {
             *pattern != previous
         }
 
+        fn update_edit_status(&mut self) {
+            if self.seq.save != SaveStatus::Unavailable {
+                self.seq.save = if EDITS.has_changes() || self.seq.jam.song != self.saved_song {
+                    SaveStatus::Changed
+                } else {
+                    SaveStatus::Clean
+                };
+            }
+        }
+
         // Only a fresh key edge needs note routing and a possible sixteenth edit.
         // Keep that work outside the SRAM scanner's hot path.
         #[inline(never)]
@@ -1675,7 +1680,7 @@ mod app {
                 if let Some(at) = self.seq.edit_address(assignment.part, house_m7, playing) {
                     self.seq.full = !EDITS.write(at, note, erase);
                     if !self.seq.full {
-                        self.seq.save.changed();
+                        self.update_edit_status();
                     }
                     self.seq.edit_revision = self.seq.edit_revision.wrapping_add(1);
                 }
