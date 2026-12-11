@@ -86,7 +86,7 @@ edit another bar. Resuming
 keeps queued launches on the next bar. Restarting plays the selected clips
 together from their first step.
 
-The red **STEPS** counter inside each bank sets where the displayed pattern
+The red **STEPS** counter at the right edge of each bank sets where the displayed pattern
 loops, from 1 to 64 sixteenth notes. Click the digits and type, or use the
 stacked buttons to change one step at a time. Shift-click changes 16 steps.
 Shortening a loop keeps later notes and slides available when you extend it.
@@ -135,7 +135,8 @@ to read the notice in the built application. [Factory MIDI sources](../wavegraph
 
 ## Scenes and performance takes
 
-The step editor, scene launcher, lane enables, and FM-1 sync controls sit below the transport.
+The scene launcher and lane enables sit above the selected-step inspector.
+The inspector stays directly above the first 303 as the rack resizes.
 Scenes **A–D** remember each lane's selected clip and sequencer enable.
 Click a scene to launch all changed lanes on the next bar; shift-click to
 store the current combination. Unchanged lanes keep their place in their
@@ -345,9 +346,10 @@ take to the FM-1. A fresh desktop session without a take preserves the device's
 take. Finish recording before transferring a bank. Individual arrangement
 bar editing remains available on the FM-1.
 
-WG-338 discovers the MIDI
-port when a transfer starts. Set `WG338_FM1_PORT` to an exact MIDI port
-name to select a device explicitly.
+The bank sync buttons appear when an FM-1 connects and disappear when it
+disconnects. WG-338 checks for the device in the background and opens its
+MIDI ports when a transfer starts. Set `WG338_FM1_PORT` to a name that
+uniquely matches its MIDI input and output to select the ports explicitly.
 
 ## Releases
 

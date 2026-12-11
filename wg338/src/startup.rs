@@ -140,6 +140,11 @@ impl Prepared {
             panel,
             display,
         } = self;
+        let events = proxy.clone();
+        host.runtime()
+            .spawn(super::sync::watch_connection(move |connected| {
+                events.send_event(AppEvent::Fm1Connected(connected)).is_ok()
+            }));
         App {
             host,
             playback: editor.subscribe_playback(),

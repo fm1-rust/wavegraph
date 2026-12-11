@@ -397,9 +397,3 @@ fn type_index(insert: Insert) -> usize {
         Insert::Chorus(_) => 6,
     }
 }
-
-impl RackLayout {
-    pub(super) fn channel_fx(&self, t: usize) -> Bounds {
-        Bounds::new(175., self.top(t) + 4., 27., 22.)
-    }
-}

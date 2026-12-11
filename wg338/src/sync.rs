@@ -30,8 +30,32 @@ pub(crate) enum Job {
     Receive,
 }
 
+fn port_name() -> Option<String> {
+    std::env::var("WG338_FM1_PORT").ok()
+}
+
+/// Keep enumeration off the audio runtime's control thread. The stopped rack
+/// only needs a window event when an FM-1 appears or disappears.
+pub(super) async fn watch_connection(mut notify: impl FnMut(bool) -> bool) {
+    let mut connected = false;
+    loop {
+        let Ok(present) =
+            tokio::task::spawn_blocking(|| UsbTransport::is_present(port_name().as_deref())).await
+        else {
+            return;
+        };
+        if present != connected {
+            connected = present;
+            if !notify(present) {
+                return;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
 pub(crate) fn run(job: Job, progress: impl FnMut(u8)) -> io::Result<Outcome> {
-    let name = std::env::var("WG338_FM1_PORT").ok();
+    let name = port_name();
     let mut midi = UsbTransport::connect(name.as_deref(), TIMEOUT).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
             io::Error::new(

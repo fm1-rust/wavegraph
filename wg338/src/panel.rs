@@ -54,6 +54,10 @@ pub(crate) trait Canvas {
     fn rack_title(&mut self, x: f32, y: f32);
     /// Colors are opaque 0xRRGGBB. Text is positioned by its top-left corner.
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32);
+    fn monitor_glass(&mut self, b: Bounds, color: u32) {
+        self.rect(b.x - 1., b.y - 1., b.width + 2., b.height + 2., 0x131514);
+        self.rect(b.x, b.y, b.width, b.height, color);
+    }
     fn line(&mut self, x: f32, y: f32, x2: f32, y2: f32, width: f32, color: u32);
     fn text(&mut self, x: f32, y: f32, size: f32, s: &str, color: u32);
     fn centered_text(&mut self, center_x: f32, y: f32, size: f32, s: &str, color: u32);
@@ -86,7 +90,7 @@ impl Bounds {
 }
 
 const PLAY: Bounds = Bounds::new(327., 9., 110., 53.);
-const STEP_BUTTON_Y: f32 = 66.;
+const STEP_BUTTON_Y: f32 = 6.;
 const MINUS: Bounds = Bounds::new(370.0, STEP_BUTTON_Y, 34.0, 27.0);
 const PLUS: Bounds = Bounds::new(409.0, STEP_BUTTON_Y, 34.0, 27.0);
 const HIT: Bounds = Bounds::new(453.0, STEP_BUTTON_Y, 74.0, 27.0);
@@ -588,20 +592,21 @@ impl Panel {
             return false;
         }
         let at = self.selected;
-        if at.track < 2 && (MINUS.contains(x, y) || PLUS.contains(x, y)) {
+        let hit = |key| self.layout.inspector_key(key).contains(x, y);
+        if at.track < 2 && (hit(MINUS) || hit(PLUS)) {
             let delta = if shift { 12 } else { 1 };
-            self.transpose(editor, if MINUS.contains(x, y) { -delta } else { delta });
+            self.transpose(editor, if hit(MINUS) { -delta } else { delta });
             return true;
         }
-        if at.track < 2 && SLIDE.contains(x, y) {
+        if at.track < 2 && hit(SLIDE) {
             self.slide(editor);
             return true;
         }
-        if HIT.contains(x, y) {
+        if hit(HIT) {
             self.toggle(editor, false);
             return true;
         }
-        if at.track != 3 && ACCENT.contains(x, y) {
+        if at.track != 3 && hit(ACCENT) {
             self.toggle(editor, true);
             return true;
         }
@@ -1231,13 +1236,12 @@ mod tests {
         assert!(!panel.layout().collapsed(3));
         assert!((0..3).all(|track| panel.layout().collapsed(track)));
 
-        click(&mut panel, &mut editor, sync_controls::lane_key(1));
+        let lane = panel.layout().lane_key(1);
+        click(&mut panel, &mut editor, lane);
         assert!(!panel.sync.enabled[1]);
-        click(
-            &mut panel,
-            &mut editor,
-            wide.sync_button(sync_controls::RECEIVE),
-        );
+        panel.set_fm1_connected(true);
+        let receive = panel.layout().sync_button(sync_controls::RECEIVE);
+        click(&mut panel, &mut editor, receive);
         assert!(matches!(
             panel.take_sync_job(),
             Some(crate::sync::Job::Receive)

@@ -28,6 +28,25 @@ impl core::fmt::Debug for UsbTransport {
 }
 
 impl UsbTransport {
+    /// Check for an FM-1 without opening MIDI ports or sending discovery messages.
+    ///
+    /// A configured name must select both MIDI directions. Automatic detection
+    /// requires the USB development ID and checks for the FM-1 name on the
+    /// USB product or its MIDI ports. Some hosts report a generic USB name.
+    #[must_use]
+    pub fn is_present(port: Option<&str>) -> bool {
+        if let Some(name) = port {
+            return MidiPorts::by_name(name).is_ok();
+        }
+        Device::find().is_ok_and(|device| {
+            device
+                .info()
+                .product_string()
+                .is_some_and(|name| name.to_ascii_lowercase().contains("fm-1"))
+                || MidiPorts::by_name("FM-1").is_ok()
+        })
+    }
+
     /// Open a named MIDI pair, or use `fm1-usb` automatic device/log discovery.
     ///
     /// A name bypasses the log probe and can select firmware without logging.

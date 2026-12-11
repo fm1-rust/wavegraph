@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Place scenes above the step inspector, show FM-1 sync when the device
+  connects, and align the master scope with the stereo meters. Anchor the
+  pattern lengths, bar selectors, and FX buttons to their panel edges.
 - Select patterns from larger, adjoining numbered keys in each instrument's
   colors. Hold Alt or Option to launch all four instruments from the keyboard.
 - Keep the master bus, per-track mixer strips, and track effects on one screen.

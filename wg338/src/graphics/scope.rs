@@ -67,8 +67,7 @@ impl Trace {
             colors: ScopeColors { glass, grid, .. },
             ..
         } = self.screen;
-        c.rect(b.x - 1., b.y - 1., b.width + 2., b.height + 2., 0x131514);
-        c.rect(b.x, b.y, b.width, b.height, glass);
+        c.monitor_glass(b, glass);
         for i in 1..4_u8 {
             c.rect(b.x + b.width * f32::from(i) / 4., b.y, 0.8, b.height, grid);
         }

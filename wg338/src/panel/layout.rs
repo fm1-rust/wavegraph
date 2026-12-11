@@ -27,7 +27,6 @@ pub(super) const STEPS_LABEL_WIDTH: f32 = 36.;
 const COUNTER_WIDTH: f32 = 56.;
 const COUNTER_HEIGHT: f32 = 25.;
 const BAR_WIDTH: f32 = 87.;
-const BAR_GAP: f32 = 10.;
 const BANK_TOP: SizeRequest = SizeRequest::new(18, 21);
 const BANK_KEY_HEIGHT: SizeRequest = SizeRequest::new(20, 25);
 const STRIP_BANK_TOP: u16 = 7;
@@ -462,6 +461,27 @@ impl RackLayout {
         Bounds::new(0., self.top(track), 32., 32.)
     }
 
+    pub(super) fn voice_panel_end(&self, track: usize) -> f32 {
+        if self.collapsed(track) {
+            // The folded strip puts the first dial immediately after the name panel.
+            self.knob_center(track, 0).0 - 22.
+        } else if track < 2 {
+            203.
+        } else {
+            247.
+        }
+    }
+
+    pub(super) fn channel_fx(&self, track: usize) -> Bounds {
+        let inset = f32::from(GAP);
+        Bounds::new(
+            self.voice_panel_end(track) - inset - 25.,
+            self.top(track) + inset,
+            25.,
+            20.,
+        )
+    }
+
     pub(super) fn waveform(&self, track: usize) -> Bounds {
         Bounds::new(118., self.top(track) + 7., 53., 21.)
     }
@@ -624,41 +644,29 @@ impl RackLayout {
 
     pub(super) fn bank_length(&self, track: usize) -> Bounds {
         let panel = self.bank_panel(track);
-        if self.collapsed(track) {
+        let y = if self.collapsed(track) {
             let label_height = 14.;
-            Bounds::new(
-                self.bank.end - BANK_MARGIN - COUNTER_WIDTH,
-                panel.y + (panel.height - COUNTER_HEIGHT + label_height) * 0.5,
-                COUNTER_WIDTH,
-                COUNTER_HEIGHT,
-            )
+            panel.y + (panel.height - COUNTER_HEIGHT + label_height) * 0.5
         } else {
             let last = self.bank_key(track, crate::patterns::NAMES.len() - 1);
             let top = last.y + last.height;
-            let accessories = STEPS_LABEL_WIDTH
-                + COUNTER_WIDTH
-                + if track >= 2 { BAR_GAP + BAR_WIDTH } else { 0. };
-            Bounds::new(
-                panel.x + (panel.width - accessories) * 0.5 + STEPS_LABEL_WIDTH,
-                (top + panel.y + panel.height - COUNTER_HEIGHT) * 0.5,
-                COUNTER_WIDTH,
-                COUNTER_HEIGHT,
-            )
-        }
+            (top + panel.y + panel.height - COUNTER_HEIGHT) * 0.5
+        };
+        Bounds::new(
+            self.bank.end - BANK_MARGIN - COUNTER_WIDTH,
+            y,
+            COUNTER_WIDTH,
+            COUNTER_HEIGHT,
+        )
     }
 
     pub(super) fn bar_selector(&self, track: usize) -> Bounds {
         if track < 2 {
-            Bounds::new(
-                self.time.end - BAR_WIDTH - 4.,
-                self.top(track) + 1.,
-                BAR_WIDTH,
-                17.,
-            )
+            Bounds::new(self.time.start, self.top(track) + 1., BAR_WIDTH, 17.)
         } else {
             let length = self.bank_length(track);
             Bounds::new(
-                length.x + length.width + BAR_GAP,
+                self.bank.start + BANK_MARGIN,
                 length.y + (length.height - 20.) * 0.5,
                 BAR_WIDTH,
                 20.,
@@ -723,6 +731,10 @@ mod tests {
                 let last = art.bank_key(track, crate::patterns::NAMES.len() - 1);
                 let field = art.bank_length(track);
                 let panel = art.bank_panel(track);
+                assert_eq!(field.x + field.width, art.bank.end - BANK_MARGIN);
+                let fx = art.channel_fx(track);
+                assert_eq!(fx.x + fx.width + f32::from(GAP), art.voice_panel_end(track));
+                assert_eq!(fx.y, panel.y + f32::from(GAP));
                 assert_eq!(
                     (panel.y, panel.height),
                     (art.top(track), art.row_height(track))
@@ -733,6 +745,7 @@ mod tests {
                 );
                 if art.collapsed(track) {
                     assert!(last.x + last.width < field.x && first.width >= 17.);
+                    assert!(fx.x + fx.width < art.knob_center(track, 0).0 - 22.);
                 } else {
                     assert_eq!(
                         first.x - art.bank.start,
@@ -744,9 +757,14 @@ mod tests {
                     assert!((above - below).abs() < 0.001);
                     if track >= 2 {
                         let bar = art.bar_selector(track);
+                        assert_eq!(bar.x, first.x);
                         assert!(
                             (bar.y + bar.height * 0.5 - field.y - field.height * 0.5).abs() < 0.001
                         );
+                    } else {
+                        assert_eq!(art.bar_selector(track).x, art.bass_step(track, 0).x);
+                        let wave = art.waveform(track);
+                        assert!(wave.x + wave.width < fx.x);
                     }
                 }
                 assert!(first.height >= 20.);
@@ -1060,7 +1078,7 @@ mod tests {
                     assert!(bar.x >= rack.time.start && bar.x + bar.width <= rack.time.end);
                     assert!(bar.y + bar.height <= rack.bass_step(track, 0).y);
                 } else {
-                    assert!(bar.x >= rack.bank_length(track).x + rack.bank_length(track).width);
+                    assert!(bar.x + bar.width <= rack.bank_length(track).x - STEPS_LABEL_WIDTH);
                 }
                 assert!(bar.y + bar.height < end);
                 let scope = rack.channel_scope(track);
