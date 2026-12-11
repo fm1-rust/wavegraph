@@ -1,5 +1,5 @@
 //! Compact post-VCA overdrive voiced for the 303's resonant output.
-//! This is a calibrated musical model, not a transistor or TB-03 firmware model.
+//! The [public signal path](crate::Tb303::overdrive) describes its controls and voicing.
 
 use crate::dsp::tau_to_coef;
 
@@ -66,6 +66,10 @@ impl Overdrive {
     #[inline(never)]
     fn change_amount(&mut self, amount: f32) {
         self.amount = amount;
+
+        // Positive settings select the wet path. Squaring the knob position
+        // gives finer control at low gain. The mix is fractional only while
+        // crossing between bypass and the wet path.
         let gain = 12.0 + 660.0 * amount * amount;
         let mix = if amount == 0.0 { 0.0 } else { 1.0 };
         if gain != self.target_gain || mix != self.target_mix {
@@ -166,17 +170,26 @@ impl Overdrive {
     #[inline(always)]
     fn wet(&mut self, dry: f32) -> f32 {
         let [pre, tone, dc] = self.coefficients;
+
+        // Work in units of 16 native voice units per clipper input unit.
+        // Subtract the 330 Hz low-pass state to keep deep bass from using
+        // up the clipper's headroom on every cycle.
         let x = (dry * INPUT_REFERENCE).clamp(-8.0, 8.0);
         self.pre += (x - self.pre) * pre;
         let x = rail(self.gain * (x - self.pre));
+
+        // Smooth the new harmonics at 1.8 kHz, then subtract the 110 Hz
+        // low-pass state for AC coupling. The factor 16 restores native
+        // voice units, and 0.14 sets the wet level before the output trim.
         self.tone += (x - self.tone) * tone;
         self.dc += (self.tone - self.dc) * dc;
         (self.tone - self.dc) * OUTPUT_REFERENCE
     }
 }
 
-/// Smooth finite-rail saturation with unity small-signal gain and no bias.
-/// A bounded polynomial avoids a tanh/division in each gain stage.
+/// The odd cubic `x - 4*x^3/27` has derivative `1 - 4*x^2/9`. Its slope
+/// is one at the origin and zero at `x = +/-1.5`, where the output reaches
+/// `+/-1`. Joining flat rails there keeps both value and slope continuous.
 #[inline]
 fn rail(x: f32) -> f32 {
     if x >= 1.5 {

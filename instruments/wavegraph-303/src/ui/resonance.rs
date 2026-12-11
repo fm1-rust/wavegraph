@@ -1,4 +1,14 @@
-//! Resonance uses the voice's linear 0..=1 scale. The encoder is marked in percent.
+//! How a resonance edit reaches the filter and accent sweep.
+//!
+//! The knob sends [`Message::Resonance`] on a linear scale from zero to one.
+//! A MIDI controller or pointer at position `p` sends `p / 127`. An
+//! encoder at `r` whole percent sends `r / 100`. Half travel corresponds
+//! to MIDI position 63.5 on a continuous drag and exactly 50 on the encoder.
+//!
+//! The value controls the feedback in the [diode ladder](crate::VoiceParams#diode-ladder-filter)
+//! and the drain time of the [accent sweep](crate::envelopes). This module
+//! supplies their common knob setting. The relationship between that setting
+//! and the acoustic response follows from those two models.
 
 use crate::Message;
 

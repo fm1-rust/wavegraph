@@ -6,6 +6,8 @@ edition = "2024"
 rust-version.workspace = true
 license = "MIT"
 repository.workspace = true
+# The README displays the separately licensed circuit photo from the repository.
+exclude = ["/images/BA662A-x0xb0x.jpg"]
 
 [dependencies]
 micromath = { version = "2.2", default-features = false }
@@ -26,3 +28,6 @@ fm1-ram-code = []
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

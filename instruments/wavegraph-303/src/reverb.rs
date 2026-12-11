@@ -1,4 +1,59 @@
-//! Stereo plate reverb used by the FM-1 bass patches.
+//! A mono send and stereo plate return for use alongside the bass voice.
+//!
+//! [`Reverb`] follows the delay network in [CHOMPI x0x], based on Jon
+//! Dattorro's [plate reverberator, Fig. 1]. It is a separate effect that the
+//! host can feed from one or several instruments. [`Reverb::process_add`]
+//! adds only the reflected sound to the supplied stereo mix. Continue feeding
+//! zero input after a note ends to hear the stored energy decay.
+//!
+//! # How an impulse becomes a stereo tail
+//!
+//! 1. A pre-delay separates the first return from the dry sound. Two cascaded
+//!    low-pass stages limit the bandwidth of the send. Four fixed allpass
+//!    stages redistribute a transient over time while preserving its ideal
+//!    magnitude response.
+//! 2. The diffused signal enters two cross-coupled delay paths, the **tank**.
+//!    Each takes feedback from the end of the other. One slowly varying
+//!    allpass delay in each path (0.60 and 0.83 cycles/second) shifts the
+//!    spacing of reflections. Low-pass damping inside each path removes more
+//!    high-frequency energy with every trip around the loop.
+//! 3. Each output sums seven signed taps from both paths. Different read
+//!    offsets in the left and right sums turn a mono send into a stereo field.
+//!
+//! [`Reverb::set_size`] moves several controls together. From size 0 to 1,
+//! the pre-delay grows from 10 to 40 ms, the tank delay scale grows from
+//! 0.75 to 1.25, and the nominal 60 dB decay time grows from 0.4 to about
+//! 6 s. Input bandwidth and tank damping cutoffs decrease as the room grows.
+//! These are parameters of the CHOMPI algorithm. The actual decay depends
+//! on frequency and on the feedback gain limit.
+//!
+//! # Storage and block processing
+//!
+//! Reserve scratch space once. [`Reverb::storage_frames`] counts mono `f32`
+//! slots for a given sample rate and largest desired size. The same mutable
+//! slice holds the processing history across calls, including between blocks
+//! of different lengths. A host can supply a static buffer or a heap buffer.
+//!
+//! ```
+//! use wavegraph_303::reverb::{Reverb, StereoFrame};
+//!
+//! let rate = 48_000.0;
+//! let samples = Reverb::storage_frames(rate, 1.0).expect("supported rate");
+//! let mut scratch = vec![0.0; samples];
+//! let mut plate = Reverb::new(rate, &mut scratch).unwrap();
+//! plate.set_size(0.5);
+//!
+//! let mut send = [0.0; 128];
+//! send[0] = 1.0;
+//! let mut mix = [StereoFrame::default(); 128];
+//! mix[0] = StereoFrame { left: 1.0, right: 1.0 }; // Existing dry signal.
+//! plate.process_add(&send, &mut mix)?;
+//! assert_eq!(mix[0].left, 1.0); // First reflection is still in the pre-delay.
+//! # Ok::<(), wavegraph_303::reverb::LengthMismatch>(())
+//! ```
+//!
+//! [CHOMPI x0x]: https://github.com/theotherson/chompi-x0x/blob/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x/fx.h#L379-L510
+//! [plate reverberator, Fig. 1]: https://aes.org/publications/elibrary/elibrary-page/?id=10160
 
 use crate::dsp::{fast_exp2, fast_sin, tau_to_coef};
 use core::{f32::consts::PI, mem};
@@ -134,13 +189,20 @@ impl<'a> Reverb<'a> {
         Self::with_max_size(rate, storage, 1.0)
     }
 
-    /// Reserve only the delay lengths needed up to `max_size` (0..=1).
-    /// The layout and taps at a supported size sound identical to the full tank.
-    /// Subsequent size edits are clamped to this limit.
+    /// Reserve delay storage up to `max_size` (0..=1). Clear the portion of
+    /// `storage` used by the effect. Subsequent size edits clamp to the limit.
+    /// Returns `None` if the requested layout or buffer length is unsupported.
+    ///
+    /// The tank and output tap delays use the requested room size. An input
+    /// diffuser whose nominal delay exceeds its reserved ring wraps to a
+    /// shorter delay. A smaller allocation can therefore change the sound.
     pub fn with_max_size(rate: f32, storage: &'a mut [f32], max_size: f32) -> Option<Self> {
         let layout = Layout::new(rate, max_size)?;
         let mut rest = storage.get_mut(..layout.frames()?)?;
         rest.fill(0.0);
+
+        // Each line takes ownership of the next disjoint slice. The tank
+        // can retain independent write cursors without copying samples.
         let mut take = |capacity| {
             let (buf, tail) = mem::take(&mut rest).split_at_mut(capacity);
             rest = tail;
@@ -184,13 +246,18 @@ impl<'a> Reverb<'a> {
         Some(rv)
     }
 
-    /// Set the room size from zero to one. Small changes below 0.0001 are ignored.
+    /// Set room size with a finite value from zero to one. Values clamp to
+    /// the reserved maximum. Changes smaller than 0.0001 are ignored. A
+    /// size edit moves the read taps while preserving the tank history.
     pub fn set_size(&mut self, size: f32) {
         let size = size.clamp(0.0, self.max_size);
         if (size - self.size).abs() < 1e-4 {
             return;
         }
         self.size = size;
+
+        // Tables are in reference-rate samples. First preserve their times
+        // at this rate, then stretch only the tank and its output taps.
         let sc = 0.75 + 0.5 * size;
         let rt60 = 0.4 * fast_exp2(3.9 * size);
         let mut loop_length = 0.0;
@@ -202,14 +269,20 @@ impl<'a> Reverb<'a> {
             half.d2.len = d2;
             loop_length += (mod_ap + d1 + ap + d2) as f32;
         }
+
+        // RT60 is the target time for amplitude to fall to 0.001. A round
+        // trip of L frames encounters four decay multipliers. At rate F,
+        // d^(4*RT60*F/L) = 10^-3 gives d = 10^(-3*L/(4*RT60*F)).
         let exponent = -3.0 * loop_length / (4.0 * rt60 * self.rate);
         self.decay = crate::dsp::decay_exp(exponent * core::f32::consts::LN_10).min(0.97);
+
         self.pre.len = ((0.01 + 0.03 * size) * self.rate) as usize;
         self.damp = tau_to_coef(1.0 / (2.0 * PI * (6000.0 - 3500.0 * size)), self.rate);
         self.bandwidth = tau_to_coef(1.0 / (2.0 * PI * (8000.0 - 3000.0 * size)), self.rate);
-        let k = self.scale * sc;
+
         // Each output tap is shorter than its tank line in TANK and uses the
         // same scale. Fixed reads only need to wrap the write cursor once.
+        let k = self.scale * sc;
         self.output_taps = [
             [266.0, 2974.0, 1913.0, 1996.0, 1990.0, 187.0, 1066.0],
             [353.0, 3627.0, 1228.0, 2673.0, 2111.0, 335.0, 121.0],
@@ -236,9 +309,13 @@ impl<'a> Reverb<'a> {
         if input.len() != output.len() {
             return Err(LengthMismatch);
         }
+
         for (&sample, out) in input.iter().zip(output) {
             let delayed = self.pre.read(self.pre.len);
             self.pre.write(sample);
+
+            // Two cascaded one-poles smooth the send before the diffusers
+            // spread each band-limited transient among many arrival times.
             self.bw1 += (delayed - self.bw1) * self.bandwidth;
             self.bw2 += (self.bw1 - self.bw2) * self.bandwidth;
             let mut x = self.bw2;
@@ -250,15 +327,23 @@ impl<'a> Reverb<'a> {
             let [a, b] = &self.tank;
             let ends = [b.d2.read(b.d2.len), a.d2.read(a.d2.len)];
             for ((t, end), inc) in self.tank.iter_mut().zip(ends).zip(self.increments) {
+                // Phase is in turns, so inc = modulation frequency / rate.
+                // The varying tap needs fractional samples for smooth motion.
                 t.phase += inc;
                 if t.phase >= 1.0 {
                     t.phase -= 1.0;
                 }
                 let m = t.mod_ap.len as f32 + 16.0 * self.scale * fast_sin(t.phase);
                 let d = t.mod_ap.read_frac(m);
+
+                // One half-trip crosses two decay gains. This first one
+                // feeds the opposite tank end into the modulated allpass.
                 let v = (x + self.decay * end) + 0.7 * d;
                 t.mod_ap.write(v);
                 t.d1.write(d - 0.7 * v);
+
+                // Damp the first delay, then apply the second decay gain
+                // before the fixed allpass and the outgoing delay.
                 t.lp += (t.d1.read(t.d1.len) - t.lp) * self.damp;
                 t.d2.write(t.ap.allpass(t.lp * self.decay, -0.5, t.ap.len));
             }
@@ -331,6 +416,10 @@ impl Line<'_> {
             self.pos = 0;
         }
     }
+    // If D delays by one traversal, d = D*v, v = x + gain*d, and
+    // y = d - gain*v. Thus y/x = (D - gain)/(1 - gain*D), whose magnitude
+    // is one for a fixed lossless delay. Delay zero in the packed input
+    // diffusers reads the write slot before overwriting it, a full lap.
     fn allpass(&mut self, x: f32, gain: f32, delay: usize) -> f32 {
         let d = self.read(delay);
         let v = x + gain * d;
