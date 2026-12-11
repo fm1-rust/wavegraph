@@ -214,7 +214,7 @@ mod tests {
                 assert!(art.rows[track].end <= art.footer_top);
             }
             assert_eq!(art.master_scope_lane().height > 0., folded == [true; 4]);
-            assert_eq!(art.drum_ruler_y().is_some(), !folded[2] || !folded[3]);
+            assert_eq!(art.drum_ruler().is_some(), !folded[2] || !folded[3]);
         }
     }
 

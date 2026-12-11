@@ -109,7 +109,11 @@ impl Damage {
             )
             .chain(
                 self.performance
-                    .then(|| pixels(transform, layout.recorder())),
+                    .then(|| pixels(transform, crate::panel::DECK)),
+            )
+            .chain(
+                self.performance
+                    .then(|| pixels(transform, layout.locators())),
             )
             .chain(
                 Area::ALL

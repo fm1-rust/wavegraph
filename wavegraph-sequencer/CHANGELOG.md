@@ -11,3 +11,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared allocation-free clip playback and note ownership for desktop and FM-1.
 - Native-width rational audio clock and generation-based transport snapshots.
 - Quantized scene launches, take recording and arrangement playback.
+- Inclusive loop locators for arrangement replay and clip cursor positioning.

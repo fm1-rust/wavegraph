@@ -2,7 +2,7 @@
 
 use crate::SceneLane;
 use std::io;
-use wavegraph_sequencer::song::{Jam, Player, Progress, Song};
+use wavegraph_sequencer::song::{Jam, LoopBars, Player, Progress, Song};
 
 /// Maximum number of instrument bindings in a desktop scene.
 pub const MAX_LANES: usize = 256;
@@ -104,6 +104,8 @@ pub(crate) struct Performance {
     pub(crate) generation: u32,
     pub(crate) selection_intent: u64,
     pub(crate) recording_intent: u64,
+    pub(crate) follow_take: bool,
+    pub(crate) repeat: Option<LoopBars>,
 }
 
 impl Performance {
@@ -114,6 +116,8 @@ impl Performance {
             generation,
             selection_intent: 0,
             recording_intent: 0,
+            follow_take: false,
+            repeat: Some(LoopBars::WHOLE),
         }
     }
 
@@ -126,6 +130,33 @@ impl Performance {
             recording: self.jam.recording,
             locked: self.jam.locked,
         }
+    }
+
+    pub(crate) fn loop_bars(&self) -> LoopBars {
+        if self.follow_take {
+            self.repeat.unwrap_or(LoopBars::WHOLE)
+        } else {
+            LoopBars::WHOLE
+        }
+    }
+
+    pub(crate) fn at_song_end(&self) -> bool {
+        let p = &self.player.progress;
+        self.follow_take
+            && self.repeat.is_none()
+            && self.jam.locked
+            && p.playing_take
+            && p.take_bar.saturating_add(1) >= self.jam.song.take.bars
+    }
+
+    pub(crate) fn follow(&mut self) -> Option<Scene> {
+        let scene = self.jam.follow(self.player.progress).scene;
+        // Re-enter arrangement playback on the audio clock as soon as the
+        // closing bar is acknowledged, even if no UI frame is submitted.
+        if self.follow_take && !self.jam.recording && !self.jam.locked {
+            self.jam.lock(true);
+        }
+        scene
     }
 }
 

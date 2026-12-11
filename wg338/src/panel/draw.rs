@@ -66,9 +66,9 @@ fn fill(c: &mut impl Canvas, b: Bounds, color: u32) {
 
 fn button(c: &mut impl Canvas, b: Bounds, label: &str, active: bool, color: u32) {
     fill(c, b, if active { color } else { GRID });
-    c.text(
-        b.x + 8.,
-        b.y + (b.height - 13.) * 0.5,
+    c.centered_text(
+        b.x + b.width * 0.5,
+        b.centered_y(13.),
         12.,
         label,
         if active { INK } else { TEXT },
@@ -150,49 +150,74 @@ fn fold_indicator(c: &mut impl Canvas, b: Bounds, collapsed: bool, ink: u32) {
     }
 }
 
-fn transport_key(c: &mut impl Canvas, b: Bounds, lit: bool) {
-    let (rim, lip, face, glint, ink) = if lit {
-        (
+#[derive(Clone, Copy)]
+enum TransportKey {
+    PlayPause,
+    Record,
+}
+
+fn transport_key(c: &mut impl Canvas, key: TransportKey, lit: bool) {
+    use TransportKey::{PlayPause, Record};
+    let (b, rim, lip, face, glint, ink) = match (key, lit) {
+        (PlayPause, true) => (
+            PLAY,
             0x43875C,
             0x349F5A,
             [0xADFFC2, 0x76EF98, 0x50CE76],
             0xCCFFD8,
             0x103A25,
-        )
-    } else {
-        (
+        ),
+        (PlayPause, false) => (
+            PLAY,
             0x404C45,
             0x1B3B2A,
             [0x3C674B, 0x2C513C, 0x223E2E],
             0x52795B,
             0xCAE0CE,
-        )
+        ),
+        (Record, true) => (
+            RECORD,
+            0xBF5755,
+            0xB6393B,
+            [0xFFBCAC, 0xFF786D, 0xEA534F],
+            0xFFDBCC,
+            0x501916,
+        ),
+        (Record, false) => (
+            RECORD,
+            0x614949,
+            0x542927,
+            [0x754541, 0x59312F, 0x432725],
+            0x976360,
+            0xFFB7AE,
+        ),
     };
-    c.rounded_rect(b, 8., rim);
-    let inset = |inset, top, bottom| {
-        Bounds::new(
-            b.x + inset,
-            b.y + top,
-            b.width - 2. * inset,
-            b.height - top - bottom,
-        )
+    // One straight seam separates the two caps inside their shared bezel.
+    let (left, right) = match key {
+        PlayPause => (5., 0.),
+        Record => (0., 5.),
     };
-    c.rounded_rect(inset(1.5, 1.5, 1.5), 7., 0x121A16);
-    c.rounded_rect(inset(4., 4., 4.), 5., lip);
-    c.rounded_gradient(inset(5., 5., 8.), 4., face);
-    c.line(
-        b.x + 10.,
-        b.y + 6.,
-        b.x + b.width - 10.,
-        b.y + 6.,
-        1.2,
-        glint,
-    );
-    let x = b.x + b.width * 0.5 - 23.;
+    let cap = |edge, top, bottom| {
+        let l = if left > 0. { edge } else { 0.6 };
+        let r = if right > 0. { edge } else { 0.6 };
+        Bounds::new(b.x + l, b.y + top, b.width - l - r, b.height - top - bottom)
+    };
+    c.rounded_gradient(cap(2., 2., 2.), left, right, [rim, lip, lip]);
+    c.rounded_gradient(cap(3., 3., 5.), left * 0.8, right * 0.8, face);
+    c.line(b.x + 8., b.y + 4., b.x + b.width - 8., b.y + 4., 1.2, glint);
+    let x = b.x + b.width * 0.5;
     let y = b.y + b.height * 0.5 - 1.5;
-    c.triangle((x, y - 11.), (x + 18., y), (x, y + 11.), ink);
-    for offset in [28., 38.] {
-        c.rounded_rect(Bounds::new(x + offset, y - 10., 6., 20.), 1., ink);
+    match key {
+        PlayPause => {
+            c.triangle((x - 17., y - 8.), (x - 3., y), (x - 17., y + 8.), ink);
+            for offset in [4., 13.] {
+                c.rounded_rect(Bounds::new(x + offset, y - 7., 5., 14.), 1., ink);
+            }
+        }
+        Record => {
+            c.circle(x - 12., y, 5.5, ink);
+            c.centered_text(x + 8., y - 6., 10., "REC", ink);
+        }
     }
 }
 
@@ -219,8 +244,7 @@ impl Panel {
         }
         c.rack_title(left + 22., 9.);
         c.text(left + 243., 7., 10., "TEMPO / BPM", MUTED);
-        transport_key(c, PLAY, self.is_playing());
-        c.text(left + 459., 15., 10., "POSITION", MUTED);
+        c.text(left + 463., 7., 10., "POSITION", MUTED);
         self.draw_lower_meters(c, None);
         for (channel, label) in ["L", "R"].into_iter().enumerate() {
             let b = layout.master_meter(channel);
@@ -242,8 +266,92 @@ impl Panel {
     }
 
     pub(crate) fn draw_performance(&self, c: &mut impl Canvas, editor: &Editor) {
+        self.draw_deck(c, self.take_display(editor).0);
+        self.draw_locators(c, editor);
         self.scene_strip(c, editor);
         self.draw_step_inspector(c, editor);
+    }
+
+    fn draw_deck(&self, c: &mut impl Canvas, recording: bool) {
+        use song::Source;
+        fill(c, DECK, ROW);
+        let bezel = Bounds::new(PLAY.x, PLAY.y, DECK.width, PLAY.height);
+        c.rounded_rect(bezel, 7., 0x80847e);
+        c.rounded_rect(
+            Bounds::new(
+                bezel.x + 1.,
+                bezel.y + 1.,
+                bezel.width - 2.,
+                bezel.height - 2.,
+            ),
+            6.,
+            INK,
+        );
+        transport_key(c, TransportKey::PlayPause, self.is_playing());
+        transport_key(c, TransportKey::Record, recording);
+
+        let cy = SOURCE_SWITCH.y + SOURCE_SWITCH.height * 0.5;
+        let rocker = Bounds::new(SOURCE_SWITCH.x + 2., cy - 5., SOURCE_SWITCH.width - 4., 10.);
+        c.rounded_rect(rocker, 3., INK);
+        let offset = if self.sync.source == Source::Song {
+            rocker.width - 11.
+        } else {
+            1.
+        };
+        let thumb = Bounds::new(rocker.x + offset, rocker.y + 1., 10., 8.);
+        c.rounded_gradient(thumb, 2., 2., [0xdfddd2, 0xaaa99e, 0x706e66]);
+        for (source, label) in [(Source::Pattern, "PATTERN"), (Source::Song, "SONG")] {
+            let key = self.layout.source_key(source);
+            let lit = self.sync.source == source;
+            let (lamp, x) = if source == Source::Pattern {
+                (key.x + key.width - 5., key.x)
+            } else {
+                (key.x + 5., key.x + 13.)
+            };
+            c.circle(lamp, cy, 4.5, INK);
+            c.circle(lamp, cy, 3.1, if lit { 0x93ef9e } else { 0x384c3e });
+            c.text(
+                x,
+                key.centered_y(11.),
+                10.,
+                label,
+                if lit { TEXT } else { MUTED },
+            );
+        }
+    }
+
+    fn draw_locators(&self, c: &mut impl Canvas, editor: &Editor) {
+        use number::Target;
+        fill(c, self.layout.locators(), ROW);
+        let latch = self.layout.loop_latch();
+        let x = latch.x + latch.width * 0.5;
+        c.centered_text(x, 7., 10., "LOOP", MUTED);
+        c.rounded_rect(latch, 3., INK);
+        let body = Bounds::new(
+            latch.x + 2.,
+            latch.y + 2.,
+            latch.width - 4.,
+            latch.height - 5.,
+        );
+        c.rounded_gradient(body, 2., 2., [0x585c59, 0x434744, 0x353936]);
+        c.rounded_rect(
+            Bounds::new(x - 8., body.centered_y(4.), 16., 4.),
+            1.,
+            if self.sync.loop_enabled {
+                0xff695a
+            } else {
+                0x673b38
+            },
+        );
+        for (target, label, end) in [
+            (Target::LoopStart, "START", false),
+            (Target::LoopEnd, "END", true),
+        ] {
+            let b = self.layout.loop_counter(end);
+            c.centered_text(b.x + b.width * 0.5, 7., 10., label, MUTED);
+            let (value, edit) = self.number_state(target, editor);
+            number::paint(c, b, target, value, edit, self.number_range(target, editor));
+        }
     }
 
     pub(crate) fn draw_devices(&self, c: &mut impl Canvas, area: Area) {
@@ -363,11 +471,12 @@ impl Panel {
     }
 
     fn scene_strip(&self, c: &mut impl Canvas, editor: &Editor) {
+        use super::song::PAGE;
         use super::sync_controls::{RECEIVE, SEND};
         use crate::sync::Direction;
         let layout = self.layout;
-        let strip = layout.performance_strip();
-        let label_y = strip.y + 11.;
+        let strip = layout.scene_row();
+        let label_y = strip.centered_y(14.);
         fill(c, strip, ROW);
         c.rect(strip.x, strip.y, strip.width, 1., RULE);
         c.text(23., label_y, 12., "SCENES", TEXT);
@@ -385,7 +494,54 @@ impl Panel {
         for (i, label) in ["303 A", "303 B", "808", "909"].into_iter().enumerate() {
             button(c, layout.lane_key(i), label, self.sync.enabled[i], 0x92b8b1);
         }
-        c.text(565., label_y, 11., "Shift-click a scene to store it", MUTED);
+        let (_, _, position, bars) = self.take_display(editor);
+        if let Some(page) = self.song_page(editor) {
+            if bars == 0 {
+                c.text(562., label_y, 12., "EMPTY SONG", MUTED);
+            } else {
+                for (i, scene) in page.cells.into_iter().enumerate() {
+                    let bar = page.first + i as u8 + 1;
+                    let x = layout.page_key(false).x + 26. + 26. * i as f32;
+                    let current = bar == position;
+                    let tile = Bounds::new(x, strip.centered_y(33.), 24., 33.);
+                    fill(c, tile, if current { 0x77ceaa } else { INK });
+                    if bar <= bars {
+                        c.centered_text(
+                            x + 12.,
+                            tile.y + 1.,
+                            10.,
+                            &format!("{bar:02}"),
+                            if current { INK } else { MUTED },
+                        );
+                        c.centered_text(
+                            x + 12.,
+                            tile.y + 14.,
+                            14.,
+                            scene,
+                            if current { INK } else { TEXT },
+                        );
+                    }
+                }
+                if bars > PAGE {
+                    for (next, label) in [(false, "<"), (true, ">")] {
+                        let key = layout.page_key(next);
+                        let enabled = if next {
+                            page.first + PAGE < bars
+                        } else {
+                            page.first > 0
+                        };
+                        fill(c, key, GRID);
+                        c.centered_text(
+                            key.x + key.width * 0.5,
+                            key.centered_y(16.),
+                            14.,
+                            label,
+                            if enabled { TEXT } else { RULE },
+                        );
+                    }
+                }
+            }
+        }
         if self.sync.connected {
             c.text(layout.right_x(828.), label_y, 12., "FM-1 BANK SYNC", TEXT);
             for (key, label, direction) in [
@@ -401,36 +557,10 @@ impl Panel {
                 );
             }
         }
-        let (recording, locked, position, bars) = self.take_display(editor);
-        fill(c, layout.recorder(), ROW);
-        button(c, layout.take_key(true), "REC", recording, 0xf07b72);
-        button(c, layout.take_key(false), "LOOP", locked, 0x77ceaa);
-        c.text(
-            layout.take_label().0,
-            layout.take_label().1,
-            12.,
-            &format!("TAKE  {position:02} / {bars:02}"),
-            TEXT,
-        );
-        let status = if self.sync.connected && !self.sync.status.is_empty() {
-            &self.sync.status
-        } else if recording {
-            "Recording scene launches. Click REC to finish; the take holds 32 bars."
-        } else if locked {
-            "Looping the take. Turn LOOP off to record a new performance."
-        } else {
-            "REC records scene launches. LOOP replays the take."
-        };
-        let hint_y = if self.sync.connected {
-            strip.y + 31.
-        } else {
-            label_y
-        };
-        c.text(layout.right_x(828.), hint_y, 11., status, TEXT);
     }
 
     fn drum_ruler(&self, c: &mut impl Canvas, playhead: Option<usize>) {
-        let Some(top) = self.layout.drum_ruler_y() else {
+        let Some(ruler) = self.layout.drum_ruler() else {
             return;
         };
         // The two grids share a ruler until a manual allocation gives them
@@ -445,7 +575,7 @@ impl Panel {
                 continue;
             }
             let fit = self.layout.face_fit(t);
-            let y = if split && t == 3 { top + 13. } else { top };
+            let y = ruler.start + 2. + if split && t == 3 { 13. } else { 0. };
             let x = fit.to_surface(f64::from(GRID_X), 0.).0 as f32;
             let column = self.artwork.column() * fit.scale() as f32;
             if let Some(step) = playhead {
@@ -461,10 +591,13 @@ impl Panel {
                 let label = if split { TITLES[t] } else { "RHYTHM" };
                 let rail = self.artwork.drum_gain(t, 0);
                 let level_x = fit.to_surface(f64::from(rail.x), 0.).0 as f32;
-                c.text(level_x, y, 10., "LEVEL", MUTED);
+                // Bottom-align the section headings above their controls. Split
+                // rulers keep one heading line alongside each machine's count.
+                let bottom = ruler.end - 2. - if split && t == 2 { 13. } else { 0. };
+                c.text(level_x, bottom - 10., 10., "LEVELS", MUTED);
                 c.text(
                     36.,
-                    y,
+                    bottom - 11.,
                     11.,
                     label,
                     if split { FACES[t].accent } else { MUTED },
@@ -549,9 +682,19 @@ impl Panel {
         let color = FACES[at.track].accent;
         let layout = self.layout;
         let strip = layout.step_inspector();
+        fill(c, strip, ROW);
         c.rect(strip.x, strip.y, strip.width, 1., RULE);
         c.rect(strip.x, strip.y + strip.height - 1., strip.width, 1., RULE);
-        c.text(23., strip.y + 11., 15., TITLES[at.track], color);
+        if self.sync.connected && !self.sync.status.is_empty() {
+            c.text(
+                layout.right_x(828.),
+                strip.centered_y(13.),
+                11.,
+                &self.sync.status,
+                TEXT,
+            );
+        }
+        c.text(23., strip.centered_y(17.), 15., TITLES[at.track], color);
         c.text(
             133.,
             strip.y + 13.,
@@ -586,14 +729,6 @@ impl Panel {
                 color,
             );
         }
-        let hint = if at.track < 2 {
-            "Select a step, then press a pitch key  /  Del clears"
-        } else if at.track == 2 {
-            "Drag to paint hits  /  Shift-click accents"
-        } else {
-            "Drag to paint hits  /  Enter toggles the selected step"
-        };
-        c.text(layout.right_x(708.), strip.y + 11., 12., hint, MUTED);
     }
 
     pub(crate) fn draw_value(&self, c: &mut impl Canvas, control: Control, values: &ControlValues) {
@@ -604,6 +739,7 @@ impl Panel {
                 number::Target::Tempo,
                 values.tempo.0,
                 values.tempo.1,
+                number::Target::Tempo.range(),
             ),
             Control::Length(t) => {
                 let (n, edit) = values.length(t);
@@ -613,13 +749,17 @@ impl Panel {
                     self.length_target(t),
                     n,
                     edit,
+                    self.length_target(t).range(),
                 );
             }
             Control::Position => {
+                if let Some(bars) = values.song_bars {
+                    c.text(517., 7., 10., &format!("{bars:02} BARS"), MUTED);
+                }
                 let step = values.step;
                 let col = step % STEPS as u64;
                 c.text(
-                    self.layout.header.bounds.x + 459.,
+                    self.layout.header.bounds.x + 463.,
                     31.,
                     19.,
                     &format!("{} . {} . {}", step / 16 + 1, col / 4 + 1, col % 4 + 1),

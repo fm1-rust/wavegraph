@@ -55,7 +55,7 @@ impl RackLayout {
     pub(in crate::panel) fn sync_button(&self, bounds: Bounds) -> Bounds {
         Bounds {
             x: self.right_x(bounds.x),
-            y: self.performance_strip().y + bounds.y,
+            y: self.scene_row().centered_y(bounds.height),
             ..bounds
         }
     }

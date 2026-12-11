@@ -11,13 +11,16 @@ const MASKS: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Target {
     Tempo,
+    LoopStart,
+    LoopEnd,
     Steps { track: usize, slot: u8 },
 }
 
 impl Target {
-    fn range(self) -> core::ops::RangeInclusive<u16> {
+    pub(super) fn range(self) -> core::ops::RangeInclusive<u16> {
         match self {
             Self::Tempo => 30..=300,
+            Self::LoopStart | Self::LoopEnd => 1..=u16::from(wavegraph_sequencer::song::MAX_BARS),
             Self::Steps { .. } => 1..=64,
         }
     }
@@ -25,7 +28,11 @@ impl Target {
         if self == Self::Tempo { 3 } else { 2 }
     }
     fn coarse(self) -> i16 {
-        if self == Self::Tempo { 10 } else { 16 }
+        match self {
+            Self::Tempo => 10,
+            Self::LoopStart | Self::LoopEnd => 8,
+            Self::Steps { .. } => 16,
+        }
     }
 }
 
@@ -109,6 +116,7 @@ pub(super) fn paint(
     target: Target,
     value: u16,
     edit: Option<Digits>,
+    range: core::ops::RangeInclusive<u16>,
 ) {
     let mut cells = [None; 3];
     let places = target.places();
@@ -116,6 +124,9 @@ pub(super) fn paint(
     let start = places - usize::from(digits.len);
     for (i, &n) in digits.chars[..usize::from(digits.len)].iter().enumerate() {
         cells[start + i] = Some(n);
+    }
+    if edit.is_none() && matches!(target, Target::LoopStart | Target::LoopEnd) && start == 1 {
+        cells[0] = Some(0);
     }
     for up in [true, false] {
         let h = (b.height - 2.) * 0.5;
@@ -169,7 +180,7 @@ pub(super) fn paint(
         }
     }
     if edit.is_some() {
-        let color = if digits.value().is_some_and(|v| target.range().contains(&v)) {
+        let color = if digits.value().is_some_and(|v| range.contains(&v)) {
             0xffa59a
         } else {
             0xf53e37
@@ -205,14 +216,51 @@ impl Panel {
     pub(super) fn numeric_value(&self, target: Target, editor: &Editor) -> u16 {
         match target {
             Target::Tempo => editor.tempo(),
+            Target::LoopStart | Target::LoopEnd => {
+                let (first, last) = self.sync.loop_bars.bounds(self.take_bars(editor));
+                u16::from(if target == Target::LoopStart {
+                    first
+                } else {
+                    last
+                })
+            }
             Target::Steps { track, slot } => editor
                 .slot_loop_steps(self.tracks[track].binding.voice, slot)
                 .map_or_else(|| self.pattern(editor, track).steps.len() as u16, u16::from),
         }
     }
+    pub(super) fn number_range(
+        &self,
+        target: Target,
+        editor: &Editor,
+    ) -> core::ops::RangeInclusive<u16> {
+        match target {
+            Target::LoopStart => 1..=self.numeric_value(Target::LoopEnd, editor),
+            Target::LoopEnd => {
+                let last = wavegraph_sequencer::song::LoopBars::WHOLE
+                    .bounds(self.take_bars(editor))
+                    .1;
+                self.numeric_value(Target::LoopStart, editor)..=u16::from(last)
+            }
+            _ => target.range(),
+        }
+    }
+
     fn set_number(&mut self, target: Target, v: u16, editor: &mut Editor) {
         let result = match target {
             Target::Tempo => editor.set_tempo(v),
+            Target::LoopStart | Target::LoopEnd => {
+                let (first, last) = self.sync.loop_bars.bounds(0);
+                let bar = v as u8;
+                let pair = if target == Target::LoopStart {
+                    (bar, last)
+                } else {
+                    (first.min(bar), bar)
+                };
+                let region = wavegraph_sequencer::song::LoopBars::new(pair.0, pair.1)
+                    .expect("validated loop locators");
+                self.set_loop(self.sync.loop_enabled, region, editor)
+            }
             Target::Steps { track, slot } => {
                 editor.set_slot_loop_steps(self.tracks[track].binding.voice, slot, v as u8)
             }
@@ -223,6 +271,12 @@ impl Panel {
     fn number_at(&self, x: f32, y: f32) -> Option<(Target, Bounds, f32, f32)> {
         if TEMPO.contains(x, y) {
             return Some((Target::Tempo, TEMPO, x, y));
+        }
+        for (target, end) in [(Target::LoopStart, false), (Target::LoopEnd, true)] {
+            let b = self.layout.loop_counter(end);
+            if b.contains(x, y) {
+                return Some((target, b, x, y));
+            }
         }
         let (t, (x, y)) = self.layout.face_at(x, y)?;
         let b = self.artwork.bank_length(t);
@@ -239,7 +293,7 @@ impl Panel {
         if let Some(v) = edit
             .digits
             .value()
-            .filter(|v| edit.target.range().contains(v))
+            .filter(|v| self.number_range(edit.target, editor).contains(v))
         {
             self.set_number(edit.target, v, editor);
         }
@@ -269,11 +323,8 @@ impl Panel {
             } else {
                 -delta
             });
-            self.set_number(
-                target,
-                v.clamp(*target.range().start(), *target.range().end()),
-                editor,
-            );
+            let range = self.number_range(target, editor);
+            self.set_number(target, v.clamp(*range.start(), *range.end()), editor);
         }
         true
     }
@@ -284,15 +335,20 @@ impl Panel {
         editor: &mut Editor,
     ) -> bool {
         use KeyCode::*;
-        let Some(edit) = self.number_edit.as_mut() else {
+        let Some(edit) = self.number_edit else {
             return false;
         };
         let target = edit.target;
-        let d = &mut edit.digits;
+        let range = self.number_range(target, editor);
+        let d = &mut self
+            .number_edit
+            .as_mut()
+            .expect("active number editor")
+            .digits;
         match key {
             Escape => self.number_edit = None,
             Enter | NumpadEnter | Tab => {
-                if d.value().is_some_and(|v| target.range().contains(&v)) {
+                if d.value().is_some_and(|v| range.contains(&v)) {
                     self.finish_number(editor);
                 }
             }
@@ -310,11 +366,11 @@ impl Panel {
                 d.selected = false;
             }
             ArrowUp | ArrowDown => {
-                let v = d.value().unwrap_or(*target.range().start());
+                let v = d.value().unwrap_or(*range.start());
                 let step = if mods.shift_key() { target.coarse() } else { 1 };
                 let n = v
                     .saturating_add_signed(if key == ArrowUp { step } else { -step })
-                    .clamp(*target.range().start(), *target.range().end());
+                    .clamp(*range.start(), *range.end());
                 *d = Digits::new(n);
             }
             _ if !mods.intersects(
@@ -417,6 +473,42 @@ mod tests {
         let node = panel.pattern(&editor, 1).node;
         assert_eq!(editor.slot_loop_steps(node, 0), Some(13));
         assert!(panel.layout.collapsed(1));
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn loop_locators_share_the_number_editor_and_cannot_cross()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use Target::{LoopEnd, LoopStart};
+        let (host, mut editor) = Host::start_with_track_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let mut p = Panel::new(&editor)?;
+        let start = p.layout.loop_counter(false);
+        let end = p.layout.loop_counter(true);
+        let latch = p.layout.loop_latch();
+        let mods = ModifiersState::empty();
+        p.press(end.x + 32., end.y + 12., false, &mut editor);
+        for key in [KeyCode::Digit4, KeyCode::Enter] {
+            p.key(key, mods, &mut editor);
+        }
+        p.press(start.x + 6., start.y + 6., false, &mut editor);
+        assert_eq!(p.numeric_value(LoopStart, &editor), 2);
+        assert_eq!(p.numeric_value(LoopEnd, &editor), 4);
+        p.press(start.x + 32., start.y + 12., false, &mut editor);
+        for key in [KeyCode::Digit5, KeyCode::Enter] {
+            p.key(key, mods, &mut editor);
+        }
+        assert!(p.editing_number());
+        p.key(KeyCode::Escape, mods, &mut editor);
+        assert_eq!(p.numeric_value(LoopStart, &editor), 2);
+        p.press(latch.x + 8., latch.y + 8., false, &mut editor);
+        assert!(!p.sync.loop_enabled);
+        assert_eq!(p.sync.loop_bars.bounds(0), (2, 4));
         host.shutdown()?;
         Ok(())
     }

@@ -126,8 +126,13 @@ pub(crate) enum Command {
     Arrangement(u32, Arrangement),
     StoreScene(u8, Scene),
     LaunchScene(u8, u64),
-    RecordTake(u64),
+    RecordTake {
+        intent: u64,
+        release_loop: bool,
+    },
     LockTake(bool),
+    FollowTake(bool),
+    TakeLoop(Option<crate::LoopBars>),
     ToggleTake,
     Midi(MidiCommand),
     Pause(bool),
@@ -943,9 +948,25 @@ impl Editor {
     /// Returns InvalidInput without an arrangement, WouldBlock for a full queue,
     /// or BrokenPipe after shutdown.
     pub fn record_take(&mut self) -> io::Result<()> {
+        self.queue_recording(false)
+    }
+
+    /// Toggle recording even while the previous take is looping. The audio
+    /// thread releases the loop and handles the record key in one operation.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::record_take`].
+    pub fn record_over_take(&mut self) -> io::Result<()> {
+        self.queue_recording(true)
+    }
+
+    fn queue_recording(&mut self, release_loop: bool) -> io::Result<()> {
         self.arrangement.as_ref().ok_or_else(unknown_slot)?;
         let intent = self.recording_intent.wrapping_add(1);
-        self.control.enqueue(Command::RecordTake(intent))?;
+        self.control.enqueue(Command::RecordTake {
+            intent,
+            release_loop,
+        })?;
         self.recording_intent = intent;
         Ok(())
     }
@@ -969,6 +990,26 @@ impl Editor {
     pub fn lock_take(&self, locked: bool) -> io::Result<()> {
         self.arrangement.as_ref().ok_or_else(unknown_slot)?;
         self.control.enqueue(Command::LockTake(locked))
+    }
+
+    /// Choose whether to replay a completed take, including one still being
+    /// recorded. Manual launches remain available while the take is empty.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::lock_take`].
+    pub fn follow_take(&self, enabled: bool) -> io::Result<()> {
+        self.arrangement.as_ref().ok_or_else(unknown_slot)?;
+        self.control.enqueue(Command::FollowTake(enabled))
+    }
+
+    /// Set inclusive bar locators for Song playback. With `None`, play to the
+    /// end of the take and stop. Locator edits take effect on a downbeat.
+    ///
+    /// # Errors
+    /// Returns the same errors as [`Self::lock_take`].
+    pub fn set_take_loop(&self, bars: Option<crate::LoopBars>) -> io::Result<()> {
+        self.arrangement.as_ref().ok_or_else(unknown_slot)?;
+        self.control.enqueue(Command::TakeLoop(bars))
     }
 
     /// Toggle arrangement looping in audio command order, including rapid clicks.

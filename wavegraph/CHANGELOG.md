@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Add `Editor::record_over_take` to start a new recording while a previous
+  take is looping. The audio thread handles both changes in one command.
+  Use `Editor::follow_take` to replay a completed take on the audio clock.
+- Add `Editor::set_take_loop` for inclusive bar locators or one-shot song playback.
 - Share clip playback, rational clocking and scene/take arrangements through
   `wavegraph-sequencer`; support playback feedback for more than four banks.
 - Add the optional `media` feature for progressive MP3 decoding and shared in-memory PCM pages.

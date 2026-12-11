@@ -16,6 +16,7 @@ mod presentation;
 mod presets;
 pub(crate) use devices::Area;
 mod retained;
+mod song;
 mod sync_controls;
 
 use bass::{BassAction, BassEdit, is_black};
@@ -24,7 +25,7 @@ pub(crate) use layout::FULL_RACK_HEIGHT;
 pub(crate) use layout::RackLayout;
 use layout::{DividerDrag, RackSizing};
 pub(crate) use presentation::RackView;
-pub(crate) use retained::{ChromeState, Control, ControlValues, FaceState, PerformanceState};
+pub(crate) use retained::{Control, ControlValues, FaceState, PerformanceState};
 
 use crate::patterns::TRACKS;
 use wavegraph::{Editor, InstrumentId, MidiCommand, Note, Pattern, TrackBinding};
@@ -63,7 +64,7 @@ pub(crate) trait Canvas {
     fn centered_text(&mut self, center_x: f32, y: f32, size: f32, s: &str, color: u32);
     fn circle(&mut self, x: f32, y: f32, r: f32, color: u32);
     fn rounded_rect(&mut self, bounds: Bounds, radius: f32, color: u32);
-    fn rounded_gradient(&mut self, bounds: Bounds, radius: f32, colors: [u32; 3]);
+    fn rounded_gradient(&mut self, bounds: Bounds, left: f32, right: f32, colors: [u32; 3]);
     fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: u32);
 }
 
@@ -87,10 +88,21 @@ impl Bounds {
     fn contains(self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
     }
+    fn centered_y(self, height: f32) -> f32 {
+        self.y + (self.height - height) * 0.5
+    }
 }
 
-const PLAY: Bounds = Bounds::new(327., 9., 110., 53.);
-const STEP_BUTTON_Y: f32 = 6.;
+pub(crate) const DECK: Bounds = Bounds::new(323., 3., 129., 55.);
+const PLAY: Bounds = Bounds::new(DECK.x, 22., 73., 36.);
+const RECORD: Bounds = Bounds::new(
+    PLAY.x + PLAY.width,
+    PLAY.y,
+    DECK.width - PLAY.width,
+    PLAY.height,
+);
+const SOURCE_SWITCH: Bounds = Bounds::new(DECK.x + 55., DECK.y, 26., PLAY.y - DECK.y);
+const STEP_BUTTON_Y: f32 = 6.5;
 const MINUS: Bounds = Bounds::new(370.0, STEP_BUTTON_Y, 34.0, 27.0);
 const PLUS: Bounds = Bounds::new(409.0, STEP_BUTTON_Y, 34.0, 27.0);
 const HIT: Bounds = Bounds::new(453.0, STEP_BUTTON_Y, 74.0, 27.0);

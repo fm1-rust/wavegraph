@@ -9,7 +9,10 @@ use crate::{
     telemetry::{Frame, Plan, ReductionProbe},
     voices::{self, Voice},
 };
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::{
+    ops::ControlFlow,
+    sync::atomic::{AtomicU32, Ordering},
+};
 use std::io;
 use wavegraph_303::Performance as BassPerformance;
 use wavegraph_audio::{Block, FRAMES};
@@ -274,11 +277,15 @@ struct Track {
 impl Track {
     /// Update sequencer-held gates before forwarding a command at frame zero.
     fn command(&mut self, message: Message) -> io::Result<()> {
+        self.command_at(0, message)
+    }
+
+    fn command_at(&mut self, frame: usize, message: Message) -> io::Result<()> {
         let mut send = |message| {
             push_event(
                 &mut self.events,
                 Event {
-                    frame: 0,
+                    frame,
                     port: 0,
                     message,
                 },
@@ -493,7 +500,7 @@ impl Renderer<'_, '_> {
         performance
             .player
             .setup(&performance.jam, self.clock.run, restart);
-        if let Some(scene) = performance.jam.follow(performance.player.progress).scene {
+        if let Some(scene) = performance.follow() {
             performance.selection_intent = self.selection_intent;
             apply_scene(
                 &mut self.tracks,
@@ -609,6 +616,7 @@ impl Renderer<'_, '_> {
                 }
                 Command::LockTake(locked) => {
                     if let Some(performance) = &mut self.performance {
+                        performance.follow_take = false;
                         performance.jam.lock(locked);
                     }
                     self.sync_arrangement(false);
@@ -616,12 +624,34 @@ impl Renderer<'_, '_> {
                 }
                 Command::ToggleTake => {
                     if let Some(performance) = &mut self.performance {
+                        performance.follow_take = false;
                         performance.jam.lock(!performance.jam.locked);
                     }
                     self.sync_arrangement(false);
                     continue;
                 }
-                Command::RecordTake(intent) => {
+                Command::FollowTake(enabled) => {
+                    if let Some(performance) = &mut self.performance {
+                        performance.follow_take = enabled;
+                        performance.jam.lock(enabled);
+                    }
+                    self.sync_arrangement(false);
+                    continue;
+                }
+                Command::TakeLoop(region) => {
+                    if let Some(performance) = &mut self.performance {
+                        performance.repeat = region;
+                    }
+                    continue;
+                }
+                Command::RecordTake {
+                    intent,
+                    release_loop,
+                } => {
+                    if release_loop && let Some(p) = &mut self.performance {
+                        p.follow_take = false;
+                        p.jam.lock(false);
+                    }
                     let arm = self
                         .performance
                         .as_ref()
@@ -642,6 +672,9 @@ impl Renderer<'_, '_> {
                     if let Some(performance) = &mut self.performance {
                         performance.recording_intent = intent;
                         performance.jam.record(self.clock.run);
+                        if release_loop {
+                            performance.follow_take = true;
+                        }
                     }
                     self.sync_arrangement(false);
                     continue;
@@ -755,18 +788,49 @@ impl Renderer<'_, '_> {
             }
         }
         let tick_scale = if self.clock.clip_ticks { 1 } else { 4 };
+        let was_playing = self.clock.transport == Transport::Playing;
         self.clock.advance(FRAMES, |frame, tick| {
             let tick = tick.wrapping_mul(tick_scale);
             if tick.is_multiple_of(128)
                 && let Some(performance) = &mut self.performance
             {
+                if performance.at_song_end() {
+                    for track in &mut self.tracks {
+                        track.command_at(frame, Message::Stop)?;
+                    }
+                    return Ok(ControlFlow::Break(()));
+                }
                 let current = requested_scene(&self.tracks, &self.bank_nodes);
                 performance.player.verify_active(&performance.jam, current);
-                if let Some(scene) = performance.player.downbeat(&performance.jam, || current) {
+                let region = performance.loop_bars();
+                let manual = performance
+                    .jam
+                    .pending(performance.player.progress)
+                    .is_some();
+                if let Some(scene) =
+                    performance
+                        .player
+                        .downbeat_in(&performance.jam, region, || current)
+                {
                     performance.selection_intent = self.selection_intent;
                     apply_scene(&mut self.tracks, scene, false);
                 }
-                performance.jam.follow(performance.player.progress);
+                let progress = &performance.player.progress;
+                if performance.follow_take
+                    && progress.playing_take
+                    && !manual
+                    && progress.take_bar.saturating_add(1)
+                        == region.bounds(performance.jam.song.take.bars).0
+                {
+                    locate_banks(
+                        &mut self.tracks,
+                        &self.bank_nodes,
+                        &performance.jam.song,
+                        progress.take_bar,
+                        frame,
+                    )?;
+                }
+                performance.follow();
             }
             for track in &mut self.tracks {
                 let Some(sequence) = &mut track.sequence else {
@@ -795,8 +859,11 @@ impl Renderer<'_, '_> {
                     return Err(invalid("pattern event capacity exceeded"));
                 }
             }
-            Ok(())
+            Ok(ControlFlow::Continue(()))
         })?;
+        if was_playing && self.clock.transport == Transport::Stopped {
+            self.sync_arrangement(true);
+        }
         for &(source, strip) in &self.clip_strips {
             let [source, strip] = self
                 .tracks
@@ -841,6 +908,60 @@ fn requested_scene(tracks: &[Track], nodes: &[u8]) -> crate::Scene {
         }
     }))
     .expect("unique bound banks fit the graph")
+}
+
+/// On a held bar, a four-bar clip may already be several bars into its phrase.
+/// Count from the last change of each lane, including launches before START.
+fn locate_banks(
+    tracks: &mut [Track],
+    nodes: &[u8],
+    song: &crate::Arrangement,
+    bar: u8,
+    frame: usize,
+) -> io::Result<()> {
+    for &node in nodes {
+        let track = &mut tracks[usize::from(node)];
+        let bank = track
+            .sequence
+            .as_mut()
+            .and_then(|s| s.bank.as_mut())
+            .expect("bound bank");
+        let lane = |scene: &crate::Scene| {
+            let lanes = scene.lanes();
+            lanes
+                .binary_search_by_key(&node, |lane| lane.node)
+                .ok()
+                .map(|i| (lanes[i].slot, lanes[i].enabled))
+        };
+        let mut selection = lane(&song.take.initial).unwrap_or_else(|| bank.selection());
+        let mut since = 0;
+        for i in 0..=bar {
+            if let Some(id) = song.take.launch(i)
+                && let Some(next) = lane(&song.scenes[usize::from(id)])
+                && next != selection
+            {
+                selection = next;
+                since = i;
+            }
+        }
+        bank.select(selection.0);
+        bank.enable(selection.1);
+        let mut result = Ok(());
+        bank.locate(bar.saturating_sub(since), |message| {
+            if result.is_ok() {
+                result = push_event(
+                    &mut track.events,
+                    Event {
+                        frame,
+                        port: 0,
+                        message,
+                    },
+                );
+            }
+        });
+        result?;
+    }
+    Ok(())
 }
 
 fn apply_scene(tracks: &mut [Track], scene: crate::Scene, stopped: bool) {
@@ -904,14 +1025,17 @@ impl Clock {
     fn advance(
         &mut self,
         frames: usize,
-        mut edge: impl FnMut(usize, u64) -> io::Result<()>,
+        mut edge: impl FnMut(usize, u64) -> io::Result<ControlFlow<()>>,
     ) -> io::Result<()> {
         if self.transport == Transport::Playing {
             let mut frame = 0;
             while frame < frames {
                 if self.source.take_tick() {
                     if self.clip_ticks || self.subdivision == 0 {
-                        edge(frame, self.tick)?;
+                        if edge(frame, self.tick)?.is_break() {
+                            self.stop();
+                            return Ok(());
+                        }
                         self.tick = self.tick.wrapping_add(1);
                     }
                     self.subdivision = self.subdivision.wrapping_add(1) & 3;
@@ -1426,7 +1550,7 @@ output right other.out";
                 .advance(FRAMES, |offset, half| {
                     assert_eq!(half, edges.len() as u64);
                     edges.push(u64::try_from(block * FRAMES + offset).unwrap());
-                    Ok(())
+                    Ok(ControlFlow::Continue(()))
                 })
                 .unwrap();
         }
@@ -1477,7 +1601,14 @@ output right other.out";
                 let song = Arrangement::new(scenes, scenes[0]);
                 let mut samples = [[0; 2]; FRAMES];
                 renderer.render_commands(
-                    [Command::Arrangement(1, song), Command::RecordTake(1)].into_iter(),
+                    [
+                        Command::Arrangement(1, song),
+                        Command::RecordTake {
+                            intent: 1,
+                            release_loop: false,
+                        },
+                    ]
+                    .into_iter(),
                     &mut samples,
                 )?;
                 assert_eq!(renderer.playhead(), Some(0));
@@ -1489,7 +1620,14 @@ output right other.out";
                 while renderer.clock.tick <= 128 {
                     renderer.render(&[], &mut samples)?;
                 }
-                renderer.render_commands([Command::RecordTake(2)].into_iter(), &mut samples)?;
+                renderer.render_commands(
+                    [Command::RecordTake {
+                        intent: 2,
+                        release_loop: false,
+                    }]
+                    .into_iter(),
+                    &mut samples,
+                )?;
                 let state = renderer.arrangement_playback().unwrap();
                 let take = state.progress.take().unwrap();
                 assert_eq!(take.initial, scenes[0]);
@@ -1568,6 +1706,107 @@ output right other.out";
     }
 
     #[test]
+    fn song_locators_repeat_the_middle_of_a_clip_and_loop_off_stops_on_time() -> io::Result<()> {
+        use crate::{Arrangement, ClipEvent, Scene, SceneLane};
+        use wavegraph_sequencer::song::LoopBars;
+        let mut clip = PatternClip {
+            steps: vec![Step::new(); 64],
+            slide: vec![false; 64],
+            events: Vec::new(),
+        };
+        for (bar, pitch) in (0u16..).zip([36, 40, 43, 48]) {
+            let note = Note {
+                number: pitch,
+                velocity: 100,
+            };
+            assert!(clip.steps[usize::from(bar) * 16].push(note).is_ok());
+            clip.events.push(ClipEvent {
+                tick: bar * 128,
+                message: MidiMessage::On(note),
+            });
+            clip.events.push(ClipEvent {
+                tick: bar * 128 + 4,
+                message: MidiMessage::Off(pitch),
+            });
+        }
+        with_renderer(
+            compile("node bass tb303\noutput left bass.out\noutput right bass.out")?,
+            300,
+            |renderer, graph| {
+                renderer.install_banks(vec![(0, vec![clip])], &graph)?;
+                let scene = Scene::new([SceneLane {
+                    node: 0,
+                    slot: 0,
+                    enabled: true,
+                }])?;
+                let mut song = Arrangement::new([scene; 4], scene);
+                song.take.bars = 3;
+                let mut samples = [[0; 2]; FRAMES];
+                renderer.render_commands(
+                    [
+                        Command::Arrangement(1, song),
+                        Command::TakeLoop(LoopBars::new(2, 2)),
+                        Command::FollowTake(true),
+                        Command::Midi(MidiCommand::Play),
+                    ]
+                    .into_iter(),
+                    &mut samples,
+                )?;
+                for boundary in [0, 128, 256] {
+                    while renderer.clock.tick <= boundary {
+                        assert!(renderer.clock.transport == Transport::Playing);
+                        renderer.render(&[], &mut samples)?;
+                    }
+                    assert_eq!(
+                        renderer.arrangement_playback().unwrap().progress.take_bar,
+                        1
+                    );
+                    assert_eq!(renderer.slot_positions()[0].1.step, 16);
+                    assert!(renderer.tracks[0].events.iter().any(
+                        |e| matches!(e.message, Message::Midi(MidiMessage::On(n)) if n.number == 40)
+                    ));
+                }
+                renderer.render_commands([Command::TakeLoop(None)].into_iter(), &mut samples)?;
+                while renderer.clock.tick <= 384 {
+                    assert!(renderer.clock.transport == Transport::Playing);
+                    renderer.render(&[], &mut samples)?;
+                }
+                assert_eq!(
+                    renderer.arrangement_playback().unwrap().progress.take_bar,
+                    2
+                );
+                for _ in 0..=RATE as usize / FRAMES {
+                    if renderer.clock.transport == Transport::Stopped {
+                        break;
+                    }
+                    renderer.render(&[], &mut samples)?;
+                }
+                assert!(renderer.clock.transport == Transport::Stopped);
+                let track = &renderer.tracks[0];
+                assert!(
+                    track
+                        .events
+                        .iter()
+                        .any(|e| matches!(e.message, Message::Stop) && e.frame != 0)
+                );
+                assert!(
+                    !track
+                        .events
+                        .iter()
+                        .any(|e| matches!(e.message, Message::Midi(MidiMessage::On(_))))
+                );
+                renderer.render_commands([Command::ToggleTransport].into_iter(), &mut samples)?;
+                assert_eq!(
+                    renderer.arrangement_playback().unwrap().progress.take_bar,
+                    0
+                );
+                assert_eq!(renderer.slot_positions()[0].1.step, 0);
+                Ok(())
+            },
+        )
+    }
+
+    #[test]
     fn tempo_changes_keep_the_fraction_of_the_current_step() {
         with_renderer(
             compile("node kick tr808 steps=36\noutput left kick.out\noutput right kick.out")
@@ -1579,12 +1818,12 @@ output right other.out";
                 let mut edges = Vec::new();
                 clock.advance(2_205, |frame, edge| {
                     edges.push((frame, edge));
-                    Ok(())
+                    Ok(ControlFlow::Continue(()))
                 })?;
                 renderer.set_tempo(60);
                 renderer.clock.advance(2_000, |frame, edge| {
                     edges.push((frame, edge));
-                    Ok(())
+                    Ok(ControlFlow::Continue(()))
                 })?;
                 // The half-step was 80% complete. The remaining 20% now takes
                 // 1,102.5 samples at 60 BPM.

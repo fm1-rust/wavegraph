@@ -22,6 +22,21 @@ strip. A pattern selector and a cutoff knob can be enough to play a bass
 line while a different instrument has the full editor. Folding is a change
 of presentation. Playback and parameter values carry through it. [1, 3]
 
+## Make controls discoverable
+
+Don Norman calls signifiers "perceptible signals of what can be done."
+He recommends pairing words with familiar visual cues so a person can
+tell both what action is possible and where to take it. [27, 28]
+
+On a transport, join Play and Record in one bezel. Round the outside
+corners and give the keys a straight seam where they meet. Mark Record
+with the familiar circle and light it while recording. Give a two-position
+switch a labeled lamp for each position. Center the keys, displays, and
+labels in a rack row on one horizontal axis. Keep short labels beside the
+controls they name. If a routine action needs a paragraph on the
+faceplate, revisit the control's name, placement, and feedback. Put
+longer explanations in help where a musician can open them on demand.
+
 ## Carry the rack from one display to another
 
 WG-338, WaveGraph FM-1 and WaveGraph VIBEFM use one visual vocabulary.
@@ -173,8 +188,8 @@ WG-338 composes the two. A wide window buys the master scope and stereo
 meters more horizontal resolution. They divide the extra header width
 two to one. The top of the left meter and the bottom of the right meter
 line up with the scope glass, even when the pair moves into its own row.
-The transport buttons keep their size, the take recorder stays at
-the right, and each channel mixer fills the space beside its instrument.
+The source switch sits above the transport keys. The song position and loop
+locators sit alongside them. Each channel mixer fills the space beside its instrument.
 The full-height pattern bank shares spare height between the keys and the
 footer that holds the loop counter. The channel fader and meter span the
 mixer above two equal send controls. The gate sequencers sit underneath
@@ -403,3 +418,5 @@ and frame scheduling. [7, 8, 9]
 24. Roland, [TR-909 front-panel photographs](https://www.roland.com/global/promos/roland_tr-909/).
 25. Mozilla Gfx Team, [WebRender: Picture Caching](https://mozillagfx.wordpress.com/2018/11/02/webrender-picture-caching/).
 26. WebRender, [Picture caching and invalidation](https://doc.servo.org/webrender/picture/#picture-caching).
+27. Don Norman, [Preface to the revised edition of *The Design of Everyday Things*](https://jnd.org/preface-design-of-everyday-things-revised-edition/).
+28. Don Norman, [Affordances and Design](https://jnd.org/affordances-and-design/).

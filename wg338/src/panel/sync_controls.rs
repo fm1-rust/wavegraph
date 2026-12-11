@@ -1,16 +1,17 @@
+use super::song::{PAGE, Source};
 use super::{Bounds, Panel, RackLayout};
 use crate::sync::{Bank, Direction, Job, Outcome, host_scene};
 use std::io;
 use wavegraph::Editor;
 use wavegraph_patterns::bank::Scene;
+use wavegraph_sequencer::song::LoopBars;
 
-const KEY_Y: f32 = 4.;
-pub(super) const SEND: Bounds = Bounds::new(944., KEY_Y, 132., 27.);
-pub(super) const RECEIVE: Bounds = Bounds::new(1082., KEY_Y, 163., 27.);
+pub(super) const SEND: Bounds = Bounds::new(944., 0., 132., 27.);
+pub(super) const RECEIVE: Bounds = Bounds::new(1082., 0., 163., 27.);
 
 impl RackLayout {
     fn scene_row_key(&self, left: f32, width: f32) -> Bounds {
-        Bounds::new(left, self.performance_strip().y + KEY_Y, width, 27.)
+        Bounds::new(left, self.scene_row().centered_y(27.), width, 27.)
     }
 
     pub(super) fn scene_key(&self, i: usize) -> Bounds {
@@ -31,6 +32,10 @@ pub(super) struct SyncControls {
     pub(super) status: String,
     received_take: bool,
     pub(super) performance: Option<wavegraph::ArrangementPlayback>,
+    pub(super) source: Source,
+    pub(super) loop_enabled: bool,
+    pub(super) loop_bars: LoopBars,
+    pub(super) page: u8,
 }
 impl Default for SyncControls {
     fn default() -> Self {
@@ -43,6 +48,10 @@ impl Default for SyncControls {
             status: String::new(),
             received_take: false,
             performance: None,
+            source: Source::Pattern,
+            loop_enabled: true,
+            loop_bars: LoopBars::WHOLE,
+            page: 0,
         }
     }
 }
@@ -53,7 +62,7 @@ impl Panel {
         self.sync.status.clear();
     }
 
-    fn ensure_arrangement(&self, editor: &mut Editor) -> io::Result<()> {
+    pub(super) fn ensure_arrangement(&self, editor: &mut Editor) -> io::Result<()> {
         if editor.arrangement().is_none() {
             editor.set_arrangement(self.sync.bank.arrangement(self.voice_nodes())?)?;
         }
@@ -70,7 +79,7 @@ impl Panel {
             .filter(|state| Some(state.generation) == editor.arrangement_generation());
         let followed = editor.follow_arrangement(playback);
         let changed = self.sync.performance != state || followed.is_some();
-        self.sync.performance = state;
+        let previous = core::mem::replace(&mut self.sync.performance, state);
         if let Some(state) = state {
             if let Some(scene) = followed {
                 for (i, node) in self.voice_nodes().into_iter().enumerate() {
@@ -81,6 +90,15 @@ impl Panel {
             }
             if state.progress.take().is_some() {
                 self.sync.received_take = true;
+            }
+            let active_page = |p: wavegraph::ArrangementPlayback| {
+                (p.progress.recording || p.progress.playing_take)
+                    .then_some(p.progress.take_bar / PAGE)
+            };
+            if let Some(page) = active_page(state)
+                && Some(page) != previous.and_then(active_page)
+            {
+                self.sync.page = page;
             }
         }
         changed
@@ -149,23 +167,48 @@ impl Panel {
             }
             return true;
         }
-        if self.layout.take_key(true).contains(x, y) {
-            if let Err(e) = self
-                .ensure_arrangement(editor)
-                .and_then(|()| editor.record_take())
-            {
+        if super::RECORD.contains(x, y) {
+            if let Err(e) = self.record_song(editor) {
                 self.error = Some(e.to_string());
             }
             return true;
         }
-        if self.layout.take_key(false).contains(x, y) {
-            if let Err(e) = self
-                .ensure_arrangement(editor)
-                .and_then(|()| editor.toggle_take())
-            {
+        if super::SOURCE_SWITCH.contains(x, y) {
+            let next = match self.sync.source {
+                Source::Pattern => Source::Song,
+                Source::Song => Source::Pattern,
+            };
+            if let Err(e) = self.select_source(next, editor) {
                 self.error = Some(e.to_string());
             }
             return true;
+        }
+        if self.layout.loop_latch().contains(x, y) {
+            if let Err(e) = self.set_loop(!self.sync.loop_enabled, self.sync.loop_bars, editor) {
+                self.error = Some(e.to_string());
+            }
+            return true;
+        }
+        for source in Source::ALL {
+            if self.layout.source_key(source).contains(x, y) {
+                if let Err(e) = self.select_source(source, editor) {
+                    self.error = Some(e.to_string());
+                }
+                return true;
+            }
+        }
+        for next in [false, true] {
+            if self.layout.page_key(next).contains(x, y)
+                && let Some(page) = self.song_page(editor)
+                && page.bars > PAGE
+            {
+                self.sync.page = if next {
+                    (page.first / PAGE + 1).min((page.bars - 1) / PAGE)
+                } else {
+                    (page.first / PAGE).saturating_sub(1)
+                };
+                return true;
+            }
         }
         if !self.sync.connected {
             return false;
@@ -224,6 +267,12 @@ impl Panel {
                 } else {
                     self.sync.bank = bank;
                     self.sync.received_take = true;
+                    self.sync.page = 0;
+                    self.sync.performance = None;
+                    // Receiving a bank installs a fresh, stopped arrangement.
+                    self.sync.source = Source::Pattern;
+                    self.sync.loop_enabled = true;
+                    self.sync.loop_bars = LoopBars::WHOLE;
                     "Received rack patterns, 4 scenes, and the performance take".into()
                 }
             }
