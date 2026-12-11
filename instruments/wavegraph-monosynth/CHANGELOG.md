@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Retune a ringing percussion `SweptTone` while preserving its phase and envelopes.
+
 - Expose `sine_q15`, the interpolated oscillator waveform shared with the FM
   synth and organ.
 

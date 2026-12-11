@@ -18,6 +18,7 @@ pub(crate) enum Message {
     Effect(crate::rack::Edit),
     BassPreset(wavegraph_303::FactoryPreset, u8),
     BassParameter(wavegraph_303::Message),
+    Drum909Parameter(wavegraph_909::Setting),
     /// Sequenced 303 note reached with the preceding step's gate still open.
     Slide(Note),
     /// A controller from a playing clip, retired when that clip is left.

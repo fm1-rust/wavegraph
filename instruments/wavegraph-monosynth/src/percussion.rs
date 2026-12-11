@@ -218,6 +218,11 @@ impl SweptTone {
         self.amp_decay = coefficient.clamp(0.0, 1.0);
     }
 
+    /// Change the fundamental in cycles per sample, preserving phase and both envelopes.
+    pub fn set_frequency(&mut self, cycles_per_sample: f32) {
+        self.oscillator.step = cycles_per_sample.max(0.0);
+    }
+
     /// End the current strike immediately.
     pub fn stop(&mut self) {
         self.level = 0.0;

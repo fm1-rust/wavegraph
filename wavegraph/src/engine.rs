@@ -7,14 +7,13 @@ use crate::{
     nodes::{self, Message, Transport},
     sequencer::{Pattern, PatternClip, Sequence, Step, bank::Bank, song::Performance},
     telemetry::{Frame, Plan, ReductionProbe},
-    voices::{self, Voice},
+    voices::{self, ControlProbe, InstrumentControls, Voice},
 };
 use core::{
     ops::ControlFlow,
     sync::atomic::{AtomicU32, Ordering},
 };
 use std::io;
-use wavegraph_303::Performance as BassPerformance;
 use wavegraph_audio::{Block, FRAMES};
 use wavegraph_compiler::CompiledPatch;
 use wavegraph_core::{
@@ -101,7 +100,7 @@ pub(crate) fn with_renderer_observed<R>(
         .collect();
     let mut nodes = Vec::with_capacity(storage.len());
     let mut tracks = Vec::with_capacity(storage.len());
-    let mut bass = Vec::new();
+    let mut controls = Vec::new();
     for (mut node, storage) in compiled.nodes.into_iter().zip(&mut storage) {
         let at_node = |msg: String| invalid(format!("line {} ({}): {msg}", node.line, node.alias));
         let channel = if let Some(index) = node.options.iter().position(|(key, _)| key == "ch") {
@@ -134,8 +133,8 @@ pub(crate) fn with_renderer_observed<R>(
             }
             kind if voices::spec(kind).is_some() => {
                 let mut voice = Voice::new(&node, RATE).map_err(at_node)?;
-                if observed && let Some(probe) = voice.observe_bass() {
-                    bass.push((id, probe));
+                if observed && let Some(probe) = voice.observe_controls() {
+                    controls.push((id, probe));
                 }
                 (
                     Box::new(voice),
@@ -200,7 +199,7 @@ pub(crate) fn with_renderer_observed<R>(
             buffers,
             outputs: compiled.outputs.map(usize::from),
             reductions,
-            bass,
+            controls,
             bindings,
             clip_strips: Vec::new(),
             bank_nodes: Vec::new(),
@@ -338,7 +337,7 @@ pub(crate) struct Renderer<'run, 'node> {
     buffers: Vec<[I24; FRAMES]>,
     outputs: [usize; 2],
     reductions: Vec<ReductionProbe>,
-    bass: Vec<(u8, alloc::rc::Rc<core::cell::Cell<BassPerformance>>)>,
+    controls: Vec<(u8, ControlProbe)>,
     pub(crate) bindings: Vec<TrackBinding>,
     clip_strips: Vec<(usize, usize)>,
     bank_nodes: Vec<u8>,
@@ -519,13 +518,17 @@ impl Renderer<'_, '_> {
         (self.clock.transport == Transport::Paused).then(|| self.clock.step())
     }
 
-    pub(crate) fn bass_states(&self) -> impl ExactSizeIterator<Item = (u8, BassPerformance)> + '_ {
-        self.bass.iter().map(|(node, probe)| (*node, probe.get()))
+    pub(crate) fn instrument_controls(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (u8, InstrumentControls)> + '_ {
+        self.controls
+            .iter()
+            .map(|(node, probe)| (*node, probe.get()))
     }
 
     pub(crate) fn observation_buffer(&self, plan: &Plan) -> Frame {
         // A strip can expose up to two insert components.
-        plan.buffer(self.reductions.len().saturating_mul(2), self.bass.len())
+        plan.buffer(self.reductions.len().saturating_mul(2), self.controls.len())
     }
 
     pub(crate) fn measure(&self, plan: &Plan, output: &Block, frame: &mut Frame) {
@@ -534,8 +537,8 @@ impl Renderer<'_, '_> {
         for probe in &self.reductions {
             probe.capture(&mut frame.measurements.reductions);
         }
-        frame.bass.clear();
-        frame.bass.extend(self.bass_states());
+        frame.controls.clear();
+        frame.controls.extend(self.instrument_controls());
     }
 
     #[cfg(test)]
@@ -692,6 +695,10 @@ impl Renderer<'_, '_> {
                 }
                 Command::BassParameter(node, setting) => {
                     self.tracks[usize::from(node)].command(Message::BassParameter(setting))?;
+                    continue;
+                }
+                Command::Drum909Parameter(node, setting) => {
+                    self.tracks[usize::from(node)].command(Message::Drum909Parameter(setting))?;
                     continue;
                 }
                 Command::Effect(node, edit) => {
@@ -1132,6 +1139,49 @@ output right desk.dry";
             assert!(block.iter().any(|frame| frame[1] != 0));
             Ok(())
         })
+    }
+
+    #[test]
+    fn editing_a_ringing_909_snare_shortens_only_its_own_output() -> io::Result<()> {
+        use wavegraph_909::{Setting, Voice as Drum};
+
+        let source = "node first tr909 ch=4 decay=55
+            node second tr909 ch=4 decay=55
+            output left first.out
+            output right second.out";
+        for drum in Drum::ALL {
+            with_renderer(compile(source)?, 122, |renderer, graph| {
+                let hit = MidiCommand::NoteOn {
+                    channel: Channel::new(4).unwrap(),
+                    note: drum.midi_note(),
+                    velocity: 110,
+                };
+                let mut block = [[0; 2]; FRAMES];
+                renderer.render(&[hit], &mut block)?;
+                assert!(block.iter().any(|frame| frame[0] != 0));
+                assert!(block.iter().all(|frame| frame[0] == frame[1]));
+
+                let second = graph.node("second").unwrap().id;
+                let edit = Command::Drum909Parameter(second, Setting::SnareDecay(5));
+                renderer.render_commands([edit].into_iter(), &mut block)?;
+                let mut energy = [0_u64; 2];
+                for _ in 0..16 {
+                    for [left, right] in block {
+                        if drum != Drum::Snare {
+                            assert_eq!(left, right, "{drum:?}");
+                        }
+                        energy[0] = energy[0].saturating_add(u64::from(left.unsigned_abs()));
+                        energy[1] = energy[1].saturating_add(u64::from(right.unsigned_abs()));
+                    }
+                    renderer.render(&[], &mut block)?;
+                }
+                if drum == Drum::Snare {
+                    assert!(energy[1] < energy[0], "the second kit has the shorter tail");
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
     }
 
     #[test]

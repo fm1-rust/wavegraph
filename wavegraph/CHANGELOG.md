@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Keep headless playback at the selected tempo when one timer wake spans
+  several audio blocks, including on Windows.
+- Route native 909 sound edits by instrument instance and report the sounding
+  values to the editor.
+
 - Add `Editor::record_over_take` to start a new recording while a previous
   take is looping. The audio thread handles both changes in one command.
   Use `Editor::follow_take` to replay a completed take on the audio clock.

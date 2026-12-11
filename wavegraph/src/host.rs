@@ -174,7 +174,7 @@ impl Drop for Rendered {
             let _ = recycle.try_send(Frame {
                 measurements: core::mem::take(&mut self.playback.measurements),
                 taps: core::mem::take(&mut self.taps),
-                bass: core::mem::take(&mut self.playback.bass),
+                controls: core::mem::take(&mut self.playback.controls),
             });
         }
     }
@@ -418,7 +418,7 @@ impl Session {
                         tracks: core::mem::take(&mut renderer.bindings),
                         patterns,
                         taps: plan.as_ref().map_or_else(Vec::new, Plan::taps),
-                        bass: renderer.bass_states().collect(),
+                        controls: renderer.instrument_controls().collect(),
                     };
                     if ready.send((graph, setup)).is_err() {
                         return Ok(());
@@ -465,7 +465,7 @@ impl Session {
                                     master_reduction,
                                     peaks,
                                     measurements,
-                                    bass: frame.bass,
+                                    controls: frame.controls,
                                 },
                                 frame.taps,
                                 Some(recycle.clone()),
@@ -836,11 +836,12 @@ async fn output(
 ) -> io::Result<()> {
     if mode == OutputMode::Headless {
         let period = Duration::from_secs(FRAMES as u64).div_f64(f64::from(engine::RATE));
-        let mut clock = time::interval(period);
-        clock.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
+        let mut clock = core::pin::pin!(time::sleep_until(time::Instant::now()));
         while let Some(block) = blocks.recv().await {
-            clock.tick().await;
+            clock.as_mut().await;
             publisher.submit(&block);
+            let next = next_headless_block(clock.deadline(), time::Instant::now(), period);
+            clock.as_mut().reset(next);
         }
         return Ok(());
     }
@@ -866,11 +867,48 @@ async fn output(
     ))
 }
 
+fn next_headless_block(due: time::Instant, now: time::Instant, period: Duration) -> time::Instant {
+    // A Windows timer wake can span several 128-frame blocks. Each submitted
+    // block advances the sequencer, so keep their deadlines on the sample clock.
+    // After a stall longer than 100 ms, resume from now to bound catch-up work.
+    let anchor = if now.duration_since(due) > Duration::from_millis(100) {
+        now
+    } else {
+        due
+    };
+    anchor
+        .checked_add(period)
+        .expect("one audio block fits in the monotonic clock range")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const PATCH: &str = "node acid tb303 ch=1\noutput left acid.out\noutput right acid.out";
+
+    #[test]
+    fn headless_clock_preserves_elapsed_blocks_and_restarts_after_a_stall() {
+        let period = Duration::from_millis(3);
+        let start = time::Instant::now();
+        let at_ms = |ms| {
+            start
+                .checked_add(Duration::from_millis(ms))
+                .expect("test time")
+        };
+        let wake = at_ms(16);
+        let mut due = at_ms(3);
+        for _ in 0..5 {
+            assert!(due <= wake);
+            due = next_headless_block(due, wake, period);
+        }
+        assert_eq!(due, at_ms(18));
+
+        assert_eq!(
+            next_headless_block(due, at_ms(60_000), period),
+            at_ms(60_003)
+        );
+    }
 
     #[tokio::test]
     async fn editor_observes_303_controls_when_their_block_is_submitted() -> io::Result<()> {

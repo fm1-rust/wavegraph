@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Share relative dial motion and addressed pointer gestures across instrument faceplates.
 - Add painters for GPUI canvases and Vello software and GPU rendering.
   Re-export the backend crates through their respective drawing features.
 - Add `ColorScheme` and `Colorable` so instruments can supply their panel,

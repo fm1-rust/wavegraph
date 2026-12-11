@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- Edit kick tuning in Hz and the three modeled decays in whole percent.
+  Expose native readback and pointer gestures for each instance. MIDI CCs 16
+  through 19 edit the four parameters, and CC 75 adjusts all three decays.
+
 - Add per-voice gain for the three modeled drums and three sampled cymbals.
 - Use the monosynth's bipolar noise source for the kick, snare and hand clap.
 

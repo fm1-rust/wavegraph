@@ -304,6 +304,7 @@ impl App {
         let mut updates = self.playback.clone();
         let arrangement = self.editor.arrangement_playback();
         let bass = self.panel.observed_bass();
+        let (kit_node, kit_settings) = self.panel.observed_909();
         let proxy = self.proxy.clone();
         self.audio_wait = Some(self.host.runtime().spawn(async move {
             let event = loop {
@@ -313,6 +314,9 @@ impl App {
                 if next.step.is_some()
                     || next.paused_step != paused_step
                     || next.arrangement != arrangement
+                    || next
+                        .tr909_controls(kit_node)
+                        .is_some_and(|s| s != kit_settings)
                     || bass.iter().any(|&(node, observed)| {
                         next.bass_performance(node)
                             .is_some_and(|state| state != observed)

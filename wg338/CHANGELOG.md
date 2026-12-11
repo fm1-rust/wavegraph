@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Print TB-303 above Bass Line in the FM-1's Orbitron Bold lettering on both
+  expanded and folded 303 faceplates.
+- Give the 909 four sound controls for kick tune, kick decay, snare decay,
+  and clap decay. A drag follows its original instrument through track selection,
+  and fine tuning reaches between MIDI steps. Center the drum knob labels on
+  both faceplates.
+
 - Join Play and Record in a single illuminated transport. A Pattern/Song
   rocker opens the song sequence from the rack. Set inclusive Start and End
-  bar locators to repeat a phrase, or switch Loop off to play through once.
+  bar locators and enable Loop to repeat a phrase. Song plays through once by default.
 - Center scene keys, lane keys, and song bars on the same row.
 - Place the drum ruler's rhythm and level headings directly above their
   controls and remove the recorder instructions from the faceplate.

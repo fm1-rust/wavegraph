@@ -59,6 +59,12 @@ impl RackLayout {
 }
 
 impl Panel {
+    /// A fresh or received take uses the loop setting on the desktop transport.
+    fn prepare_song(&self, editor: &mut Editor) -> io::Result<()> {
+        self.ensure_arrangement(editor)?;
+        editor.set_take_loop(self.sync.loop_enabled.then_some(self.sync.loop_bars))
+    }
+
     pub(super) fn set_loop(
         &mut self,
         enabled: bool,
@@ -82,14 +88,14 @@ impl Panel {
     }
 
     pub(super) fn select_source(&mut self, source: Source, editor: &mut Editor) -> io::Result<()> {
-        self.ensure_arrangement(editor)?;
+        self.prepare_song(editor)?;
         editor.follow_take(source == Source::Song)?;
         self.sync.source = source;
         Ok(())
     }
 
     pub(super) fn record_song(&mut self, editor: &mut Editor) -> io::Result<()> {
-        self.ensure_arrangement(editor)?;
+        self.prepare_song(editor)?;
         editor.record_over_take()?;
         self.sync.source = Source::Song;
         Ok(())
@@ -120,6 +126,46 @@ mod tests {
         song.take.initial = wavegraph_patterns::bank::Scene::new([15; 4], [false; 4])
             .expect("valid custom opening scene");
         assert_eq!(SongPage::new(&song, 0).cells[0], "*");
+    }
+
+    #[test]
+    fn received_one_bar_take_leaves_a_long_pattern_alone_and_plays_once_in_song() -> io::Result<()>
+    {
+        fn wait(editor: &Editor, ready: impl Fn(&wavegraph::Playback) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while !ready(&editor.playback()) {
+                assert!(Instant::now() < deadline, "missing playback position");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        let (host, mut editor) = Host::start_with_track_banks(
+            RACK_3389,
+            300,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
+        panel.set_loop(true, LoopBars::WHOLE, &mut editor)?;
+        let mut bank = crate::sync::Bank::default();
+        bank.song.take.bars = 1;
+        panel.sync_finished(Ok(crate::sync::Outcome::Received(bank)), &mut editor);
+        assert_eq!(editor.arrangement().expect("received take").take.bars, 1);
+        assert_eq!(panel.sync.source, Source::Pattern);
+        assert!(!panel.sync.loop_enabled);
+
+        let bass = panel.tracks[0].binding.voice;
+        let slot = editor.selected_slot(bass).expect("selected bass pattern");
+        editor.set_slot_loop_steps(bass, slot, 64)?;
+        editor.toggle_transport()?;
+        wait(&editor, |p| p.slot(bass).is_some_and(|s| s.step >= 48));
+
+        panel.select_source(Source::Song, &mut editor)?;
+        wait(&editor, |p| {
+            p.arrangement.is_some_and(|a| a.progress.playing_take)
+        });
+        wait(&editor, |p| p.step.is_none() && p.paused_step.is_none());
+        host.shutdown()
     }
 
     #[test]

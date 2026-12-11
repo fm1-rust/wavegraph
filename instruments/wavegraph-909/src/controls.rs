@@ -1,0 +1,196 @@
+//! Sound controls for the modeled drum voices.
+
+pub(crate) const STOCK_KICK_HZ: f32 = 49.5;
+const HZ_PER_STEP: f32 = 0.25;
+const MIN_KICK_HZ: f32 = STOCK_KICK_HZ - 64.0 * HZ_PER_STEP;
+const MAX_KICK_HZ: f32 = MIN_KICK_HZ + 127.0 * HZ_PER_STEP;
+
+fn kick_at(position: f32) -> Setting {
+    Setting::KickTuneHz(MIN_KICK_HZ + position * HZ_PER_STEP)
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Validated dial positions and percentages fit in a byte."
+)]
+fn nearest_byte(value: f32) -> u8 {
+    (value + 0.5) as u8
+}
+
+pub(crate) fn decay_from_midi(value: u8) -> u8 {
+    u8::try_from(u16::from(value.min(127)) * 100 / 127).expect("decay is at most 100 percent")
+}
+
+fn decay_to_midi(percent: u8) -> u8 {
+    u8::try_from((u16::from(percent) * 127).div_ceil(100)).expect("decay is at most 100 percent")
+}
+
+/// A sound control on the 909. Voice levels are independent of these settings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Parameter {
+    /// Fundamental of the kick after its pitch sweep.
+    KickTune = 16,
+    /// Amplitude decay of the kick.
+    KickDecay,
+    /// Decay of the snare body and wires.
+    SnareDecay,
+    /// Decay of the clap tail.
+    ClapDecay,
+}
+
+impl Parameter {
+    /// Faceplate order, with the two kick controls together.
+    pub const ALL: [Self; 4] = [
+        Self::KickTune,
+        Self::KickDecay,
+        Self::SnareDecay,
+        Self::ClapDecay,
+    ];
+
+    /// Seven-bit MIDI controller number.
+    #[must_use]
+    pub const fn cc(self) -> u8 {
+        self as u8
+    }
+
+    /// Look up an independent sound control by its MIDI controller number.
+    #[must_use]
+    pub fn from_cc(cc: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.cc() == cc)
+    }
+
+    /// Translate a seven-bit input to the kit's native setting.
+    #[must_use]
+    pub fn from_midi(self, value: u8) -> Setting {
+        match self {
+            Self::KickTune => kick_at(f32::from(value.min(127))),
+            Self::KickDecay => Setting::KickDecay(decay_from_midi(value)),
+            Self::SnareDecay => Setting::SnareDecay(decay_from_midi(value)),
+            Self::ClapDecay => Setting::ClapDecay(decay_from_midi(value)),
+        }
+    }
+
+    #[cfg(feature = "ui")]
+    pub(crate) fn dial_scale(self) -> fn(f32) -> Setting {
+        fn percent(p: f32) -> u8 {
+            nearest_byte(p * 100.0 / 127.0)
+        }
+        match self {
+            Self::KickTune => kick_at,
+            Self::KickDecay => |p| Setting::KickDecay(percent(p)),
+            Self::SnareDecay => |p| Setting::SnareDecay(percent(p)),
+            Self::ClapDecay => |p| Setting::ClapDecay(percent(p)),
+        }
+    }
+}
+
+/// An absolute edit in Hz or whole percent of the voice's stock decay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Setting {
+    /// Kick fundamental after the pitch sweep, from 33.5 to 65.25 Hz.
+    KickTuneHz(f32),
+    /// Kick amplitude decay, 0 through 100 percent.
+    KickDecay(u8),
+    /// Snare body and wire decay, 0 through 100 percent.
+    SnareDecay(u8),
+    /// Clap tail decay, 0 through 100 percent.
+    ClapDecay(u8),
+}
+
+impl Setting {
+    /// The dial addressed by this setting.
+    #[must_use]
+    pub const fn parameter(self) -> Parameter {
+        match self {
+            Self::KickTuneHz(_) => Parameter::KickTune,
+            Self::KickDecay(_) => Parameter::KickDecay,
+            Self::SnareDecay(_) => Parameter::SnareDecay,
+            Self::ClapDecay(_) => Parameter::ClapDecay,
+        }
+    }
+
+    /// Whether the voice can apply this setting.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        match self {
+            Self::KickTuneHz(hz) => (MIN_KICK_HZ..=MAX_KICK_HZ).contains(&hz),
+            Self::KickDecay(p) | Self::SnareDecay(p) | Self::ClapDecay(p) => p <= 100,
+        }
+    }
+
+    /// Continuous position of a sounding setting on the dial's 127-pixel sweep.
+    #[must_use]
+    pub fn position(self) -> f32 {
+        match self {
+            Self::KickTuneHz(hz) => (hz - MIN_KICK_HZ) / HZ_PER_STEP,
+            Self::KickDecay(p) | Self::SnareDecay(p) | Self::ClapDecay(p) => {
+                f32::from(p) * 127.0 / 100.0
+            }
+        }
+    }
+}
+
+/// Current kick tuning and the kick, snare, and clap decay percentages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Controls {
+    pub(crate) kick_hz: f32,
+    pub(crate) decays: [u8; 3],
+}
+
+// The only writers validate the kick frequency or supply the stock frequency.
+impl Eq for Controls {}
+
+impl Controls {
+    /// Start at the stock kick pitch with one decay percentage for all three voices.
+    #[must_use]
+    pub fn with_decay(percent: u8) -> Self {
+        Self {
+            kick_hz: STOCK_KICK_HZ,
+            decays: [percent.min(100); 3],
+        }
+    }
+
+    /// Sounding value in the parameter's native units.
+    #[must_use]
+    pub fn setting(self, parameter: Parameter) -> Setting {
+        match parameter {
+            Parameter::KickTune => Setting::KickTuneHz(self.kick_hz),
+            Parameter::KickDecay => Setting::KickDecay(self.decays[0]),
+            Parameter::SnareDecay => Setting::SnareDecay(self.decays[1]),
+            Parameter::ClapDecay => Setting::ClapDecay(self.decays[2]),
+        }
+    }
+
+    /// Seven-bit readback. Kick tuning rounds to the nearest quarter Hz.
+    #[must_use]
+    pub fn midi_value(self, parameter: Parameter) -> u8 {
+        let setting = self.setting(parameter);
+        match setting {
+            Setting::KickTuneHz(_) => nearest_byte(setting.position()),
+            Setting::KickDecay(p) | Setting::SnareDecay(p) | Setting::ClapDecay(p) => {
+                decay_to_midi(p)
+            }
+        }
+    }
+
+    /// Kick fundamental in Hz. MIDI 64 is the model's stock 49.5 Hz.
+    #[must_use]
+    pub fn kick_hz(self) -> f32 {
+        self.kick_hz
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_decay_percentage_round_trips_through_midi() {
+        for percent in 0..=100 {
+            assert_eq!(
+                super::decay_from_midi(super::decay_to_midi(percent)),
+                percent
+            );
+        }
+    }
+}

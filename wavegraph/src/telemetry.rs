@@ -173,14 +173,14 @@ impl Plan {
         self.buses.iter().map(|(tap, _)| *tap).collect()
     }
 
-    pub(crate) fn buffer(&self, reductions: usize, bass: usize) -> Frame {
+    pub(crate) fn buffer(&self, reductions: usize, instruments: usize) -> Frame {
         Frame {
             measurements: Measurements {
                 peaks: Vec::with_capacity(self.buses.len().saturating_add(1)),
                 reductions: Vec::with_capacity(reductions),
             },
             taps: Vec::with_capacity(self.buses.len()),
-            bass: Vec::with_capacity(bass),
+            controls: Vec::with_capacity(instruments),
         }
     }
 
@@ -229,7 +229,7 @@ pub(crate) struct TapBlock {
 pub(crate) struct Frame {
     pub(crate) measurements: Measurements,
     pub(crate) taps: Vec<TapBlock>,
-    pub(crate) bass: Vec<(u8, wavegraph_303::Performance)>,
+    pub(crate) controls: Vec<(u8, crate::voices::InstrumentControls)>,
 }
 
 /// Render-thread-only handles to the native dynamics processors' readings.

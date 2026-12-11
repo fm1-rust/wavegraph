@@ -4,6 +4,7 @@
 
 mod color_scheme;
 mod dial;
+pub mod gesture;
 pub mod layout;
 mod led;
 pub mod lettering;

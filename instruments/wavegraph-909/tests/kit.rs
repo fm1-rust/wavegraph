@@ -1,6 +1,6 @@
 //! Exercise the kit and its dry outlets through the patch interpreter.
 
-use wavegraph_909::{BassDrum, HandClap, Samples, Tr909, Voice, Voice::*};
+use wavegraph_909::{BassDrum, HandClap, Parameter, Samples, Setting, Tr909, Voice, Voice::*};
 use wavegraph_dsp::{Event, Process, ProcessContext, bytecode::Program, dsp::Software};
 use wavegraph_sample::{I24, Sample};
 
@@ -262,10 +262,26 @@ fn editing_a_live_decay_changes_only_its_modeled_voice() {
         let mut decay = [55; 3];
         decay[index] = 5;
         short.set_decay(decay);
+        let mut from_cc = stock;
+        let parameter = [
+            Parameter::KickDecay,
+            Parameter::SnareDecay,
+            Parameter::ClapDecay,
+        ][index];
+        from_cc.control_change(parameter.cc(), 7); // Five percent of stock decay.
+        let mut native = stock;
+        let edit = [
+            Setting::KickDecay(5),
+            Setting::SnareDecay(5),
+            Setting::ClapDecay(5),
+        ][index];
+        assert!(native.apply_setting(edit));
         let mut changed = false;
         for _ in 0..2048 {
             let a = short.next_voices();
             let b = stock.next_voices();
+            assert_eq!(from_cc.next_voices(), a);
+            assert_eq!(native.next_voices(), a);
             for v in Voice::ALL {
                 if v == voice {
                     changed |= a[v as usize] != b[v as usize];
@@ -275,6 +291,73 @@ fn editing_a_live_decay_changes_only_its_modeled_voice() {
             }
         }
         assert!(changed, "{voice:?} decay affects its ringing tail");
+    }
+}
+
+#[test]
+fn native_readback_preserves_fractional_hz_and_rejects_invalid_edits() {
+    let mut kit = Tr909::new(SAMPLES).expect("kit");
+    for hz in [33.5, 49.53, 65.25] {
+        let setting = Setting::KickTuneHz(hz);
+        assert!(kit.apply_setting(setting));
+        assert_eq!(kit.controls().setting(Parameter::KickTune), setting);
+    }
+    let stock = kit.controls();
+    for invalid in [
+        Setting::KickTuneHz(f32::NAN),
+        Setting::KickTuneHz(f32::INFINITY),
+        Setting::KickTuneHz(33.49),
+        Setting::KickTuneHz(65.26),
+        Setting::KickDecay(101),
+        Setting::SnareDecay(101),
+        Setting::ClapDecay(101),
+    ] {
+        assert!(!kit.apply_setting(invalid));
+        assert_eq!(kit.controls(), stock);
+    }
+    for value in 0..=127 {
+        for p in Parameter::ALL {
+            kit.control_change(p.cc(), value);
+            assert_eq!(kit.controls().setting(p), p.from_midi(value));
+            assert_eq!(
+                p.from_midi(kit.controls().midi_value(p)),
+                p.from_midi(value)
+            );
+        }
+    }
+}
+
+#[test]
+fn kick_tuning_preserves_the_stock_sound_and_reaches_both_pitches() {
+    let mut stock = Tr909::new(SAMPLES).expect("test kit");
+    stock.trigger(Kick);
+    let mut centered = stock;
+    centered.control_change(Parameter::KickTune.cc(), 64);
+    for _ in 0..4096 {
+        assert_eq!(centered.next_voices(), stock.next_voices());
+    }
+
+    // Retune a ringing kick after its pitch envelope settles. Measure successive
+    // rising zero crossings in the dry stem at 44.1 kHz.
+    for (value, period) in [(0, 1316_u16), (64, 891), (127, 676)] {
+        let mut kit = stock;
+        kit.set_parameter(Parameter::KickTune, value);
+        let mut last: Option<u16> = None;
+        let mut previous = 0;
+        let mut periods = 0;
+        for frame in 0_u16..8192 {
+            let sample = kit.next_voices()[Kick as usize];
+            if frame > 1024 && previous <= 0 && sample > 0 {
+                if let Some(start) = last {
+                    assert!((frame - start).abs_diff(period) <= 2);
+                    periods += 1;
+                }
+                last = Some(frame);
+            }
+            previous = sample;
+        }
+        // At the lowest setting the remaining tail contains three full periods.
+        assert!(periods >= 3, "measured {periods} periods at MIDI {value}");
     }
 }
 
