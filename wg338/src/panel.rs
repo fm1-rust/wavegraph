@@ -10,11 +10,14 @@ mod banks;
 mod bass;
 mod devices;
 mod draw;
+mod files;
 mod layout;
 mod number;
 mod presentation;
 mod presets;
+pub(crate) mod project;
 pub(crate) use devices::Area;
+pub(crate) use files::{FileAction, FileRequest};
 mod retained;
 mod song;
 mod sync_controls;
@@ -287,6 +290,8 @@ enum Drag {
 }
 
 pub(crate) struct Panel {
+    sources: alloc::sync::Arc<Vec<wavegraph::TrackBank>>,
+    files: files::Files,
     page: RackLayout,
     layout: RackLayout,
     artwork: RackLayout,
@@ -375,6 +380,8 @@ impl Panel {
         let layout = RackLayout::for_view(view, RackSizing::default());
         let devices = devices::Devices::new(editor, layout, tracks.each_ref().map(|t| t.binding));
         Ok(Self {
+            sources: alloc::sync::Arc::new(crate::patterns::banks()),
+            files: files::Files::default(),
             page: layout,
             layout,
             artwork: layout.authored(),
@@ -430,6 +437,13 @@ impl Panel {
             }
         }
         face_changed
+    }
+
+    pub(crate) fn adopt_window(&mut self, old: &Self) {
+        self.sizing = old.sizing;
+        self.set_window(old.view, old.window_size.0, old.window_size.1);
+        self.place_rows();
+        self.set_fm1_connected(old.sync.connected);
     }
 
     pub(crate) fn layout(&self) -> RackLayout {
@@ -651,6 +665,9 @@ impl Panel {
     }
 
     fn press_rack(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
+        if self.file_press(x, y, shift) {
+            return true;
+        }
         if let Some(pair) = self.layout.divider_at(x, y) {
             self.drag = Some(Drag::Divider(DividerDrag::new(
                 self.layout,

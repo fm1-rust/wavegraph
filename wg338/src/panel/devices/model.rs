@@ -55,7 +55,7 @@ impl Field {
     }
 }
 
-fn division(i: i16) -> BeatDivision {
+pub(super) fn division(i: i16) -> BeatDivision {
     BeatDivision::ONE.turn(i8::MIN).turn(i as i8)
 }
 

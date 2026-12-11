@@ -64,7 +64,7 @@ fn fill(c: &mut impl Canvas, b: Bounds, color: u32) {
     c.rect(b.x, b.y, b.width, b.height, color);
 }
 
-fn button(c: &mut impl Canvas, b: Bounds, label: &str, active: bool, color: u32) {
+pub(super) fn button(c: &mut impl Canvas, b: Bounds, label: &str, active: bool, color: u32) {
     fill(c, b, if active { color } else { GRID });
     c.centered_text(
         b.x + b.width * 0.5,
@@ -691,9 +691,10 @@ impl Panel {
         fill(c, strip, ROW);
         c.rect(strip.x, strip.y, strip.width, 1., RULE);
         c.rect(strip.x, strip.y + strip.height - 1., strip.width, 1., RULE);
-        if self.sync.connected && !self.sync.status.is_empty() {
+        self.draw_files(c);
+        if self.sync.connected && !self.sync.status.is_empty() && self.file_revision().1.is_none() {
             c.text(
-                layout.right_x(828.),
+                layout.right_x(900.),
                 strip.centered_y(13.),
                 11.,
                 &self.sync.status,

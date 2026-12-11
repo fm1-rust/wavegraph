@@ -73,7 +73,7 @@ control, click the arrows to change the value. Delay divisions count
 quarter-note beats, so **3/4** gives a dotted eighth. **FREE** keeps the
 delay time fixed as the tempo changes. Each channel's echo gate feeds the shared
 delay. Click **ECHO OPEN** to close the gate and let the repeats ring out.
-Mixer and effect edits last for the session.
+Mixer and effect edits are included when you save a project.
 
 ## Pattern banks
 
@@ -175,6 +175,24 @@ instrument returns to the scene and phrase position that belong to that bar.
 Choose **PATTERN** on the switch above the transport to play the
 four instruments' selected patterns independently. Switching to Pattern
 during recording leaves **REC** lit. Press it again to finish the take.
+
+## Project files and loop export
+
+Click **SAVE**, type a path, and press Enter to write a `.wg338` project.
+The next Save writes to that file. Shift-click Save to choose a new name.
+**OPEN** accepts a path, and you can also drop a project on the rack. Open
+restores the instruments, mixer, effects, patterns, scenes, take, tempo, and
+locators with the transport stopped. Each project carries its original
+timed clips, including MIDI events between sixteenth notes.
+
+Set **START** and **END** to the first and last bars you want, choose
+**SONG** for the recorded take or **PATTERN** for the current rack, and
+click **EXPORT WAV**. The file is stereo, 24-bit PCM at 44.1 kHz. Export
+renders from bar one to pick up earlier notes and effect tails, and writes
+only the selected bars. The Loop switch can stay off.
+
+Ctrl+O, Ctrl+S, Ctrl+Shift+S, and Ctrl+E open, save, save as, and export.
+Use Command on macOS. Escape cancels a path entry.
 
 ## Run
 

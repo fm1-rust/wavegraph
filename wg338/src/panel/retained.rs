@@ -15,6 +15,7 @@ pub(crate) struct PerformanceState {
     slide: bool,
     scenes: [bool; 4],
     store: bool,
+    file: (String, Option<super::FileAction>, bool),
     lanes: [bool; 4],
     fm1_connected: bool,
     transfer: Option<crate::sync::Direction>,
@@ -116,6 +117,10 @@ impl Panel {
             slide: self.pattern(editor, at.track).slide[at.step],
             scenes: self.sync.bank.song.scenes.map(|s| s == scene),
             store: self.destination == Some(super::banks::Destination::Scene),
+            file: {
+                let (s, a, b) = self.file_revision();
+                (s.to_owned(), a, b)
+            },
             lanes: self.sync.enabled,
             fm1_connected: self.sync.connected,
             transfer: self.sync.direction,
