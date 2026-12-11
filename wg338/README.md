@@ -193,7 +193,9 @@ The next Save writes to that file. Shift-click Save to choose a new name.
 **OPEN** accepts a path, and you can also drop a project on the rack. Open
 restores the instruments, mixer, effects, patterns, scenes, take, tempo, and
 locators with the transport stopped. Each project carries its original
-timed clips, including MIDI events between sixteenth notes.
+timed clips, including MIDI events between sixteenth notes. Duplicate, Undo,
+Save, and Open preserve each drum voice's replacement hits and rests. Restoring
+a voice in a duplicate brings back the timing from the clip you copied.
 
 Set **START** and **END** to the first and last bars you want, choose
 **SONG** for the recorded take or **PATTERN** for the current rack, and
@@ -280,6 +282,7 @@ requires compositor feedback or an external measurement.
 | Tab / Shift-Tab, Left / Right | Select an instrument and a step |
 | Up / Down | Transpose a bass step by a semitone, or select a drum lane. Shift transposes by an octave. |
 | Enter or Delete | Toggle or clear the selected note or hit |
+| Shift+Delete or Shift+Backspace | Restore the selected drum voice's original hits and timing at this step |
 | Shift-click or A | Change accent on a 303 or 808 step. On the 808, a brighter amber LED marks an accented hit. |
 | S | Slide into the following 303 step when it has a note, including from the loop's last step to its first |
 

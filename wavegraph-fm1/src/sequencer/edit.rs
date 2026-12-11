@@ -9,10 +9,14 @@ use wavegraph_dsp::midi::{MidiMessage, Note};
 
 pub(crate) use wavegraph_patterns::bank::Step;
 use wavegraph_patterns::bank::{EDITED, GENERATED};
+use wavegraph_sequencer::drum::DrumEdit;
 
 const VOICES: usize = 6;
 const BARS: usize = 16;
 const GATE: u16 = 6; // eighths of one sixteenth
+// Valid saved overrides always carry EDITED. Reserve this unused mask in
+// live SRAM so a complete removal can shadow the previous flash record.
+const LIVE_FACTORY: u8 = GENERATED;
 /// The alternate sampler bank predates the Polysynth and keeps its on-flash ID.
 pub(super) const HOUSE_M7_BANK: u8 = 10;
 
@@ -59,7 +63,7 @@ pub(super) fn replaces(step: Step, part: Part, number: u8) -> bool {
         && (!part.is_kit()
             || part
                 .drum(number)
-                .is_some_and(|v| step.mask & (1 << v as usize) != 0))
+                .is_some_and(|v| step.drum_edit(v as usize).overrides_source()))
 }
 
 pub(crate) fn events(step: &Step, phase: u16) -> impl Iterator<Item = MidiMessage> + '_ {
@@ -99,7 +103,7 @@ impl Suppressed {
 }
 
 struct Cell {
-    // Zero inherits the factory events. EDITED alone is a melodic rest.
+    // Zero reads through to flash. LIVE_FACTORY shadows a saved override.
     mask: AtomicU8,
     notes: [AtomicU16; VOICES],
 }
@@ -139,17 +143,12 @@ impl Cell {
     }
 
     fn write(&self, part: Part, note: Note, erase: bool) -> bool {
-        if erase && !part.is_kit() {
+        if erase {
             self.mask.store(EDITED, Ordering::Release);
             return true;
         }
         let old = self.read();
-        let voice = if part.is_kit() {
-            let Some(voice) = part.drum(note.number) else {
-                return false;
-            };
-            voice as usize
-        } else if part.is_polyphonic() {
+        let voice = if part.is_polyphonic() {
             let i = (0..4).find(|&i| {
                 old.mask & (1 << i) == 0 || old.notes[i].to_le_bytes()[0] & 127 == note.number
             });
@@ -158,9 +157,8 @@ impl Cell {
         } else {
             0
         };
-        let velocity = if erase { 0 } else { note.velocity };
         self.notes[voice].store(
-            u16::from_le_bytes([note.number, velocity]),
+            u16::from_le_bytes([note.number, note.velocity]),
             Ordering::Relaxed,
         );
         self.mask.store(
@@ -254,14 +252,22 @@ impl Edits {
     }
 
     pub(super) fn committed_step(&self, at: Address) -> Step {
+        self.live_step(at)
+            .unwrap_or_else(|| self.saved.map_or(Step::EMPTY, |s| s.step(at)))
+    }
+
+    fn live_step(&self, at: Address) -> Option<Step> {
         let id = at.bar_id();
-        if let Some(bar) = self.find(id) {
-            let step = bar.steps[usize::from(at.step)].read();
-            if step.edited() && bar.id.load(Ordering::Acquire) == id {
-                return step;
-            }
+        let bar = self.find(id)?;
+        let step = bar.steps[usize::from(at.step)].read();
+        if !step.edited() || bar.id.load(Ordering::Acquire) != id {
+            return None;
         }
-        self.saved.map_or(Step::EMPTY, |saved| saved.step(at))
+        Some(if step.mask == LIVE_FACTORY {
+            Step::EMPTY
+        } else {
+            step
+        })
     }
 
     pub(crate) fn has_changes(&self) -> bool {
@@ -281,6 +287,9 @@ impl Edits {
     }
 
     pub(crate) fn write(&self, at: Address, note: Note, erase: bool) -> bool {
+        if at.part.is_kit() {
+            return self.write_pad(at, note, erase);
+        }
         let id = at.bar_id();
         let Some(bar) = self.find(id).or_else(|| self.find(0)) else {
             return false;
@@ -297,6 +306,35 @@ impl Edits {
             cell.mask.store(0, Ordering::Release);
         }
         ok
+    }
+
+    fn write_pad(&self, at: Address, note: Note, erase: bool) -> bool {
+        let Some(voice) = at.part.drum(note.number) else {
+            return false;
+        };
+        let lane = voice as usize;
+        let saved = self.saved.map_or(Step::EMPTY, |s| s.step(at));
+        let mut step = self.live_step(at).unwrap_or(saved);
+        let edit = match (erase, step.drum_edit(lane)) {
+            (false, _) => DrumEdit::Hit(note),
+            (true, DrumEdit::Erase) => DrumEdit::Inherit,
+            (true, _) => DrumEdit::Erase,
+        };
+        step.set_drum_edit(lane, edit);
+        if step == saved {
+            self.restore(at);
+            return true;
+        }
+        let id = at.bar_id();
+        let Some(bar) = self.find(id).or_else(|| self.find(0)) else {
+            return false;
+        };
+        if !step.edited() {
+            step.mask = LIVE_FACTORY;
+        }
+        bar.steps[usize::from(at.step)].install(step);
+        bar.id.store(id, Ordering::Release);
+        true
     }
 
     pub(super) const fn with_saved(saved: &'static super::bank::SavedSteps) -> Self {

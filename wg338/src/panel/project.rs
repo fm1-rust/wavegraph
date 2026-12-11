@@ -24,7 +24,9 @@ use wavegraph_patterns::bank::Scene;
 use wire::{Reader, Writer, invalid};
 
 const MAGIC: &[u8; 8] = b"WG338PRJ";
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
+// Loop lengths are 1..=64. In v3 the high bit introduces one override mask per grid step.
+const HAS_DRUM_MASKS: u8 = 0x80;
 const SLOTS: usize = crate::patterns::NAMES.len();
 const LIMIT: usize = 8 * 1024 * 1024;
 
@@ -44,7 +46,8 @@ impl Panel {
         }
         let mut out = Writer::default();
         out.0.extend(MAGIC);
-        out.word(VERSION);
+        // Keep ordinary projects readable by v2 hosts until a slot needs explicit drum edits.
+        out.word(2);
         out.word(editor.tempo());
         let (first, last) = self.sync.loop_bars.bounds(0);
         out.byte(first);
@@ -81,7 +84,13 @@ impl Panel {
                 }
                 out.grid(&state.steps, &state.slide);
                 out.byte(state.original);
-                out.byte(state.loop_steps);
+                if state.drum_masks.iter().any(|&mask| mask != 0) {
+                    out.0[MAGIC.len()..MAGIC.len() + 2].copy_from_slice(&VERSION.to_le_bytes());
+                    out.byte(state.loop_steps | HAS_DRUM_MASKS);
+                    out.0.extend(state.drum_masks);
+                } else {
+                    out.byte(state.loop_steps);
+                }
             }
         }
         let playback = editor.playback();
@@ -178,11 +187,19 @@ impl Project {
                     events,
                 });
                 let (steps, slide) = r.grid()?;
+                let original = r.byte()?;
+                let length = r.byte()?;
+                let (loop_steps, drum_masks) = if version >= 3 && length & HAS_DRUM_MASKS != 0 {
+                    (length & !HAS_DRUM_MASKS, r.bytes(steps.len())?.to_vec())
+                } else {
+                    (length, Vec::new())
+                };
                 edits.push(SlotSnapshot {
-                    original: r.byte()?,
+                    original,
                     steps,
                     slide,
-                    loop_steps: r.byte()?,
+                    loop_steps,
+                    drum_masks,
                 });
             }
             banks.push(TrackBank { track, clips });
@@ -280,7 +297,102 @@ pub(super) fn drain(session: &mut Session) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wavegraph::{Host, Note};
+    use wavegraph::{Host, MidiMessage, Note, Step};
+    use wavegraph_sequencer::drum::DrumEdit;
+
+    #[test]
+    fn copied_drum_overrides_survive_reopen_and_reach_the_wav() -> io::Result<()> {
+        let mut banks = crate::patterns::banks();
+        let snare = Note {
+            number: 40,
+            velocity: 99,
+        };
+        let clip = &mut banks[3].clips[0];
+        clip.steps.fill(Step::new());
+        clip.steps[0].push(snare).map_err(|_| invalid())?;
+        clip.events = vec![
+            ClipEvent {
+                tick: 3,
+                message: MidiMessage::On(snare),
+            },
+            ClipEvent {
+                tick: 9,
+                message: MidiMessage::Off(40),
+            },
+        ];
+        let (mut session, mut editor) = Session::with_track_banks(
+            wavegraph::compile(RACK_3389)?,
+            300,
+            OutputMode::Headless,
+            banks.clone(),
+        )?;
+        let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
+        panel.sources = Arc::new(banks);
+        let kit = panel.voice_nodes()[3];
+        panel.set_loop(false, LoopBars::new(1, 1).expect("one bar"), &mut editor)?;
+        panel.recall(
+            &mut editor,
+            Scene::new([0; 4], [false, false, false, true]).expect("solo 909"),
+        )?;
+        editor.set_drum_edit(kit, 0, 0, 38, DrumEdit::Hit(snare))?;
+        editor.set_drum_edit(kit, 0, 0, 51, DrumEdit::Erase)?;
+        let copied = editor.snapshot_slot(kit, 0).expect("source");
+        editor.set_drum_edit(kit, 1, 1, 42, DrumEdit::Erase)?;
+        let previous = editor.snapshot_slot(kit, 1);
+        let keys = panel.artwork;
+        for key in [keys.duplicate_key(3), keys.bank_key(3, 1)] {
+            assert!(panel.press_bank(3, key.x + 1., key.y + 1., &mut editor));
+        }
+        drain(&mut session)?;
+        let project = panel.project(&editor)?;
+        assert_eq!(project.0[8..10], 3_u16.to_le_bytes());
+        let undo = keys.undo_copy_key(3);
+        assert!(panel.press_bank(3, undo.x + 1., undo.y + 1., &mut editor));
+        assert_eq!(editor.snapshot_slot(kit, 1), previous);
+        let mut opened = project.open(OutputMode::Headless)?;
+        assert_eq!(opened.editor.snapshot_slot(kit, 1), Some(copied.clone()));
+        let edits = opened.editor.drum_step(kit, 1, 0).expect("saved step");
+        assert_eq!(
+            edits.lanes[wavegraph_909::Voice::Snare as usize],
+            DrumEdit::Hit(snare)
+        );
+        assert_eq!(
+            edits.lanes[wavegraph_909::Voice::Ride as usize],
+            DrumEdit::Erase
+        );
+        opened
+            .editor
+            .set_drum_edit(kit, 1, 0, 38, DrumEdit::Inherit)?;
+        assert_eq!(
+            opened.editor.slot_pattern(kit, 1).expect("copy").steps[0].as_slice(),
+            &[snare]
+        );
+        assert_eq!(opened.editor.snapshot_slot(kit, 0), Some(copied));
+        let mut quantized = Vec::new();
+        let mut inherited = Vec::new();
+        export(&project, &mut quantized)?;
+        export(&opened.panel.project(&opened.editor)?, &mut inherited)?;
+        assert_eq!(quantized.len(), inherited.len());
+        let onset = |wav: &[u8]| {
+            wav[44..]
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .position(|&[lo, mid, hi, ..]| {
+                    i32::from_le_bytes([0, lo, mid, hi]).unsigned_abs() > 1 << 20
+                })
+                .expect("audible snare")
+        };
+        // At 300 BPM, three ticks of the 32-PPQN clock are 826.875 samples.
+        let grid = onset(&quantized);
+        let original = onset(&inherited);
+        assert!(
+            grid < 16 && (820..=834).contains(&original),
+            "snare onsets at {grid} and {original}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn reopens_variations_scenes_native_controls_and_audible_four_bar_wav() -> io::Result<()> {
         let (host, mut editor) = Host::start_with_track_banks(

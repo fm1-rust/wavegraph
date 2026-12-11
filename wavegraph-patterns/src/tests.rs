@@ -72,6 +72,32 @@ fn saved_slot_and_bar_ids_are_sorted_unique_and_keep_older_edits() {
     assert_eq!(bank::bar_key(0, 4), None);
 }
 
+#[test]
+fn restoring_one_voice_in_a_packed_kit_keeps_other_hits_and_explicit_rests() {
+    use wavegraph_sequencer::drum::DrumEdit;
+    let pads = Some([36, 38, 39, 42, 46, 51]);
+    let mut step = bank::Step::from_packed(u16::from_le_bytes([0b1010, 91]), pads);
+    let hat = step.drum_edit(3);
+    step.set_drum_edit(1, DrumEdit::Inherit);
+    let mut bytes = [0; bank::MAX_BAR_BYTES];
+    let len = bank::write_bar(
+        0x3310,
+        pads,
+        |i| if i == 0 { step } else { bank::Step::EMPTY },
+        &mut bytes,
+    )
+    .expect("sparse drum bar");
+    let mut decoded = [bank::Step::EMPTY];
+    bank::read_bar_steps(|i| bytes[..len].get(i).copied(), pads, 0, &mut decoded)
+        .expect("round trip");
+    assert_eq!(decoded[0], step);
+    assert_eq!(step.drum_edit(1), DrumEdit::Inherit);
+    assert_eq!(step.drum_edit(3), hat);
+    for lane in [0, 2, 4, 5] {
+        assert_eq!(step.drum_edit(lane), DrumEdit::Erase);
+    }
+}
+
 #[cfg(feature = "song")]
 #[test]
 fn legacy_and_sixteen_slot_songs_round_trip_with_takes_and_following_edits() {

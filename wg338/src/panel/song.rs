@@ -483,6 +483,7 @@ mod performance_tests {
         );
         assert_eq!(edited.motion, data.motion);
         let mut legacy = project.0;
+        assert_eq!(legacy[8..10], 2_u16.to_le_bytes());
         let tail_len = {
             let mut w = crate::panel::project::wire::Writer::default();
             super::super::project::write_events_for_test(&mut w, &data, panel.voice_nodes())?;

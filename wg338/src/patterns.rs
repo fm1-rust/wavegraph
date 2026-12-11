@@ -18,20 +18,33 @@ pub(crate) fn banks() -> Vec<TrackBank> {
     TRACKS
         .into_iter()
         .zip(Bank::ACID_RACK)
-        .map(|(track, bank)| {
+        .enumerate()
+        .map(|(row, (track, bank))| {
             let clips = (0..SLOTS)
-                .map(|slot| unpack(bank.clip(slot).expect("compiled factory slot")))
+                .map(|slot| unpack(bank.clip(slot).expect("compiled factory slot"), row))
                 .collect();
             TrackBank { track, clips }
         })
         .collect()
 }
 
+pub(crate) fn lane_pitch(track: usize, note: u8) -> u8 {
+    match track {
+        2 => {
+            wavegraph_808::Voice::from_midi_note(note).map_or(note, wavegraph_808::Voice::midi_note)
+        }
+        3 => {
+            wavegraph_909::Voice::from_midi_note(note).map_or(note, wavegraph_909::Voice::midi_note)
+        }
+        _ => note,
+    }
+}
+
 #[allow(
     clippy::arithmetic_side_effects,
     reason = "A build-validated clip has up to 128 distinct pitches and four bars of 128 ticks."
 )]
-fn unpack(source: Clip<'_>) -> PatternClip {
+fn unpack(source: Clip<'_>, track: usize) -> PatternClip {
     let step_count = usize::from(source.bars) * 16;
     let mut clip = PatternClip {
         steps: vec![Step::new(); step_count],
@@ -45,9 +58,17 @@ fn unpack(source: Clip<'_>) -> PatternClip {
         match message {
             MidiMessage::On(note) => {
                 let step = usize::from(tick / 8);
-                clip.steps[step]
-                    .push(note)
-                    .expect("at most six hits per step");
+                // A flammed or repeated voice occupies one pad on the grid.
+                // Every strike and release still enters the timed clip below.
+                if track < 2
+                    || !clip.steps[step]
+                        .iter()
+                        .any(|n| lane_pitch(track, n.number) == lane_pitch(track, note.number))
+                {
+                    clip.steps[step]
+                        .push(note)
+                        .expect("at most six drum voices per step");
+                }
                 if slide_in {
                     // The MIDI slide controller is sampled at the destination.
                     // The rack editor shows the slide on the source step.

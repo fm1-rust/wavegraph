@@ -10,6 +10,7 @@ use wavegraph::{Arrangement, Editor, Scene, SceneLane, Step};
 use wavegraph_808::Voice as Drum808;
 use wavegraph_909::Voice as Drum909;
 use wavegraph_patterns::bank::{self, Kit, Scene as NativeScene, Song, Step as NativeStep};
+use wavegraph_sequencer::drum::DrumStep;
 use wavegraph_sequencer::song::Take;
 
 const RACK: [u16; 4] = [0x0200, 0x1200, 0x2400, 0x3300];
@@ -73,17 +74,6 @@ fn pads(id: u16) -> Option<[u8; 6]> {
         Kit::Tr808 => Drum808::ALL.map(Drum808::midi_note),
         Kit::Tr909 => Drum909::ALL.map(Drum909::midi_note),
     }))
-}
-
-fn voice(track: usize, note: u8) -> Option<usize> {
-    if track == 2 {
-        let voice = Drum808::from_midi_note(note)?;
-        return Kit::Tr808
-            .lanes(Drum808::ALL)
-            .iter()
-            .position(|&lane| lane == voice);
-    }
-    Drum909::from_midi_note(note).map(|voice| voice as usize)
 }
 
 #[derive(Clone)]
@@ -158,6 +148,11 @@ impl Bank {
             let mut slots = Vec::new();
             for (slot, clip) in bank.clips.into_iter().enumerate() {
                 let mut grid = Grid {
+                    drums: if track >= 2 {
+                        vec![DrumStep::INHERIT; clip.steps.len()]
+                    } else {
+                        Vec::new()
+                    },
                     notes: clip.steps,
                     slide: clip.slide,
                 };
@@ -172,15 +167,17 @@ impl Bank {
                         }
                         let index = bar * 16 + step;
                         let notes = &mut grid.notes[index];
-                        if track < 2 {
-                            notes.clear();
+                        if let Some(kit) = Kit::from_id(RACK[track]) {
+                            for (saved, voice) in
+                                kit.lanes([0, 1, 2, 3, 4, 5]).into_iter().enumerate()
+                            {
+                                grid.drums[index].lanes[voice] = edit.drum_edit(saved);
+                            }
                         } else {
-                            notes.retain(|n| {
-                                voice(track, n.number).is_none_or(|v| edit.mask & (1 << v) == 0)
-                            });
-                        }
-                        for note in edit.notes() {
-                            notes.push(note).map_err(|_| invalid())?;
+                            notes.clear();
+                            for note in edit.notes() {
+                                notes.push(note).map_err(|_| invalid())?;
+                            }
                         }
                         if track < 2
                             && let Some(slide) = edit.slide()
@@ -202,17 +199,21 @@ impl Bank {
         for (node, slots) in nodes.into_iter().zip(self.slots()?) {
             for (s, grid) in slots.into_iter().enumerate() {
                 let slot = u8::try_from(s).map_err(|_| invalid())?;
-                let mut saved = editor.snapshot_slot(node, slot).ok_or_else(invalid)?;
+                let current = editor.snapshot_slot(node, slot).ok_or_else(invalid)?;
+                let mut saved = current.clone();
+                saved.original = slot;
                 let n = grid.notes.len();
-                if saved.original != slot
-                    || saved.steps.get(..n) != Some(&grid.notes)
-                    || saved.slide.get(..n) != Some(&grid.slide)
-                {
-                    saved.original = slot;
-                    saved.steps.resize(saved.steps.len().max(n), Step::new());
-                    saved.slide.resize(saved.steps.len(), false);
+                saved.steps.resize(saved.steps.len().max(n), Step::new());
+                saved.slide.resize(saved.steps.len(), false);
+                saved.slide[..n].copy_from_slice(&grid.slide);
+                if grid.drums.is_empty() {
                     saved.steps[..n].clone_from_slice(&grid.notes);
-                    saved.slide[..n].copy_from_slice(&grid.slide);
+                } else {
+                    for (index, edits) in grid.drums.into_iter().enumerate() {
+                        editor.set_snapshot_drum_step(node, &mut saved, index, edits)?;
+                    }
+                }
+                if saved != current {
                     changes.push((node, slot, saved));
                 }
             }
@@ -224,9 +225,8 @@ impl Bank {
         let mut bank = self.with_song(editor, nodes)?;
         for (track, (slots, node)) in self.slots()?.into_iter().zip(nodes).enumerate() {
             for (slot, grid) in slots.into_iter().enumerate() {
-                let live = editor
-                    .slot_pattern(node, u8::try_from(slot).map_err(|_| invalid())?)
-                    .ok_or_else(invalid)?;
+                let slot_index = u8::try_from(slot).map_err(|_| invalid())?;
+                let live = editor.slot_pattern(node, slot_index).ok_or_else(invalid)?;
                 let count = grid.notes.len();
                 let rest = Step::new();
                 for bar in 0..count / 16 {
@@ -238,19 +238,14 @@ impl Bank {
                         let prev = (index + count - 1) % count;
                         let notes = live.steps.get(index).unwrap_or(&rest);
                         let old = &grid.notes[index];
-                        if track >= 2 {
-                            for v in 0..step.notes.len() {
-                                let hit = |notes: &Step| {
-                                    notes
-                                        .iter()
-                                        .copied()
-                                        .find(|n| voice(track, n.number) == Some(v))
-                                };
-                                if hit(notes) != hit(old) {
+                        if let Some(kit) = Kit::from_id(id) {
+                            let overrides = editor
+                                .drum_step_for_export(node, slot_index, index)
+                                .ok_or_else(invalid)?;
+                            for (v, edit) in kit.lanes(overrides.lanes).into_iter().enumerate() {
+                                if step.drum_edit(v) != edit {
                                     changed = true;
-                                    step.mask |= bank::EDITED | (1 << v);
-                                    step.notes[v] = hit(notes)
-                                        .map_or(0, |n| u16::from_le_bytes([n.number, n.velocity]));
+                                    step.set_drum_edit(v, edit);
                                 }
                             }
                         } else {
@@ -316,6 +311,7 @@ impl Bank {
 struct Grid {
     notes: Vec<Step>,
     slide: Vec<bool>,
+    drums: Vec<DrumStep<6>>,
 }
 fn bar_id(track: usize, slot: usize, bar: usize) -> u16 {
     let slot = u8::try_from(slot).expect("factory slot index");
@@ -358,7 +354,10 @@ mod tests {
         for (index, hits) in [(0, [(3, 42), (4, 46)]), (1, [(2, 39), (5, 56)])] {
             for (lane, key) in hits {
                 assert_eq!(steps[index].notes[lane].to_le_bytes()[0], key);
-                assert_eq!(voice(2, key), Some(lane));
+                assert_eq!(
+                    Kit::Tr808.lanes(Drum808::ALL)[lane],
+                    Drum808::from_midi_note(key).expect("808 voice")
+                );
             }
         }
         let mut encoded = [0; 34];
@@ -367,8 +366,8 @@ mod tests {
             Some(bytes.len())
         );
         assert_eq!(encoded, bytes);
-        assert_eq!(voice(2, Drum909::Ride.midi_note()), None);
-        assert_eq!(voice(3, Drum808::Cowbell.midi_note()), None);
+        assert_eq!(Drum808::from_midi_note(Drum909::Ride.midi_note()), None);
+        assert_eq!(Drum909::from_midi_note(Drum808::Cowbell.midi_note()), None);
     }
 
     #[test]
@@ -468,8 +467,13 @@ mod tests {
         };
         editor.set_slot_step(nodes[3], 0, 0, &[alt])?;
         let edited = received.capture(&editor, nodes)?.encode()?;
-        let round_trip = Bank::decode(&edited).ok_or_else(invalid)?.slots()?;
-        assert_eq!(round_trip[3][0].notes[0].as_slice(), &[alt]);
+        let round_trip = Bank::decode(&edited).ok_or_else(invalid)?;
+        original.apply(&mut editor, nodes)?;
+        round_trip.apply(&mut editor, nodes)?;
+        assert_eq!(
+            editor.slot_pattern(nodes[3], 0).expect("909").steps[0].as_slice(),
+            &[alt]
+        );
         host.shutdown()
     }
 
@@ -505,6 +509,140 @@ mod tests {
         let mut expected = original;
         *expected.last_mut().expect("cowbell velocity") = 113;
         assert_eq!(device.encode()?, expected);
+        host.shutdown()
+    }
+
+    #[test]
+    fn panel_erases_and_restores_one_voice_through_a_native_bank_round_trip() -> io::Result<()> {
+        use crate::panel::Panel;
+        use wavegraph_sequencer::drum::DrumEdit;
+        use winit::keyboard::{KeyCode, ModifiersState};
+
+        let mut banks = crate::patterns::banks();
+        let clip = &mut banks[3].clips[0];
+        let snare = Note {
+            number: 40,
+            velocity: 99,
+        };
+        let hat = Note {
+            number: 42,
+            velocity: 61,
+        };
+        clip.steps[0] = Step::from_slice(&[snare, hat]).map_err(|_| invalid())?;
+        use wavegraph::{ClipEvent, MidiMessage};
+        clip.events = [
+            (1, MidiMessage::On(snare)),
+            (2, MidiMessage::On(hat)),
+            (3, MidiMessage::Off(42)),
+            (5, MidiMessage::Control(20, 76)),
+            (
+                5,
+                MidiMessage::On(Note {
+                    number: 42,
+                    velocity: 111,
+                }),
+            ),
+            (7, MidiMessage::Off(42)),
+            (9, MidiMessage::Off(40)),
+        ]
+        .map(|(tick, message)| ClipEvent { tick, message })
+        .to_vec();
+        let (host, mut editor) =
+            Host::start_with_track_banks(RACK_3389, 122, OutputMode::Headless, banks)?;
+        let nodes =
+            crate::patterns::TRACKS.map(|id| editor.track_binding(id).expect("rack track").voice);
+        let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
+        let empty = ModifiersState::empty();
+        // Shift-Tab from the first bass line selects the 909, Down selects its snare.
+        assert!(panel.key(KeyCode::Tab, ModifiersState::SHIFT, &mut editor));
+        assert!(panel.key(KeyCode::ArrowDown, empty, &mut editor));
+        assert!(panel.key(KeyCode::Delete, empty, &mut editor));
+        assert_eq!(
+            editor.slot_pattern(nodes[3], 0).expect("909").steps[0].as_slice(),
+            &[hat]
+        );
+        let original = Bank::default();
+        let erased =
+            Bank::decode(&original.capture(&editor, nodes)?.encode()?).ok_or_else(invalid)?;
+        let id = bar_id(3, 0, 0);
+        assert_eq!(erased.steps(id)?[0].mask, bank::EDITED | 2);
+        assert!(panel.key(KeyCode::Backspace, ModifiersState::SHIFT, &mut editor));
+        erased.apply(&mut editor, nodes)?;
+        assert_eq!(
+            editor.drum_step(nodes[3], 0, 0).expect("909").lanes[1],
+            DrumEdit::Erase
+        );
+        assert!(panel.key(KeyCode::Delete, ModifiersState::SHIFT, &mut editor));
+        let restored =
+            Bank::decode(&erased.capture(&editor, nodes)?.encode()?).ok_or_else(invalid)?;
+        assert!(!restored.bars.contains_key(&id));
+        // An explicitly written hit can look identical to the original grid.
+        editor.set_drum_edit(nodes[3], 0, 0, 38, DrumEdit::Hit(snare))?;
+        let written =
+            Bank::decode(&original.capture(&editor, nodes)?.encode()?).ok_or_else(invalid)?;
+        assert_eq!(written.steps(id)?[0].drum_edit(1), DrumEdit::Hit(snare));
+        restored.apply(&mut editor, nodes)?;
+        assert_eq!(
+            editor.slot_pattern(nodes[3], 0).expect("909").steps[0].as_slice(),
+            &[snare, hat]
+        );
+        assert_eq!(editor.drum_step(nodes[3], 0, 0), Some(DrumStep::INHERIT));
+        written.apply(&mut editor, nodes)?;
+        assert_eq!(
+            editor.drum_step(nodes[3], 0, 0).expect("909").lanes[1],
+            DrumEdit::Hit(snare)
+        );
+        host.shutdown()
+    }
+
+    #[test]
+    fn native_bank_round_trips_a_short_drum_copy_over_a_longer_slot() -> io::Result<()> {
+        use wavegraph_sequencer::drum::DrumEdit;
+
+        let (host, mut editor) = Host::start_with_track_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let nodes =
+            crate::patterns::TRACKS.map(|id| editor.track_binding(id).expect("rack voice").voice);
+        let kit = nodes[3];
+        let long = editor.snapshot_slot(kit, 0).expect("four bars");
+        let (index, lane) = long
+            .steps
+            .iter()
+            .enumerate()
+            .skip(16)
+            .find_map(|(i, step)| {
+                Some((i, Drum909::from_midi_note(step.first()?.number)? as usize))
+            })
+            .expect("a later factory strike");
+        let hit = DrumEdit::Hit(Note {
+            number: 40,
+            velocity: 99,
+        });
+        editor.set_drum_edit(kit, 2, 0, 38, hit)?;
+        let short = editor.snapshot_slot(kit, 2).expect("one bar");
+        editor.replace_slot(kit, 0, &short, false)?;
+        let wire = Bank::default().capture(&editor, nodes)?;
+        assert_eq!(wire.steps(bar_id(3, 0, 0))?[0].drum_edit(1), hit);
+        assert_eq!(
+            wire.steps(bar_id(3, 0, index / 16))?[index % 16].drum_edit(lane),
+            DrumEdit::Erase
+        );
+        let received = Bank::decode(&wire.encode()?).ok_or_else(invalid)?;
+        received.apply(&mut editor, nodes)?;
+        let saved = editor.snapshot_slot(kit, 0).expect("received");
+        assert_eq!(saved.original, 0);
+        assert_eq!(saved.loop_steps, short.loop_steps);
+        assert_eq!(editor.drum_step(kit, 0, 0).expect("snare").lanes[1], hit);
+        assert_eq!(
+            editor.drum_step(kit, 0, index).expect("tail").lanes[lane],
+            DrumEdit::Erase
+        );
+        assert_eq!(editor.snapshot_slot(kit, 2), Some(short));
+        assert_eq!(received.capture(&editor, nodes)?.encode()?, wire.encode()?);
         host.shutdown()
     }
 

@@ -368,13 +368,13 @@ impl Renderer<'_, '_> {
     }
 
     /// Apply a step validated by the controller against this session's immutable topology.
-    pub(crate) fn set_step(&mut self, node: u8, slot: u8, index: usize, step: Step) {
+    pub(crate) fn set_step(&mut self, node: u8, slot: u8, index: usize, step: Step, drum_mask: u8) {
         let sequence = self.tracks[usize::from(node)]
             .sequence
             .as_mut()
             .expect("validated sequencer node");
         if let Some(bank) = &mut sequence.bank {
-            bank.set_step(slot, index, step);
+            bank.set_step(slot, index, step, drum_mask);
         } else {
             sequence.pattern.steps[index] = step;
         }
@@ -450,7 +450,7 @@ impl Renderer<'_, '_> {
                 .sequence
                 .as_mut()
                 .ok_or_else(|| invalid("unknown bank instrument"))?;
-            sequence.bank = Some(Bank::new(clips, sequence.pattern.kind == "tb303"));
+            sequence.bank = Some(Bank::new(clips, &sequence.pattern.kind));
             self.bank_nodes.push(node);
         }
         for (track, capacity) in self.tracks.iter_mut().zip(capacities) {
@@ -596,8 +596,8 @@ impl Renderer<'_, '_> {
                 }
                 Command::Pause(_) => continue,
                 Command::BankSteps(edits, arrangement) => {
-                    for edit in edits {
-                        self.set_step(edit.node, edit.slot, edit.index, edit.notes);
+                    for (edit, mask) in edits {
+                        self.set_step(edit.node, edit.slot, edit.index, edit.notes, mask);
                         self.set_slide(edit.node, edit.slot, edit.index, edit.slide);
                     }
                     if let Some((generation, song)) = arrangement {
@@ -774,8 +774,9 @@ impl Renderer<'_, '_> {
                     slot,
                     index,
                     notes,
+                    drum_mask,
                 } => {
-                    self.set_step(node, slot, index, notes);
+                    self.set_step(node, slot, index, notes, drum_mask);
                     continue;
                 }
                 Command::Slide {
@@ -1195,7 +1196,7 @@ output right desk.dry";
             .unwrap();
             pattern.validate(0, &strike)?;
             assert!(pattern.validate(1, &strike).is_err());
-            renderer.set_step(pattern.node, 0, 0, strike);
+            renderer.set_step(pattern.node, 0, 0, strike, 0);
             let mut block = [[-1; 2]; FRAMES];
             renderer.render(&[MidiCommand::Play], &mut block)?;
             assert_eq!(renderer.playhead(), Some(0));

@@ -12,6 +12,7 @@ mod song;
 pub use song::{MAX_SONG_LEN, Scene, Song, read_song, write_song};
 
 use wavegraph_core::midi::Note;
+use wavegraph_sequencer::drum::DrumEdit;
 
 /// Low byte of a saved bar identity. Slot and bar indices start at zero.
 /// Slots 1–15 keep the original one-based nibble. Slot 16 uses the four
@@ -94,6 +95,44 @@ impl Step {
         notes: [0; 6],
     };
 
+    /// Read a drum override in saved lane order. A silent overridden voice
+    /// is an explicit rest, including in older packed generator bars.
+    ///
+    /// # Panics
+    /// Panics if `lane` is outside the six saved lanes.
+    #[must_use]
+    pub fn drum_edit(&self, lane: usize) -> DrumEdit {
+        let note = Self::unpack_note(self.notes[lane]);
+        if self.mask & (1 << lane) == 0 {
+            DrumEdit::Inherit
+        } else {
+            note.map_or(DrumEdit::Erase, DrumEdit::Hit)
+        }
+    }
+
+    /// Change only this voice, retaining all other saved words and flags.
+    /// Restoring the last overridden voice removes the step from the bank.
+    ///
+    /// # Panics
+    /// Panics if `lane` is outside the six saved lanes.
+    pub fn set_drum_edit(&mut self, lane: usize, edit: DrumEdit) {
+        if self.drum_edit(lane) == edit {
+            return;
+        }
+        let bit = 1 << lane;
+        self.notes[lane] = edit
+            .hit()
+            .map_or(0, |n| u16::from_le_bytes([n.number, n.velocity]));
+        if edit.overrides_source() {
+            self.mask |= EDITED | bit;
+        } else {
+            self.mask &= !bit;
+            if self.mask & VOICES == 0 {
+                *self = Self::EMPTY;
+            }
+        }
+    }
+
     /// Expand a generator word using the kit's preferred MIDI notes in saved lane order.
     #[must_use]
     pub fn from_packed(word: u16, pads: Option<[u8; 6]>) -> Self {
@@ -157,13 +196,19 @@ impl Step {
 
     /// Sounding MIDI notes in saved lane order.
     pub fn notes(&self) -> impl Iterator<Item = Note> + '_ {
-        self.notes.iter().enumerate().filter_map(|(i, word)| {
-            let [pitch, velocity] = word.to_le_bytes();
-            let velocity = velocity & 127;
-            (self.mask & (1 << i) != 0 && velocity != 0).then_some(Note {
-                number: pitch & 127,
-                velocity,
-            })
+        self.notes
+            .iter()
+            .enumerate()
+            .filter(|(lane, _)| self.mask & (1 << lane) != 0)
+            .filter_map(|(_, &word)| Self::unpack_note(word))
+    }
+
+    fn unpack_note(word: u16) -> Option<Note> {
+        let [pitch, velocity] = word.to_le_bytes();
+        let velocity = velocity & 127;
+        (velocity != 0).then_some(Note {
+            number: pitch & 127,
+            velocity,
         })
     }
 }

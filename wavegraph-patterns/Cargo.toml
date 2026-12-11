@@ -23,13 +23,13 @@ sampler = []
 house-m7 = []
 acid-rack = ["tb303-low", "tb303-high", "tr808", "tr909"]
 all-banks = ["acid-rack", "mono", "organ", "supersaw", "wavetable", "sampler", "house-m7"]
-song = ["dep:wavegraph-sequencer"]
+song = []
 bank-sync = ["song", "dep:wavegraph-remote"]
 
 [dependencies]
 wavegraph-core.workspace = true
 wavegraph-remote = { workspace = true, optional = true }
-wavegraph-sequencer = { workspace = true, optional = true }
+wavegraph-sequencer.workspace = true
 
 [build-dependencies]
 midly = { version = "0.5.3", default-features = false, features = ["std", "strict"] }

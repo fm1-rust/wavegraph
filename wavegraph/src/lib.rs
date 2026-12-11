@@ -88,7 +88,7 @@ pub use audio::SystemOutput;
 pub use bindings::TrackBinding;
 #[cfg(any(unix, windows))]
 pub use editor::{
-    BankStep, Editor, Playback, PlaybackUpdates, SceneLane, SlotPlayback, TrackSceneLane,
+    BankEdit, BankStep, Editor, Playback, PlaybackUpdates, SceneLane, SlotPlayback, TrackSceneLane,
 };
 pub use engine::RATE as SAMPLE_RATE;
 #[cfg(any(unix, windows))]

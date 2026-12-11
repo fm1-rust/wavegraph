@@ -18,6 +18,10 @@ the application using them.
   that clip. Transposition changes do not change which note its release ends.
   `clip::Suppressed` pairs original note-offs with factory note-ons replaced by
   edits, including releases in later steps.
+- `drum::DrumEdit` describes one voice in one sixteenth. It can inherit the
+  original performance, erase every strike on that voice, or play one hit at
+  the chosen velocity. `drum::DrumStep<N>` groups the edits in kit order.
+  The kit resolves MIDI note aliases, and the host addresses the clip and step.
 - `song::Jam<Scene>` records control intentions, while `song::Player<Scene>`
   commits them on audio downbeats. Its cumulative `Progress` travels with the
   accepted audio block, so missed display updates do not lose a launch or take.
