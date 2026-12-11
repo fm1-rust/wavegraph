@@ -70,7 +70,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install ALSA development files
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
       - name: Build and test the native rack
         run: |
           rustc -vV | grep -Fx "host: $TARGET"
@@ -155,7 +157,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
       - name: Build the unpacked crates.io package
         run: |
           packages=(-p wg338)

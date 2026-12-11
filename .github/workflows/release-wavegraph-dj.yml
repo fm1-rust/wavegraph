@@ -80,9 +80,11 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Install desktop audio and graphics dependencies
         if: runner.os == 'Linux'
-        run: &linux-dependencies >-
-          sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
-          libfontconfig-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev
+        uses: ./.github/actions/apt-install
+        with: &linux-dependencies
+          packages: >-
+            pkg-config libasound2-dev libfontconfig-dev libwayland-dev
+            libx11-xcb-dev libxkbcommon-x11-dev
       - name: Use native Windows Perl for vendored OpenSSL
         if: runner.os == 'Windows'
         run: echo 'OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe' >> "$GITHUB_ENV"
@@ -188,7 +190,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install desktop audio and graphics dependencies
-        run: *linux-dependencies
+        uses: ./.github/actions/apt-install
+        with: *linux-dependencies
       - name: Install the packaged app outside the checkout
         run: |
           src="$RUNNER_TEMP/wavegraph-dj-$VERSION"

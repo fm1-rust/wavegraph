@@ -29,7 +29,9 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --no-self-update
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
       - name: Host tests
         run: |
           cargo +stable test -p wavegraph-controller --all-features --locked

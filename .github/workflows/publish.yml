@@ -39,14 +39,14 @@ jobs:
     if: github.event.created
     runs-on: ubuntu-latest
     outputs:
-      package: ${{ steps.verify.outputs.package }}
+      package: ${{ steps.tag.outputs.package }}
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
         with:
           persist-credentials: false
 
-      - name: Verify the tagged workspace package
-        id: verify
+      - name: Identify the tagged workspace package
+        id: tag
         shell: bash
         run: |
           package=$(cargo metadata --no-deps --format-version 1 |
@@ -54,13 +54,23 @@ jobs:
               first(.packages[] | select("\(.name)/v\(.version)" == $tag) | .name)
                 // error("no workspace package matches tag \($tag)")
             ')
-          if [[ "$package" == wavegraph || "$package" == wavegraph-audio || "$package" == wavegraph-remote ]]; then
-            sudo apt-get update
-            sudo apt-get install -y pkg-config libasound2-dev
-          fi
-          cargo test --locked --all-features --package "$package"
-          cargo publish --dry-run --locked --registry crates-io --package "$package"
           echo "package=$package" >> "$GITHUB_OUTPUT"
+
+      - name: Install ALSA build dependencies
+        if: >-
+          steps.tag.outputs.package == 'wavegraph' ||
+          steps.tag.outputs.package == 'wavegraph-audio' ||
+          steps.tag.outputs.package == 'wavegraph-remote'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: pkg-config libasound2-dev
+
+      - name: Verify the tagged workspace package
+        env:
+          PACKAGE: ${{ steps.tag.outputs.package }}
+        run: |
+          cargo test --locked --all-features --package "$PACKAGE"
+          cargo publish --dry-run --locked --registry crates-io --package "$PACKAGE"
 
   publish:
     needs: verify
