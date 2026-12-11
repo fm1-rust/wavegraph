@@ -199,9 +199,11 @@ impl Publisher {
 
 /// A bound graph ready to run on the caller's Tokio runtime.
 ///
-/// Creating a session starts its DSP thread. [`Self::run_until`] services
-/// audio output. Dropping the session closes the PCM queue and joins the DSP.
-/// Use [`Host`] when the application needs WaveGraph to own the runtime.
+/// Creating a session starts its DSP thread. [`Self::render_block`] advances
+/// its sample clock one block at a time. [`Self::run_until`] hands the clock
+/// to the output and lets the DSP render ahead. Dropping the session joins
+/// the DSP thread. Use [`Host`] when the application needs WaveGraph to own
+/// the runtime.
 ///
 /// # Example
 ///
@@ -225,6 +227,7 @@ impl Publisher {
 pub struct Session {
     mode: OutputMode,
     control: Control,
+    render_requests: Option<std_mpsc::SyncSender<()>>,
     blocks: mpsc::Receiver<Rendered>,
     publisher: Publisher,
     dsp: Option<thread::JoinHandle<io::Result<()>>>,
@@ -394,6 +397,7 @@ impl Session {
         // Two queued blocks, one pending output, and one producer-owned block.
         const IN_FLIGHT: usize = 4;
         let (pcm, blocks) = mpsc::channel(QUEUED);
+        let (render_requests, requests) = std_mpsc::sync_channel(1);
         let (ready, startup) = std_mpsc::sync_channel(1);
         let dsp = thread::Builder::new()
             .name("wavegraph-dsp".into())
@@ -429,7 +433,15 @@ impl Session {
                     // A player session requests Play on its first block.
                     // An editor keeps the output warm with the sequencer stopped.
                     let mut start = (!editing).then_some(Command::Midi(MidiCommand::Play));
-                    while !pcm.is_closed() {
+
+                    // Each offline pull advances exactly one block. When live output
+                    // takes over, the request sender closes and the PCM queue paces
+                    // the worker. Both paths use the same renderer and voice state.
+                    for () in requests.iter().chain(core::iter::repeat(())) {
+                        if pcm.is_closed() {
+                            break;
+                        }
+
                         let commands = core::iter::from_fn(|| events.try_recv().ok())
                             .take(engine::MAX_COMMANDS);
                         let mut samples = [[0; 2]; FRAMES];
@@ -511,6 +523,7 @@ impl Session {
             Self {
                 mode,
                 control,
+                render_requests: Some(render_requests),
                 blocks,
                 publisher: Publisher {
                     first: Some(accepted),
@@ -529,12 +542,21 @@ impl Session {
     }
 
     /// Pull one stereo Q23 block without a device or wall-clock timer.
-    /// Publishes the same editor feedback as device output. The flag identifies
-    /// blocks rendered with the sequencer running. Call from a blocking thread.
+    /// Commands queued before the call take effect at this block boundary.
+    /// Between calls the sample clock holds, including free-running oscillator
+    /// phases. When an editor is attached, the call publishes the same feedback
+    /// as device output and the flag reports whether the sequencer is running.
+    /// Call from a blocking thread.
     ///
     /// # Errors
     /// Returns the worker's error if rendering has stopped.
     pub fn render_block(&mut self) -> io::Result<(Block, bool)> {
+        if let Some(requests) = &self.render_requests {
+            // A closed request channel also closes the PCM stream. Read it
+            // below so a rendering error is recovered from the worker.
+            let _ = requests.send(());
+        }
+
         let Some(block) = self.blocks.blocking_recv() else {
             self.close()?;
             return Err(io::Error::other("DSP stopped during offline rendering"));
@@ -553,6 +575,7 @@ impl Session {
         mut self,
         shutdown: impl Future<Output = io::Result<()>>,
     ) -> io::Result<()> {
+        self.start_render_ahead();
         let result = tokio::select! {
             result = output(self.mode, &mut self.blocks, &mut self.publisher) => result,
             result = shutdown => result,
@@ -562,10 +585,14 @@ impl Session {
         result
     }
 
+    fn start_render_ahead(&mut self) {
+        drop(self.render_requests.take());
+    }
+
     fn close(&mut self) -> io::Result<()> {
-        // Wake a producer blocked in blocking_send, including when no audio
-        // device is online or the caller never polled run_until.
+        // Wake a worker blocked on a PCM send or waiting for an offline pull.
         self.blocks.close();
+        drop(self.render_requests.take());
         if let Some(worker) = self.dsp.take() {
             join(worker)?;
         }
@@ -945,6 +972,7 @@ mod tests {
 
         let (mut session, editor) =
             Session::with_editor(crate::compile(crate::RACK_3389)?, 122, OutputMode::Headless)?;
+        session.start_render_ahead();
         let acid = editor.control().graph().node("acid").expect("acid node");
         let initial = editor.bass_performance("acid").expect("bound program");
         let harmony = editor.bass_performance("harmony").expect("second 303");
@@ -989,6 +1017,7 @@ mod tests {
             122,
             OutputMode::Headless,
         )?;
+        session.start_render_ahead();
         let first = session.blocks.recv().await.expect("running DSP");
         assert_eq!(first.samples, [[0; 2]; FRAMES]);
         session.publisher.submit(&first);
@@ -1063,6 +1092,7 @@ mod tests {
     async fn editor_submits_silence_until_play_and_reports_the_first_downbeat() -> io::Result<()> {
         let patch = crate::compile(crate::RACK_3389)?;
         let (mut session, editor) = Session::with_editor(patch, 122, OutputMode::Headless)?;
+        session.start_render_ahead();
         let mut updates = editor.subscribe_playback();
         for _ in 0..64 {
             let block = session.blocks.recv().await.expect("DSP running");
@@ -1112,9 +1142,30 @@ mod tests {
     fn standalone_player_starts_on_its_first_block() -> io::Result<()> {
         let mut session =
             Session::new(crate::compile(crate::RACK_3389)?, 122, OutputMode::Headless)?;
-        let block = session.blocks.blocking_recv().expect("DSP running");
-        assert!(block.samples.iter().any(|frame| *frame != [0; 2]));
+        let (samples, _) = session.render_block()?;
+        assert!(samples.iter().any(|frame| *frame != [0; 2]));
         Ok(())
+    }
+
+    #[test]
+    fn offline_pulls_apply_transport_edits_before_handoff_to_live_output() -> io::Result<()> {
+        let (mut session, mut editor) =
+            Session::with_editor(crate::compile(PATCH)?, 122, OutputMode::Headless)?;
+        assert!(!session.render_block()?.1);
+
+        editor.control().send(MidiCommand::Play)?;
+        assert!(session.render_block()?.1);
+
+        editor.control().send(MidiCommand::Stop)?;
+        assert!(!session.render_block()?.1);
+
+        editor.control().send(MidiCommand::Play)?;
+        let checkpoint = editor.submitted_edits()?;
+        let host = Host::from_session(session)?;
+        host.runtime()
+            .block_on(async { time::timeout(Duration::from_secs(2), checkpoint).await? })?;
+        assert!(editor.playback().step.is_some());
+        host.shutdown()
     }
 
     #[test]
@@ -1155,6 +1206,7 @@ mod tests {
         use crate::rack::Edit;
         let (mut session, editor) =
             Session::with_editor(crate::compile(crate::RACK_3389)?, 122, OutputMode::Headless)?;
+        session.start_render_ahead();
         assert_eq!(
             editor
                 .edit_effect("acid", Edit::Output(0))

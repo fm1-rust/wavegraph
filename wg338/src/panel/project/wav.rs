@@ -88,14 +88,12 @@ pub(crate) fn export(project: &Project, dest: &mut impl Write) -> io::Result<()>
     // Pre-roll from bar one for the preceding notes, automation, and effect history.
     editor.set_take_loop(None)?;
     editor.control().send(MidiCommand::Play)?;
+
+    // The first pull applies Play. Discard only the frames before the first
+    // locator so an excerpt shares its complete DSP history with a full export.
     let mut frame = 0;
-    let mut started = false;
     while frame < end {
-        let (samples, playing) = session.render_block()?;
-        if !started && !playing {
-            continue;
-        }
-        started = true;
+        let (samples, _) = session.render_block()?;
         for pair in samples {
             if frame >= end {
                 break;

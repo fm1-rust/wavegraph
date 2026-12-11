@@ -1,9 +1,56 @@
-//! Oscillators, resonators and noise sources for percussion synthesis.
+//! Building a drum sound from a strike, a vibrating body, and a noise source.
+//!
+//! What happens if you hit a drum while it is still ringing? A
+//! [`DampedResonator`] keeps its phase and adds the new strike to the old motion.
+//! The [worked example](DampedResonator#striking-a-ringing-body) shows how
+//! the same positive pulse can double a tone or silence it. This is the body
+//! used by the [WaveGraph 808 kick and snare][kit]. The 909 kick uses
+//! [`SweptTone`], whose [`RoundedTriangle`] restarts at a rising zero crossing.
+//!
+//! For an unpitched source, [`LfsrNoise`] produces a repeatable sequence of
+//! positive and negative pulses. The 808 snare shapes this into the sound of
+//! the wires. Its clap uses a [`BandPass`] to pick out a band of that noise,
+//! then opens and closes an envelope several times on a single strike.
+//!
+//! [kit]: https://docs.rs/wavegraph-808/latest/wavegraph_808/
 
 use wavegraph_core::{Port, Process, ProcessContext};
 use wavegraph_sample::FromSample;
 
 /// Two-pole state-variable band-pass for coloring a percussion source.
+///
+/// ## From two integrators to one sample
+///
+/// Imagine a filter with three outputs. The high-pass output is what remains
+/// when the low-pass signal and some band-pass feedback are subtracted from
+/// the input. Integrating the high-pass gives the band-pass. Integrating
+/// once more gives the low-pass. For one sample `x`, those relationships are
+///
+/// ```text
+/// high = x - low - band / Q
+/// band = s_band + g * high
+/// low  = s_low  + g * band
+/// ```
+///
+/// `s_band` and `s_low` are the two integrators' saved contributions from
+/// the previous frame. The three current outputs depend on each other.
+/// Substitution gives `band = (s_band + g * (x - s_low)) / (1 + g/Q + g*g)`.
+/// [`new`](Self::new) folds the denominator and powers of `g` into three
+/// coefficients. [`next_frame`](Self::next_frame) can then solve for both
+/// outputs using only adds and multiplies.
+///
+/// A trapezoidal integrator uses half a step on either side of a sample.
+/// Saving `2 * band - s_band` carries the other half of this frame's step
+/// into the next one. The low-pass state follows the same rule. For a
+/// constant input the low-pass eventually holds that input, leaving zero
+/// band-pass output. Noise and square waves keep exciting the passband.
+///
+/// `Q` sets the damping through the feedback term `band / Q`. Tuning uses
+/// `g = pi * hz / sample_rate`, the small-angle approximation to the
+/// prewarped coefficient `tan(pi * hz / sample_rate)`. The realized center
+/// frequency is therefore `atan(g) * sample_rate / pi`. It lies close to
+/// the requested frequency well below Nyquist and increasingly below it as
+/// the requested frequency rises.
 #[derive(Clone, Copy, Debug)]
 pub struct BandPass {
     band: f32,
@@ -14,12 +61,14 @@ pub struct BandPass {
 }
 
 impl BandPass {
-    /// Construct at rest with a positive sample rate, center frequency and Q.
+    /// Construct at rest with a positive sample rate, nominal center frequency
+    /// (both in Hz), and quality factor `q`.
     #[must_use]
     pub fn new(sample_rate: f32, hz: f32, q: f32) -> Self {
         let g = core::f32::consts::PI * hz / sample_rate;
         let a1 = 1.0 / (1.0 + g * (g + 1.0 / q));
         let a2 = g * a1;
+
         Self {
             band: 0.0,
             low: 0.0,
@@ -32,9 +81,12 @@ impl BandPass {
     /// Advance both integrators and return the band-pass output.
     #[inline]
     pub fn next_frame(&mut self, sample: f32) -> f32 {
+        // Solve the simultaneous filter equations using both old states.
         let input = sample - self.low;
         let band = self.a1 * self.band + self.a2 * input;
         let low = self.low + self.a2 * self.band + self.a3 * input;
+
+        // Complete the two trapezoidal steps before accepting another sample.
         self.band = 2.0 * band - self.band;
         self.low = 2.0 * low - self.low;
         band
@@ -47,8 +99,55 @@ impl BandPass {
     }
 }
 
-/// A damped quadrature resonator. A pulse adds to the current oscillation,
-/// so successive strikes can reinforce or partially cancel the ringing tail.
+/// A two-state oscillator that rings after a pulse.
+///
+/// ## Following one sample
+///
+/// Think of `x` and `y` as two views of the same oscillation, roughly a
+/// quarter-cycle apart at small steps. A strike adds to `x`. The audible
+/// output is `y`. With angular step `k = angular_step * pitch` and per-frame
+/// damping `d`, [`next_frame`](Self::next_frame) computes
+///
+/// ```text
+/// y_step = y + k * x
+/// x_next = d * (x - k * y_step)
+/// y_next = d * y_step
+/// ```
+///
+/// The second line uses the *new* value of `y`. That order matters. At a
+/// constant `0 < k < 2`, the undamped update has determinant one and trace
+/// `2 - k*k`. Its poles rotate by `2 * asin(k/2)` radians per frame,
+/// approximately `k` for small steps. Multiplying both states by `d` makes
+/// the ringing amplitude fall by a factor of `d^n` over `n` frames at
+/// fixed pitch. Each caller supplies its own pitch, damping, and drive.
+/// The state variables describe the oscillation as a whole.
+///
+/// ## Striking a ringing body
+///
+/// [`excite`](Self::excite) adds a signed pulse to the existing `x` and
+/// leaves `y` alone. At the same phase a second pulse reinforces the first.
+/// Half a cycle later it can cancel the motion. Pick `k = 1` and `d = 1`
+/// to see both outcomes with a cycle of exactly six samples.
+///
+/// ```
+/// use wavegraph_monosynth::percussion::DampedResonator;
+///
+/// let mut body = DampedResonator::new(1.0, 1.0);
+/// body.excite(1.0, 2.0);
+/// for _ in 0..3 {
+///     body.next_frame(1.0);
+/// }
+///
+/// let mut half_cycle = body;
+/// half_cycle.excite(1.0, 2.0);
+/// assert!(half_cycle.is_quiet(0.001));
+///
+/// for _ in 0..3 {
+///     body.next_frame(1.0);
+/// }
+/// body.excite(1.0, 2.0);
+/// assert_eq!(body.next_frame(1.0), 2.0);
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct DampedResonator {
     x: f32,
@@ -89,6 +188,8 @@ impl DampedResonator {
     #[inline]
     pub fn next_frame(&mut self, pitch: f32) -> f32 {
         let step = self.step * pitch;
+
+        // Carry the new y into the x update. Apply damping once to each state.
         self.y += step * self.x;
         self.x = (self.x - step * self.y) * self.decay;
         self.y *= self.decay;
@@ -111,6 +212,17 @@ impl DampedResonator {
 }
 
 /// Bipolar noise from a 32-bit Galois linear-feedback shift register.
+///
+/// The low bit is both this frame's output and the feedback switch. Shift
+/// the register right one position. If the outgoing bit was one, toggle the
+/// positions selected by `0x8020_0003`. Mapping the bit to `-1` or `+1`
+/// gives a signal that a voice can filter and scale like an oscillator.
+///
+/// A zero register would shift to zero forever, so [`new`](Self::new)
+/// substitutes one for a zero seed. A given seed reproduces the same
+/// sequence. The 808 snare and clap each keep their own sequence and
+/// advance it while sounding. Retriggering reopens the voice's envelope
+/// at the next noise sample.
 #[derive(Clone, Copy, Debug)]
 pub struct LfsrNoise {
     state: u32,
@@ -126,6 +238,7 @@ impl LfsrNoise {
     /// Advance the register and return the outgoing bit as -1 or +1.
     #[inline]
     pub fn next_frame(&mut self) -> f32 {
+        // Negating a one bit with wrapping arithmetic selects the entire mask.
         let bit = self.state & 1;
         self.state = (self.state >> 1) ^ (bit.wrapping_neg() & 0x8020_0003);
         if bit == 0 { -1.0 } else { 1.0 }
