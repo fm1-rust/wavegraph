@@ -621,7 +621,7 @@ impl RackLayout {
     pub(super) fn bank_key(&self, track: usize, slot: usize) -> Bounds {
         let panel = self.bank_panel(track);
         let (top, height) = if self.collapsed(track) {
-            (STRIP_BANK_TOP.into(), STRIP_BANK_KEY.into())
+            (18., 20.)
         } else {
             let compact = self.compact_spacing(track);
             let top = spacing(BANK_TOP, compact);
@@ -658,6 +658,16 @@ impl RackLayout {
             COUNTER_WIDTH,
             COUNTER_HEIGHT,
         )
+    }
+
+    pub(super) fn duplicate_key(&self, track: usize) -> Bounds {
+        let last = self.bank_key(track, BANK_COLUMNS - 1);
+        Bounds::new(last.x + last.width - 104., last.y - 17., 65., 15.)
+    }
+
+    pub(super) fn undo_copy_key(&self, track: usize) -> Bounds {
+        let dup = self.duplicate_key(track);
+        Bounds::new(dup.x + dup.width + 2., dup.y, 37., dup.height)
     }
 
     pub(super) fn bar_selector(&self, track: usize) -> Bounds {

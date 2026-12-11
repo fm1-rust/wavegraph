@@ -479,6 +479,13 @@ impl Panel {
         fill(c, strip, ROW);
         c.rect(strip.x, strip.y, strip.width, 1., RULE);
         c.text(23., label_y, 12., "SCENES", TEXT);
+        button(
+            c,
+            layout.store_key(),
+            "STORE",
+            self.destination == Some(super::banks::Destination::Scene),
+            rack::LEVEL,
+        );
         let scene = self.current_scene(editor);
         for (i, label) in ["A", "B", "C", "D"].into_iter().enumerate() {
             button(

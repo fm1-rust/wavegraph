@@ -15,7 +15,11 @@ impl RackLayout {
     }
 
     pub(super) fn scene_key(&self, i: usize) -> Bounds {
-        self.scene_row_key(98. + 39. * i as f32, 34.)
+        self.scene_row_key(133. + 34. * i as f32, 31.)
+    }
+
+    pub(super) fn store_key(&self) -> Bounds {
+        self.scene_row_key(75., 53.)
     }
 
     pub(super) fn lane_key(&self, i: usize) -> Bounds {
@@ -134,15 +138,21 @@ impl Panel {
         if self.sync.direction == Some(Direction::Receive) {
             return true;
         }
+        if self.layout.store_key().contains(x, y) {
+            self.destination = (self.destination != Some(super::banks::Destination::Scene))
+                .then_some(super::banks::Destination::Scene);
+            return true;
+        }
         if let Some(i) = (0..4).find(|&i| self.layout.scene_key(i).contains(x, y)) {
             let result = self.ensure_arrangement(editor).and_then(|()| {
-                if shift {
+                if shift || self.destination == Some(super::banks::Destination::Scene) {
                     let packed = self.current_scene(editor);
                     editor.store_arrangement_scene(
                         i as u8,
                         host_scene(self.voice_nodes(), packed)?,
                     )?;
                     self.sync.bank.song.scenes[i] = packed;
+                    self.destination = None;
                 } else {
                     editor.launch_arrangement_scene(i as u8)?;
                     let packed = self.sync.bank.song.scenes[i];
@@ -266,6 +276,8 @@ impl Panel {
                     e.to_string()
                 } else {
                     self.sync.bank = bank;
+                    self.destination = None;
+                    self.undo_copy = None;
                     self.sync.received_take = true;
                     self.sync.page = 0;
                     self.sync.performance = None;

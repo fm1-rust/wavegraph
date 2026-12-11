@@ -14,6 +14,7 @@ pub(crate) struct PerformanceState {
     note: Option<wavegraph::Note>,
     slide: bool,
     scenes: [bool; 4],
+    store: bool,
     lanes: [bool; 4],
     fm1_connected: bool,
     transfer: Option<crate::sync::Direction>,
@@ -32,6 +33,9 @@ pub(crate) struct FaceState {
     bar: usize,
     slot: u8,
     sounding: u8,
+    copy_from: Option<u8>,
+    original: Option<u8>,
+    undo_copy: bool,
     queued: Option<u8>,
     playing: bool,
     bass_cursor: Option<(usize, u8)>,
@@ -111,6 +115,7 @@ impl Panel {
             note: self.note(editor, at),
             slide: self.pattern(editor, at.track).slide[at.step],
             scenes: self.sync.bank.song.scenes.map(|s| s == scene),
+            store: self.destination == Some(super::banks::Destination::Scene),
             lanes: self.sync.enabled,
             fm1_connected: self.sync.connected,
             transfer: self.sync.direction,
@@ -164,7 +169,18 @@ impl Panel {
             bars: pattern.steps.len() / STEPS,
             bar,
             slot: self.visible_slot(t),
+            original: editor.slot_original(pattern.node, self.sounding_slot(t)),
             sounding: self.sounding_slot(t),
+            copy_from: match self.destination {
+                Some(super::banks::Destination::Pattern { track, source }) if track == t => {
+                    Some(source)
+                }
+                _ => None,
+            },
+            undo_copy: self
+                .undo_copy
+                .as_ref()
+                .is_some_and(|(track, _, _)| *track == t),
             queued: editor.selected_slot(pattern.node),
             playing: self.playing,
             bass_cursor: (t < 2).then(|| (self.bass_step_index(t), self.bass_octave(t))),

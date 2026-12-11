@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Store a scene with the STORE key. Duplicate any instrument pattern into
+  another slot, including its timed MIDI and loop length, and undo the copy.
+
 - Print TB-303 above Bass Line in the FM-1's Orbitron Bold lettering on both
   expanded and folded 303 faceplates.
 - Give the 909 four sound controls for kick tune, kick decay, snare decay,
