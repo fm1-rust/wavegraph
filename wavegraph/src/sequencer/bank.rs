@@ -33,6 +33,8 @@ impl Edit {
 struct Slot {
     clip: PatternClip,
     edits: Vec<Edit>,
+    loop_steps: u8,
+    source_steps: u8,
 }
 
 #[derive(Debug)]
@@ -198,7 +200,7 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
                     self.voice.strike(note, true, self.emit);
                 }
             } else if at.phase == STEP_TICKS / 2 {
-                let next = if i + 1 < self.slot.edits.len() {
+                let next = if i + 1 < usize::from(self.slot.loop_steps) {
                     i + 1
                 } else {
                     0
@@ -238,9 +240,17 @@ impl Bank {
     pub(crate) fn new(clips: Vec<PatternClip>, is_bass: bool) -> Self {
         let slots = clips
             .into_iter()
-            .map(|clip| Slot {
-                edits: vec![Edit::default(); clip.steps.len()],
-                clip,
+            .map(|mut clip| {
+                let source_steps = u8::try_from(clip.steps.len()).expect("validated clip length");
+                // Allocate the entire editable grid before entering the audio callback.
+                clip.steps.resize(64, Step::new());
+                clip.slide.resize(64, false);
+                Slot {
+                    clip,
+                    edits: vec![Edit::default(); 64],
+                    loop_steps: source_steps,
+                    source_steps,
+                }
             })
             .collect();
         Self {
@@ -257,6 +267,10 @@ impl Bank {
 
     pub(crate) fn select(&mut self, slot: u8) {
         self.requested = slot;
+    }
+
+    pub(crate) fn set_loop_steps(&mut self, slot: u8, steps: u8) {
+        self.slots[usize::from(slot)].loop_steps = steps;
     }
 
     pub(crate) fn enable(&mut self, enabled: bool) {
@@ -308,8 +322,10 @@ impl Bank {
 
     pub(crate) fn tick(&mut self, global_tick: u64, mut emit: impl FnMut(Message)) {
         let slot = &self.slots[usize::from(self.active)];
-        let wrap = usize::from(self.cursor.tick() / STEP_TICKS) == slot.clip.steps.len();
-        if wrap && self.enabled {
+        let tick = self.cursor.tick();
+        let end = u16::from(slot.loop_steps) * STEP_TICKS;
+        let wrap = tick >= end && tick.is_multiple_of(STEP_TICKS);
+        if self.enabled && tick == end && slot.loop_steps == slot.source_steps {
             // MIDI clips may end with a note-off exactly on the loop boundary.
             let Ok(()) = self.cursor.read(
                 slot,
@@ -328,7 +344,7 @@ impl Bank {
         } else if wrap {
             // Retain ordinary controller values across a repeat. Only an
             // explicitly edited slide can carry its gate across the boundary.
-            if !self.voice.held.get(0).is_some_and(|h| h.tag) {
+            if tick > end || !self.voice.held.get(0).is_some_and(|h| h.tag) {
                 self.voice.release(&mut emit);
             }
             self.voice.source_slide = false;
@@ -386,6 +402,58 @@ mod tests {
         let mut out = Vec::new();
         bank.tick(at, |m| out.push(m));
         out
+    }
+
+    #[test]
+    fn independent_three_and_five_step_loops_exclude_the_next_factory_event() {
+        let first = MidiMessage::On(note(36, 100));
+        let outside = MidiMessage::On(note(38, 100));
+        let phrase = clip(
+            16,
+            &[
+                (0, first),
+                (24, MidiMessage::Control(74, 119)),
+                (24, outside),
+            ],
+        );
+        let mut three = Bank::new(vec![phrase.clone()], false);
+        let mut five = Bank::new(vec![phrase], false);
+        three.set_loop_steps(0, 3);
+        five.set_loop_steps(0, 5);
+        for t in 0..120 {
+            let short = tick(&mut three, t);
+            assert_eq!(short.contains(&Message::Midi(first)), t % 24 == 0);
+            assert!(!short.contains(&Message::Midi(outside)));
+            assert!(!short.contains(&Message::ClipControl(74, 119)));
+            let long = tick(&mut five, t);
+            assert_eq!(long.contains(&Message::Midi(first)), t % 40 == 0);
+            assert_eq!(long.contains(&Message::Midi(outside)), t % 40 == 24);
+        }
+    }
+
+    #[test]
+    fn shortening_past_the_playhead_wraps_at_the_next_step_and_retains_edits() {
+        let n = note(51, 100);
+        let phrase = clip(16, &[]);
+        let mut bank = Bank::new(vec![phrase], true);
+        bank.set_loop_steps(0, 64);
+        bank.set_step(0, 32, Step::from_slice(&[n]).expect("one note"));
+        for t in 0..256 {
+            tick(&mut bank, t);
+        }
+        assert!(tick(&mut bank, 256).contains(&Message::Midi(MidiMessage::On(n))));
+        bank.set_loop_steps(0, 1);
+        for t in 257..264 {
+            tick(&mut bank, t);
+            assert_eq!(bank.position().1, 32);
+        }
+        tick(&mut bank, 264);
+        assert_eq!(bank.position().1, 0);
+        bank.set_loop_steps(0, 64);
+        for t in 265..520 {
+            tick(&mut bank, t);
+        }
+        assert!(tick(&mut bank, 520).contains(&Message::Midi(MidiMessage::On(n))));
     }
 
     #[test]

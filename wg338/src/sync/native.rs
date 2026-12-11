@@ -364,7 +364,7 @@ impl Bank {
             for (s, grid) in slots.into_iter().enumerate() {
                 let slot = u8::try_from(s).map_err(|_| invalid())?;
                 let live = editor.slot_pattern(node, slot).ok_or_else(invalid)?;
-                if live.steps.len() != grid.notes.len() {
+                if live.steps.len() < grid.notes.len() {
                     return Err(invalid());
                 }
                 for (index, (notes, slide)) in grid.notes.into_iter().zip(grid.slide).enumerate() {
@@ -394,7 +394,7 @@ impl Bank {
                     .slot_pattern(node, u8::try_from(slot).map_err(|_| invalid())?)
                     .ok_or_else(invalid)?;
                 let count = grid.notes.len();
-                if live.steps.len() != count {
+                if live.steps.len() < count {
                     return Err(invalid());
                 }
                 for bar in 0..count / 16 {
@@ -614,6 +614,37 @@ mod tests {
         assert_eq!(round_trip[3][0].notes[0].as_slice(), &[alt]);
         host.shutdown()
     }
+    #[test]
+    fn native_sync_preserves_the_desktop_loop_end_and_extra_bars() -> io::Result<()> {
+        let (host, mut editor) = Host::start_with_track_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let nodes =
+            crate::patterns::TRACKS.map(|id| editor.track_binding(id).expect("rack voice").voice);
+        let bank = Bank::default();
+        let slot = (0..16)
+            .find(|&s| editor.slot_loop_steps(nodes[0], s) == Some(16))
+            .expect("single factory bar");
+        let note = Note {
+            number: 45,
+            velocity: 113,
+        };
+        editor.set_slot_loop_steps(nodes[0], slot, 48)?;
+        editor.set_slot_step(nodes[0], slot, 46, &[note])?;
+        editor.set_slot_loop_steps(nodes[0], slot, 7)?;
+        assert_eq!(bank.capture(&editor, nodes)?.encode()?, bank.encode()?);
+        bank.apply(&mut editor, nodes)?;
+        assert_eq!(editor.slot_loop_steps(nodes[0], slot), Some(7));
+        assert_eq!(
+            editor.slot_pattern(nodes[0], slot).expect("slot").steps[46].as_slice(),
+            &[note]
+        );
+        host.shutdown()
+    }
+
     #[test]
     fn malformed_song_or_truncated_steps_are_rejected() {
         assert!(Bank::decode(b"\0\0S1\x10\x00").is_none());

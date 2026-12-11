@@ -7,7 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## Unreleased
 
 - Select patterns from larger, adjoining numbered keys in each instrument's
-  colors. Enable Pattern Keys to launch all four instruments from the keyboard.
+  colors. Hold Alt or Option to launch all four instruments from the keyboard.
+- Keep the master bus, per-track mixer strips, and track effects on one screen.
+  Move step, scene, sync, and take controls into the transport area. Each faceplate
+  and its effects shelf can be folded independently. Track shelves start folded,
+  and the channel fader and meter sit above its two send knobs. The pattern
+  bank and mixer fill their instrument's row, with matching narrow gaps.
+- Put bar navigation in each 303's step editor. Add editable red LED displays
+  for tempo and the 1 to 64 step loop inside each pattern bank.
+  Shortening a loop preserves its later notes and slides.
 - Record and loop scene-launch takes with the same `wavegraph-sequencer`
   arrangement engine used by the FM-1.
 - Keep unchanged instrument faceplates, control positions, and transport

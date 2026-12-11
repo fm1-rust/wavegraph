@@ -5,7 +5,7 @@ use super::{
     vello_color,
 };
 use super::{Editor, Panel, scope::Trace};
-use crate::panel::FaceState;
+use crate::panel::{Area, Bounds, FaceState};
 
 /// Geometry of the last rack drawn into the static texture. Live overlays
 /// are never part of this image.
@@ -24,6 +24,35 @@ pub(super) enum Blit<'a> {
 }
 
 impl CachedRack {
+    #[allow(
+        clippy::arithmetic_side_effects,
+        reason = "Map the previous device rectangle to its new position."
+    )]
+    pub(super) fn blit_area(
+        &self,
+        scene: &mut Scene,
+        area: Area,
+        dest: Bounds,
+        transform: Affine,
+    ) -> bool {
+        let old = area.bounds(self.layout);
+        if (dest.width, dest.height) != (old.width, old.height) {
+            return false;
+        }
+        let rect = Rect::from_origin_size(
+            (old.x, old.y),
+            (f64::from(old.width), f64::from(old.height)),
+        );
+        let source = Affine::scale(self.zoom);
+        let translate = Affine::translate((f64::from(dest.x - old.x), f64::from(dest.y - old.y)));
+        blit(
+            scene,
+            transform * translate * source.inverse(),
+            source.transform_rect_bbox(rect),
+        );
+        true
+    }
+
     pub(super) fn reuse(&self, layout: &RackLayout, zoom: f64, resizing: bool) -> Option<Blit<'_>> {
         if !resizing && !self.exact {
             None
@@ -97,8 +126,7 @@ impl ScenePainter<'_> {
 
 #[derive(Default)]
 pub(super) struct FaceVectors {
-    // Fold controls differ between an explicitly folded and an automatic strip.
-    presentation: Option<(bool, bool)>,
+    presentation: Option<bool>,
     commands: Vec<Command>,
     state: Option<FaceState>,
 }
@@ -110,13 +138,10 @@ impl FaceVectors {
         panel: &Panel,
         editor: &Editor,
         track: usize,
-        compact: bool,
         trace: &Trace,
     ) {
         let folded = panel.layout().collapsed(track);
-        self.draw(painter, folded, compact, |p| {
-            panel.draw_face(p, editor, track)
-        });
+        self.draw(painter, folded, |p| panel.draw_face(p, editor, track));
         if !folded {
             trace.background(painter);
         }
@@ -139,10 +164,9 @@ impl FaceVectors {
         &mut self,
         painter: &mut ScenePainter<'_>,
         folded: bool,
-        compact: bool,
         draw: impl FnOnce(&mut ScenePainter<'_>),
     ) {
-        let presentation = (folded, folded && compact);
+        let presentation = folded;
         if self.presentation != Some(presentation) {
             self.commands.clear();
             painter.recording = Some(core::mem::take(&mut self.commands));
@@ -176,19 +200,18 @@ mod tests {
         };
         let mut face = FaceVectors::default();
         let mut builds = 0;
-        for (zoom, folded, compact, edit, expected) in [
-            (1., false, false, false, 1),
-            (0.75, false, false, false, 1),
-            (0.75, true, false, false, 2),
-            (1., true, false, false, 2),
-            (1., true, true, false, 3),
-            (1., true, true, true, 4),
+        for (zoom, folded, edit, expected) in [
+            (1., false, false, 1),
+            (0.75, false, false, 1),
+            (0.75, true, false, 2),
+            (1., true, false, 2),
+            (1., true, true, 3),
         ] {
             painter.set_face(PanelTransform::new(zoom, 20., 10.));
             if edit {
                 face.invalidate();
             }
-            face.draw(&mut painter, folded, compact, |p| {
+            face.draw(&mut painter, folded, |p| {
                 builds += 1;
                 p.circle(40., 60., 6., 0xffffff);
                 p.text(20., 30., 12., "LEVEL", 0x111111);

@@ -76,17 +76,17 @@ impl RackImage {
 #[derive(Default)]
 pub(super) struct Damage {
     pub(super) faces: [bool; 4],
-    pub(super) footer: bool,
+    pub(super) performance: bool,
+    pub(super) devices: [bool; 13],
 }
 
 impl Damage {
     fn affects(&self, control: Control) -> bool {
         control.track().is_some_and(|t| self.faces[t])
-            || (matches!(control, Control::Devices) && self.footer)
     }
 
     fn any(&self) -> bool {
-        self.footer || self.faces.contains(&true)
+        self.performance || self.faces.contains(&true) || self.devices.contains(&true)
     }
 
     #[allow(
@@ -104,8 +104,18 @@ impl Damage {
                 )
             })
             .chain(
-                self.footer
-                    .then(|| pixels(transform, panel.control_area(Control::Devices).1)),
+                self.performance
+                    .then(|| pixels(transform, layout.performance_strip())),
+            )
+            .chain(
+                self.performance
+                    .then(|| pixels(transform, layout.recorder())),
+            )
+            .chain(
+                Area::ALL
+                    .into_iter()
+                    .filter(|a| self.devices[a.index()])
+                    .map(move |a| pixels(transform, a.bounds(layout))),
             )
     }
 }
@@ -167,22 +177,21 @@ impl RackRenderer {
             clip.extend(area.path_elements(0.1));
         }
         // Integer pixel edges preserve adjoining artwork at fractional scales.
-        // The chrome supplies the exact background behind antialiased edges.
         self.scene.push_clip_path(&clip);
         let mut painter = ScenePainter::new(&mut self.scene, &mut self.font, layout, transform);
-        painter.chrome(panel, editor, &self.scope);
+        if self.damage.performance {
+            panel.draw_performance(&mut painter, editor);
+        }
+        for a in Area::ALL {
+            if self.damage.devices[a.index()] {
+                panel.draw_devices(&mut painter, a);
+            }
+        }
         painter.scene.pop_clip();
         for (t, &changed) in self.damage.faces.iter().enumerate() {
             if changed {
                 painter.set_face(Some(layout.face_fit(t)));
-                self.faces[t].paint(
-                    &mut painter,
-                    panel,
-                    editor,
-                    t,
-                    self.viewport.view.is_compact(),
-                    &self.channels[t],
-                );
+                self.faces[t].paint(&mut painter, panel, editor, t, &self.channels[t]);
             }
         }
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -288,77 +297,5 @@ impl RackRenderer {
             }
             panel.draw_value(&mut painter, control, values);
         }
-    }
-}
-
-impl RackRenderer {
-    // A dropdown spans faceplates and can cover a live scope. Composite it
-    // after the scope pass. Keep one menu texture across dismissals so
-    // reopening at the same scale can reuse its pixels.
-    #[allow(
-        clippy::arithmetic_side_effects,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "Menu bounds fit the drawable and raster dimensions are at least one pixel."
-    )]
-    pub(super) fn draw_preset_menu(
-        &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        panel: &Panel,
-        menu: crate::panel::PresetMenu,
-    ) -> Result<(), Box<dyn Error>> {
-        let b = menu.bounds(panel);
-        let zoom = self.viewport.zoom;
-        let w = (f64::from(b.width) * zoom).ceil().max(1.) as u16;
-        let h = (f64::from(b.height) * zoom).ceil().max(1.) as u16;
-        if self.preset_menu.as_ref().is_none_or(|(_, image)| {
-            image.view.texture().width() != u32::from(w)
-                || image.view.texture().height() != u32::from(h)
-        }) {
-            self.preset_menu = Some((None, RackImage::new(device, self.format, w, h)));
-        }
-        let (last, image) = self.preset_menu.as_mut().expect("open menu texture");
-        if *last != Some(menu) {
-            let mut scene = Scene::new(w, h);
-            let scale = Affine::scale_non_uniform(
-                f64::from(w) / f64::from(b.width),
-                f64::from(h) / f64::from(b.height),
-            );
-            menu.draw(&mut ScenePainter::new(
-                &mut scene,
-                &mut self.font,
-                panel.layout(),
-                scale,
-            ));
-            render(
-                &mut self.renderer,
-                &mut self.resources,
-                &scene,
-                encoder,
-                &image.view,
-                &TextureBindings::new(),
-                clear_target(),
-            )?;
-            *last = Some(menu);
-        }
-        self.scene.reset();
-        let at = self.viewport.transform()
-            * Affine::translate((f64::from(b.x), f64::from(b.y)))
-            * Affine::scale_non_uniform(
-                f64::from(b.width) / f64::from(w),
-                f64::from(b.height) / f64::from(h),
-            );
-        blit(&mut self.scene, at, image.extent());
-        render(
-            &mut self.renderer,
-            &mut self.resources,
-            &self.scene,
-            encoder,
-            target,
-            &image.bindings,
-            TargetInit::SrcOver,
-        )
     }
 }

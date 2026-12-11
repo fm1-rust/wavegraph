@@ -194,20 +194,21 @@ impl Panel {
 
         c.text(self.artwork.time.start, y + 4., 12., "EDIT STEP", BASS.ink);
         c.text(
-            801.,
+            784.,
             y + 4.,
             12.,
             &format!("{:02}", first_step + step + 1),
             BASS.ink,
         );
         let note_text = note.map_or_else(|| "Rest".into(), |n| pitch_name(n.number));
-        c.text(840., y + 4., 12., &note_text, BASS.ink);
+        c.text(809., y + 4., 12., &note_text, BASS.ink);
         let octave_label = format!(
             "{} – {}",
             pitch_name(octave),
             pitch_name((octave + 12).min(127))
         );
-        c.text(979., y + 4., 11., &octave_label, BASS.legend);
+        c.text(857., y + 4., 11., &octave_label, BASS.legend);
+        self.draw_bar_selector(c, t, editor);
         for (s, notes) in pattern
             .steps
             .iter()
@@ -223,7 +224,12 @@ impl Panel {
                 b.y + 1.,
                 b.width - 2.,
                 b.height - if selected { 4. } else { 2. },
-                BASS.keys[s / 4 % 2],
+                if first_step + s >= usize::from(self.numeric_value(self.length_target(t), editor))
+                {
+                    BASS.edge
+                } else {
+                    BASS.keys[s / 4 % 2]
+                },
             );
             c.text(
                 b.x + 4.,

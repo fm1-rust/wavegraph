@@ -8,17 +8,26 @@ use super::{
     BassAction, Bounds, DRUM808, DRUM909, GRID_X, HEIGHT, RackView, STEPS, Selection, WIDTH, lanes,
 };
 pub(super) use face::max_height;
+pub(super) use side::MixerStrip;
 use wavegraph_ui::layout::{
     Growth, PanelTransform, SizeRequest, Slot, Track, arrange, arrange_split, drag_split,
 };
 
-pub(super) const HEADER: u16 = 80;
+pub(super) const HEADER: u16 = 150;
 pub(super) const FOOTER: u16 = 111;
-pub(super) const GAP: u16 = 8;
+const DEVICE_HEIGHT: u16 = 84;
+const GATE_HEIGHT: u16 = 28;
+pub(super) const FX_HEIGHT: u16 = DEVICE_HEIGHT + GATE_HEIGHT;
+pub(super) const GAP: u16 = 4;
 pub(super) const RULER: u16 = 29;
 const BANK_COLUMNS: usize = 8;
 const BANK_ROWS: u16 = crate::patterns::NAMES.len().div_ceil(BANK_COLUMNS) as u16;
 const BANK_MARGIN: f32 = 6.;
+pub(super) const STEPS_LABEL_WIDTH: f32 = 36.;
+const COUNTER_WIDTH: f32 = 56.;
+const COUNTER_HEIGHT: f32 = 25.;
+const BAR_WIDTH: f32 = 87.;
+const BAR_GAP: f32 = 10.;
 const BANK_TOP: SizeRequest = SizeRequest::new(18, 21);
 const BANK_KEY_HEIGHT: SizeRequest = SizeRequest::new(20, 25);
 const STRIP_BANK_TOP: u16 = 7;
@@ -86,7 +95,7 @@ pub(super) const fn editor_requests(bass_columns: usize) -> [SizeRequest; 4] {
 }
 
 const fn minimum_rack_height(editors: [SizeRequest; 4]) -> f32 {
-    let chrome = HEADER + FOOTER + 4 * GAP + RULER;
+    let chrome = HEADER + FOOTER + 4 * (GAP + FX_HEIGHT) + RULER;
     (chrome as u32
         + editors[0].minimum as u32
         + editors[1].minimum as u32
@@ -96,9 +105,9 @@ const fn minimum_rack_height(editors: [SizeRequest; 4]) -> f32 {
 
 const MIN_HEIGHT: f32 = minimum_rack_height(editor_requests(STEPS / 2));
 pub(crate) const FULL_RACK_HEIGHT: f32 = HEIGHT.max(MIN_HEIGHT);
-const FOOTER_TOP: f32 = HEIGHT - FOOTER as f32;
 // Four performance strips and a 64-unit master scope below them.
-pub(crate) const COMPACT_HEIGHT: f32 = (HEADER + FOOTER + 4 * (GAP + STRIP) + 64) as f32;
+#[cfg(test)]
+const COMPACT_HEIGHT: f32 = (HEADER + FOOTER + 4 * (GAP + STRIP + FX_HEIGHT) + 64) as f32;
 
 /// While this row is folded, only the adjacent open editor gets its space.
 /// Keeping this adjustment separate restores the stored split on reopening.
@@ -111,6 +120,7 @@ struct FoldTransfer {
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct RackSizing {
     pub(super) folded: [bool; 4],
+    fx_folded: [bool; 4],
     weights: Option<[f32; 4]>,
     transfers: [Option<FoldTransfer>; 4],
     /// Split the master's reclaimed height around this user-positioned edge.
@@ -156,20 +166,20 @@ impl RackSizing {
                 (editors[track].minimum, weights[track])
             }
         };
-        let gap = (GAP, 0.);
+        let gap = |i: usize| (GAP + if self.fx_folded[i] { 0 } else { FX_HEIGHT }, 0.);
         let scope_weight = if self.folded == [true; 4] { 1. } else { 0. };
         let vertical = [
             (HEADER, 0.),
             row(0),
-            gap,
+            gap(0),
             row(1),
-            gap,
+            gap(1),
             (self.ruler(), 0.),
             row(2),
-            gap,
+            gap(2),
             row(3),
             (0, scope_weight),
-            gap,
+            gap(3),
             (FOOTER, 0.),
         ];
         arrange_split(height, &vertical)
@@ -280,7 +290,7 @@ pub(crate) struct RackLayout {
     pub(super) bank: Slot,
     pub(super) bass_columns: usize,
     editors: [SizeRequest; 4],
-    compact: bool,
+    fx_folded: [bool; 4],
     rows: [Slot; 4],
     // Keep the user's weighted shares for divider gestures, including any
     // space a width-limited faceplate has lent to the master bus.
@@ -293,8 +303,8 @@ pub(crate) struct RackLayout {
 
 impl RackLayout {
     pub(super) fn for_view(view: RackView, mut sizing: RackSizing) -> Self {
-        sizing.folded = view.effective_folds(sizing.folded);
-        Self::place(WIDTH, view.height(), sizing, view)
+        sizing.fx_folded = view.fx_folded;
+        Self::place(WIDTH, view.height(), sizing).in_window((super::RACK_WIDTH, view.height()))
     }
 
     #[cfg(test)]
@@ -314,18 +324,13 @@ impl RackLayout {
         } else {
             MIN_HEIGHT
         });
-        Self::place(width, height, sizing, RackView::FULL)
+        Self::place(width, height, sizing)
     }
 
-    fn place(width: f32, height: f32, sizing: RackSizing, view: RackView) -> Self {
+    fn place(width: f32, height: f32, sizing: RackSizing) -> Self {
         let width = width.max(WIDTH);
         let (time, bank, bass_columns) = face::columns();
-        let mut editors = editor_requests(bass_columns);
-        for (i, editor) in editors.iter_mut().enumerate() {
-            if let Some(floor) = view.granted_minimum(i) {
-                *editor = editor.with_minimum(floor);
-            }
-        }
+        let editors = editor_requests(bass_columns);
         let mut slots = sizing.rows(height, editors);
         let split_heights = ROW_SLOTS.map(|i| slots[i].extent());
         let released = face::pack(&mut slots, sizing.folded, width);
@@ -363,18 +368,29 @@ impl RackLayout {
             bank,
             bass_columns,
             editors,
-            compact: view.is_compact(),
+            fx_folded: sizing.fx_folded,
             rows,
             split_heights,
             face_fits: core::array::from_fn(|i| face::fit(i, rows[i], width, split_heights[i])),
             ruler: slots[5],
-            scope: slots[9],
+            scope: {
+                let dy = if sizing.fx_folded[3] {
+                    0.
+                } else {
+                    f32::from(FX_HEIGHT)
+                };
+                Slot {
+                    start: slots[9].start + dy,
+                    end: slots[9].end + dy,
+                    ..slots[9]
+                }
+            },
             footer_top: height - f32::from(FOOTER),
         }
     }
 
-    /// Place the resolved page in the window. Only the master takes up surplus
-    /// space. The four row heights and their authored control geometry stay fixed.
+    /// The master absorbs spare height. Each channel mixer fills the width
+    /// between its fitted instrument and the right edge of the window.
     pub(super) fn in_window(mut self, (width, height): (f32, f32)) -> Self {
         if width > self.width {
             self.header = master::MasterHeader::new(width, self.header.bounds.height);
@@ -415,12 +431,17 @@ impl RackLayout {
     /// The gap below an open row trades height with the next open editor.
     /// Intervening strips and the shared ruler keep their fixed heights.
     pub(super) fn divider(&self, upper: usize) -> Option<(Bounds, [usize; 2])> {
-        if self.compact || self.collapsed(upper) {
+        if self.collapsed(upper) {
             return None;
         }
         let lower = (upper + 1..4).find(|&i| !self.collapsed(i))?;
         Some((
-            Bounds::new(20., self.rows[upper].end, self.width - 40., f32::from(GAP)),
+            Bounds::new(
+                20.,
+                self.gates(upper).y + self.gates(upper).height,
+                self.header.bounds.width - 20. - f32::from(GAP),
+                f32::from(GAP),
+            ),
             [upper, lower],
         ))
     }
@@ -428,7 +449,8 @@ impl RackLayout {
     pub(super) fn divider_at(&self, x: f32, y: f32) -> Option<[usize; 2]> {
         (0..3)
             .filter_map(|i| self.divider(i))
-            .find(|(b, _)| b.contains(x, y))
+            // Keep an eight-unit pointer target around the thin visible seam.
+            .find(|(b, _)| Bounds::new(b.x, b.y - 2., b.width, b.height + 4.).contains(x, y))
             .map(|(_, pair)| pair)
     }
 
@@ -447,7 +469,7 @@ impl RackLayout {
     pub(super) fn muffler_switch(&self, track: usize, detent: u8) -> Bounds {
         Bounds::new(
             81. + 21. * f32::from(detent),
-            self.top(track) + 40. - 2. * self.compact_spacing(track),
+            self.top(track) + 57. - 2. * self.compact_spacing(track),
             21.,
             19.,
         )
@@ -567,35 +589,90 @@ impl RackLayout {
             .clamp(0., 1.)
     }
 
+    pub(super) fn bank_panel(&self, track: usize) -> Bounds {
+        Bounds::new(
+            self.bank.start,
+            self.top(track),
+            self.bank.extent(),
+            self.row_height(track),
+        )
+    }
+
     pub(super) fn bank_key(&self, track: usize, slot: usize) -> Bounds {
+        let panel = self.bank_panel(track);
         let (top, height) = if self.collapsed(track) {
             (STRIP_BANK_TOP.into(), STRIP_BANK_KEY.into())
         } else {
             let compact = self.compact_spacing(track);
-            (
-                spacing(BANK_TOP, compact),
-                spacing(BANK_KEY_HEIGHT, compact),
-            )
+            let top = spacing(BANK_TOP, compact);
+            let key = spacing(BANK_KEY_HEIGHT, compact);
+            let rows = f32::from(BANK_ROWS);
+            // The two key rows and the footer share spare height equally.
+            let spare =
+                (panel.height - top - rows * key - COUNTER_HEIGHT - 2. * BANK_MARGIN).max(0.);
+            (top, key + spare / (rows + 1.))
         };
-        let width = (self.bank.extent() - 2. * BANK_MARGIN) / BANK_COLUMNS as f32;
+        let counter = if self.collapsed(track) { 61. } else { 0. };
+        let width = (panel.width - 2. * BANK_MARGIN - counter) / BANK_COLUMNS as f32;
         Bounds::new(
-            self.bank.start + BANK_MARGIN + width * (slot % BANK_COLUMNS) as f32,
-            self.top(track) + top + height * (slot / BANK_COLUMNS) as f32,
+            panel.x + BANK_MARGIN + width * (slot % BANK_COLUMNS) as f32,
+            panel.y + top + height * (slot / BANK_COLUMNS) as f32,
             width,
             height,
         )
     }
 
-    pub(super) fn bank_arrow(&self, track: usize, next: bool) -> Bounds {
+    pub(super) fn bank_length(&self, track: usize) -> Bounds {
+        let panel = self.bank_panel(track);
+        if self.collapsed(track) {
+            let label_height = 14.;
+            Bounds::new(
+                self.bank.end - BANK_MARGIN - COUNTER_WIDTH,
+                panel.y + (panel.height - COUNTER_HEIGHT + label_height) * 0.5,
+                COUNTER_WIDTH,
+                COUNTER_HEIGHT,
+            )
+        } else {
+            let last = self.bank_key(track, crate::patterns::NAMES.len() - 1);
+            let top = last.y + last.height;
+            let accessories = STEPS_LABEL_WIDTH
+                + COUNTER_WIDTH
+                + if track >= 2 { BAR_GAP + BAR_WIDTH } else { 0. };
+            Bounds::new(
+                panel.x + (panel.width - accessories) * 0.5 + STEPS_LABEL_WIDTH,
+                (top + panel.y + panel.height - COUNTER_HEIGHT) * 0.5,
+                COUNTER_WIDTH,
+                COUNTER_HEIGHT,
+            )
+        }
+    }
+
+    pub(super) fn bar_selector(&self, track: usize) -> Bounds {
+        if track < 2 {
+            Bounds::new(
+                self.time.end - BAR_WIDTH - 4.,
+                self.top(track) + 1.,
+                BAR_WIDTH,
+                17.,
+            )
+        } else {
+            let length = self.bank_length(track);
+            Bounds::new(
+                length.x + length.width + BAR_GAP,
+                length.y + (length.height - 20.) * 0.5,
+                BAR_WIDTH,
+                20.,
+            )
+        }
+    }
+
+    pub(super) fn bar_arrow(&self, track: usize, next: bool) -> Bounds {
+        let b = self.bar_selector(track);
         Bounds::new(
-            if next {
-                self.bank.end - BANK_MARGIN - 26.
-            } else {
-                self.bank.start + BANK_MARGIN
-            },
-            (self.top(track) + 91.).min(self.rows[track].end - 23.),
-            26.,
-            20.,
+            if next { b.x + b.width - 18. } else { b.x },
+            b.y,
+            18.,
+            b.height,
         )
     }
 
@@ -624,17 +701,6 @@ impl RackLayout {
             25. - 5. * compact,
         )
     }
-
-    pub(super) fn footer_y(&self, y: f32) -> f32 {
-        self.footer_top + (y - FOOTER_TOP)
-    }
-
-    pub(super) fn footer_bounds(&self, bounds: Bounds) -> Bounds {
-        Bounds {
-            y: self.footer_y(bounds.y),
-            ..bounds
-        }
-    }
 }
 
 #[cfg(test)]
@@ -643,16 +709,47 @@ mod tests {
 
     #[test]
     fn pattern_keys_tile_the_bank_in_full_and_folded_racks() {
-        for view in [RackView::FULL, RackView::STRIPS] {
-            let art = RackLayout::for_view(view, RackSizing::default()).authored();
+        for folded in [[false; 4], [true; 4]] {
+            let art = RackLayout::for_view(
+                RackView::FULL,
+                RackSizing {
+                    folded,
+                    ..Default::default()
+                },
+            )
+            .authored();
             for track in 0..4 {
                 let first = art.bank_key(track, 0);
                 let last = art.bank_key(track, crate::patterns::NAMES.len() - 1);
+                let field = art.bank_length(track);
+                let panel = art.bank_panel(track);
                 assert_eq!(
-                    first.x - art.bank.start,
-                    art.bank.end - (last.x + last.width)
+                    (panel.y, panel.height),
+                    (art.top(track), art.row_height(track))
                 );
-                assert!(first.width >= 24. && first.height >= 20.);
+                assert!(
+                    art.bank_panel(track)
+                        .contains(field.x + field.width - 1., field.y + field.height - 1.)
+                );
+                if art.collapsed(track) {
+                    assert!(last.x + last.width < field.x && first.width >= 17.);
+                } else {
+                    assert_eq!(
+                        first.x - art.bank.start,
+                        art.bank.end - (last.x + last.width)
+                    );
+                    assert!(field.y >= last.y + last.height && first.width >= 24.);
+                    let above = field.y - (last.y + last.height);
+                    let below = panel.y + panel.height - (field.y + field.height);
+                    assert!((above - below).abs() < 0.001);
+                    if track >= 2 {
+                        let bar = art.bar_selector(track);
+                        assert!(
+                            (bar.y + bar.height * 0.5 - field.y - field.height * 0.5).abs() < 0.001
+                        );
+                    }
+                }
+                assert!(first.height >= 20.);
                 for slot in 0..crate::patterns::NAMES.len() {
                     let key = art.bank_key(track, slot);
                     if slot % BANK_COLUMNS != 0 {
@@ -666,6 +763,43 @@ mod tests {
                         assert!(!above.contains(key.x, key.y) && key.contains(key.x, key.y));
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn banks_and_mixers_fill_each_fitted_row_and_leave_only_the_seams() {
+        use crate::panel::RACK_WIDTH;
+        for (width, folded, view) in [
+            (RACK_WIDTH, [false; 4], RackView::default()),
+            (1820., [false, true, false, false], RackView::FULL),
+        ] {
+            let rack = RackLayout::for_window(
+                view,
+                RackSizing {
+                    folded,
+                    ..Default::default()
+                },
+                (width, view.height()),
+            );
+            let art = rack.authored();
+            for t in 0..4 {
+                let bank = art.bank_panel(t);
+                let fit = rack.face_fit(t);
+                let (_, bank_top) = fit.to_surface(bank.x.into(), bank.y.into());
+                let (bank_right, bank_bottom) =
+                    fit.to_surface((bank.x + bank.width).into(), (bank.y + bank.height).into());
+                let mixer = rack.mixer(t);
+                assert!((bank_top - f64::from(mixer.y)).abs() < 0.001);
+                assert!((bank_bottom - f64::from(mixer.y + mixer.height)).abs() < 0.001);
+                assert!(
+                    (f64::from(mixer.x) - bank_right - f64::from(GAP) * fit.scale()).abs() < 0.001
+                );
+                assert!((width - (mixer.x + mixer.width) - f32::from(GAP)).abs() < 0.001);
+                let strip = MixerStrip::new(mixer);
+                assert!(strip.level.y + strip.level.height <= strip.meter.y);
+                assert!(strip.meter.y + strip.meter.height <= strip.sends[0].y);
+                assert!(strip.sends[1].y + strip.sends[1].height <= mixer.y + mixer.height);
             }
         }
     }
@@ -690,15 +824,16 @@ mod tests {
                         },
                     );
                     assert_eq!(rack.rows.map(|r| !r.expanded), folded);
-                    let footer = rack.footer_y(FOOTER_TOP);
-                    let rows_end = rack.top(3) + rack.row_height(3);
+                    let footer = rack.footer_top;
+                    let gates = rack.gates(3);
+                    let rows_end = gates.y + gates.height;
                     let scope = rack.master_scope();
                     if folded == [true; 4] {
                         assert_eq!(rack.rows.map(|row| row.extent()), [f32::from(STRIP); 4]);
                         assert!(scope.y > rows_end && scope.height > 0.);
-                        assert_eq!(scope.y + scope.height, footer - 8.);
+                        assert!((scope.y + scope.height - (footer - f32::from(GAP))).abs() < 0.001);
                     } else {
-                        assert!((rows_end + 8. - footer).abs() < 0.001);
+                        assert!((rows_end + f32::from(GAP) - footer).abs() < 0.001);
                         assert!(scope.y + scope.height <= rack.top(0));
                     }
                 }
@@ -846,14 +981,14 @@ mod tests {
         editors[1] = editors[1].with_minimum(165);
         assert_eq!(sizing.weights(editors), normal);
         let slots = sizing.rows(HEIGHT, editors);
-        assert_eq!(slots[ROW_SLOTS[1]].extent(), 165.);
+        assert!((slots[ROW_SLOTS[1]].extent() - 165.).abs() < 0.001);
         assert!((slots[ROW_SLOTS[2]].extent() - slots[ROW_SLOTS[3]].extent()).abs() < 0.001);
         assert!(slots[ROW_SLOTS[0]].extent() >= f32::from(editors[0].minimum));
         editors[1] = editors[1].with_minimum(450);
         let required = minimum_rack_height(editors);
         assert!(required > HEIGHT);
         let slots = sizing.rows(required, editors);
-        assert_eq!(slots[ROW_SLOTS[1]].extent(), 450.);
+        assert!((slots[ROW_SLOTS[1]].extent() - 450.).abs() < 0.001);
     }
 
     #[test]
@@ -873,7 +1008,8 @@ mod tests {
     #[test]
     fn the_bass_faceplate_keeps_its_proportions_when_the_drums_release_height() {
         let rack = RackLayout::new(WIDTH, HEIGHT);
-        assert_eq!(rack.master_scope(), Bounds::new(649., 24., 270., 38.));
+        assert_eq!(rack.master_scope().x, 593.);
+        assert_eq!(rack.master_scope().height, 38.);
 
         let bass = RackLayout::resolve(
             WIDTH,
@@ -918,8 +1054,14 @@ mod tests {
                 assert_eq!(frame.row_height(track), f32::from(request.minimum));
                 let end = rack.top(track) + rack.row_height(track);
                 let bank = rack.bank_key(track, 15);
-                let bar = rack.bank_arrow(track, true);
-                assert!(bank.y + bank.height + 14. <= bar.y); // room for queued slot
+                let bar = rack.bar_selector(track);
+                assert!(bank.y + bank.height < rack.bank_length(track).y);
+                if track < 2 {
+                    assert!(bar.x >= rack.time.start && bar.x + bar.width <= rack.time.end);
+                    assert!(bar.y + bar.height <= rack.bass_step(track, 0).y);
+                } else {
+                    assert!(bar.x >= rack.bank_length(track).x + rack.bank_length(track).width);
+                }
                 assert!(bar.y + bar.height < end);
                 let scope = rack.channel_scope(track);
                 assert!(scope.height >= 10. && scope.y + scope.height < end);

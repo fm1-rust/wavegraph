@@ -674,6 +674,15 @@ impl Renderer<'_, '_> {
                     self.set_tempo(bpm);
                     continue;
                 }
+                Command::LoopSteps { node, slot, steps } => {
+                    let bank = self.tracks[usize::from(node)]
+                        .sequence
+                        .as_mut()
+                        .and_then(|s| s.bank.as_mut())
+                        .expect("validated bank");
+                    bank.set_loop_steps(slot, steps);
+                    continue;
+                }
                 Command::Step {
                     node,
                     slot,

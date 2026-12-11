@@ -11,19 +11,20 @@ mod bass;
 mod devices;
 mod draw;
 mod layout;
+mod number;
 mod presentation;
 mod presets;
-pub(crate) use presets::{PresetMenu, PresetPicker};
+pub(crate) use devices::Area;
 mod retained;
 mod sync_controls;
 
 use bass::{BassAction, BassEdit, is_black};
 #[cfg(test)]
-pub(crate) use layout::COMPACT_HEIGHT;
+pub(crate) use layout::FULL_RACK_HEIGHT;
+pub(crate) use layout::RackLayout;
 use layout::{DividerDrag, RackSizing};
-pub(crate) use layout::{FULL_RACK_HEIGHT, RackLayout};
 pub(crate) use presentation::RackView;
-pub(crate) use retained::{ChromeState, Control, ControlValues, FaceState};
+pub(crate) use retained::{ChromeState, Control, ControlValues, FaceState, PerformanceState};
 
 use crate::patterns::TRACKS;
 use wavegraph::{Editor, InstrumentId, MidiCommand, Note, Pattern, TrackBinding};
@@ -37,7 +38,9 @@ use wavegraph_ui::{ColorScheme, Colorable};
 use winit::keyboard::{KeyCode, ModifiersState};
 
 pub(crate) const WIDTH: f32 = 1264.0;
-pub(crate) const HEIGHT: f32 = 806.0;
+/// Design width with a 110-unit channel mixer and the outer gutter.
+pub(crate) const RACK_WIDTH: f32 = WIDTH + 110. + layout::GAP as f32;
+pub(crate) const HEIGHT: f32 = 876. + 4. * layout::FX_HEIGHT as f32;
 const GRID_X: f32 = 376.0;
 const STEPS: usize = 16;
 
@@ -82,15 +85,13 @@ impl Bounds {
     }
 }
 
-const PLAY: Bounds = Bounds::new(392., 9., 121., 53.);
-const SLOWER: Bounds = Bounds::new(307., 23., 29., 25.);
-const FASTER: Bounds = Bounds::new(341., 23., 29., 25.);
-const FOOT_Y: f32 = 701.0;
-const MINUS: Bounds = Bounds::new(370.0, FOOT_Y, 34.0, 27.0);
-const PLUS: Bounds = Bounds::new(409.0, FOOT_Y, 34.0, 27.0);
-const HIT: Bounds = Bounds::new(453.0, FOOT_Y, 74.0, 27.0);
-const ACCENT: Bounds = Bounds::new(535.0, FOOT_Y, 80.0, 27.0);
-const SLIDE: Bounds = Bounds::new(623.0, FOOT_Y, 70.0, 27.0);
+const PLAY: Bounds = Bounds::new(327., 9., 110., 53.);
+const STEP_BUTTON_Y: f32 = 66.;
+const MINUS: Bounds = Bounds::new(370.0, STEP_BUTTON_Y, 34.0, 27.0);
+const PLUS: Bounds = Bounds::new(409.0, STEP_BUTTON_Y, 34.0, 27.0);
+const HIT: Bounds = Bounds::new(453.0, STEP_BUTTON_Y, 74.0, 27.0);
+const ACCENT: Bounds = Bounds::new(535.0, STEP_BUTTON_Y, 80.0, 27.0);
+const SLIDE: Bounds = Bounds::new(623.0, STEP_BUTTON_Y, 70.0, 27.0);
 
 const TITLES: [&str; 4] = ["TB-303 A", "TB-303 B", "TR-808", "TR-909"];
 pub(crate) const INSTRUMENT_COLORS: [ColorScheme; 4] = [
@@ -169,7 +170,7 @@ impl Track {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
 struct Selection {
     track: usize,
     lane: usize,
@@ -201,7 +202,6 @@ enum Drag {
         value: f32,
         sent: u8,
     },
-    Volume(usize),
     DrumGain {
         track: usize,
         lane: usize,
@@ -229,10 +229,9 @@ pub(crate) struct Panel {
     tracks: [Track; 4],
     drum_gains: [[u8; 6]; 2],
     banks: [banks::BankView; 4],
-    pattern_keys: bool,
+    number_edit: Option<number::NumberEdit>,
     selected: Selection,
     bass: [BassEdit; 2],
-    pub(crate) preset_picker: PresetPicker,
     playing: bool,
     drag: Option<Drag>,
     error: Option<String>,
@@ -294,22 +293,22 @@ impl Panel {
             let initial = pattern.steps.iter().find_map(|s| s.first());
             BassEdit::new(initial.map_or(48, |n| n.number), pattern.node, performance)
         });
-        let layout = RackLayout::for_view(RackView::FULL, RackSizing::default());
+        let view = RackView::default();
+        let layout = RackLayout::for_view(view, RackSizing::default());
         let devices = devices::Devices::new(editor, layout, tracks.each_ref().map(|t| t.binding));
         Ok(Self {
             page: layout,
             layout,
             artwork: layout.authored(),
             sizing: RackSizing::default(),
-            view: RackView::FULL,
-            window_size: (WIDTH, FULL_RACK_HEIGHT),
+            view,
+            window_size: (RACK_WIDTH, view.height()),
             tracks,
             drum_gains: [[64; 6]; 2],
             banks: Default::default(),
-            pattern_keys: false,
+            number_edit: None,
             selected: Selection::default(),
             bass,
-            preset_picker: PresetPicker::Idle,
             playing: false,
             drag: None,
             error: None,
@@ -357,16 +356,15 @@ impl Panel {
     }
 
     fn track_knobs(&self, track: usize) -> impl Iterator<Item = Knob> + '_ {
-        self.tracks[track].knobs.iter().copied().chain(
-            (track == 3)
-                .then(|| self.devices.sends(track))
-                .into_iter()
-                .flatten(),
-        )
+        self.tracks[track].knobs.iter().copied()
     }
 
-    pub(crate) fn manual_folds(&self) -> [bool; 4] {
-        self.sizing.folded
+    pub(crate) fn editing_number(&self) -> bool {
+        self.number_edit.is_some()
+    }
+
+    pub(crate) fn folded_effects(&self) -> [bool; 4] {
+        self.view.fx_folded
     }
 
     pub(crate) fn set_window(&mut self, view: RackView, width: f32, height: f32) {
@@ -384,11 +382,6 @@ impl Panel {
     }
 
     #[cfg(test)]
-    pub(crate) fn set_view(&mut self, view: RackView) {
-        self.set_window(view, WIDTH, view.height());
-    }
-
-    #[cfg(test)]
     pub(crate) fn set_shell_size(&mut self, width: f32, height: f32) {
         self.set_window(self.view, width, height);
     }
@@ -397,19 +390,16 @@ impl Panel {
         self.page = RackLayout::for_view(self.view, self.sizing);
         self.artwork = self.page.authored();
         self.layout = self.page.in_window(self.window_size);
+        self.devices.refresh_layout(self.layout);
     }
 
     fn toggle_fold(&mut self, track: usize) {
         self.sizing.toggle_fold(track);
-        // A compact frame stays valid until the viewport reconsiders its grants.
-        if !self.view.is_compact() {
-            self.place_rows();
-        }
+        self.place_rows();
     }
 
     pub(crate) fn resize_cursor(&self, x: f32, y: f32) -> bool {
         self.sync.direction != Some(crate::sync::Direction::Receive)
-            && self.preset_picker.menu().is_none()
             && (self.dragging_divider()
                 || (self.drag.is_none() && self.layout.divider_at(x, y).is_some()))
     }
@@ -546,16 +536,6 @@ impl Panel {
         self.error = result.err().map(|e| e.to_string());
     }
 
-    fn volume(&mut self, editor: &Editor, t: usize, x: f32) {
-        let box_ = self.artwork.fader(t);
-        let value = (255. * ((x - box_.x) / box_.width).clamp(0., 1.)).round() as i16;
-        self.error = self
-            .devices
-            .set_field(devices::Group::Level(t), 0, value, editor)
-            .err()
-            .map(|e| e.to_string());
-    }
-
     fn set_drum_gain(&mut self, editor: &Editor, track: usize, lane: usize, x: f32) {
         let b = self.artwork.drum_gain(track, lane);
         let value = midi((x - b.x) / b.width);
@@ -570,11 +550,11 @@ impl Panel {
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
             return false;
         }
-        if let Some(menu) = self.preset_picker.menu() {
-            return self.press_preset_menu(menu, x, y, editor);
+        if self.press_number(x, y, shift, editor) {
+            return true;
         }
-        let deselected = self.blur_preset_picker();
-        self.press_rack(x, y, shift, editor) || deselected
+        let finished = self.finish_number(editor);
+        self.press_rack(x, y, shift, editor) || finished
     }
 
     fn press_rack(&mut self, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
@@ -587,15 +567,7 @@ impl Panel {
             )));
             return false;
         }
-        if self.layout.master_fx().contains(x, y) {
-            self.devices.show(devices::Page::Master, self.layout);
-            return true;
-        }
-        if self.layout.pattern_keys_button().contains(x, y) {
-            self.pattern_keys = !self.pattern_keys;
-            return true;
-        }
-        if self.devices.open() && y >= self.layout.footer_top {
+        if Area::at(self.layout, x, y).is_some() {
             match self.devices.press(x, y, shift, editor, self.layout) {
                 Ok((dirty, drag)) => {
                     self.error = None;
@@ -615,45 +587,21 @@ impl Panel {
             self.transport(editor, shift);
             return false;
         }
-        let slower = SLOWER.contains(x, y);
-        if slower || FASTER.contains(x, y) {
-            let increment = if shift { 10 } else { 1 };
-            let bpm = if slower {
-                editor.tempo().saturating_sub(increment)
-            } else {
-                editor.tempo().saturating_add(increment)
-            };
-            self.error = editor
-                .set_tempo(bpm.clamp(30, 300))
-                .err()
-                .map(|e| e.to_string());
-            return false; // The tempo readout has its own retained pixels.
-        }
         let at = self.selected;
-        if at.track < 2
-            && (self.layout.footer_bounds(MINUS).contains(x, y)
-                || self.layout.footer_bounds(PLUS).contains(x, y))
-        {
+        if at.track < 2 && (MINUS.contains(x, y) || PLUS.contains(x, y)) {
             let delta = if shift { 12 } else { 1 };
-            self.transpose(
-                editor,
-                if self.layout.footer_bounds(MINUS).contains(x, y) {
-                    -delta
-                } else {
-                    delta
-                },
-            );
+            self.transpose(editor, if MINUS.contains(x, y) { -delta } else { delta });
             return true;
         }
-        if at.track < 2 && self.layout.footer_bounds(SLIDE).contains(x, y) {
+        if at.track < 2 && SLIDE.contains(x, y) {
             self.slide(editor);
             return true;
         }
-        if self.layout.footer_bounds(HIT).contains(x, y) {
+        if HIT.contains(x, y) {
             self.toggle(editor, false);
             return true;
         }
-        if at.track != 3 && self.layout.footer_bounds(ACCENT).contains(x, y) {
+        if at.track != 3 && ACCENT.contains(x, y) {
             self.toggle(editor, true);
             return true;
         }
@@ -665,17 +613,20 @@ impl Panel {
 
     /// Coordinates below are local to the instrument's authored artwork.
     fn press_face(&mut self, t: usize, x: f32, y: f32, shift: bool, editor: &mut Editor) -> bool {
-        if t < 2 && self.artwork.preset_button(t).contains(x, y) {
-            self.open_preset_menu(t);
-            return false;
-        }
-        if self.artwork.channel_fx(t).contains(x, y) {
-            self.devices.show(devices::Page::Inserts(t), self.layout);
+        if t < 2
+            && let Some(i) = (0..wavegraph_303::FactoryPreset::ALL.len())
+                .find(|&i| self.artwork.preset_key(t, i).contains(x, y))
+        {
+            self.select_step(editor, t, self.bass[t].step);
+            self.recall_preset(t, wavegraph_303::FactoryPreset::ALL[i], editor);
             return true;
         }
-        if (!self.view.is_compact() || !self.artwork.collapsed(t))
-            && self.artwork.fold_button(t).contains(x, y)
-        {
+        if self.artwork.channel_fx(t).contains(x, y) {
+            self.view.fx_folded[t] = !self.view.fx_folded[t];
+            self.place_rows();
+            return true;
+        }
+        if self.artwork.fold_button(t).contains(x, y) {
             self.toggle_fold(t);
             return true;
         }
@@ -716,11 +667,6 @@ impl Panel {
                 .err()
                 .map(|err| err.to_string());
             return true;
-        }
-        if self.artwork.fader(t).contains(x, y) {
-            self.drag = Some(Drag::Volume(t));
-            self.volume(editor, t, x);
-            return false;
         }
         let knob_hit = self.track_knobs(t).enumerate().find(|&(index, _)| {
             if t < 2 {
@@ -787,7 +733,6 @@ impl Panel {
             Some(
                 Drag::Pitch(t)
                 | Drag::BassStep(t, _)
-                | Drag::Volume(t)
                 | Drag::DrumGain { track: t, .. }
                 | Drag::BassDial { row: t, .. }
                 | Drag::Knob { track: t, .. }
@@ -818,7 +763,6 @@ impl Panel {
             },
             Some(Drag::Pitch(t)) => return self.drag_pitch(t, x, y, editor),
             Some(Drag::BassStep(t, accent)) => return self.drag_bass_step(t, x, y, accent, editor),
-            Some(Drag::Volume(t)) => self.volume(editor, t, x),
             Some(Drag::DrumGain { track, lane }) => self.set_drum_gain(editor, track, lane, x),
             Some(Drag::BassDial { row, mut drag }) => {
                 if drag
@@ -840,13 +784,7 @@ impl Panel {
                 let next = value.round() as u8;
                 let control = self.track_knobs(track).nth(knob).expect("held knob");
                 if next != sent {
-                    if knob >= self.tracks[track].knobs.len() {
-                        self.error = self
-                            .devices
-                            .set_send(track, knob - self.tracks[track].knobs.len(), next, editor)
-                            .err()
-                            .map(|e| e.to_string());
-                    } else if self.cc(editor, track, control.cc, next) && track >= 2 {
+                    if self.cc(editor, track, control.cc, next) && track >= 2 {
                         self.tracks[track].knobs[knob].position = f32::from(next);
                     }
                     // The pointer can reverse before the next block reaches the display.
@@ -928,31 +866,25 @@ impl Panel {
         if self.sync.direction == Some(crate::sync::Direction::Receive) {
             return false;
         }
-        let command = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
-            ModifiersState::CONTROL
-        };
-        if key == KeyCode::KeyG && modifiers == command && self.preset_picker.menu().is_none() {
-            self.pattern_keys = !self.pattern_keys;
+        if self.number_key(key, modifiers, editor) {
+            return true;
+        }
+        let shift = modifiers.shift_key();
+        if modifiers.alt_key()
+            && !modifiers.intersects(ModifiersState::CONTROL | ModifiersState::SUPER)
+            && let Some((t, slot)) = banks::pattern_shortcut(key, shift)
+        {
+            self.select_bank_slot(editor, t, slot);
             return true;
         }
         if modifiers
-            .intersects(ModifiersState::ALT | ModifiersState::CONTROL | ModifiersState::SUPER)
+            .intersects(ModifiersState::ALT | ModifiersState::SUPER | ModifiersState::CONTROL)
         {
             return false;
         }
-        let shift = modifiers.shift_key();
-        if self.pattern_keys
-            && self.preset_picker.menu().is_none()
-            && let Some((track, slot)) = banks::pattern_shortcut(key, shift)
-        {
-            self.blur_preset_picker();
-            self.select_bank_slot(editor, track, slot);
+        if key == KeyCode::KeyP && self.selected.track < 2 {
+            self.cycle_preset(self.selected.track, shift, editor);
             return true;
-        }
-        if let Some(dirty) = self.preset_key(key, editor) {
-            return dirty;
         }
         let at = self.selected;
         match key {
@@ -1080,7 +1012,11 @@ mod tests {
             .position(|&(_, p)| p == parameter)
             .expect("rack dial");
         let dial = panel.artwork.bass_dial(1, index);
-        let (x, y) = dial.center;
+        let (x, y) = panel
+            .layout
+            .face_fit(1)
+            .to_surface(dial.center.0.into(), dial.center.1.into());
+        let (x, y) = (x as f32, y as f32);
         panel.press(x, y, false, &mut editor);
         let end = panel.release().expect("dial captured");
         assert_eq!(end.gesture, dial::Gesture::End);
@@ -1159,8 +1095,8 @@ mod tests {
     }
 
     #[test]
-    fn divider_drag_transfers_height_and_survives_compact_mode()
-    -> Result<(), Box<dyn core::error::Error>> {
+    fn divider_drag_transfers_height_and_survives_resize() -> Result<(), Box<dyn core::error::Error>>
+    {
         let (host, mut editor) = Host::start_with_track_banks(
             RACK_3389,
             122,
@@ -1199,7 +1135,7 @@ mod tests {
             // Deliberate overshoot folds the shrinking row alone. Pulling the
             // same handle back before release restores the previous split.
             assert!(panel.drag(x, y + 500., false, &mut editor));
-            assert_eq!(panel.manual_folds(), core::array::from_fn(|i| i == pair[1]));
+            assert_eq!(panel.sizing.folded, core::array::from_fn(|i| i == pair[1]));
             for track in 0..4 {
                 if !pair.contains(&track) {
                     close(panel.layout().row_height(track), original.row_height(track));
@@ -1209,10 +1145,8 @@ mod tests {
             assert_eq!(panel.layout(), adjusted);
             panel.release();
             assert!(!panel.resize_cursor(x, y));
-            panel.set_view(RackView::STRIPS);
-            assert!((0..4).all(|i| panel.layout().collapsed(i)));
-            assert!((0..4).all(|i| panel.layout().divider(i).is_none()));
-            panel.set_view(RackView::FULL);
+            panel.set_shell_size(RACK_WIDTH + 270., original.height);
+            panel.set_shell_size(RACK_WIDTH, original.height);
             assert_eq!(panel.layout(), adjusted);
             panel.press(x, y + 12., false, &mut editor);
             panel.drag(x, y, false, &mut editor);
@@ -1236,14 +1170,14 @@ mod tests {
         // height its width-limited neighbors cannot use.
         close(
             panel.layout().top(1),
-            panel.layout().top(0) + panel.layout().row_height(0) + 8.,
+            panel.layout().top(0) + panel.layout().row_height(0) + f32::from(layout::GAP),
         );
         host.shutdown()?;
         Ok(())
     }
 
     #[test]
-    fn compact_rack_restores_manual_folds_and_keeps_strip_controls_live()
+    fn resizing_keeps_manual_folds_and_strip_controls_live()
     -> Result<(), Box<dyn core::error::Error>> {
         let (host, mut editor) = Host::start_with_track_banks(
             RACK_3389,
@@ -1267,13 +1201,11 @@ mod tests {
         panel.press(x, y, false, &mut editor);
         panel.drag(x, y - 2., false, &mut editor);
         panel.wait_for_controls(&editor, |p| p.tracks[0].knobs[1].midi_value() == cutoff + 2);
-        panel.set_view(RackView::STRIPS);
+        panel.set_shell_size(RACK_WIDTH + 140., wide.height + 80.);
         assert!(panel.drag.is_none());
-        assert!((0..4).all(|i| panel.layout().collapsed(i)));
-        assert_eq!(panel.layout.height, COMPACT_HEIGHT);
-        let old_toggle = panel.layout.fold_button(3);
-        assert!(!panel.press(old_toggle.x + 8., old_toggle.y + 8., false, &mut editor));
-        panel.set_view(RackView::FULL);
+        assert!(panel.layout().collapsed(0));
+        assert!((1..4).all(|i| !panel.layout().collapsed(i)));
+        panel.set_shell_size(RACK_WIDTH, wide.height);
         assert_eq!(panel.layout(), folded);
         assert!(panel.layout().collapsed(0));
         assert!((1..4).all(|i| !panel.layout().collapsed(i)));
@@ -1295,26 +1227,16 @@ mod tests {
         assert!((0..4).all(|track| strips.collapsed(track)));
         click(&mut panel, &mut editor, strips.bank_key(3, 6));
         assert_eq!(panel.visible_slot(3), 6);
-        let volume = strips.fader(3);
-        panel.press(volume.x, volume.y + 3., false, &mut editor);
-        panel.drag(volume.x + volume.width, volume.y + 3., false, &mut editor);
-        assert_eq!(panel.devices.level(3).0, 255);
-        panel.release();
         click(&mut panel, &mut editor, strips.fold_button(3));
         assert!(!panel.layout().collapsed(3));
         assert!((0..3).all(|track| panel.layout().collapsed(track)));
 
-        click(&mut panel, &mut editor, wide.master_fx());
-        click(
-            &mut panel,
-            &mut editor,
-            wide.footer_bounds(sync_controls::lane_key(1)),
-        );
+        click(&mut panel, &mut editor, sync_controls::lane_key(1));
         assert!(!panel.sync.enabled[1]);
         click(
             &mut panel,
             &mut editor,
-            wide.footer_right_bounds(sync_controls::RECEIVE),
+            wide.sync_button(sync_controls::RECEIVE),
         );
         assert!(matches!(
             panel.take_sync_job(),
@@ -1443,7 +1365,7 @@ mod tests {
         let original = panel.pattern(&editor, 0).clone();
         click(&mut panel, &mut editor, layout.bank_key(0, 1));
         let untouched = panel.pattern(&editor, 0).clone();
-        click(&mut panel, &mut editor, layout.bank_arrow(0, true));
+        click(&mut panel, &mut editor, layout.bar_arrow(0, true));
         click(&mut panel, &mut editor, layout.bass_step(0, 3));
         assert_eq!(panel.selected.step, 19);
         let pitch = panel.bass_octave(0) + 1;
@@ -1461,7 +1383,7 @@ mod tests {
         click(&mut panel, &mut editor, layout.bank_key(0, 0));
         assert_eq!(*panel.pattern(&editor, 0), original);
         click(&mut panel, &mut editor, layout.bank_key(0, 1));
-        click(&mut panel, &mut editor, layout.bank_arrow(0, true));
+        click(&mut panel, &mut editor, layout.bar_arrow(0, true));
         assert_eq!(panel.bass_note(&editor, 0).map(|n| n.number), Some(pitch));
         host.shutdown()?;
         Ok(())
@@ -1540,7 +1462,12 @@ mod tests {
             layout.bass_action(0, BassAction::Slide),
         );
         assert_eq!(panel.pattern(&editor, 0).slide[15], !was_sliding);
-        assert!(!panel.press(FASTER.x + 2., FASTER.y + 2., true, &mut editor));
+        assert!(panel.press(
+            number::TEMPO.x + 2.,
+            number::TEMPO.y + 2.,
+            true,
+            &mut editor
+        ));
         assert_eq!(editor.tempo(), 132);
         host.shutdown()?;
         Ok(())

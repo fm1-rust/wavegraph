@@ -96,7 +96,8 @@ pub struct Pattern {
     pub alias: String,
     /// Native instrument kind, such as `tb303` or `tr909`.
     pub kind: String,
-    /// Ordered sixteenths. Each pattern loops at its own length.
+    /// Editable sixteenths. Bank slots can loop over a shorter prefix of this grid.
+    /// See [`Editor::slot_loop_steps`](crate::Editor::slot_loop_steps).
     pub steps: Vec<Step>,
     /// Per-step 303 slide-out flags. A marked note holds its gate into the next
     /// pitched step, including across the loop boundary. Other instruments ignore these.

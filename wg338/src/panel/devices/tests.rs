@@ -6,7 +6,8 @@ fn bounds(panel: &Panel, action: Action) -> Bounds {
     panel
         .devices
         .widgets
-        .controls()
+        .iter()
+        .flat_map(Widgets::controls)
         .find(|(a, _, _)| *a == action)
         .expect("visible control")
         .1
@@ -127,15 +128,15 @@ fn remapped_track_keeps_its_mixer_controls_strip_and_meter()
 }
 
 #[test]
-fn a_wider_master_tray_repositions_its_output_fader_and_navigation()
+fn a_wider_master_tray_repositions_its_output_fader_and_keeps_the_mixer_visible()
 -> Result<(), Box<dyn core::error::Error>> {
     let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
     let mut panel = Panel::new(&editor)?;
-    let master = panel.layout.master_fx();
-    assert!(panel.devices.master_open());
     let output = Action::Field(Group::Master(4), 0);
     let original = bounds(&panel, output);
-    let width = panel.layout.width;
+    let level = Action::Field(Group::Level(1), 0);
+    let original_level = bounds(&panel, level);
+    let width = panel.layout.window_bounds().width;
     let height = panel.layout.height;
     panel.set_shell_size(width + 840., height);
     let wide = bounds(&panel, output);
@@ -146,26 +147,32 @@ fn a_wider_master_tray_repositions_its_output_fader_and_navigation()
     panel.drag(wide.x + wide.width, wide.y + 12., false, &mut editor);
     panel.release();
     assert_eq!(panel.devices.rack.master[4], Device::Output(128));
-    let mixer = bounds(&panel, Action::Page(Page::Sends));
-    assert!(mixer.x >= 0. && mixer.x < 132.);
-    click(&mut panel, &mut editor, mixer);
-    assert_eq!(panel.devices.page, Some(Page::Sends));
-    let close = panel.layout.master_fx();
-    assert!(close.x > panel.layout.width);
-    click(&mut panel, &mut editor, close);
-    assert!(!panel.devices.open());
-    assert!(panel.shell_contains(wide.x, wide.y));
-    assert!(!panel.press(wide.x + 2., wide.y + 12., false, &mut editor));
-    assert_eq!(panel.devices.rack.master[4], Device::Output(128));
+    let mixer = panel.layout.mixer(1);
+    assert!(mixer.x >= panel.layout.width && mixer.y < wide.y);
+    assert_eq!(mixer.height, panel.layout.row_height(1));
+    let wide_level = bounds(&panel, level);
+    assert_eq!(wide_level.width, original_level.width + 840.);
+    let reverb = bounds(&panel, Action::Field(Group::Sends(1), 0));
+    let delay = bounds(&panel, Action::Field(Group::Sends(1), 1));
+    assert_eq!(reverb.x + reverb.width, delay.x);
+    assert_eq!(delay.width, reverb.width);
+    panel.press(
+        wide_level.x + wide_level.width - 2.,
+        wide_level.y + 5.,
+        false,
+        &mut editor,
+    );
+    panel.release();
+    assert_eq!(panel.devices.level(1).0, 255);
     panel.set_shell_size(width, height);
-    click(&mut panel, &mut editor, master);
     assert_eq!(bounds(&panel, output), original);
+    assert_eq!(bounds(&panel, level), original_level);
     host.shutdown()?;
     Ok(())
 }
 
 #[test]
-fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
+fn right_mixer_edits_the_bound_fader_and_send_and_preserves_rejected_edits()
 -> Result<(), Box<dyn core::error::Error>> {
     let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
     let mut panel = Panel::new(&editor)?;
@@ -175,11 +182,10 @@ fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
     panel.drag(output.x + output.width, output.y, false, &mut editor);
     panel.release();
     assert_eq!(panel.devices.rack.master[4], Device::Output(128));
-    activate(&mut panel, &mut editor, Action::Page(Page::Sends));
     let level = Group::Level(3);
     activate(&mut panel, &mut editor, Action::Toggle(level));
     assert_eq!(panel.devices.level(3), (96, false));
-    let faceplate = panel.layout.fader(3);
+    let faceplate = bounds(&panel, Action::Field(level, 0));
     panel.press(
         faceplate.x + faceplate.width * 0.5,
         faceplate.y + 2.,
@@ -192,7 +198,8 @@ fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
         panel
             .devices
             .widgets
-            .controls()
+            .iter()
+            .flat_map(Widgets::controls)
             .find(|(a, _, _)| *a == Action::Field(level, 0))
             .and_then(|(_, _, f)| f)
             .expect("mixer fader")
@@ -208,22 +215,15 @@ fn master_and_909_edit_the_same_send_and_rejected_edits_keep_the_last_value()
     assert!(!panel.drag(x, y - 128., false, &mut editor));
     panel.release();
     assert_eq!(
-        panel
-            .track_knobs(3)
-            .nth(2)
-            .expect("909 delay knob")
-            .midi_value(),
-        127
+        panel.devices.rack.channels[3].sends,
+        Device::Sends([0, 128])
     );
-    let (x, y) = panel.layout.knob_center(3, 2);
     panel.press(x, y, false, &mut editor);
-    panel.drag(x, y + 127., false, &mut editor);
+    panel.drag(x, y + 128., false, &mut editor);
     panel.release();
     assert_eq!(panel.devices.rack.channels[3].sends, Device::Sends([0, 0]));
     assert_eq!(
-        panel
-            .devices
-            .widgets
+        panel.devices.widgets[Area::Mixer(3).index()]
             .hit(send.x + 1., send.y + 2.)
             .and_then(|(_, _, v)| v)
             .expect("send readout")
@@ -244,10 +244,18 @@ fn folded_tracks_keep_their_insert_chain_and_beat_edits_when_the_tray_closes()
 -> Result<(), Box<dyn core::error::Error>> {
     let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
     let mut panel = Panel::new(&editor)?;
+    let fx_button = |p: &Panel| {
+        let b = p.artwork.channel_fx(2);
+        p.layout
+            .face_fit(2)
+            .to_surface((b.x + 8.).into(), (b.y + 8.).into())
+    };
+    assert_eq!(panel.folded_effects(), [true; 4]);
+    let (x, y) = fx_button(&panel);
+    panel.press(x as f32, y as f32, false, &mut editor);
+    assert_eq!(panel.folded_effects(), [true, true, false, true]);
     let toggle = panel.layout.fold_button(2);
     click(&mut panel, &mut editor, toggle);
-    let fx = panel.layout.channel_fx(2);
-    click(&mut panel, &mut editor, fx);
     activate(&mut panel, &mut editor, Action::Type(2, 1));
     let slot = Group::Insert(2, 1);
     activate(&mut panel, &mut editor, Action::Field(slot, 0));
@@ -264,16 +272,6 @@ fn folded_tracks_keep_their_insert_chain_and_beat_edits_when_the_tray_closes()
         ]
     ));
 
-    activate(
-        &mut panel,
-        &mut editor,
-        Action::Page(Page::Beat(2, Beat::Echo)),
-    );
-    activate(
-        &mut panel,
-        &mut editor,
-        Action::Page(Page::Beat(2, Beat::Filter)),
-    );
     activate(&mut panel, &mut editor, Action::FilterPreset(2));
     activate(&mut panel, &mut editor, Action::FilterPreset(2));
     let original = FILTER_PATTERNS[1].accents;
@@ -291,30 +289,33 @@ fn folded_tracks_keep_their_insert_chain_and_beat_edits_when_the_tray_closes()
         Action::Step(2, Beat::Filter, step as u8),
     );
     assert_eq!(panel.devices.rack.channels[2].filter, original);
-    for view in [crate::panel::RackView::STRIPS, crate::panel::RackView::FULL] {
-        panel.set_view(view);
-        let (w, h) = (panel.layout.width, panel.layout.height);
-        for (action, b, _) in panel.devices.widgets.controls() {
+    for area in Area::ALL {
+        let region = area.bounds(panel.layout);
+        for (action, b, _) in panel.devices.widgets[area.index()].controls() {
+            let (x, y) = (b.x + b.width * 0.5, b.y + b.height * 0.5);
             assert!(
-                b.x >= 0.
-                    && b.x + b.width <= w
-                    && b.y >= panel.layout.footer_top
-                    && b.y + b.height <= h
+                region.contains(x, y),
+                "{area:?} {action:?} {b:?} {region:?}"
             );
             assert_eq!(
-                panel
-                    .devices
-                    .widgets
-                    .hit(b.x + b.width * 0.5, b.y + b.height * 0.5)
-                    .map(|(a, _, _)| a),
+                panel.devices.widgets[area.index()].hit(x, y).map(|v| v.0),
                 Some(action)
             );
         }
     }
-    let fx = panel.layout.channel_fx(2);
-    click(&mut panel, &mut editor, fx);
-    assert!(!panel.devices.open());
-    click(&mut panel, &mut editor, fx);
+    let (x, y) = fx_button(&panel);
+    panel.press(x as f32, y as f32, false, &mut editor);
+    assert!(!panel.layout.fx_open(2));
+    assert_eq!(
+        panel.devices.widgets[Area::Gates(2).index()]
+            .controls()
+            .count(),
+        0
+    );
+    assert_eq!(panel.folded_effects(), [true; 4]);
+    assert!(bounds(&panel, Action::Field(Group::Sends(2), 1)).width > 0.);
+    let (x, y) = fx_button(&panel);
+    panel.press(x as f32, y as f32, false, &mut editor);
     assert!(panel.layout.collapsed(2));
     assert_eq!(panel.devices.rack.channels[2].filter, original);
     host.shutdown()?;

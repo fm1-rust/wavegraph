@@ -27,8 +27,8 @@ of presentation. Playback and parameter values carry through it. [1, 3]
 WG-338, WaveGraph FM-1 and WaveGraph VIBEFM use one visual vocabulary.
 Choose a surface by asking **what the producer is editing**. Cutoff, an
 amplitude envelope and the instrument's pattern belong to its faceplate.
-A fader, send or insert belongs to the mixer. Opening Channel FX from an
-ivory 909 brings up the same charcoal rack as opening it from a silver 303.
+A fader, send, or insert belongs to the mixer. WG-338 places a charcoal mixer
+strip beside each instrument and its effects shelf directly underneath.
 The channel number and instrument name identify the signal being edited.
 Device pickers, panel guides and the FM-1's song-wide JAM and tempo pages
 also belong to the host.
@@ -171,12 +171,21 @@ can choose either policy for each child.
 
 WG-338 composes the two. A wide window buys the master scope and stereo
 meters more horizontal resolution. They divide the extra header width
-two to one. The transport buttons keep their size, the Master FX button
-stays at the right, and the open master mixer gives its faders a longer
-travel. The instrument rack keeps its own centered coordinate system.
+two to one. The transport buttons keep their size, the take recorder stays at
+the right, and each channel mixer fills the space beside its instrument.
+The full-height pattern bank shares spare height between the keys and the
+footer that holds the loop counter. The channel fader and meter span the
+mixer above two equal send controls. The gate sequencers sit underneath
+their effects, and the master bus spans the rack.
 Both policies work with explicit Rust values and fixed-size arrays.
 
 ## Compose the rack as a page
+
+A studio rack uses a common unit of height. A drum machine may span more
+units than a bass line. Give every panel in a row the full slot height so
+the instrument, pattern bank, and mixer share their top and bottom edges.
+Leave a thin, uniform seam between panels. When the rack widens, extend
+the channel mixer to the rail and give its fader the extra travel.
 
 Think of the rack as a page in PageMaker. Each instrument occupies a frame
 on the page. Dragging a frame edge changes the composition. Fitting the page
@@ -233,23 +242,12 @@ the released space. Reverse the gesture before releasing to recover the
 earlier split, or reopen the strip with its triangle. Intervening strips
 keep their height and the other editors keep their allocation.
 
-**Choose a presentation for the rack.** The full 303 exposes pitch keys
-and a step editor. Its performance strip keeps the knobs, level, bank and
-running pattern overview. A manual fold chooses that strip for one
-instrument. As the window changes size, WG-338 zooms the composed rack.
-If the full page would fall below 70% zoom in desktop points, the rack
-proposes compact mode for everyone at once. All four factory instruments
-accept. Store manual folds and weights separately from this temporary
-choice so zooming back restores the producer's layout.
-
-A future instrument can ask to keep its full editor with
-`SizeRequest::keep_open_at`. The host decides once for the rack. It first
-reserves every strip, then considers requests in rack order. A grant
-requires sufficient width at the readable zoom and enough remaining
-height for the editor and any shared ruler. An unsuccessful candidate
-takes its strip, leaving later candidates eligible. A manual fold always
-takes precedence. This puts a bound on negotiation even when several
-editors ask for more room at once.
+**Fold individual instruments and effects shelves.** The full 303 exposes
+pitch keys and a step editor. Its performance strip keeps the knobs, pattern
+bank, and running overview. Each bank contains its editable step count.
+Each channel fader sits above its two sends on either presentation. Track
+effects shelves start folded and open independently.
+Resizing zooms the composition the musician chose, including on a small screen.
 
 ### Fixed controls and foldable groups
 

@@ -57,6 +57,15 @@ impl Panel {
         if view.slot == slot && view.bar == bar {
             return false;
         }
+        if let Some(super::number::Target::Steps {
+            track: owner,
+            slot: editing,
+        }) = self.number_edit.map(|e| e.target)
+            && owner == track
+            && editing != slot
+        {
+            self.number_edit = None;
+        }
         view.slot = slot;
         view.bar = bar;
         self.set_edit_bar(editor, track, bar);
@@ -136,9 +145,6 @@ impl Panel {
     }
 
     pub(super) fn press_bank(&mut self, track: usize, x: f32, y: f32, editor: &mut Editor) -> bool {
-        if !(self.artwork.bank.start..self.artwork.bank.end).contains(&x) {
-            return false;
-        }
         if let Some(slot) = (0..crate::patterns::NAMES.len())
             .find(|&s| self.artwork.bank_key(track, s).contains(x, y))
         {
@@ -148,8 +154,8 @@ impl Panel {
         if self.playing || self.artwork.collapsed(track) {
             return false;
         }
-        let prev = self.artwork.bank_arrow(track, false).contains(x, y);
-        let next = self.artwork.bank_arrow(track, true).contains(x, y);
+        let prev = self.artwork.bar_arrow(track, false).contains(x, y);
+        let next = self.artwork.bar_arrow(track, true).contains(x, y);
         if prev || next {
             let last = self.pattern(editor, track).steps.len() / STEPS - 1;
             let bar = self.view_bar(track);
@@ -186,13 +192,12 @@ mod tests {
 
     #[test]
     fn physical_rows_choose_both_halves_of_each_bank() -> Result<(), Box<dyn core::error::Error>> {
-        use KeyCode::{Comma, Digit8, KeyG, KeyQ, KeyS};
+        use KeyCode::{Comma, Digit8, KeyQ, KeyS};
 
         let (host, mut editor) =
             Host::start_with_track_banks(RACK_3389, 122, OutputMode::Headless, patterns::banks())?;
         let mut panel = Panel::new(&editor)?;
         let plain = ModifiersState::empty();
-        let before = panel.chrome_state();
         assert!(!panel.key(Digit8, plain, &mut editor));
         let step = panel.selected;
         let original_slide = panel.pattern(&editor, 0).slide[step.step];
@@ -204,35 +209,17 @@ mod tests {
             panel.note(&editor, step).expect("accented step").velocity,
             velocity
         );
-        let toggle = panel.layout().pattern_keys_button();
-        click(&mut panel, &mut editor, toggle);
-        assert_ne!(panel.chrome_state(), before);
         for (track, key, slot) in [(0, Digit8, 7), (1, KeyQ, 0), (2, KeyS, 1), (3, Comma, 7)] {
             let node = panel.pattern(&editor, track).node;
             for (mods, offset) in [(plain, 0), (ModifiersState::SHIFT, 8)] {
-                assert!(panel.key(key, mods, &mut editor));
+                assert!(panel.key(key, mods | ModifiersState::ALT, &mut editor));
                 assert_eq!(panel.selected.track, track);
                 assert_eq!(panel.visible_slot(track), slot + offset);
                 assert_eq!(editor.selected_slot(node), Some(slot + offset));
             }
         }
-        assert!(!panel.key(KeyS, ModifiersState::ALT, &mut editor));
         assert_eq!(panel.banks.map(|b| b.slot), [15, 8, 9, 15]);
-        panel.open_preset_menu(0);
         assert!(!panel.key(Digit8, plain, &mut editor));
-        assert_eq!(panel.visible_slot(0), 15);
-        panel.key(KeyCode::Escape, plain, &mut editor);
-
-        // The mode shortcut shares a physical key with TR-808 pattern 5.
-        let command = if cfg!(target_os = "macos") {
-            ModifiersState::SUPER
-        } else {
-            ModifiersState::CONTROL
-        };
-        assert!(panel.key(KeyG, command, &mut editor));
-        assert_eq!(panel.chrome_state(), before);
-        assert!(!panel.key(Digit8, plain, &mut editor));
-        assert_eq!(panel.visible_slot(2), 9);
         host.shutdown()?;
         Ok(())
     }
@@ -272,12 +259,14 @@ mod tests {
         panel.sync_playback(&mut editor, &playing);
         assert_eq!(panel.sounding_slot(0), 4);
         assert_eq!(panel.visible_slot(0), 4);
-        let toggle = layout.pattern_keys_button();
-        click(&mut panel, &mut editor, toggle);
-        panel.key(KeyCode::Digit3, ModifiersState::SHIFT, &mut editor);
+        panel.key(
+            KeyCode::Digit3,
+            ModifiersState::ALT | ModifiersState::SHIFT,
+            &mut editor,
+        );
         assert_eq!(editor.selected_slot(low), Some(10));
         assert_eq!(panel.sounding_slot(0), 4);
-        panel.key(KeyCode::Digit5, ModifiersState::empty(), &mut editor);
+        panel.key(KeyCode::Digit5, ModifiersState::ALT, &mut editor);
         assert_eq!(editor.selected_slot(low), Some(4));
         assert_eq!(panel.visible_slot(0), 4);
         host.shutdown()?;
@@ -300,7 +289,7 @@ mod tests {
         assert_eq!(editor.selected_slot(low), Some(0));
         // The 909's Acid Groove clip is four bars. Browse the final bar.
         for _ in 0..4 {
-            click(&mut panel, &mut editor, layout.bank_arrow(3, true));
+            click(&mut panel, &mut editor, layout.bar_arrow(3, true));
         }
         assert_eq!(panel.view_bar(3), 3);
         assert_eq!(panel.selected.track, 3);
@@ -313,7 +302,7 @@ mod tests {
         click(&mut panel, &mut editor, layout.bank_key(3, 6));
         assert_eq!(panel.visible_slot(3), 6);
         assert_eq!(panel.view_bar(3), 0);
-        click(&mut panel, &mut editor, layout.bank_arrow(3, true));
+        click(&mut panel, &mut editor, layout.bar_arrow(3, true));
         assert_eq!(panel.view_bar(3), 1);
         let kick = layout.cell(3, 0, 0);
         let before = panel.pattern(&editor, 3).steps.clone();

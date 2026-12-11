@@ -43,31 +43,15 @@ impl Panel {
         }
     }
 
-    /// The channel level uses any width released by shrinking its faceplate.
-    pub(super) fn draw_channel_monitors(&self, c: &mut impl Canvas, live: Option<[f32; 4]>) {
-        for (track, face) in FACES.iter().enumerate() {
-            let area = self.layout.channel_monitor(track);
-            if area.width <= 0. {
-                continue;
-            }
-            let labeled = area.width >= 70.;
-            let pad = (area.width / 8.).min(6.);
-            let top = if labeled { 24. } else { 3. };
-            let scale_width = if labeled { 30. } else { 0. };
-            let meter = Bounds::new(
-                area.x + pad,
-                area.y + top,
-                area.width - 2. * pad - scale_width,
-                area.height - top - 3.,
-            );
-            if live.is_none() {
-                fill(c, area, ROW);
-                if labeled {
-                    c.text(meter.x, area.y + 6., 10., "LEVEL dB", MUTED);
-                    meter_scale(c, meter, meter.x + meter.width + 4.);
-                }
-            }
-            vertical_meter(c, meter, live.map(|p| p[track]), face.accent);
+    pub(super) fn draw_mixer_meter(&self, c: &mut impl Canvas, track: usize, peak: Option<f32>) {
+        let strip = layout::MixerStrip::new(self.layout.mixer(track));
+        let meter = strip.meter;
+        if peak.is_none() && strip.meter_labels {
+            let y = meter.y + meter.height + 1.;
+            c.text(meter.x, y, 9., "-48", MUTED);
+            c.centered_text(meter.x + meter.width * 0.5, y, 9., "-24", MUTED);
+            c.text(meter.x + meter.width - 18., y, 9., "0 dB", MUTED);
         }
+        channel_meter(c, meter, peak, FACES[track].accent);
     }
 }

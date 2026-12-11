@@ -17,7 +17,7 @@ extern crate alloc;
 use alloc::sync::Arc;
 use core::{error::Error, time::Duration};
 use graphics::RackRenderer;
-use panel::{FULL_RACK_HEIGHT, Panel, WIDTH};
+use panel::{Panel, WIDTH};
 use std::{io, sync::mpsc, thread, time::Instant};
 use timings::Timings;
 use wavegraph::{Editor, Host, OutputMode, PlaybackUpdates, RACK_3389};
@@ -254,7 +254,7 @@ struct App {
 fn rack_window() -> winit::window::WindowAttributes {
     icon::window_attributes()
         .with_title("WG-338")
-        .with_inner_size(LogicalSize::new(WIDTH, FULL_RACK_HEIGHT))
+        .with_inner_size(LogicalSize::new(WIDTH, 806.))
         .with_min_inner_size(LogicalSize::new(WIDTH * 0.6, 368.))
 }
 
@@ -362,6 +362,11 @@ impl App {
             .is_some_and(|(x, y)| self.panel.resize_cursor(x, y));
         let icon = if resize {
             CursorIcon::RowResize
+        } else if self
+            .cursor_position()
+            .is_some_and(|(x, y)| self.panel.number_cursor(x, y))
+        {
+            CursorIcon::Text
         } else {
             CursorIcon::Default
         };
@@ -415,7 +420,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             WindowEvent::Focused(false) => {
-                let deselected = self.panel.blur_preset_picker();
+                let deselected = self.panel.finish_number(&mut self.editor);
                 self.cursor = None;
                 self.modifiers = ModifiersState::empty();
                 self.finish_pointer(true);
@@ -435,7 +440,7 @@ impl ApplicationHandler<AppEvent> for App {
                 if let Some(timing) = &mut self.timings {
                     timing.input();
                 }
-                let folds = self.panel.manual_folds();
+                let folds = self.panel.folded_effects();
                 let base_changed = if state.is_pressed()
                     && let Some((x, y)) = self.cursor_position()
                 {
@@ -447,7 +452,7 @@ impl ApplicationHandler<AppEvent> for App {
                     false
                 };
                 self.update_cursor();
-                if folds != self.panel.manual_folds() {
+                if folds != self.panel.folded_effects() {
                     self.redraw_layout(base_changed);
                 } else {
                     self.redraw(base_changed);
@@ -469,13 +474,6 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = Some(position);
-                if !self.pressed
-                    && self.panel.preset_picker.menu().is_some()
-                    && let Some((x, y)) = self.cursor_position()
-                    && self.panel.hover_preset(x, y)
-                {
-                    self.redraw(false);
-                }
                 if self.pressed
                     && let Some((x, y)) = self.cursor_position()
                 {
@@ -499,10 +497,8 @@ impl ApplicationHandler<AppEvent> for App {
                 ..
             } if event.state == ElementState::Pressed => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    let picker_active = self.panel.preset_picker != panel::PresetPicker::Idle;
-                    if event.repeat
-                        && !(picker_active && matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown))
-                    {
+                    let editing = self.panel.editing_number();
+                    if event.repeat && !editing {
                         return;
                     }
                     if let Some(display) = &self.display {
@@ -515,10 +511,7 @@ impl ApplicationHandler<AppEvent> for App {
                             window.set_fullscreen(fullscreen);
                             return;
                         }
-                        if code == KeyCode::Escape
-                            && !picker_active
-                            && window.fullscreen().is_some()
-                        {
+                        if code == KeyCode::Escape && !editing && window.fullscreen().is_some() {
                             window.set_fullscreen(None);
                             return;
                         }
@@ -605,7 +598,7 @@ impl ApplicationHandler<AppEvent> for App {
                     width,
                     height,
                     display.window.scale_factor(),
-                    self.panel.manual_folds(),
+                    self.panel.folded_effects(),
                 );
                 let update_cursor = resized || !self.presented || display.cursor_icon.is_none();
                 let viewport = display.renderer.viewport();

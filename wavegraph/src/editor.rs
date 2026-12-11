@@ -133,6 +133,11 @@ pub(crate) enum Command {
     Pause(bool),
     ToggleTransport,
     Tempo(u16),
+    LoopSteps {
+        node: u8,
+        slot: u8,
+        steps: u8,
+    },
     Step {
         node: u8,
         slot: u8,
@@ -176,6 +181,7 @@ impl PlaybackUpdates {
 pub(crate) struct EditorBank {
     pub node: u8,
     pub slots: Vec<Pattern>,
+    pub loop_steps: Vec<u8>,
     pub selected: u8,
 }
 
@@ -607,6 +613,52 @@ impl Editor {
             slide,
         })?;
         self.slot_pattern_mut(node, slot).slide[index] = slide;
+        Ok(())
+    }
+
+    /// Length of this slot's playback loop in sixteenth notes.
+    #[must_use]
+    pub fn slot_loop_steps(&self, node: u8, slot: u8) -> Option<u8> {
+        self.banks
+            .iter()
+            .find(|b| b.node == node)?
+            .loop_steps
+            .get(usize::from(slot))
+            .copied()
+    }
+
+    /// Move the loop end without erasing the steps beyond it.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown slot or a length outside 1..=64,
+    /// WouldBlock for a full queue, or BrokenPipe after shutdown.
+    pub fn set_slot_loop_steps(&mut self, node: u8, slot: u8, steps: u8) -> io::Result<()> {
+        if !(1..=64).contains(&steps) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "loop length must be 1 to 64 steps",
+            ));
+        }
+        let bank = self
+            .banks
+            .iter_mut()
+            .find(|b| b.node == node)
+            .ok_or_else(unknown_slot)?;
+        let current = bank
+            .loop_steps
+            .get_mut(usize::from(slot))
+            .ok_or_else(unknown_slot)?;
+        if *current != steps {
+            self.control
+                .enqueue(Command::LoopSteps { node, slot, steps })?;
+            *current = steps;
+            let pattern = self.slot_pattern_mut(node, slot);
+            let grid = usize::from(steps).next_multiple_of(16);
+            if grid > pattern.steps.len() {
+                pattern.steps.resize(grid, Step::new());
+                pattern.slide.resize(grid, false);
+            }
+        }
         Ok(())
     }
 

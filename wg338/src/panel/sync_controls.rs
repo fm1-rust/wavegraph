@@ -4,15 +4,13 @@ use std::io;
 use wavegraph::Editor;
 use wavegraph_patterns::fm1::Scene;
 
-pub(super) const SEND: Bounds = Bounds::new(712., 752., 132., 27.);
-pub(super) const RECEIVE: Bounds = Bounds::new(850., 752., 163., 27.);
-pub(super) const RECORD: Bounds = Bounds::new(1029., 752., 54., 27.);
-pub(super) const LOOP: Bounds = Bounds::new(1090., 752., 58., 27.);
+pub(super) const SEND: Bounds = Bounds::new(944., 102., 132., 27.);
+pub(super) const RECEIVE: Bounds = Bounds::new(1082., 102., 163., 27.);
 pub(super) fn scene_key(i: usize) -> Bounds {
-    Bounds::new(98. + 39. * i as f32, 752., 34., 27.)
+    Bounds::new(98. + 39. * i as f32, 102., 34., 27.)
 }
 pub(super) fn lane_key(i: usize) -> Bounds {
-    Bounds::new(334. + 53. * i as f32, 752., 48., 27.)
+    Bounds::new(334. + 53. * i as f32, 102., 48., 27.)
 }
 
 pub(super) struct SyncControls {
@@ -102,7 +100,7 @@ impl Panel {
         if self.sync.direction == Some(Direction::Receive) {
             return true;
         }
-        if let Some(i) = (0..4).find(|&i| self.layout.footer_bounds(scene_key(i)).contains(x, y)) {
+        if let Some(i) = (0..4).find(|&i| scene_key(i).contains(x, y)) {
             let result = self.ensure_arrangement(editor).and_then(|()| {
                 if shift {
                     let packed = self.current_scene(editor);
@@ -123,7 +121,7 @@ impl Panel {
             }
             return true;
         }
-        if let Some(i) = (0..4).find(|&i| self.layout.footer_bounds(lane_key(i)).contains(x, y)) {
+        if let Some(i) = (0..4).find(|&i| lane_key(i).contains(x, y)) {
             let current = self.current_scene(editor);
             let mut enabled = current.enabled();
             enabled[i] = !enabled[i];
@@ -135,7 +133,7 @@ impl Panel {
             }
             return true;
         }
-        if self.layout.footer_right_bounds(RECORD).contains(x, y) {
+        if self.layout.take_key(true).contains(x, y) {
             if let Err(e) = self
                 .ensure_arrangement(editor)
                 .and_then(|()| editor.record_take())
@@ -144,7 +142,7 @@ impl Panel {
             }
             return true;
         }
-        if self.layout.footer_right_bounds(LOOP).contains(x, y) {
+        if self.layout.take_key(false).contains(x, y) {
             if let Err(e) = self
                 .ensure_arrangement(editor)
                 .and_then(|()| editor.toggle_take())
@@ -153,9 +151,9 @@ impl Panel {
             }
             return true;
         }
-        let direction = if self.layout.footer_right_bounds(SEND).contains(x, y) {
+        let direction = if self.layout.sync_button(SEND).contains(x, y) {
             Direction::Send
-        } else if self.layout.footer_right_bounds(RECEIVE).contains(x, y) {
+        } else if self.layout.sync_button(RECEIVE).contains(x, y) {
             Direction::Receive
         } else {
             return false;
@@ -229,8 +227,6 @@ mod tests {
             crate::patterns::banks(),
         )?;
         let mut panel = Panel::new(&editor).map_err(io::Error::other)?;
-        let master = panel.layout().master_fx();
-        assert!(panel.press(master.x + 1., master.y + 1., false, &mut editor));
         // An invalid lane must not launch the valid prefix of the scene.
         let before = panel.current_scene(&editor);
         let lane = wavegraph::TrackSceneLane {
@@ -263,19 +259,16 @@ mod tests {
             &mut editor,
             Scene::new([0; 4], [true; 4]).expect("first slots"),
         )?;
-        // Shorten the rack between store and recall. The scenes and transfer
-        // buttons follow the footer in the compact rack.
-        panel.set_view(crate::panel::RackView::STRIPS);
+        panel.set_shell_size(1900., 1400.);
         let short = panel.layout();
-        let key = short.footer_bounds(key);
         assert!(panel.press(key.x + 1., key.y + 1., false, &mut editor));
         assert_eq!(panel.current_scene(&editor), scene);
         assert_eq!(panel.sync.enabled, [false, true, false, true]);
-        let send = short.footer_right_bounds(SEND);
+        let send = short.sync_button(SEND);
         assert!(panel.press(send.x + 1., send.y + 1., false, &mut editor));
         assert!(matches!(panel.take_sync_job(), Some(Job::Send(_, false))));
         panel.sync_finished(Ok(Outcome::Unchanged), &mut editor);
-        let receive = short.footer_right_bounds(RECEIVE);
+        let receive = short.sync_button(RECEIVE);
         assert!(panel.press(receive.x + 1., receive.y + 1., false, &mut editor));
         assert!(matches!(panel.take_sync_job(), Some(Job::Receive)));
         host.shutdown()
