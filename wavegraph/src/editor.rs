@@ -147,6 +147,13 @@ pub(crate) enum Command {
         preset: wavegraph_303::FactoryPreset,
     },
     BankSteps(Vec<BankStep>, Option<(u32, Arrangement)>),
+    ImportSlots(Vec<(u8, u8, crate::SlotSnapshot)>, u32, Arrangement),
+    ReplaceSlot {
+        node: u8,
+        slot: u8,
+        saved: crate::SlotSnapshot,
+        select: Option<u64>,
+    },
     Scene(Scene, u64),
     Arrangement(u32, Arrangement),
     StoreScene(u8, Scene),
@@ -211,6 +218,7 @@ impl PlaybackUpdates {
 pub(crate) struct EditorBank {
     pub node: u8,
     pub slots: Vec<Pattern>,
+    pub originals: Vec<u8>,
     pub loop_steps: Vec<u8>,
     pub selected: u8,
 }
@@ -748,6 +756,105 @@ impl Editor {
             .any(|b| b.node == node && usize::from(slot) < b.slots.len())
             .then_some(())
             .ok_or_else(unknown_slot)
+    }
+
+    /// Snapshot a slot's source MIDI, edits, and loop by reference to its original bank.
+    #[must_use]
+    pub fn snapshot_slot(&self, node: u8, slot: u8) -> Option<crate::SlotSnapshot> {
+        let bank = self.banks.iter().find(|b| b.node == node)?;
+        let pattern = self.slot_pattern(node, slot)?;
+        Some(crate::SlotSnapshot {
+            original: *bank.originals.get(usize::from(slot))?,
+            loop_steps: bank.loop_steps[usize::from(slot)],
+            steps: pattern.steps.clone(),
+            slide: pattern.slide.clone(),
+        })
+    }
+
+    /// Original clip supplying sub-step MIDI and the factory name of a slot.
+    #[must_use]
+    pub fn slot_original(&self, node: u8, slot: u8) -> Option<u8> {
+        self.banks
+            .iter()
+            .find(|b| b.node == node)?
+            .originals
+            .get(usize::from(slot))
+            .copied()
+    }
+
+    /// Replace all slot data and optionally launch the destination in the same command.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an incompatible snapshot, or a control queue error.
+    pub fn replace_slot(
+        &mut self,
+        node: u8,
+        slot: u8,
+        saved: &crate::SlotSnapshot,
+        launch: bool,
+    ) -> io::Result<()> {
+        self.check_saved_slot(node, slot, saved)?;
+        let intent = launch.then(|| self.selection_intent.wrapping_add(1));
+        self.control.enqueue(Command::ReplaceSlot {
+            node,
+            slot,
+            saved: saved.clone(),
+            select: intent,
+        })?;
+        self.show_saved_slot(node, slot, saved);
+        if let Some(intent) = intent {
+            self.selection_intent = intent;
+            self.show_slot(node, slot);
+        }
+        Ok(())
+    }
+
+    fn check_saved_slot(&self, node: u8, slot: u8, saved: &crate::SlotSnapshot) -> io::Result<()> {
+        let bank = self
+            .banks
+            .iter()
+            .find(|b| b.node == node && usize::from(slot) < b.slots.len())
+            .ok_or_else(unknown_slot)?;
+        saved.validate(&self.nodes[usize::from(node)].kind, bank.slots.len())
+    }
+
+    fn show_saved_slot(&mut self, node: u8, slot: u8, saved: &crate::SlotSnapshot) {
+        let bank = self
+            .banks
+            .iter_mut()
+            .find(|b| b.node == node)
+            .expect("validated bank");
+        bank.originals[usize::from(slot)] = saved.original;
+        bank.loop_steps[usize::from(slot)] = saved.loop_steps;
+        let pattern = self.slot_pattern_mut(node, slot);
+        pattern.steps.clone_from(&saved.steps);
+        pattern.slide.clone_from(&saved.slide);
+    }
+
+    /// Restore source clips and edits together with an imported arrangement in one block.
+    ///
+    /// # Errors
+    /// An invalid slot or scene, or a full command queue, leaves the bank unchanged.
+    pub fn import_slots(
+        &mut self,
+        slots: Vec<(u8, u8, crate::SlotSnapshot)>,
+        song: Arrangement,
+    ) -> io::Result<()> {
+        self.validate_arrangement(&song)?;
+        for (node, slot, saved) in &slots {
+            self.check_saved_slot(*node, *slot, saved)?;
+        }
+        let generation = self.arrangement_generation.wrapping_add(1);
+        self.control
+            .enqueue(Command::ImportSlots(slots.clone(), generation, song))?;
+        for (node, slot, saved) in slots {
+            self.show_saved_slot(node, slot, &saved);
+        }
+        self.arrangement = Some(song);
+        self.arrangement_generation = generation;
+        self.followed_scene = None;
+        self.recording_intent = 0;
+        Ok(())
     }
 
     fn show_slot(&mut self, node: u8, slot: u8) {

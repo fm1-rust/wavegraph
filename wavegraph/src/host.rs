@@ -365,6 +365,9 @@ impl Session {
             }
             snapshots.push(EditorBank {
                 node: id,
+                originals: (0..patterns.len())
+                    .map(|i| u8::try_from(i).expect("validated slot"))
+                    .collect(),
                 loop_steps: patterns
                     .iter()
                     .map(|p| u8::try_from(p.steps.len()).expect("validated clip length"))

@@ -590,6 +590,18 @@ impl Renderer<'_, '_> {
                     }
                     continue;
                 }
+                Command::ImportSlots(slots, generation, song) => {
+                    for (node, slot, saved) in slots {
+                        let bank = self.tracks[usize::from(node)]
+                            .sequence
+                            .as_mut()
+                            .and_then(|s| s.bank.as_mut())
+                            .expect("validated bank");
+                        bank.replace(slot, &saved);
+                    }
+                    self.performance = Some(Performance::new(song, generation));
+                    continue;
+                }
                 Command::Scene(lanes, intent) => {
                     self.selection_intent = intent;
                     apply_scene(
@@ -739,6 +751,24 @@ impl Renderer<'_, '_> {
                     slide,
                 } => {
                     self.set_slide(node, slot, index, slide);
+                    continue;
+                }
+                Command::ReplaceSlot {
+                    node,
+                    slot,
+                    saved,
+                    select,
+                } => {
+                    self.tracks[usize::from(node)]
+                        .sequence
+                        .as_mut()
+                        .and_then(|s| s.bank.as_mut())
+                        .expect("validated bank")
+                        .replace(slot, &saved);
+                    if let Some(intent) = select {
+                        self.selection_intent = intent;
+                        self.select_slot(node, slot);
+                    }
                     continue;
                 }
                 Command::Select { node, slot, intent } => {

@@ -91,6 +91,10 @@ edit another bar. Resuming
 keeps queued launches on the next bar. Restarting plays the selected clips
 together from their first step.
 
+To make a variation, click **DUPLICATE** above the numbered keys, then click
+the destination slot. The copy includes the original MIDI timing, note and
+slide edits, and loop length. **UNDO** restores the slot you last overwrote.
+
 The red **STEPS** counter at the right edge of each bank sets where the displayed pattern
 loops, from 1 to 64 sixteenth notes. Click the digits and type, or use the
 stacked buttons to change one step at a time. Shift-click changes 16 steps.
@@ -143,8 +147,9 @@ to read the notice in the built application. [Factory MIDI sources](../wavegraph
 The scene launcher and lane enables sit above the selected-step inspector.
 The inspector stays directly above the first 303 as the rack resizes.
 Scenes **A–D** remember each lane's selected clip and sequencer enable.
-Click a scene to launch all changed lanes on the next bar; shift-click to
-store the current combination. Unchanged lanes keep their place in their
+Click **STORE**, then a scene letter to save the current combination. Click
+a letter on its own to launch the scene on the next bar. Shift-click also
+stores a scene. Unchanged lanes keep their place in their
 own clips. The lane buttons mute the sequencers without changing mixer levels.
 
 Click the red **REC** key beside Play to open the song sequence and record a

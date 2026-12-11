@@ -298,6 +298,8 @@ pub(crate) struct Panel {
     tracks: [Track; 4],
     drum_gains: [[u8; 6]; 2],
     banks: [banks::BankView; 4],
+    destination: Option<banks::Destination>,
+    undo_copy: Option<(usize, u8, wavegraph::SlotSnapshot)>,
     number_edit: Option<number::NumberEdit>,
     selected: Selection,
     bass: [BassEdit; 2],
@@ -389,6 +391,8 @@ impl Panel {
             playing: false,
             drag: None,
             error: None,
+            destination: None,
+            undo_copy: None,
             sync: Default::default(),
             devices,
         })
@@ -967,6 +971,9 @@ impl Panel {
             return false;
         }
         if self.number_key(key, modifiers, editor) {
+            return true;
+        }
+        if key == KeyCode::Escape && self.destination.take().is_some() {
             return true;
         }
         let shift = modifiers.shift_key();

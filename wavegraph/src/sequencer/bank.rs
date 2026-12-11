@@ -31,7 +31,7 @@ impl Edit {
 
 #[derive(Debug)]
 struct Slot {
-    clip: PatternClip,
+    clip: alloc::sync::Arc<PatternClip>,
     edits: Vec<Edit>,
     loop_steps: u8,
     source_steps: u8,
@@ -227,6 +227,8 @@ impl<F: FnMut(Message)> Playback<Edit> for HostPlayback<'_, F> {
 #[derive(Debug)]
 pub(crate) struct Bank {
     slots: Vec<Slot>,
+    originals: Vec<(alloc::sync::Arc<PatternClip>, u8)>,
+    rewind_replaced: bool,
     active: u8,
     requested: u8,
     enabled: bool,
@@ -238,23 +240,29 @@ pub(crate) struct Bank {
 
 impl Bank {
     pub(crate) fn new(clips: Vec<PatternClip>, is_bass: bool) -> Self {
-        let slots = clips
+        let originals: Vec<_> = clips
             .into_iter()
             .map(|mut clip| {
                 let source_steps = u8::try_from(clip.steps.len()).expect("validated clip length");
                 // Allocate the entire editable grid before entering the audio callback.
                 clip.steps.resize(64, Step::new());
                 clip.slide.resize(64, false);
-                Slot {
-                    clip,
-                    edits: vec![Edit::default(); 64],
-                    loop_steps: source_steps,
-                    source_steps,
-                }
+                (alloc::sync::Arc::new(clip), source_steps)
+            })
+            .collect();
+        let slots = originals
+            .iter()
+            .map(|(clip, length)| Slot {
+                clip: clip.clone(),
+                edits: vec![Edit::default(); 64],
+                loop_steps: *length,
+                source_steps: *length,
             })
             .collect();
         Self {
             slots,
+            originals,
+            rewind_replaced: false,
             active: 0,
             requested: 0,
             enabled: true,
@@ -271,6 +279,20 @@ impl Bank {
 
     pub(crate) fn set_loop_steps(&mut self, slot: u8, steps: u8) {
         self.slots[usize::from(slot)].loop_steps = steps;
+    }
+
+    pub(crate) fn replace(&mut self, index: u8, saved: &super::SlotSnapshot) {
+        let slot = &mut self.slots[usize::from(index)];
+        let (clip, length) = &self.originals[usize::from(saved.original)];
+        slot.clip = clip.clone();
+        slot.source_steps = *length;
+        slot.loop_steps = saved.loop_steps;
+        slot.edits.fill(Edit::default());
+        for (i, (notes, slide)) in saved.steps.iter().zip(&saved.slide).enumerate() {
+            slot.edits[i].notes = (clip.steps[i] != *notes).then(|| notes.clone());
+            slot.edits[i].slide = (clip.slide[i] != *slide).then_some(*slide);
+        }
+        self.rewind_replaced |= self.active == index;
     }
 
     pub(crate) fn enable(&mut self, enabled: bool) {
@@ -312,6 +334,7 @@ impl Bank {
     }
 
     pub(crate) fn reset(&mut self, mut emit: impl FnMut(Message)) {
+        self.rewind_replaced = false;
         self.voice.release(&mut emit);
         emit(Message::EndClip);
         self.cursor = Cursor::new(Edit::default());
@@ -346,6 +369,12 @@ impl Bank {
     }
 
     pub(crate) fn tick(&mut self, global_tick: u64, mut emit: impl FnMut(Message)) {
+        if core::mem::take(&mut self.rewind_replaced) {
+            self.voice.release(&mut emit);
+            emit(Message::EndClip);
+            self.voice = Articulation::default();
+            self.cursor.rewind();
+        }
         let slot = &self.slots[usize::from(self.active)];
         let tick = self.cursor.tick();
         let end = u16::from(slot.loop_steps) * STEP_TICKS;
@@ -427,6 +456,32 @@ mod tests {
         let mut out = Vec::new();
         bank.tick(at, |m| out.push(m));
         out
+    }
+
+    #[test]
+    fn duplicated_source_keeps_substep_notes_ccs_and_releases() {
+        let events = [
+            (1, MidiMessage::Control(74, 95)),
+            (3, MidiMessage::On(note(45, 117))),
+            (11, MidiMessage::Off(45)),
+            (17, MidiMessage::Control(102, 127)),
+        ];
+        let source = clip(32, &events);
+        let saved = crate::SlotSnapshot {
+            original: 0,
+            steps: source.steps.clone(),
+            slide: source.slide.clone(),
+            loop_steps: 11,
+        };
+        let mut original = Bank::new(vec![source.clone()], true);
+        let mut copy = Bank::new(vec![source, clip(16, &[])], true);
+        original.set_loop_steps(0, 11);
+        copy.replace(1, &saved);
+        copy.select(1);
+        copy.reset(|_| {});
+        for t in 0..192 {
+            assert_eq!(tick(&mut original, t), tick(&mut copy, t));
+        }
     }
 
     #[test]

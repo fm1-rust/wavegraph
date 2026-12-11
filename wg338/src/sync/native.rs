@@ -6,7 +6,7 @@
 )]
 use alloc::collections::BTreeMap;
 use std::io;
-use wavegraph::{Arrangement, BankStep, Editor, Scene, SceneLane, Step};
+use wavegraph::{Arrangement, Editor, Scene, SceneLane, Step};
 use wavegraph_808::Voice as Drum808;
 use wavegraph_909::Voice as Drum909;
 use wavegraph_patterns::bank::{self, Kit, Scene as NativeScene, Song, Step as NativeStep};
@@ -202,24 +202,22 @@ impl Bank {
         for (node, slots) in nodes.into_iter().zip(self.slots()?) {
             for (s, grid) in slots.into_iter().enumerate() {
                 let slot = u8::try_from(s).map_err(|_| invalid())?;
-                let live = editor.slot_pattern(node, slot).ok_or_else(invalid)?;
-                if live.steps.len() < grid.notes.len() {
-                    return Err(invalid());
-                }
-                for (index, (notes, slide)) in grid.notes.into_iter().zip(grid.slide).enumerate() {
-                    if live.steps[index] != notes || live.slide[index] != slide {
-                        changes.push(BankStep {
-                            node,
-                            slot,
-                            index,
-                            notes,
-                            slide,
-                        });
-                    }
+                let mut saved = editor.snapshot_slot(node, slot).ok_or_else(invalid)?;
+                let n = grid.notes.len();
+                if saved.original != slot
+                    || saved.steps.get(..n) != Some(&grid.notes)
+                    || saved.slide.get(..n) != Some(&grid.slide)
+                {
+                    saved.original = slot;
+                    saved.steps.resize(saved.steps.len().max(n), Step::new());
+                    saved.slide.resize(saved.steps.len(), false);
+                    saved.steps[..n].clone_from_slice(&grid.notes);
+                    saved.slide[..n].copy_from_slice(&grid.slide);
+                    changes.push((node, slot, saved));
                 }
             }
         }
-        editor.apply_bank_steps_and_arrangement(changes, self.arrangement(nodes)?)
+        editor.import_slots(changes, self.arrangement(nodes)?)
     }
 
     pub(crate) fn capture(&self, editor: &Editor, nodes: [u8; 4]) -> io::Result<Self> {
@@ -233,9 +231,7 @@ impl Bank {
                     .slot_pattern(node, u8::try_from(slot).map_err(|_| invalid())?)
                     .ok_or_else(invalid)?;
                 let count = grid.notes.len();
-                if live.steps.len() < count {
-                    return Err(invalid());
-                }
+                let rest = Step::new();
                 for bar in 0..count / 16 {
                     let id = bar_id(track, slot, bar);
                     let mut steps = self.steps(id)?;
@@ -243,7 +239,7 @@ impl Bank {
                     for (i, step) in steps.iter_mut().enumerate() {
                         let index = bar * 16 + i;
                         let prev = (index + count - 1) % count;
-                        let notes = &live.steps[index];
+                        let notes = live.steps.get(index).unwrap_or(&rest);
                         let old = &grid.notes[index];
                         if track >= 2 {
                             for v in 0..step.notes.len() {
@@ -261,8 +257,10 @@ impl Bank {
                                 }
                             }
                         } else {
-                            let incoming = live.slide[prev] != grid.slide[prev];
-                            let outgoing = live.slide[index] != grid.slide[index];
+                            let incoming =
+                                live.slide.get(prev).copied().unwrap_or(false) != grid.slide[prev];
+                            let outgoing = live.slide.get(index).copied().unwrap_or(false)
+                                != grid.slide[index];
                             if old == notes && !incoming && !outgoing {
                                 continue;
                             }
@@ -273,9 +271,12 @@ impl Bank {
                             if incoming || outgoing {
                                 // Native ties live on the source, native slides on the destination.
                                 // Entering generator mode also makes the incoming flag explicit.
-                                velocity = u8::from(live.slide[prev]) << 7;
+                                velocity =
+                                    u8::from(live.slide.get(prev).copied().unwrap_or(false)) << 7;
                                 if outgoing {
-                                    pitch = u8::from(live.slide[index]) << 7;
+                                    pitch =
+                                        u8::from(live.slide.get(index).copied().unwrap_or(false))
+                                            << 7;
                                 }
                             }
                             if let Some(n) = notes.first() {

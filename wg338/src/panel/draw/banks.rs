@@ -23,24 +23,51 @@ impl Panel {
         let collapsed = self.artwork.collapsed(track);
         let first = self.artwork.bank_key(track, 0);
         let last = self.artwork.bank_key(track, NAMES.len() - 1);
+        let copying = match self.destination {
+            Some(crate::panel::banks::Destination::Pattern {
+                track: owner,
+                source,
+            }) if owner == track => Some(source),
+            _ => None,
+        };
+        super::button(
+            c,
+            self.artwork.duplicate_key(track),
+            "DUPLICATE",
+            copying.is_some(),
+            colors.accent,
+        );
+        let undo = self.artwork.undo_copy_key(track);
+        let available = self
+            .undo_copy
+            .as_ref()
+            .is_some_and(|(owner, _, _)| *owner == track);
+        fill(c, undo, if available { super::GRID } else { face.seam });
+        c.centered_text(
+            undo.x + undo.width * 0.5,
+            undo.y + 1.,
+            11.,
+            "UNDO",
+            if available { super::TEXT } else { colors.face },
+        );
         if !collapsed {
-            let status = if let Some(slot) = queued {
-                Some(format!("Next: {}", NAMES[usize::from(slot)]))
+            let status = if let Some(slot) = copying {
+                Some(format!("Copy {} to…", slot + 1))
+            } else if let Some(slot) = queued {
+                Some(format!("Next {}", slot + 1))
             } else if active != self.visible_slot(track) {
                 Some(format!("Editing slot {}", self.visible_slot(track) + 1))
             } else {
                 None
             };
-            if let Some(status) = &status {
-                c.text(x + w * 0.51, first.y - 15., 10., status, colors.ink);
-            } else {
-                c.text(x + w - 37., first.y - 15., 9., "BANK", face.legend);
-            }
             c.text(
                 first.x,
                 first.y - 18.,
                 if status.is_some() { 12. } else { 14. },
-                NAMES[usize::from(active)],
+                status.as_deref().unwrap_or(
+                    NAMES
+                        [usize::from(editor.slot_original(pattern.node, active).unwrap_or(active))],
+                ),
                 colors.ink,
             );
         }
@@ -59,7 +86,7 @@ impl Panel {
         .enumerate()
         {
             let b = self.artwork.bank_key(track, slot);
-            let key = colors.row(slot == usize::from(active));
+            let key = colors.row(slot == usize::from(copying.unwrap_or(active)));
             c.rect(b.x, b.y, b.width - 1., b.height - 1., key.fill);
             c.centered_text(
                 b.x + (b.width - 1.) * 0.5,

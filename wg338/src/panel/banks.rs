@@ -22,6 +22,12 @@ pub(super) fn pattern_shortcut(key: KeyCode, shift: bool) -> Option<(usize, u8)>
     None
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Destination {
+    Scene,
+    Pattern { track: usize, source: u8 },
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct BankView {
     slot: u8,
@@ -145,9 +151,59 @@ impl Panel {
     }
 
     pub(super) fn press_bank(&mut self, track: usize, x: f32, y: f32, editor: &mut Editor) -> bool {
+        if self.artwork.duplicate_key(track).contains(x, y) {
+            let target = Destination::Pattern {
+                track,
+                source: self.visible_slot(track),
+            };
+            self.destination = (!matches!(self.destination, Some(Destination::Pattern { track: t, .. }) if t == track)).then_some(target);
+            return true;
+        }
+        if self.artwork.undo_copy_key(track).contains(x, y) {
+            if let Some((owner, slot, saved)) = &self.undo_copy
+                && *owner == track
+            {
+                self.error = editor
+                    .replace_slot(self.tracks[track].binding.voice, *slot, saved, false)
+                    .err()
+                    .map(|e| e.to_string());
+                if self.error.is_none() {
+                    self.undo_copy = None;
+                    self.destination = None;
+                    self.show_bank(editor, track, self.visible_slot(track), 0);
+                    self.set_edit_bar(editor, track, 0);
+                }
+            }
+            return true;
+        }
         if let Some(slot) = (0..crate::patterns::NAMES.len())
             .find(|&s| self.artwork.bank_key(track, s).contains(x, y))
         {
+            if let Some(Destination::Pattern {
+                track: owner,
+                source,
+            }) = self.destination
+                && owner == track
+            {
+                let dest = slot as u8;
+                if dest != source {
+                    let node = self.tracks[track].binding.voice;
+                    let copy = editor.snapshot_slot(node, source).expect("source slot");
+                    let previous = editor.snapshot_slot(node, dest).expect("destination slot");
+                    if let Err(e) = editor.replace_slot(node, dest, &copy, true) {
+                        self.error = Some(e.to_string());
+                        return true;
+                    }
+                    self.error = None;
+                    self.undo_copy = Some((track, dest, previous));
+                    if !self.playing {
+                        self.show_bank(editor, track, dest, 0);
+                    }
+                    self.focus_bank(editor, track);
+                }
+                self.destination = None;
+                return true;
+            }
             self.select_bank_slot(editor, track, slot as u8);
             return true;
         }
@@ -188,6 +244,55 @@ mod tests {
             editor,
         ));
         panel.release();
+    }
+
+    #[test]
+    fn store_a_duplicate_edit_store_b_and_undo() -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) =
+            Host::start_with_track_banks(RACK_3389, 122, OutputMode::Headless, patterns::banks())?;
+        let mut panel = Panel::new(&editor)?;
+        let layout = panel.artwork;
+        let node = panel.tracks[0].binding.voice;
+        editor.set_slot_loop_steps(node, 0, 23)?;
+        let original = editor.snapshot_slot(node, 0).expect("bound pattern slot");
+        let replaced = editor.snapshot_slot(node, 1).expect("bound pattern slot");
+        for key in [
+            layout.store_key(),
+            layout.scene_key(0),
+            layout.duplicate_key(0),
+            layout.bank_key(0, 1),
+        ] {
+            click(&mut panel, &mut editor, key);
+            assert_eq!(panel.error, None);
+        }
+        assert_eq!(editor.selected_slot(node), Some(1));
+        assert_eq!(
+            editor.snapshot_slot(node, 1).expect("bound pattern slot"),
+            original
+        );
+        editor.set_step(node, 0, &[])?;
+        click(&mut panel, &mut editor, layout.store_key());
+        click(&mut panel, &mut editor, layout.scene_key(1));
+        assert_eq!(panel.sync.bank.song.scenes[0].slots()[0], 0);
+        assert_eq!(panel.sync.bank.song.scenes[1].slots()[0], 1);
+        assert_eq!(
+            editor.snapshot_slot(node, 0).expect("bound pattern slot"),
+            original
+        );
+        assert!(
+            editor
+                .snapshot_slot(node, 1)
+                .expect("bound pattern slot")
+                .steps[0]
+                .is_empty()
+        );
+        click(&mut panel, &mut editor, layout.undo_copy_key(0));
+        assert_eq!(
+            editor.snapshot_slot(node, 1).expect("bound pattern slot"),
+            replaced
+        );
+        host.shutdown()?;
+        Ok(())
     }
 
     #[test]

@@ -31,6 +31,48 @@ pub struct PatternClip {
     pub events: Vec<ClipEvent>,
 }
 
+/// An editable bank slot. The original slot supplies the exact MIDI timing,
+/// including controller events. The grid holds the musician's note and slide edits.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SlotSnapshot {
+    /// Index into this instrument's original bank, even after several copies.
+    pub original: u8,
+    /// Editable grid, including bars beyond the current loop.
+    pub steps: Vec<Step>,
+    /// Outgoing slide flags in grid order.
+    pub slide: Vec<bool>,
+    /// Playback length in sixteenths.
+    pub loop_steps: u8,
+}
+
+impl SlotSnapshot {
+    /// Validate a saved slot against its instrument and source bank.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unknown original, invalid grid, or invalid note.
+    pub fn validate(&self, kind: &str, originals: usize) -> io::Result<()> {
+        let n = self.steps.len();
+        if usize::from(self.original) >= originals
+            || !(16..=64).contains(&n)
+            || !n.is_multiple_of(16)
+            || self.slide.len() != n
+            || self.loop_steps == 0
+            || usize::from(self.loop_steps) > n
+            || kind != "tb303" && self.slide.iter().any(|s| *s)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid saved slot",
+            ));
+        }
+        for step in &self.steps {
+            validate_notes(kind, step)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        }
+        Ok(())
+    }
+}
+
 /// Launchable clips for a named instrument. Slot zero is initially selected.
 #[derive(Clone, Debug)]
 pub struct PatternBank {
