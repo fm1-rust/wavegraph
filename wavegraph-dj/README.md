@@ -6,6 +6,14 @@ scrolls directly above B’s. The white line marks the current position on
 both decks. The two seconds to its right show what is coming up, so kicks
 that will hit together line up vertically.
 
+Both decks use the same waveform colors. Bass is warm red, midrange is
+green, and treble is ice blue. A hi-hat entering over a kick can change
+the color even when the kick still sets the peak height. Use the full-track
+overview to spot changes in the arrangement and the scrolling view to line
+up individual hits. A deck's **Volume** control scales its scrolling trace
+around the centerline. The overview, cue flags, and playhead stay readable
+with the channel turned down or the crossfader on the opposite deck.
+
 With Rust 1.100 or later, start the app from the repository root.
 
 ```sh
@@ -16,6 +24,15 @@ The path is optional. **Open folder** scans a directory and its subdirectories.
 WaveGraph DJ remembers the last folder it opened successfully and reopens it
 on the next launch. An explicit folder takes precedence. An individual audio
 file on the command line opens for that session only.
+
+On macOS, try the experimental Metal renderer for the two scrolling lanes
+with the following command. Use the same release build without the
+`waveform-mesh` feature to compare it with the cached images at the same
+window size and display scale.
+
+```sh
+cargo run --release --locked -p wavegraph-dj --features waveform-mesh -- ~/Music
+```
 
 Click the gear beside **Master** to open **Preferences**. Choose a library
 folder there, or switch **Key notation** between **Camelot** (e.g. `8A`)
@@ -219,10 +236,13 @@ transport on each deck. Loading a replacement on one deck keeps the old
 decoder running for as long as the other deck still needs that track.
 
 A worker reserved for waveforms reads the same PCM pages and alternates
-between tracks. It records the low and high samples in each 128-frame bin
-and combines neighboring bins into coarser levels for the overview. GPUI
-reads the visible range at screen resolution and draws the analyzed prefix
-as an antialiased path. Unanalyzed time stays blank.
+between tracks. Every 128 stereo frames, it records the lowest and highest
+sample and the mean absolute level in each of three bands. The crossover
+frequencies are 220 Hz and 2.5 kHz at the 44.1 kHz analysis rate. Measuring
+each channel before combining them preserves sounds with opposite polarity
+in the left and right channels. The relative band levels set the color.
+The scrolling renderer updates only strips that gain samples or enter view.
+Unanalyzed time stays blank.
 
 The BPM pass reads those pages with its own cursor on a separate background
 worker. Once the estimate is available, each deck displays the playing BPM
@@ -287,16 +307,17 @@ heard the interruption. Include what you were doing on each deck. The default
 ## Saved analysis
 
 On the first load, the analysis workers save the final tempo, key, first transient
-in decoded frames, and signed minimum/maximum waveform bins alongside the
+in decoded frames, waveform peaks, and three band levels per bin alongside the
 audio file as `track.mp3.wg-anlz`. On subsequent loads, the workers restore
 these results and rebuild the waveform resolutions from the saved finest bins.
 Audio playback opens the recording normally. A read-only music folder supports
 playback and analysis in memory.
 
-The sidecar uses the ANLZ container with a private `WG02` section. A separate
+The sidecar uses the ANLZ container with a private `WG03` section. A separate
 header checksum lets the browser read BPM and key without loading waveform
-bins. Older `WG01` files supply their saved BPM, waveform and first transient.
-The next deck load adds key analysis to the cache. The source
+bins. Older `WG01` and `WG02` files still supply their saved peaks and musical
+metadata. Loading one of these tracks analyzes the PCM for spectral color
+and writes the upgraded cache when analysis finishes. The source
 size and modification time, analyzer revision, decoded sample rate, peak
 resolution, and CRC-32 govern reuse. New data is published by renaming a
 completed temporary file in the same directory.

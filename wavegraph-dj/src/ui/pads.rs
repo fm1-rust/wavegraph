@@ -60,31 +60,42 @@ impl Render for Pads {
     }
 }
 
-#[allow(
-    clippy::arithmetic_side_effects,
-    reason = "Cue flags are clipped to the visible waveform."
-)]
 pub(super) fn paint_markers(
     bounds: Bounds<Pixels>,
     cues: [Option<usize>; 8],
     x: impl Fn(usize) -> Option<Pixels>,
     window: &mut Window,
 ) {
+    marker_rects(bounds, cues, x, |rect, color| {
+        window.paint_quad(fill(rect, rgb(color)))
+    });
+}
+
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "Cue flags are clipped to the visible waveform."
+)]
+pub(super) fn marker_rects(
+    bounds: Bounds<Pixels>,
+    cues: [Option<usize>; 8],
+    x: impl Fn(usize) -> Option<Pixels>,
+    mut draw: impl FnMut(Bounds<Pixels>, u32),
+) {
     // The first-transient flag occupies the bottom three pixels at the same position.
     let bottom = bounds.bottom() - px(4.);
     for (slot, cue) in cues.into_iter().enumerate() {
         if let Some(left) = cue.and_then(&x) {
-            let ink = rgb(PAD_COLORS[slot]);
+            let ink = PAD_COLORS[slot];
             let left = left.clamp(bounds.left(), (bounds.right() - px(2.)).max(bounds.left()));
-            window.paint_quad(fill(
+            draw(
                 Bounds::new(point(left, bottom - px(10.)), size(px(2.), px(10.))),
                 ink,
-            ));
+            );
             let flag = left.min((bounds.right() - px(5.)).max(bounds.left()));
-            window.paint_quad(fill(
+            draw(
                 Bounds::new(point(flag, bottom - px(3.)), size(px(5.), px(3.))),
                 ink,
-            ));
+            );
         }
     }
 }

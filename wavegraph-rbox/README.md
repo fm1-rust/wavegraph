@@ -55,4 +55,5 @@ WaveGraph DJ writes its native analysis in a private sidecar next to the MP3.
 The `sidecar` module exposes the same fixed-size analysis header on both targets.
 It records the source revision, sample rate, exact PCM frame count, BPM, and
 first transient. The payload also retains the signed minimum and maximum of
-each waveform bin. A CRC-32 covers the header and bins.
+each waveform bin. In `WG03`, each peak pair is followed by its bass,
+midrange, and treble amplitudes. A CRC-32 covers the header and bins.

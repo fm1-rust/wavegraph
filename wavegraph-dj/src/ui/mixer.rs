@@ -35,6 +35,11 @@ impl Volume {
         value.min(127).saturating_add(u8::from(value >= 64))
     }
 
+    /// The selected bus's linear amplitude multiplier, with 1.0 at unity.
+    pub(super) fn gain(&self) -> f32 {
+        f32::from(self.value) / f32::from(UNITY)
+    }
+
     pub(super) fn set(&mut self, value: u8, cx: &mut Context<Self>) {
         if self.value != value {
             self.value = value;
@@ -61,10 +66,7 @@ impl Render for Volume {
         let db = if self.value == 0 {
             "−∞ dB".to_owned()
         } else {
-            format!(
-                "{:.1} dB",
-                20. * (f32::from(self.value) / f32::from(UNITY)).log10()
-            )
+            format!("{:.1} dB", 20. * self.gain().log10())
         };
         div()
             .id("volume")

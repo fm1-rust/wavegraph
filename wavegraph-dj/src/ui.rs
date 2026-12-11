@@ -132,6 +132,7 @@ fn key_badge(key: Option<Key>, notation: KeyNotation) -> Div {
 }
 
 struct Performance {
+    waveforms: stack::Stack,
     decks: [Entity<Deck>; 2],
     audio: Option<Rc<Audio>>,
     online: bool,
@@ -147,6 +148,7 @@ impl Performance {
             .each_ref()
             .map(|deck| cx.observe(deck, |_, _, cx| cx.notify()));
         Self {
+            waveforms: Default::default(),
             decks,
             online: audio.is_some(),
             audio,
@@ -187,7 +189,7 @@ impl Render for Performance {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(stack::waveforms([left, right]))
+                    .child(self.waveforms.render([left, right], window, cx))
                     .child(self.mixer(compact, cx)),
             )
             .child(self.decks[1].clone())

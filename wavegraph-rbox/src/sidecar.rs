@@ -11,11 +11,16 @@
 //! four hold the big-endian CRC-32 of the header and key byte. Browsers
 //! can verify the musical metadata without reading the waveform. The final
 //! CRC-32 still covers the entire preceding payload.
+//!
+//! `WG03` retains the `WG02` header and appends the mean absolute bass,
+//! midrange, and treble amplitudes to each peak pair as three big-endian u16s.
 
 /// Private tag used in WaveGraph sidecars.
 pub const TAG: [u8; 4] = *b"WG01";
 /// WaveGraph sidecar with a separately checksummed BPM and key header.
 pub const TAG_WITH_KEY: [u8; 4] = *b"WG02";
+/// WaveGraph sidecar with spectral amplitudes in each peak record.
+pub const TAG_WITH_BANDS: [u8; 4] = *b"WG03";
 
 /// Portable source identity. Timestamps are relative to the Unix epoch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

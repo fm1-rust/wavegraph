@@ -17,6 +17,16 @@ pub struct PeakWindow {
     pub peaks: Vec<Peak>,
 }
 
+impl PeakWindow {
+    /// Exclusive end of the last returned bin, including a short partial bin.
+    #[must_use]
+    pub fn end_frame(&self) -> usize {
+        self.first_frame
+            .saturating_add(self.peaks.len().saturating_mul(self.frames_per_peak))
+            .min(self.analyzed_frames)
+    }
+}
+
 /// A progressively populated peak pyramid with a possibly incomplete last bin.
 #[derive(Debug)]
 pub struct PeakPyramid {
@@ -71,6 +81,11 @@ impl PeakPyramid {
     #[must_use]
     pub const fn frames(&self) -> usize {
         self.frames
+    }
+
+    #[cfg(feature = "std")]
+    pub(super) const fn resolution(&self) -> usize {
+        self.accumulator.frames_per_peak().get()
     }
 
     /// Append complete stereo frames. Chunk boundaries need not align to bins.
