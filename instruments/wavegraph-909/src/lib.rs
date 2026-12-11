@@ -4,12 +4,14 @@
 
 mod analog;
 mod clap;
+mod controls;
 mod pattern;
 #[cfg(feature = "ui")]
-mod ui;
+pub mod ui;
 
 pub use analog::{BassDrum, SnareDrum};
 pub use clap::HandClap;
+pub use controls::{Controls, Parameter, Setting};
 use core::ops::Range;
 pub use pattern::DEMO_PATTERN;
 use wavegraph_core::{Port, Process, ProcessContext};
@@ -102,6 +104,7 @@ impl Samples<'static> {
 #[derive(Clone, Copy, Debug)]
 pub struct Tr909<'a> {
     clock: analog::Clock,
+    controls: Controls,
     closed_hat: Sampler<'a>,
     open_hat: Sampler<'a>,
     ride: Sampler<'a>,
@@ -191,6 +194,7 @@ impl<'a> Tr909<'a> {
         let decay = f32::from(decay_percent.min(100)) / 100.0;
         Some(Self {
             clock,
+            controls: Controls::with_decay(decay_percent),
             clap: HandClap::from_clock(clock, decay),
             kick: BassDrum::from_clock(clock, decay),
             snare: SnareDrum::from_clock(clock, decay),
@@ -205,10 +209,57 @@ impl<'a> Tr909<'a> {
     /// Set kick, snare and clap amplitude decays independently, as percentages
     /// of their stock time constants. Updates preserve each sounding voice.
     pub fn set_decay(&mut self, percent: [u8; 3]) {
-        let [kick, snare, clap] = percent.map(|p| f32::from(p.min(100)) / 100.0);
-        self.kick.set_decay(self.clock, kick);
-        self.snare.set_decay(self.clock, snare);
-        self.clap.set_decay(self.clock, clap);
+        let [kick, snare, clap] = percent.map(|p| p.min(100));
+        self.apply_setting(Setting::KickDecay(kick));
+        self.apply_setting(Setting::SnareDecay(snare));
+        self.apply_setting(Setting::ClapDecay(clap));
+    }
+
+    /// Sound settings currently applied to the kit.
+    #[must_use]
+    pub fn controls(&self) -> Controls {
+        self.controls
+    }
+
+    /// Apply a sound controller. CC 75 retains the original linked-decay mapping.
+    pub fn control_change(&mut self, cc: u8, value: u8) {
+        if cc == 75 {
+            self.set_decay([controls::decay_from_midi(value); 3]);
+        } else if let Some(parameter) = Parameter::from_cc(cc) {
+            self.set_parameter(parameter, value);
+        }
+    }
+
+    /// Adjust one dial from a seven-bit controller.
+    pub fn set_parameter(&mut self, parameter: Parameter, value: u8) {
+        self.apply_setting(parameter.from_midi(value));
+    }
+
+    /// Edit a sounding voice in native units while preserving its envelope.
+    /// Returns false if the value lies outside the dial's range.
+    pub fn apply_setting(&mut self, setting: Setting) -> bool {
+        if !setting.is_valid() {
+            return false;
+        }
+        match setting {
+            Setting::KickTuneHz(hz) => {
+                self.controls.kick_hz = hz;
+                self.kick.set_frequency(self.clock, hz);
+            }
+            Setting::KickDecay(p) => {
+                self.controls.decays[0] = p;
+                self.kick.set_decay(self.clock, f32::from(p) / 100.0);
+            }
+            Setting::SnareDecay(p) => {
+                self.controls.decays[1] = p;
+                self.snare.set_decay(self.clock, f32::from(p) / 100.0);
+            }
+            Setting::ClapDecay(p) => {
+                self.controls.decays[2] = p;
+                self.clap.set_decay(self.clock, f32::from(p) / 100.0);
+            }
+        }
+        true
     }
 
     /// Set a voice's output gain, including its ringing tail. Zero mutes,

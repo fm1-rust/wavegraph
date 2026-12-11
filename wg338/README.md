@@ -49,6 +49,9 @@ step overview. Its pattern bank keeps the step counter. All four track effects
 shelves start folded. Click **FX** to open or close one shelf. The channel
 mixers and master effects stay visible, and resizing preserves your folds.
 
+The 909's four knobs tune the kick and set the kick, snare, and clap tails
+independently. Center **BD TUNE** for the factory kick pitch of 49.5 Hz.
+
 ## Mixer and effects
 
 | Location | Controls |
@@ -155,7 +158,8 @@ all four stored scenes.
 Click **SONG** in the top bar to inspect the take eight bars at a time. The
 arrows page through longer takes. A letter marks a scene launch, a dash holds
 the previous bar, and an asterisk marks a custom opening combination.
-With **LOOP** lit, **START** and **END** set the first and last bars to repeat.
+Song plays through once by default. With **LOOP** lit, **START** and **END**
+set the first and last bars to repeat.
 Set both to the same number to repeat one bar. Click a display to type a
 bar number, or use its stacked plus and minus keys. Turn **LOOP** off to
 continue through the end of the take and stop. These controls leave the
@@ -329,6 +333,7 @@ The embedded Ubuntu Light typeface from `epaint_default_fonts` is distributed
 under the [Ubuntu Font Licence 1.0](Ubuntu-FONT-LICENSE.txt).
 
 The transport title uses outlines of Matt McInerney’s Orbitron Medium and Bold.
+The TB-303 and Bass Line lettering on both faceplates uses the FM-1's Orbitron Bold.
 [Font source and license](https://github.com/theleagueof/orbitron/tree/13e6a5222aa6818d81c9acd27edd701a2d744152)
 
 ### Synchronize with an FM-1

@@ -492,6 +492,7 @@ mod tests {
         let end = p.layout.loop_counter(true);
         let latch = p.layout.loop_latch();
         let mods = ModifiersState::empty();
+        assert!(!p.sync.loop_enabled);
         p.press(end.x + 32., end.y + 12., false, &mut editor);
         for key in [KeyCode::Digit4, KeyCode::Enter] {
             p.key(key, mods, &mut editor);
@@ -506,6 +507,9 @@ mod tests {
         assert!(p.editing_number());
         p.key(KeyCode::Escape, mods, &mut editor);
         assert_eq!(p.numeric_value(LoopStart, &editor), 2);
+        assert!(!p.sync.loop_enabled);
+        p.press(latch.x + 8., latch.y + 8., false, &mut editor);
+        assert!(p.sync.loop_enabled);
         p.press(latch.x + 8., latch.y + 8., false, &mut editor);
         assert!(!p.sync.loop_enabled);
         assert_eq!(p.sync.loop_bars.bounds(0), (2, 4));

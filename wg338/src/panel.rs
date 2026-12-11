@@ -34,8 +34,13 @@ use wavegraph_303::{
     ui::{dial, rack},
 };
 use wavegraph_808::{Tr808, Voice as Drum808};
-use wavegraph_909::{Tr909, Voice as Drum909};
-use wavegraph_ui::{ColorScheme, Colorable};
+use wavegraph_909::{
+    Controls as Controls909, Parameter as Parameter909, Tr909, Voice as Drum909, ui as drum_dial,
+};
+use wavegraph_ui::{
+    ColorScheme, Colorable,
+    gesture::{DialMotion, Gesture},
+};
 use winit::keyboard::{KeyCode, ModifiersState};
 
 pub(crate) const WIDTH: f32 = 1264.0;
@@ -45,14 +50,19 @@ pub(crate) const HEIGHT: f32 = 876. + 4. * layout::FX_HEIGHT as f32;
 const GRID_X: f32 = 376.0;
 const STEPS: usize = 16;
 
+pub(crate) enum Wordmark {
+    Rack,
+    BassLine,
+}
+
 pub(crate) trait Canvas {
     fn painter(
         &mut self,
     ) -> impl wavegraph_ui::PathPainter<Color = u32, Error = core::convert::Infallible>;
     /// Compose a faceplate's uniform fit with the rack transform, or return to rack coordinates.
     fn set_face(&mut self, fit: Option<wavegraph_ui::layout::PanelTransform>);
-    /// Place the two-line WaveGraph WG-338 title at its top-left corner.
-    fn rack_title(&mut self, x: f32, y: f32);
+    /// Place the outlined lettering at its top-left corner.
+    fn wordmark(&mut self, x: f32, y: f32, mark: Wordmark);
     /// Colors are opaque 0xRRGGBB. Text is positioned by its top-left corner.
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32);
     fn monitor_glass(&mut self, b: Bounds, color: u32) {
@@ -144,6 +154,14 @@ struct Knob {
 }
 
 impl Knob {
+    fn drum909(parameter: Parameter909, controls: Controls909) -> Self {
+        Self {
+            name: parameter.label(),
+            cc: parameter.cc(),
+            position: controls.setting(parameter).position(),
+        }
+    }
+
     fn from_midi(name: &'static str, cc: u8, value: u8) -> Self {
         Self {
             name,
@@ -201,11 +219,47 @@ enum PaintMode {
     Slide(bool),
 }
 
+type Instance = InstrumentId<&'static str>;
+
+pub(crate) enum DialEdit {
+    Bass(dial::Edit<Instance>),
+    Drum909(drum_dial::Edit<Instance>),
+}
+
+#[derive(Clone, Copy)]
+enum DialCapture {
+    Bass(dial::Drag<Instance>),
+    Drum909(drum_dial::Drag<Instance>),
+}
+
+impl DialCapture {
+    fn move_to(&mut self, y: f32, fine: bool) -> Option<DialEdit> {
+        match self {
+            Self::Bass(drag) => drag.move_to(y, fine).map(DialEdit::Bass),
+            Self::Drum909(drag) => drag.move_to(y, fine).map(DialEdit::Drum909),
+        }
+    }
+
+    fn end(self) -> DialEdit {
+        match self {
+            Self::Bass(drag) => DialEdit::Bass(drag.end()),
+            Self::Drum909(drag) => DialEdit::Drum909(drag.end()),
+        }
+    }
+
+    fn cancel(self) -> DialEdit {
+        match self {
+            Self::Bass(drag) => DialEdit::Bass(drag.cancel()),
+            Self::Drum909(drag) => DialEdit::Drum909(drag.cancel()),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Drag {
-    BassDial {
+    Dial {
         row: usize,
-        drag: dial::Drag<InstrumentId<&'static str>>,
+        drag: DialCapture,
     },
     Divider(DividerDrag),
     Grid(Selection, PaintMode),
@@ -214,8 +268,7 @@ enum Drag {
     Knob {
         track: usize,
         knob: usize,
-        y: f32,
-        value: f32,
+        motion: DialMotion,
         sent: u8,
     },
     DrumGain {
@@ -248,6 +301,7 @@ pub(crate) struct Panel {
     number_edit: Option<number::NumberEdit>,
     selected: Selection,
     bass: [BassEdit; 2],
+    controls_909: Controls909,
     playing: bool,
     drag: Option<Drag>,
     error: Option<String>,
@@ -289,7 +343,7 @@ impl Panel {
                     knob("SD tone", 71, option("snare_tone", 58.) as u8),
                     knob("Snappy", 16, option("snappy", 91.) as u8),
                 ],
-                _ => vec![knob("Decay", 75, midi(option("decay", 55.) / 100.))],
+                _ => Vec::with_capacity(Parameter909::ALL.len()),
             };
             Ok(Track {
                 binding,
@@ -300,6 +354,12 @@ impl Panel {
             })
         };
         let mut tracks = [track(0)?, track(1)?, track(2)?, track(3)?];
+        let controls_909 = playback
+            .tr909_controls(tracks[3].binding.voice)
+            .ok_or("missing 909 controls")?;
+        tracks[3]
+            .knobs
+            .extend(Parameter909::ALL.map(|p| Knob::drum909(p, controls_909)));
         let bass = core::array::from_fn(|track| {
             let pattern = &editor.patterns()[tracks[track].pattern];
             let performance = playback
@@ -321,6 +381,7 @@ impl Panel {
             window_size: (RACK_WIDTH, view.height()),
             tracks,
             drum_gains: [[64; 6]; 2],
+            controls_909,
             banks: Default::default(),
             number_edit: None,
             selected: Selection::default(),
@@ -338,7 +399,19 @@ impl Panel {
         self.bass.each_ref().map(|b| (b.node, b.performance))
     }
 
-    fn sync_bass_controls(&mut self, playback: &wavegraph::Playback) -> bool {
+    pub(crate) fn observed_909(&self) -> (u8, Controls909) {
+        (self.tracks[3].binding.voice, self.controls_909)
+    }
+
+    fn sync_instrument_controls(&mut self, playback: &wavegraph::Playback) -> bool {
+        if let Some(settings) = playback.tr909_controls(self.tracks[3].binding.voice)
+            && settings != self.controls_909
+        {
+            self.controls_909 = settings;
+            for (knob, parameter) in self.tracks[3].knobs.iter_mut().zip(Parameter909::ALL) {
+                knob.position = settings.setting(parameter).position();
+            }
+        }
         let mut face_changed = false;
         for (t, bass) in self.bass.iter_mut().enumerate() {
             let Some(performance) = playback.bass_performance(bass.node) else {
@@ -693,26 +766,35 @@ impl Panel {
             Bounds::new(cx - 22., cy - 20., 44., 43.).contains(x, y)
         });
         if let Some((index, knob)) = knob_hit {
-            if t < 2
-                && let Some((drag, begin)) = dial::Drag::capture(
-                    self.tracks[t].binding.instrument,
+            let instance = self.tracks[t].binding.instrument;
+            let capture = match t {
+                0 | 1 => dial::Drag::capture(
+                    instance,
                     self.bass[t]
                         .performance
                         .effective(self.artwork.bass_dial(t, index).parameter),
                     y,
                 )
-            {
+                .map(|(drag, edit)| (DialCapture::Bass(drag), DialEdit::Bass(edit))),
+                3 => editor
+                    .instrument_909_controls(instance)
+                    .and_then(|controls| {
+                        drum_dial::capture(instance, Parameter909::ALL[index], controls, y)
+                    })
+                    .map(|(drag, edit)| (DialCapture::Drum909(drag), DialEdit::Drum909(edit))),
+                _ => None,
+            };
+            if let Some((drag, begin)) = capture {
                 self.dial_edit(editor, begin);
-                self.drag = Some(Drag::BassDial { row: t, drag });
-                return false;
+                self.drag = Some(Drag::Dial { row: t, drag });
+            } else if t != 3 {
+                self.drag = DialMotion::new(knob.position, y).map(|motion| Drag::Knob {
+                    track: t,
+                    knob: index,
+                    motion,
+                    sent: knob.midi_value(),
+                });
             }
-            self.drag = Some(Drag::Knob {
-                track: t,
-                knob: index,
-                y,
-                value: knob.position,
-                sent: knob.midi_value(),
-            });
             return false;
         }
         if self.artwork.collapsed(t) {
@@ -751,7 +833,7 @@ impl Panel {
                 Drag::Pitch(t)
                 | Drag::BassStep(t, _)
                 | Drag::DrumGain { track: t, .. }
-                | Drag::BassDial { row: t, .. }
+                | Drag::Dial { row: t, .. }
                 | Drag::Knob { track: t, .. }
                 | Drag::Grid(Selection { track: t, .. }, _),
             ) => self.layout.face_point(t, x, y),
@@ -781,40 +863,37 @@ impl Panel {
             Some(Drag::Pitch(t)) => return self.drag_pitch(t, x, y, editor),
             Some(Drag::BassStep(t, accent)) => return self.drag_bass_step(t, x, y, accent, editor),
             Some(Drag::DrumGain { track, lane }) => self.set_drum_gain(editor, track, lane, x),
-            Some(Drag::BassDial { row, mut drag }) => {
+            Some(Drag::Dial { row, mut drag }) => {
                 if drag
                     .move_to(y, shift)
                     .is_none_or(|edit| self.dial_edit(editor, edit))
                 {
-                    self.drag = Some(Drag::BassDial { row, drag });
+                    self.drag = Some(Drag::Dial { row, drag });
                 }
             }
             Some(Drag::Knob {
                 track,
                 knob,
-                y: previous,
-                value,
+                mut motion,
                 mut sent,
             }) => {
-                let value =
-                    (value + (previous - y) * if shift { 0.12 } else { 1. }).clamp(0., 127.);
-                let next = value.round() as u8;
-                let control = self.track_knobs(track).nth(knob).expect("held knob");
-                if next != sent {
-                    if self.cc(editor, track, control.cc, next) && track >= 2 {
+                if let Some(next) = motion.move_to(y, shift).map(|value| value.round() as u8)
+                    && next != sent
+                {
+                    let control = self.track_knobs(track).nth(knob).expect("held knob");
+                    if !self.cc(editor, track, control.cc, next) {
+                        // Keep the previous capture so the next event can retry the edit.
+                        return false;
+                    }
+                    if track == 2 {
                         self.tracks[track].knobs[knob].position = f32::from(next);
                     }
-                    // The pointer can reverse before the next block reaches the display.
-                    // A full queue leaves this value eligible for retry on the next event.
-                    if self.error.is_none() {
-                        sent = next;
-                    }
+                    sent = next;
                 }
                 self.drag = Some(Drag::Knob {
                     track,
                     knob,
-                    y,
-                    value,
+                    motion,
                     sent,
                 });
             }
@@ -845,31 +924,35 @@ impl Panel {
 
     /// WG-338 applies each live change immediately. Opening or closing a gesture
     /// leaves the program and any playing automation alone.
-    pub(crate) fn dial_edit(
-        &mut self,
-        editor: &Editor,
-        edit: dial::Edit<InstrumentId<&str>>,
-    ) -> bool {
-        if let dial::Gesture::Change(message) = edit.gesture {
-            self.error = editor
-                .set_instrument_303_parameter(edit.target.entity, message)
-                .err()
-                .map(|error| error.to_string());
-            return self.error.is_none();
-        }
-        true
+    pub(crate) fn dial_edit(&mut self, editor: &Editor, edit: DialEdit) -> bool {
+        let result = match edit {
+            DialEdit::Bass(edit) => match edit.gesture {
+                dial::Gesture::Change(setting) => {
+                    editor.set_instrument_303_parameter(edit.target.entity, setting)
+                }
+                _ => return true,
+            },
+            DialEdit::Drum909(edit) => match edit.gesture {
+                Gesture::Change(setting) => {
+                    editor.set_instrument_909_parameter(edit.target.entity, setting)
+                }
+                _ => return true,
+            },
+        };
+        self.error = result.err().map(|error| error.to_string());
+        self.error.is_none()
     }
 
-    pub(crate) fn release(&mut self) -> Option<dial::Edit<InstrumentId<&'static str>>> {
+    pub(crate) fn release(&mut self) -> Option<DialEdit> {
         match self.drag.take() {
-            Some(Drag::BassDial { drag, .. }) => Some(drag.end()),
+            Some(Drag::Dial { drag, .. }) => Some(drag.end()),
             _ => None,
         }
     }
 
-    pub(crate) fn cancel(&mut self) -> Option<dial::Edit<InstrumentId<&'static str>>> {
+    pub(crate) fn cancel(&mut self) -> Option<DialEdit> {
         match self.drag.take() {
-            Some(Drag::BassDial { drag, .. }) => Some(drag.cancel()),
+            Some(Drag::Dial { drag, .. }) => Some(drag.cancel()),
             _ => None,
         }
     }
@@ -958,7 +1041,7 @@ impl Panel {
         use std::time::Instant;
         let start = Instant::now();
         loop {
-            self.sync_bass_controls(&editor.playback());
+            self.sync_instrument_controls(&editor.playback());
             if ready(self) {
                 return;
             }
@@ -1035,7 +1118,9 @@ mod tests {
             .to_surface(dial.center.0.into(), dial.center.1.into());
         let (x, y) = (x as f32, y as f32);
         panel.press(x, y, false, &mut editor);
-        let end = panel.release().expect("dial captured");
+        let Some(DialEdit::Bass(end)) = panel.release() else {
+            return Err("expected 303 dial release".into());
+        };
         assert_eq!(end.gesture, dial::Gesture::End);
         assert_eq!(end.target.parameter, parameter);
         assert_eq!(
@@ -1080,7 +1165,9 @@ mod tests {
         );
         assert!(Control::Dial(1, index).changed(&before, &after));
         assert_eq!(panel.bass[0].performance, first);
-        let cancel = panel.cancel().expect("captured drag");
+        let Some(DialEdit::Bass(cancel)) = panel.cancel() else {
+            return Err("expected 303 dial cancellation".into());
+        };
         assert_eq!(cancel.target, end.target);
         assert_eq!(cancel.gesture, dial::Gesture::Cancel);
         assert!(panel.release().is_none());
@@ -1433,6 +1520,156 @@ mod tests {
             }
             assert_eq!(*panel.pattern(&editor, track), pattern);
         }
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn snare_drag_stays_with_the_second_909_across_track_selection()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use wavegraph_909::Setting;
+        // Show the second kit on the rack. Both kits receive MIDI on channel four.
+        let source = RACK_3389.replace("instance=tr909_1", "instance=tr909_2")
+            + "
+node spare tr909 track=5 instance=tr909_1 strip=sparestrip mix=sparemix.a ch=4 decay=83
+node sparestrip strip
+node sparemix mixer4
+connect spare.out sparestrip.in
+connect spare.kick sparestrip.key
+connect sparestrip.out sparemix.a
+connect spare.kick sparemix.b
+connect spare.out sparemix.c
+connect spare.out sparemix.d";
+        let (host, mut editor) = Host::start_with_editor(&source, 122, OutputMode::Headless)?;
+        let mut panel = Panel::new(&editor)?;
+        let first = InstrumentId::parse("tr909_1").expect("instance");
+        let second = InstrumentId::parse("tr909_2").expect("instance");
+        let first_node = editor.instrument_binding(first).expect("first kit").voice;
+        let playback = editor.playback();
+        let before = playback
+            .tr909_controls(first_node)
+            .expect("first kit controls");
+        let second_before = panel.controls_909;
+        assert_eq!(
+            before.setting(Parameter909::SnareDecay),
+            Setting::SnareDecay(83)
+        );
+        assert_eq!(
+            second_before.setting(Parameter909::SnareDecay),
+            Setting::SnareDecay(55)
+        );
+
+        panel.key(KeyCode::Tab, ModifiersState::SHIFT, &mut editor);
+        assert_eq!(panel.selected.track, 3);
+        let (x, y) = panel.layout().knob_center(3, 2);
+        panel.press(x, y, false, &mut editor);
+        panel.key(KeyCode::Tab, ModifiersState::empty(), &mut editor);
+        assert_eq!(panel.selected.track, 0);
+        panel.drag(x, y + 160., false, &mut editor);
+        let Some(DialEdit::Drum909(end)) = panel.release() else {
+            return Err("expected 909 dial release".into());
+        };
+        assert_eq!(end.target.entity, second);
+        assert_eq!(end.target.parameter, Parameter909::SnareDecay);
+        assert_eq!(end.gesture, Gesture::End);
+        assert!(panel.dial_edit(&editor, DialEdit::Drum909(end)));
+        panel.wait_for_controls(&editor, |p| {
+            p.controls_909.setting(Parameter909::SnareDecay) == Setting::SnareDecay(0)
+        });
+        assert_eq!(editor.playback().tr909_controls(first_node), Some(before));
+        for sibling in [
+            Parameter909::KickTune,
+            Parameter909::KickDecay,
+            Parameter909::ClapDecay,
+        ] {
+            assert_eq!(
+                panel.controls_909.setting(sibling),
+                second_before.setting(sibling)
+            );
+        }
+        // A controller can move the voice after the last redraw. Start a fine drag
+        // from that sounding frequency and keep the sub-MIDI change on readback.
+        let external_hz = 50.0;
+        editor.set_instrument_909_parameter(second, Setting::KickTuneHz(external_hz))?;
+        let start = std::time::Instant::now();
+        while editor
+            .instrument_909_controls(second)
+            .expect("bound kit")
+            .kick_hz()
+            != external_hz
+        {
+            assert!(
+                start.elapsed() < core::time::Duration::from_secs(3),
+                "tuning edit was not submitted"
+            );
+            std::thread::sleep(core::time::Duration::from_millis(2));
+        }
+        assert_eq!(panel.controls_909.kick_hz(), 49.5);
+        let (x, y) = panel.layout().knob_center(3, 0);
+        panel.press(x, y, false, &mut editor);
+        panel.drag(x, y - 1., true, &mut editor);
+        panel.wait_for_controls(&editor, |p| p.controls_909.kick_hz() > external_hz);
+        assert!(panel.controls_909.kick_hz() < external_hz + 0.25);
+        assert_eq!(panel.controls_909.midi_value(Parameter909::KickTune), 66);
+        assert!(panel.tracks[3].knobs[0].position > 66.);
+        let Some(DialEdit::Drum909(cancel)) = panel.cancel() else {
+            return Err("expected 909 dial cancellation".into());
+        };
+        assert_eq!(cancel.target.entity, second);
+        assert_eq!(cancel.target.parameter, Parameter909::KickTune);
+        assert_eq!(cancel.gesture, Gesture::Cancel);
+        assert!(panel.release().is_none());
+        assert_eq!(editor.playback().tr909_controls(first_node), Some(before));
+        for id in ["tb303_1", "tr909_3"] {
+            let result = editor.set_instrument_909_parameter(
+                InstrumentId::parse(id).expect("instance"),
+                Setting::ClapDecay(50),
+            );
+            assert_eq!(
+                result.expect_err("invalid target").kind(),
+                std::io::ErrorKind::InvalidInput
+            );
+        }
+        host.shutdown()?;
+        Ok(())
+    }
+
+    #[test]
+    fn four_909_dials_edit_the_sounding_kit_in_open_and_folded_rows()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (host, mut editor) = Host::start_with_editor(RACK_3389, 122, OutputMode::Headless)?;
+        let mut panel = Panel::new(&editor)?;
+        let initial = panel.controls_909;
+        assert_eq!(initial.midi_value(Parameter909::KickTune), 64);
+        assert_eq!(initial.midi_value(Parameter909::KickDecay), 70);
+        for (index, parameter) in Parameter909::ALL.into_iter().enumerate() {
+            if index == 2 {
+                let fold = panel.layout().fold_button(3);
+                click(&mut panel, &mut editor, fold);
+                assert!(panel.layout().collapsed(3));
+            }
+            let before = panel.controls_909;
+            let (x, y) = panel.layout().knob_center(3, index);
+            panel.press(x, y, false, &mut editor);
+            panel.drag(x, y - 250., false, &mut editor);
+            panel.release();
+            panel.wait_for_controls(&editor, |p| p.controls_909.midi_value(parameter) == 127);
+            assert_eq!(panel.tracks[3].knobs[index].midi_value(), 127);
+            for sibling in Parameter909::ALL {
+                if sibling != parameter {
+                    assert_eq!(
+                        panel.controls_909.midi_value(sibling),
+                        before.midi_value(sibling)
+                    );
+                }
+            }
+        }
+        // Older patches send CC 75 for all three decays. The panel follows the audio.
+        editor.set_track_control(panel.tracks[3].binding.id, 75, 32)?;
+        panel.wait_for_controls(&editor, |p| {
+            p.tracks[3].knobs[1..].iter().all(|k| k.midi_value() == 32)
+        });
+        assert_eq!(panel.tracks[3].knobs[0].midi_value(), 127);
         host.shutdown()?;
         Ok(())
     }

@@ -75,6 +75,17 @@ short noise attack. The snare mixes two pitched shells with filtered noise.
 The standalone models use stock decay settings. `Tr909::with_decay` sets
 the kit's modeled amplitude decays as a percentage of stock.
 
+The kick Tune control changes the oscillator's resting frequency while its
+pitch sweep and amplitude envelope continue. Its range is 33.5 to 65.25 Hz.
+MIDI uses quarter-Hz increments, with the stock 49.5 Hz at MIDI 64. CCs 16
+through 19 control kick tune, kick decay, snare decay, and clap decay,
+respectively. CC 75 sets all three decay percentages together.
+
+Hosts can use `Tr909::apply_setting` to edit tuning in Hz or an individual
+decay in whole percent, and `Tr909::controls` to read the sounding values.
+With the `ui` feature, `ui::capture` binds a pointer gesture to one
+instrument instance and parameter until release or cancellation.
+
 The FM-1 and WG-338 use `BassDrum::parallel_drive` on the audible kick.
 It mixes a clipped copy of the dry stem back into the pitch sweep, lifting
 the tail and adding upper harmonics. The dry stem also keys the bass compressors.

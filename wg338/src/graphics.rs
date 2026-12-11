@@ -23,7 +23,7 @@ use wavegraph_ui::{PathElement, PathPainter, Point, VelloPainter, VelloTarget, v
 
 use crate::panel::{
     Area, Bounds, Canvas, Control, ControlValues, Panel, PerformanceState, RACK_WIDTH, RackLayout,
-    RackView,
+    RackView, Wordmark,
 };
 use wavegraph_ui::layout::PanelTransform;
 
@@ -192,17 +192,27 @@ impl Canvas for ScenePainter<'_> {
         clippy::arithmetic_side_effects,
         reason = "Translate the title outlines into rack coordinates."
     )]
-    fn rack_title(&mut self, x: f32, y: f32) {
-        static OUTLINES: LazyLock<[BezPath; 2]> = LazyLock::new(|| {
+    fn wordmark(&mut self, x: f32, y: f32, mark: Wordmark) {
+        use wavegraph_ui::palette;
+
+        static RACK: LazyLock<[BezPath; 2]> = LazyLock::new(|| {
             [
                 wavegraph_ui::lettering::RACK_WORDMARK,
                 include_str!("../assets/title/wg-338.path"),
             ]
             .map(|data| BezPath::from_svg(data).expect("bundled transport title outline"))
         });
+        static BASS_LINE: LazyLock<BezPath> = LazyLock::new(|| {
+            BezPath::from_svg(include_str!("../assets/title/tb-303-bass-line.path"))
+                .expect("bundled TB-303 faceplate lettering")
+        });
+        let (ink, outlines): (_, &[BezPath]) = match mark {
+            Wordmark::Rack => (palette::WORDMARK, &*RACK),
+            Wordmark::BassLine => (palette::TB303.ink, core::slice::from_ref(&*BASS_LINE)),
+        };
         let origin = Affine::translate((f64::from(x), f64::from(y)));
-        self.color(wavegraph_ui::palette::WORDMARK);
-        for outline in OUTLINES.iter() {
+        self.color(ink);
+        for outline in outlines {
             self.emit(Command::Fill(origin * outline));
         }
     }

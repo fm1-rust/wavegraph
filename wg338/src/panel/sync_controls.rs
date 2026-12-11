@@ -49,7 +49,7 @@ impl Default for SyncControls {
             received_take: false,
             performance: None,
             source: Source::Pattern,
-            loop_enabled: true,
+            loop_enabled: false,
             loop_bars: LoopBars::WHOLE,
             page: 0,
         }
@@ -271,7 +271,7 @@ impl Panel {
                     self.sync.performance = None;
                     // Receiving a bank installs a fresh, stopped arrangement.
                     self.sync.source = Source::Pattern;
-                    self.sync.loop_enabled = true;
+                    self.sync.loop_enabled = false;
                     self.sync.loop_bars = LoopBars::WHOLE;
                     "Received rack patterns, 4 scenes, and the performance take".into()
                 }

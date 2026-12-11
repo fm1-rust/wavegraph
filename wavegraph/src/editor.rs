@@ -1,4 +1,5 @@
 //! Live pattern editing and output monitoring for an in-process instrument.
+use crate::voices::InstrumentControls;
 use crate::{
     Arrangement, ArrangementPlayback, Control, MidiCommand, Note, Pattern, Scene, Step,
     TrackBinding, TrackId, Waveform, scope,
@@ -7,6 +8,7 @@ use crate::{
 use std::io;
 use tokio::sync::watch;
 use wavegraph_303::Performance as BassPerformance;
+use wavegraph_909::Controls as DrumControls;
 use wavegraph_audio::Block;
 use wavegraph_compiler::Node;
 use wavegraph_core::component::ComponentStore;
@@ -39,7 +41,7 @@ pub struct Playback {
     /// Latest bar-quantized scene and performance recording feedback.
     pub arrangement: Option<ArrangementPlayback>,
     pub(crate) slots: heapless::Vec<(u8, SlotPlayback), 256>,
-    pub(crate) bass: Vec<(u8, BassPerformance)>,
+    pub(crate) controls: Vec<(u8, InstrumentControls)>,
 }
 
 impl Playback {
@@ -47,6 +49,19 @@ impl Playback {
     #[must_use]
     pub fn bass_performance(&self, node: u8) -> Option<BassPerformance> {
         self.get(node).copied()
+    }
+
+    /// Sounding controls of a 909 in this block.
+    #[must_use]
+    pub fn tr909_controls(&self, node: u8) -> Option<DrumControls> {
+        self.get(node).copied()
+    }
+
+    fn instrument_controls(&self, node: u8) -> Option<&InstrumentControls> {
+        self.controls
+            .iter()
+            .find(|(id, _)| *id == node)
+            .map(|(_, state)| state)
     }
 
     /// Sounding clip and local step of a banked instrument.
@@ -61,10 +76,19 @@ impl Playback {
 
 impl ComponentStore<u8, BassPerformance> for Playback {
     fn get(&self, node: u8) -> Option<&BassPerformance> {
-        self.bass
-            .iter()
-            .find(|(id, _)| *id == node)
-            .map(|(_, state)| state)
+        match self.instrument_controls(node)? {
+            InstrumentControls::Tb303(state) => Some(state),
+            _ => None,
+        }
+    }
+}
+
+impl ComponentStore<u8, DrumControls> for Playback {
+    fn get(&self, node: u8) -> Option<&DrumControls> {
+        match self.instrument_controls(node)? {
+            InstrumentControls::Tr909(state) => Some(state),
+            _ => None,
+        }
     }
 }
 
@@ -115,6 +139,7 @@ pub(crate) enum Command {
     PlayMedia(u8, crate::media_player::Recording),
     Effect(u8, crate::rack::Edit),
     BassParameter(u8, wavegraph_303::Message),
+    Drum909Parameter(u8, wavegraph_909::Setting),
     TrackControl(u8, u8, u8),
     BassPreset {
         nodes: [u8; 3],
@@ -195,7 +220,7 @@ pub(crate) struct EditorSetup {
     pub tracks: Vec<TrackBinding>,
     pub patterns: Vec<Pattern>,
     pub taps: Vec<SignalTap>,
-    pub bass: Vec<(u8, BassPerformance)>,
+    pub controls: Vec<(u8, InstrumentControls)>,
 }
 
 /// An in-process pattern editor with metering and waveform capture.
@@ -249,7 +274,7 @@ impl Editor {
             tracks,
             mut patterns,
             taps,
-            bass,
+            controls,
         } = setup;
         for bank in &mut banks {
             let current = patterns
@@ -259,7 +284,7 @@ impl Editor {
             core::mem::swap(current, &mut bank.slots[0]);
         }
         let (state, playback) = watch::channel(Playback {
-            bass,
+            controls,
             ..Playback::default()
         });
         let waveform = scope::Latest::default();
@@ -433,6 +458,29 @@ impl Editor {
             io::Error::new(io::ErrorKind::InvalidInput, "unknown instrument instance")
         })?;
         self.set_bass_parameter(binding.voice, message)
+    }
+
+    /// Apply a native sound edit to the captured 909 instance on the next block.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for an unbound instance, another instrument type, or an
+    /// out-of-range setting. A full queue returns WouldBlock and a closed host returns BrokenPipe.
+    pub fn set_instrument_909_parameter(
+        &self,
+        instrument: crate::InstrumentId<&str>,
+        setting: wavegraph_909::Setting,
+    ) -> io::Result<()> {
+        let binding = self
+            .instrument_binding(instrument)
+            .filter(|b| self.nodes[usize::from(b.voice)].kind == "tr909" && setting.is_valid())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid 909 instrument or setting",
+                )
+            })?;
+        self.control
+            .enqueue(Command::Drum909Parameter(binding.voice, setting))
     }
 
     /// Recall a factory 303 sound on a voice, its strip, and one mixer input.
@@ -1106,6 +1154,16 @@ impl Editor {
         self.playback.borrow().bass_performance(node)
     }
 
+    /// Read the latest submitted 909 settings by project instrument ID.
+    #[must_use]
+    pub fn instrument_909_controls(
+        &self,
+        instrument: crate::InstrumentId<&str>,
+    ) -> Option<DrumControls> {
+        let node = self.instrument_binding(instrument)?.voice;
+        self.playback.borrow().tr909_controls(node)
+    }
+
     /// Snapshot of the latest submitted block. Reading never waits for another block.
     #[must_use]
     pub fn playback(&self) -> Playback {
@@ -1184,7 +1242,7 @@ impl Monitor {
             previous.step = playback.step;
             previous.paused_step = playback.paused_step;
             previous.slots.clone_from(&playback.slots);
-            previous.bass.clone_from(&playback.bass);
+            previous.controls.clone_from(&playback.controls);
             previous.arrangement = playback.arrangement;
             previous.peaks = playback.peaks;
             previous.mixer_peaks = playback.mixer_peaks;

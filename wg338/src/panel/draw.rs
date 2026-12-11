@@ -242,7 +242,7 @@ impl Panel {
         if scope_lane.height > 0. {
             fill(c, scope_lane, BG);
         }
-        c.rack_title(left + 22., 9.);
+        c.wordmark(left + 22., 9., Wordmark::Rack);
         c.text(left + 243., 7., 10., "TEMPO / BPM", MUTED);
         c.text(left + 463., 7., 10., "POSITION", MUTED);
         self.draw_lower_meters(c, None);
@@ -385,6 +385,7 @@ impl Panel {
         button(c, fx, "FX", self.layout.fx_open(t), rack::LEVEL);
         self.draw_bank(c, t, editor);
         if t < 2 {
+            c.wordmark(35., base + 3., Wordmark::BassLine);
             self.bass_dials(c, t);
             self.draw_presets(c, t);
         } else {
@@ -393,14 +394,12 @@ impl Panel {
                 c.circle(x, y, 13.5, INK);
                 c.circle(x, y, 11.5, RULE);
                 c.circle(x, y, 9.8, ALT);
-                c.text(x - 19., y + 17., 10., knob.name, face.legend);
+                c.centered_text(x, y + 17., 10., knob.name, face.legend);
             }
         }
         let f = art.fader(t);
         if folded {
-            if t < 2 {
-                c.text(35., base + 2., 16., TITLES[t], colors.ink);
-            } else {
+            if t >= 2 {
                 c.text(36., base + 7., 18., TITLES[t], colors.ink);
             }
             self.draw_overview(c, t, editor);

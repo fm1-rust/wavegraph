@@ -4,7 +4,7 @@ use alloc::rc::Rc;
 use core::{cell::Cell, ops::RangeInclusive};
 use wavegraph_303::{Message as BassMessage, Muffler, Parameter, Performance, Tb303, Waveform};
 use wavegraph_808::{Controls, Tr808};
-use wavegraph_909::{Samples, Tr909};
+use wavegraph_909::{Controls as DrumControls, Samples, Tr909};
 use wavegraph_compiler::{Node, NodeSpec};
 use wavegraph_core::{Port, Process, ProcessContext, midi::MidiMessage, parameter::ManualPolicy};
 use wavegraph_sample::I24;
@@ -28,18 +28,29 @@ pub(crate) fn spec(kind: &str) -> Option<(&'static str, NodeSpec)> {
     ))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum InstrumentControls {
+    Tb303(Performance),
+    Tr909(DrumControls),
+}
+
+pub(crate) type ControlProbe = Rc<Cell<InstrumentControls>>;
+
 pub(crate) enum Voice {
     Bass {
         synth: Box<Tb303>,
         slide: bool,
         performance: Performance,
-        observer: Option<Rc<Cell<Performance>>>,
+        observer: Option<ControlProbe>,
     },
     Kit808 {
         kit: Tr808,
         controls: Controls,
     },
-    Kit909(Tr909<'static>),
+    Kit909 {
+        kit: Tr909<'static>,
+        observer: Option<ControlProbe>,
+    },
 }
 
 fn parameter<T: core::str::FromStr + PartialOrd + core::fmt::Display>(
@@ -115,23 +126,28 @@ impl Voice {
                     }
                     kit.set_decay([parameter(key, value, 0..=100)?; 3]);
                 }
-                Ok(Self::Kit909(kit))
+                Ok(Self::Kit909 {
+                    kit,
+                    observer: None,
+                })
             }
             kind => Err(format!("unknown instrument {kind}")),
         }
     }
 
-    pub(crate) fn observe_bass(&mut self) -> Option<Rc<Cell<Performance>>> {
-        match self {
+    pub(crate) fn observe_controls(&mut self) -> Option<ControlProbe> {
+        let (settings, observer) = match self {
             Self::Bass {
                 performance,
                 observer,
                 ..
-            } => Some(Rc::clone(
-                observer.get_or_insert_with(|| Rc::new(Cell::new(*performance))),
-            )),
-            _ => None,
-        }
+            } => (InstrumentControls::Tb303(*performance), observer),
+            Self::Kit909 { kit, observer } => (InstrumentControls::Tr909(kit.controls()), observer),
+            Self::Kit808 { .. } => return None,
+        };
+        Some(Rc::clone(
+            observer.get_or_insert_with(|| Rc::new(Cell::new(settings))),
+        ))
     }
 
     fn apply(&mut self, message: Message) {
@@ -169,6 +185,12 @@ impl Voice {
             }
         }
         let midi = match message {
+            Message::Drum909Parameter(setting) => {
+                if let Self::Kit909 { kit, .. } = self {
+                    kit.apply_setting(setting);
+                }
+                return;
+            }
             Message::Midi(midi) => midi,
             Message::ClipControl(cc, value) => Control(cc, value),
             Message::Slide(note) => On(note),
@@ -237,16 +259,14 @@ impl Voice {
                 }
                 _ => (),
             },
-            Self::Kit909(kit) => match midi {
+            Self::Kit909 { kit, .. } => match midi {
                 On(note) => kit.note_on(note),
                 Control(120 | 123, _) => kit.stop(),
                 Control(cc, value) if DRUM_GAIN_CCS.contains(&cc) => {
                     let lane = usize::from(cc.saturating_sub(DRUM_GAIN_CCS.start));
                     kit.set_gain(wavegraph_909::Voice::ALL[lane], value);
                 }
-                Control(75, value) => kit.set_decay(
-                    [u8::try_from(u16::from(value) * 100 / 127).expect("seven-bit MIDI"); 3],
-                ),
+                Control(cc, value) => kit.control_change(cc, value),
                 _ => (),
             },
         }
@@ -268,7 +288,7 @@ impl Voice {
                 let (mix, kick) = outputs.split_at_mut(1);
                 kit.render_mix_kick(&mut mix[0][frames.clone()], &mut kick[0][frames]);
             }
-            Self::Kit909(kit) => {
+            Self::Kit909 { kit, .. } => {
                 let (mix, kick) = outputs.split_at_mut(1);
                 kit.render_driven_mix(&mut mix[0][frames.clone()], &mut kick[0][frames], [192; 5]);
             }
@@ -284,7 +304,7 @@ impl Process<Message, I24> for Voice {
     fn outlets(&self) -> &[Port] {
         match self {
             Self::Bass { .. } => &[Port::Signal],
-            Self::Kit808 { .. } | Self::Kit909(_) => &[Port::Signal; 2],
+            Self::Kit808 { .. } | Self::Kit909 { .. } => &[Port::Signal; 2],
         }
     }
 
@@ -296,14 +316,19 @@ impl Process<Message, I24> for Voice {
             start = event.frame;
         }
         self.render(cx.outputs, start..cx.frames);
-        if !cx.events.is_empty()
-            && let Self::Bass {
-                performance,
-                observer: Some(observer),
-                ..
-            } = self
-        {
-            observer.set(*performance);
+        if !cx.events.is_empty() {
+            match self {
+                Self::Bass {
+                    performance,
+                    observer: Some(probe),
+                    ..
+                } => probe.set(InstrumentControls::Tb303(*performance)),
+                Self::Kit909 {
+                    kit,
+                    observer: Some(probe),
+                } => probe.set(InstrumentControls::Tr909(kit.controls())),
+                _ => {}
+            }
         }
     }
 }

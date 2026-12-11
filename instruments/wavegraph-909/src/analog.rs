@@ -63,7 +63,7 @@ impl BassDrum {
     pub(crate) fn from_clock(clock: Clock, decay: f32) -> Self {
         Self {
             tone: SweptTone::new(
-                49.5 / clock.hz(),
+                crate::controls::STOCK_KICK_HZ / clock.hz(),
                 clock.decay(0.070 * decay),
                 clock.decay(0.0107),
             ),
@@ -76,6 +76,10 @@ impl BassDrum {
 
     pub(crate) fn set_decay(&mut self, clock: Clock, decay: f32) {
         self.tone.set_amp_decay(clock.decay(0.070 * decay));
+    }
+
+    pub(crate) fn set_frequency(&mut self, clock: Clock, hz: f32) {
+        self.tone.set_frequency(hz / clock.hz());
     }
 
     /// Retrigger the oscillator and its pitch, attack and volume envelopes.
