@@ -1,4 +1,4 @@
-//! Compile the selected banks and, for FM-1 sync, identify the complete factory image.
+//! Compile the selected clips and the complete factory image used for bank sync.
 
 #[path = "src/catalog.rs"]
 mod catalog;
@@ -7,7 +7,7 @@ mod format;
 #[path = "build/midi.rs"]
 mod midi;
 
-use catalog::{Bank, FM1_BANKS};
+use catalog::{Bank, FACTORY_BANKS};
 use core::array;
 use format::SLOTS;
 use std::{env, fs, path::PathBuf};
@@ -49,13 +49,13 @@ fn image(banks: &[&Clips], slots: usize) -> Vec<u8> {
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     let mut banks = Vec::new();
-    for &name in FM1_BANKS {
+    for &name in FACTORY_BANKS {
         let enabled = Bank::ALL.iter().any(|&(_, source)| source == name);
-        if enabled || cfg!(feature = "fm1-sync") {
+        if enabled || cfg!(feature = "bank-sync") {
             banks.push((enabled, read_bank(name)));
         }
     }
-    #[cfg(not(feature = "fm1"))]
+    #[cfg(not(feature = "all-banks"))]
     {
         let selected: Vec<_> = banks
             .iter()
@@ -64,10 +64,12 @@ fn main() {
             .collect();
         fs::write(out.join("patterns.bin"), image(&selected, SLOTS)).expect("write selected banks");
     }
-    #[cfg(feature = "fm1-sync")]
+    #[cfg(any(feature = "all-banks", feature = "bank-sync"))]
     {
         let full: Vec<_> = banks.iter().map(|(_, clips)| clips).collect();
-        fs::write(out.join("fm1.bin"), image(&full, SLOTS)).expect("write FM-1 factory image");
+        fs::write(out.join("factory.bin"), image(&full, SLOTS))
+            .expect("write complete factory image");
+        #[cfg(feature = "bank-sync")]
         fs::write(out.join("eight-slot.bin"), image(&full, 8)).expect("write legacy sync seed");
     }
 }

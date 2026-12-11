@@ -7,6 +7,7 @@ use std::{
     io, thread,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
+use wavegraph_patterns::factory;
 use wavegraph_remote::{
     Transport, UsbTransport,
     bank::{self, CHUNK, Failure, Record},
@@ -82,6 +83,9 @@ impl<T: Transport> Session<'_, T> {
                 return Err(io::Error::other(match why {
                     Failure::Busy => "Stop the FM-1 and save its local edits before sending",
                     Failure::Stale => "The FM-1 bank changed. Start the transfer again",
+                    Failure::Invalid if matches!(record, Record::Put { .. }) => {
+                        "Bank full. The FM-1 has no room for these edits."
+                    }
                     Failure::Invalid => "The FM-1 rejected the bank size, contents or checksum",
                     Failure::Storage => "FM-1 sequence storage is unavailable or the save failed",
                 }));
@@ -119,17 +123,13 @@ fn transfer(
     else {
         return Err(native::invalid());
     };
-    let previous =
-        matches!(job, Job::Receive) && seed == wavegraph_patterns::fm1::EIGHT_SLOT_FINGERPRINT;
-    if seed != wavegraph_patterns::fm1::FINGERPRINT && !previous {
+    let previous = matches!(job, Job::Receive) && seed == factory::EIGHT_SLOT_FINGERPRINT;
+    if seed != factory::FINGERPRINT && !previous {
         return Err(io::Error::other(
             "The FM-1 and WG-338 use different factory banks",
         ));
     }
     let length = usize::from(len);
-    if length > native::MAX_TAIL {
-        return Err(native::invalid());
-    }
     let mut data = Vec::with_capacity(length);
     let read_share = if matches!(job, Job::Receive) { 100 } else { 40 };
     while data.len() < length {
@@ -155,7 +155,8 @@ fn transfer(
     if upload == data {
         return Ok(Outcome::Unchanged);
     }
-    let len = u16::try_from(upload.len()).map_err(|_| native::invalid())?;
+    let len = u16::try_from(upload.len())
+        .map_err(|_| io::Error::other("Bank exceeds the MIDI transfer's 16-bit length limit"))?;
     if session.exchange(Record::Put {
         len,
         checksum: bank::fingerprint(&upload),
@@ -222,6 +223,7 @@ mod tests {
         seed: u32,
         corrupt: bool,
         fail_commit: bool,
+        capacity: u16,
         writes: usize,
     }
     impl Default for Port {
@@ -231,9 +233,10 @@ mod tests {
                 staged: Vec::new(),
                 reply: Vec::new(),
                 checksum: 0,
-                seed: wavegraph_patterns::fm1::FINGERPRINT,
+                seed: factory::FINGERPRINT,
                 corrupt: false,
                 fail_commit: false,
+                capacity: u16::MAX,
                 writes: 0,
             }
         }
@@ -256,6 +259,7 @@ mod tests {
                             [start..start.saturating_add(CHUNK).min(self.flash.len())],
                     }
                 }
+                Record::Put { len, .. } if len > self.capacity => Record::Error(Failure::Invalid),
                 Record::Put { checksum, .. } => {
                     self.writes = self.writes.saturating_add(1);
                     self.staged.clear();
@@ -293,7 +297,7 @@ mod tests {
         let mut port = Port::default();
         let mut data = Vec::new();
         for slot in 0..16 {
-            let key = wavegraph_patterns::fm1::bar_key(slot, 0).expect("valid slot");
+            let key = wavegraph_patterns::bank::bar_key(slot, 0).expect("valid slot");
             data.extend((0x8200 | u16::from(key)).to_le_bytes());
             for _ in 0..16 {
                 data.extend([42, 0xe3]);
@@ -310,7 +314,7 @@ mod tests {
         ));
         assert_eq!(port.writes, 0);
         image.song.scenes[2] =
-            wavegraph_patterns::fm1::Scene::new([15, 8, 9, 7], [false, false, false, true])
+            wavegraph_patterns::bank::Scene::new([15, 8, 9, 7], [false, false, false, true])
                 .expect("valid scene");
         let expected = image.encode()?;
         port.fail_commit = true;
@@ -325,9 +329,36 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn device_capacity_is_checked_before_uploading_edits() -> io::Result<()> {
+        let bytes = [0x10, 2, 1, 0, 0x81, 45, 100];
+        let edits = Bank::decode(&bytes).ok_or_else(native::invalid)?;
+        let size = u16::try_from(bytes.len()).map_err(io::Error::other)?;
+        let mut port = Port {
+            capacity: size.saturating_sub(1),
+            ..Port::default()
+        };
+        let error = transfer(&mut port, 14, Job::Send(edits.clone(), true), |_| {})
+            .err()
+            .ok_or_else(native::invalid)?;
+        assert_eq!(
+            error.to_string(),
+            "Bank full. The FM-1 has no room for these edits."
+        );
+        assert_eq!(port.writes, 0);
+        assert!(port.staged.is_empty() && port.flash.is_empty());
+        port.capacity = size;
+        assert!(matches!(
+            transfer(&mut port, 15, Job::Send(edits, true), |_| {})?,
+            Outcome::Sent
+        ));
+        assert_eq!(port.flash, bytes);
+        Ok(())
+    }
+
+    #[test]
     fn receive_eight_slot_edits_before_upgrading_firmware() -> io::Result<()> {
         let mut port = Port {
-            seed: wavegraph_patterns::fm1::EIGHT_SLOT_FINGERPRINT,
+            seed: factory::EIGHT_SLOT_FINGERPRINT,
             flash: vec![0x80, 0x02, 1, 0, 0x81, 42, 99],
             ..Port::default()
         };

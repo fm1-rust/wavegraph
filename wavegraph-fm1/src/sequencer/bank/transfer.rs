@@ -125,7 +125,7 @@ impl Transfer {
                     return R::Error(Failure::Invalid);
                 }
                 let Some((_, steps)) =
-                    wavegraph_patterns::fm1::read_song(&tail[..usize::from(len)])
+                    wavegraph_patterns::bank::read_song(&tail[..usize::from(len)])
                 else {
                     return R::Error(Failure::Invalid);
                 };
@@ -151,6 +151,15 @@ mod tests {
         let mut t = Transfer::Idle;
         let open = t.open(1, 123, &[]);
         assert!(matches!(open, Record::Info { len: 0, .. }));
+        let too_long = Record::Put {
+            len: 97,
+            checksum: 0,
+        };
+        assert_eq!(
+            t.handle(1, too_long, &mut tail, &mut import),
+            Record::Error(Failure::Invalid)
+        );
+        assert!(!import.busy());
         let bytes = b"\x10\x02\x01\x00\x81\x24\x60";
         let put = Record::Put {
             len: 7,

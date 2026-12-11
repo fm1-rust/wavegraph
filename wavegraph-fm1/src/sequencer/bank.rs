@@ -5,39 +5,43 @@
     reason = "The edit bank is under 16 KiB and address fields are validated before indexing."
 )]
 use super::{
-    edit::{Address, Edits, HOUSE_M7_BANK, Step},
+    edit::{Address, Edits, HOUSE_M7_BANK, Step, drum_notes},
     pattern::{Clip, SLOTS},
     song::Song,
 };
 use crate::{instrument::Part, panel::Channel};
 pub(crate) mod transfer;
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
-use wavegraph_patterns::fm1 as factory;
+use wavegraph_patterns::{bank as pattern_bank, factory};
 
 #[cfg(target_os = "none")]
 const CLIPS: usize = wavegraph_patterns::Bank::ALL.len() * SLOTS;
-const CAPACITY: usize = factory::EDIT_HEADER.len() + factory::EDIT_CAPACITY;
-const TAIL: usize = factory::EDIT_CAPACITY;
+// One atomic copy spans three flash sectors. The BSP reserves two header pages.
+const CAPACITY: usize = 3 * 4096 - 2 * 256;
+const EDIT_HEADER: [u8; 8] = {
+    let [a, b, c, d] = factory::FINGERPRINT.to_le_bytes();
+    [b'W', b'G', b'E', b'1', a, b, c, d]
+};
+const TAIL: usize = CAPACITY - EDIT_HEADER.len();
 #[cfg_attr(target_os = "none", unsafe(link_section = ".fm1_assets"))]
 static WAVEGRAPH_FACTORY_BANK: [u8; factory::LEN] = *factory::IMAGE;
 
 #[cfg(target_os = "none")]
 #[unsafe(link_section = ".wavegraph.factory")]
 #[used]
-static EDIT_SEED: [u8; factory::EDIT_HEADER.len()] = factory::EDIT_HEADER;
+static EDIT_SEED: [u8; EDIT_HEADER.len()] = EDIT_HEADER;
 
-const PACKED_BAR: u16 = 0x8000;
 const EDIT_BANKS: usize = Part::BANK_ORDER.len() + 1;
 const BARS: usize = crate::panel::CHANNELS * EDIT_BANKS * SLOTS * 4;
-const _: () = assert!(EDIT_BANKS <= 16);
-const _: () = assert!(TAIL < PACKED_BAR as usize && TAIL > 0);
+const _: () = assert!(EDIT_BANKS == pattern_bank::EDIT_BANK_COUNT);
+const _: () = assert!(TAIL < u16::MAX as usize);
 
 fn split(bytes: &[u8]) -> Option<(&[u8], Song)> {
-    let tail = bytes.strip_prefix(factory::EDIT_HEADER.as_slice())?;
+    let tail = bytes.strip_prefix(EDIT_HEADER.as_slice())?;
     if tail.len() > TAIL {
         return None;
     }
-    let (song, steps) = factory::read_song(tail)?;
+    let (song, steps) = pattern_bank::read_song(tail)?;
     index_bars(steps, None)?;
     Some((steps, song))
 }
@@ -72,7 +76,7 @@ fn bank_part(index: usize) -> Option<(Part, bool)> {
 fn address(id: u16) -> Option<Address> {
     let channel = *Channel::ALL.get(usize::from(id >> 12))?;
     let (part, house_m7) = bank_part(usize::from((id >> 8) & 15))?;
-    let (slot, bar) = factory::slot_bar(id.to_le_bytes()[0])?;
+    let (slot, bar) = pattern_bank::slot_bar(id.to_le_bytes()[0])?;
     let slot = super::pattern::Slot::at(slot);
     Some(Address {
         house_m7,
@@ -91,73 +95,23 @@ fn bar_index(at: Address) -> usize {
         + usize::from(at.bar)
 }
 
-struct Input<F> {
-    read: F,
-    pos: usize,
-}
-impl<F: Fn(usize) -> Option<u8>> Input<F> {
-    fn byte(&mut self) -> Option<u8> {
-        let value = (self.read)(self.pos)?;
-        self.pos += 1;
-        Some(value)
-    }
-    fn word(&mut self) -> Option<u16> {
-        Some(u16::from_le_bytes([self.byte()?, self.byte()?]))
-    }
-    fn step(&mut self, part: Part) -> Option<Step> {
-        let mask = self.byte()?;
-        if mask & 0x80 == 0 {
-            return None;
-        }
-        let voices = mask & 63;
-        let stored = if part.is_kit() { self.byte()? } else { voices };
-        if stored & !voices != 0 {
-            return None;
-        }
-        let mut notes = [0; 6];
-        for (i, note) in notes.iter_mut().enumerate() {
-            if stored & (1 << i) != 0 {
-                *note = self.word()?;
-            }
-        }
-        Some(Step { mask, notes })
-    }
-}
-
-// Mount, inbound validation and installation share one parser in flash.
+// A one-based offset points to the complete record. Zero marks an inherited bar.
 #[inline(never)]
 fn index_bars(bytes: &[u8], offsets: Option<&[AtomicU16; BARS]>) -> Option<()> {
-    let mut input = Input {
-        read: |i| bytes.get(i).copied(),
-        pos: 0,
-    };
-    let mut prev = 0;
-    while input.pos < bytes.len() {
-        let tag = input.word()?;
-        let id = tag & !PACKED_BAR;
-        if id <= prev {
-            return None;
-        }
-        prev = id;
-        let at = address(id)?;
-        let offset = u16::try_from(input.pos).ok()?;
-        if tag & PACKED_BAR != 0 {
-            bytes.get(input.pos..input.pos.checked_add(32)?)?;
-            input.pos += 32;
-        } else {
-            let mask = input.word()?;
-            if mask == 0 {
-                return None;
-            }
-            for _ in 0..mask.count_ones() {
-                input.step(at.part)?;
-            }
-        }
-        if let Some(offsets) = offsets {
-            offsets[bar_index(at)].store(offset | (tag & PACKED_BAR), Ordering::Release);
-        }
+    if bytes.len() > TAIL {
+        return None;
     }
-    Some(())
+    let mut offset = 1;
+    pattern_bank::visit_bars(bytes, |id, record| {
+        if let Some(offsets) = offsets {
+            let at = address(id).expect("validated bar ID");
+            offsets[bar_index(at)].store(
+                u16::try_from(offset).expect("bank offset"),
+                Ordering::Release,
+            );
+        }
+        offset += record.len();
+    })
 }
 
 /// Lookup table for the last committed steps. The panel owns unsaved edits.
@@ -194,76 +148,28 @@ impl SavedSteps {
         if offset == 0 {
             return Step::EMPTY;
         }
-        let mut input = Input {
-            pos: usize::from(offset & !PACKED_BAR),
-            read: |i: usize| self.bytes.get(i).map(|v| v.load(Ordering::Relaxed)),
-        };
-        if offset & PACKED_BAR != 0 {
-            input.pos += 2 * usize::from(at.step);
-            return input.word().map_or(Step::EMPTY, |v| {
-                Step::generated(at.part, super::generate::Packed(v))
-            });
+        let start = usize::from(offset - 1);
+        let mut step = Step::EMPTY;
+        let read = |i: usize| self.bytes.get(start + i).map(|v| v.load(Ordering::Relaxed));
+        if pattern_bank::read_bar_steps(
+            read,
+            drum_notes(at.part),
+            at.step,
+            core::slice::from_mut(&mut step),
+        )
+        .is_some()
+        {
+            step
+        } else {
+            Step::EMPTY
         }
-        let Some(mask) = input.word() else {
-            return Step::EMPTY;
-        };
-        let bit = 1_u16 << at.step;
-        if mask & bit != 0 {
-            for _ in 0..(mask & (bit - 1)).count_ones() {
-                if input.step(at.part).is_none() {
-                    return Step::EMPTY;
-                }
-            }
-            return input.step(at.part).unwrap_or(Step::EMPTY);
-        }
-        Step::EMPTY
     }
-}
-
-struct Output<'a> {
-    bytes: &'a mut [u8],
-    pos: usize,
-}
-impl Output<'_> {
-    fn push(&mut self, bytes: &[u8]) -> Option<()> {
-        let end = self.pos.checked_add(bytes.len())?;
-        self.bytes.get_mut(self.pos..end)?.copy_from_slice(bytes);
-        self.pos = end;
-        Some(())
-    }
-    fn step(&mut self, part: Part, step: Step) -> Option<()> {
-        self.push(&[step.mask])?;
-        let mut stored = step.mask & 63;
-        if part.is_kit() {
-            for (i, &note) in step.notes.iter().enumerate() {
-                if note == 0 {
-                    stored &= !(1 << i);
-                }
-            }
-            self.push(&[stored])?;
-        }
-        for (i, note) in step.notes.iter().enumerate() {
-            if stored & (1 << i) != 0 {
-                self.push(&note.to_le_bytes())?;
-            }
-        }
-        Some(())
-    }
-}
-
-fn write_song(output: &mut Output<'_>, song: &Song) -> Option<()> {
-    output.pos += factory::write_song(song, &mut output.bytes[output.pos..])?;
-    Some(())
 }
 
 fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
-    let mut output = Output {
-        bytes: buffer,
-        pos: 0,
-    };
-    output.push(&factory::EDIT_HEADER)?;
-    let start = output.pos;
-    write_song(&mut output, song)?;
+    let (header, tail) = buffer.split_at_mut_checked(EDIT_HEADER.len())?;
+    header.copy_from_slice(&EDIT_HEADER);
+    let mut used = pattern_bank::write_song(song, tail)?;
     for channel in Channel::ALL {
         // Stable numeric order for the serialized bar identities.
         for (part, house_m7) in (0..EDIT_BANKS).filter_map(bank_part) {
@@ -288,44 +194,17 @@ fn encode(edits: &Edits, song: &Song, buffer: &mut [u8]) -> Option<usize> {
                     if !edits.has_bar(at) {
                         continue;
                     }
-                    let mut packed = [0_u16; 16];
-                    let compact = (0..16).zip(&mut packed).all(|(step, word)| {
-                        edits
-                            .committed_step(Address { step, ..at })
-                            .packed(at.part)
-                            .is_some_and(|p| {
-                                *word = p.0;
-                                true
-                            })
-                    });
-                    if compact {
-                        output.push(&(at.bar_id() | PACKED_BAR).to_le_bytes())?;
-                        for word in packed {
-                            output.push(&word.to_le_bytes())?;
-                        }
-                        continue;
-                    }
-                    let header = output.pos;
-                    output.push(&at.bar_id().to_le_bytes())?;
-                    output.push(&[0; 2])?;
-                    let mut mask = 0_u16;
-                    for step in 0..16 {
-                        let data = edits.committed_step(Address { step, ..at });
-                        if data.edited() {
-                            mask |= 1 << step;
-                            output.step(part, data)?;
-                        }
-                    }
-                    if mask == 0 {
-                        output.pos = header;
-                    } else {
-                        output.bytes[header + 2..header + 4].copy_from_slice(&mask.to_le_bytes());
-                    }
+                    used += pattern_bank::write_bar(
+                        at.bar_id(),
+                        drum_notes(part),
+                        |step| edits.committed_step(Address { step, ..at }),
+                        &mut tail[used..],
+                    )?;
                 }
             }
         }
     }
-    (output.pos - start <= TAIL).then_some(output.pos)
+    (used <= TAIL).then_some(header.len() + used)
 }
 
 #[cfg(target_os = "none")]
@@ -431,21 +310,17 @@ pub(crate) mod flash {
             import: &mut Import,
             out: &mut [u8],
         ) -> usize {
-            let tail = &mut self.work[factory::EDIT_HEADER.len()..];
+            let tail = &mut self.work[EDIT_HEADER.len()..];
             let reply = if !self.mounted {
                 Record::Error(Failure::Storage)
             } else if record == Record::Open && !import.busy() {
-                let mut output = Output {
-                    bytes: tail,
-                    pos: 0,
-                };
-                write_song(&mut output, &self.saved_song).expect("mounted song fits");
-                let end = output.pos + self.steps_len;
-                for (to, from) in output.bytes[output.pos..end].iter_mut().zip(&SAVED.bytes) {
+                let song_len =
+                    pattern_bank::write_song(&self.saved_song, tail).expect("mounted song fits");
+                let end = song_len + self.steps_len;
+                for (to, from) in tail[song_len..end].iter_mut().zip(&SAVED.bytes) {
                     *to = from.load(Ordering::Relaxed);
                 }
-                self.transfer
-                    .open(id, factory::FINGERPRINT, &output.bytes[..end])
+                self.transfer.open(id, factory::FINGERPRINT, &tail[..end])
             } else {
                 self.transfer.handle(id, record, tail, import)
             };
@@ -474,8 +349,8 @@ pub(crate) mod flash {
             if id != staged {
                 return (SaveStatus::Failed, self.saved_song);
             }
-            self.work[..factory::EDIT_HEADER.len()].copy_from_slice(&factory::EDIT_HEADER);
-            let status = self.persist(port, factory::EDIT_HEADER.len() + usize::from(len));
+            self.work[..EDIT_HEADER.len()].copy_from_slice(&EDIT_HEADER);
+            let status = self.persist(port, EDIT_HEADER.len() + usize::from(len));
             (status, self.saved_song)
         }
 
@@ -499,7 +374,7 @@ pub(crate) mod flash {
             if result.is_err() {
                 return SaveStatus::Failed;
             }
-            let (song, steps) = factory::read_song(&self.work[factory::EDIT_HEADER.len()..len])
+            let (song, steps) = pattern_bank::read_song(&self.work[EDIT_HEADER.len()..len])
                 .expect("validated song");
             SAVED.install(steps);
             EDITS.saved();
@@ -551,6 +426,47 @@ mod tests {
     }
 
     #[test]
+    fn cold_mounts_and_resaves_a_desktop_cowbell_edit() {
+        let tail = [
+            0x10, 0x02, 3, 0, 0xc1, 0xad, 100, 0xc1, 47, 0xe4, 0x10, 0x0a, 2, 0, 0x81, 60, 77,
+            0x10, 0x24, 1, 0, 0xa0, 0x20, 56, 113,
+        ];
+        let image = [EDIT_HEADER.as_slice(), &tail].concat();
+        assert!(split(&image[..image.len() - 1]).is_none());
+        let (bars, song) = split(&image).expect("complete desktop edit");
+        let saved = Box::leak(Box::new(SavedSteps::new()));
+        saved.install(bars);
+        let bass = address(0x0210).expect("first 303");
+        assert!(saved.step(bass).tied());
+        assert_eq!(saved.step(Address { step: 1, ..bass }).slide(), Some(true));
+        let sampler = address(0x0a10).expect("alternate sampler");
+        assert_eq!((sampler.part, sampler.house_m7), (Part::Sampler, true));
+        let chord = saved.step(Address { step: 1, ..sampler });
+        assert_eq!(
+            chord.notes().collect::<Vec<_>>(),
+            [Note {
+                number: 60,
+                velocity: 77
+            }]
+        );
+        let hit = saved.step(address(0x2410).expect("808"));
+        assert_eq!(hit.mask, 0xa0);
+        assert_eq!(
+            hit.notes().collect::<Vec<_>>(),
+            [Note {
+                number: 56,
+                velocity: 113
+            }]
+        );
+        let mut buffer = vec![0; image.len()];
+        assert_eq!(
+            encode(&Edits::with_saved(saved), &song, &mut buffer),
+            Some(image.len())
+        );
+        assert_eq!(buffer, image);
+    }
+
+    #[test]
     fn scenes_share_the_bank_with_legacy_edits_and_validate_before_mount() {
         let saved = Box::leak(Box::new(SavedSteps::new()));
         let pool = Edits::with_saved(saved);
@@ -569,7 +485,7 @@ mod tests {
         assert!(pool.write(at, note, false));
         let mut buffer = vec![0; CAPACITY];
         let legacy = commit(&pool, saved, &mut buffer);
-        let old_edits = buffer[factory::EDIT_HEADER.len()..legacy].to_vec();
+        let old_edits = buffer[EDIT_HEADER.len()..legacy].to_vec();
 
         let mut song = Song::INITIAL;
         song.scenes[3] = song.scenes[1];
@@ -585,7 +501,7 @@ mod tests {
         assert!(encode(&pool, &song, &mut buffer[..length - 1]).is_none());
         assert_eq!(saved.step(at).notes().count(), 1);
 
-        let tail = factory::EDIT_HEADER.len();
+        let tail = EDIT_HEADER.len();
         let prefix_length = 6;
         assert!(split(&buffer[..tail + prefix_length]).is_none());
         buffer[tail + 3] = b'3';
@@ -700,7 +616,7 @@ mod tests {
         ));
         assert_eq!(saved.step(at).notes().count(), 3);
         assert_eq!(pool.step(at).notes().count(), 4);
-        assert!(encode(&pool, &Song::INITIAL, &mut [0; factory::EDIT_HEADER.len()]).is_none());
+        assert!(encode(&pool, &Song::INITIAL, &mut [0; EDIT_HEADER.len()]).is_none());
         assert_eq!(saved.step(at).notes().count(), 3);
         assert!(pool.restore(at));
         let mut roll = Roll::new(

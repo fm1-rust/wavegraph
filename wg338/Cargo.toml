@@ -23,7 +23,7 @@ wavegraph-303 = { workspace = true, features = ["rack-presets", "ui"] }
 wavegraph-core.workspace = true
 wavegraph-808 = { workspace = true, features = ["ui"] }
 wavegraph-909 = { workspace = true, features = ["ui"] }
-wavegraph-patterns = { workspace = true, features = ["wg338", "fm1-sync"] }
+wavegraph-patterns = { workspace = true, features = ["acid-rack", "bank-sync"] }
 wavegraph-remote = { workspace = true, features = ["usb"] }
 wavegraph-sequencer.workspace = true
 wavegraph-ui = { workspace = true, features = ["vello-gpu"] }

@@ -6,6 +6,34 @@ Consult [wavegraph-ui/DESIGN.md](wavegraph-ui/DESIGN.md) when making UI
 design decisions in this workspace. It describes how to measure an
 instrument, allocate rack space, and keep drawing and input aligned.
 
+## Choosing a crate for shared code
+
+Keep application-specific code in the application crate. `wavegraph-fm1`
+owns its flash layout and panel wiring, `wg338` owns its rack layout, and
+`wavegraph-dj` owns its deck workflow and controller bindings.
+
+Upstream crates provide reusable components. Name their modules, types,
+and Cargo features for the instrument, format, or operation they provide.
+For example, the saved pattern format belongs in `wavegraph_patterns::bank`.
+Each app decides where to store those bytes and when to exchange them.
+Keep target-specific optimizations such as a `pi32v2` DSP kernel with
+the operation they accelerate.
+
+Start with the crates that need the code. Identify the behavior they
+share, then put it in the most specific existing crate that owns that
+behavior.
+
+For example, chord voicing and voice allocation belong in
+`wavegraph-polysynth`. If those same instruments share an oscillator
+operation that also makes sense for a single voice, consider
+`wavegraph-monosynth`. When a dedicated crate already owns the behavior,
+use it. Shared envelope logic, for example, belongs in `wavegraph-envelopes`.
+
+Use `wavegraph-core` sparingly. Reserve it for contracts that apply to
+WaveGraph as a whole, primarily traits such as `Process` and the small
+types that support them. If the only reason to put something in core is
+that several crates use it, keep looking for a more specific home.
+
 ## Sharing instrument controls across hosts
 
 The instrument crate owns a control's typed parameter, native units, range,
@@ -51,24 +79,12 @@ rate and event offsets. Check linked size and per-voice state on the target.
 Identify hardware measurements, emulator results and static estimates when
 reporting stack depth or render time.
 
-## Choosing a crate for shared code
+## Performance Instructions
 
-Start with the crates that need the code. Identify the behavior they
-share, then put it in the most specific existing crate that owns that
-behavior.
+These are instructions about how to optimize the applications and their upstream
+crates.
 
-For example, chord voicing and voice allocation belong in
-`wavegraph-polysynth`. If those same instruments share an oscillator
-operation that also makes sense for a single voice, consider
-`wavegraph-monosynth`. When a dedicated crate already owns the behavior,
-use it. Shared envelope logic, for example, belongs in `wavegraph-envelopes`.
-
-Use `wavegraph-core` sparingly. Reserve it for contracts that apply to
-WaveGraph as a whole, primarily traits such as `Process` and the small
-types that support them. If the only reason to put something in core is
-that several crates use it, keep looking for a more specific home.
-
-## DJ playback performance
+### DJ playback performance
 
 For every change that can affect `wavegraph-dj` during playback, benchmark
 the base and candidate release builds and report both results with the patch
@@ -88,7 +104,7 @@ Investigate a repeatable slowdown even above the floor. Report
 software-renderer or submission-only results under their own names and
 mark missing hardware evidence unverified.
 
-## Graphics rendering performance
+### Graphics rendering performance
 
 Keep graphics CPU time proportional to what changed. On GPU-backed targets,
 keep reusable artwork and buffers on the GPU. Use GPU transforms, sampling,

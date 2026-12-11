@@ -1,14 +1,17 @@
 //! Factory MIDI clips for WaveGraph instruments. Each instrument feature enables sixteen slots.
-//! The `wg338` feature selects both 303 lines and both drum kits. The `fm1` feature selects
-//! all ten banks in their on-flash order. Clips borrow their timed events directly from the image.
+//! The `acid-rack` feature selects both 303 lines and both drum kits. The `all-banks`
+//! feature selects the complete catalog. Clips borrow their events directly from the image.
 #![no_std]
 
+pub mod bank;
 mod catalog;
+#[cfg(any(feature = "all-banks", feature = "bank-sync"))]
+pub mod factory;
 mod format;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{Bank, FM1_BANKS};
+pub use catalog::{Bank, FACTORY_BANKS};
 pub use format::{SLOTS, TICKS_PER_BAR, TICKS_PER_BEAT};
 use wavegraph_core::midi::MidiMessage;
 
@@ -35,20 +38,16 @@ pub const SLOT_NAMES: [&str; SLOTS] = [
 /// Credits and license for the AfterBirth arrangements in the factory clips.
 pub const NOTICE: &str = include_str!("../midi/NOTICE.txt");
 
-#[cfg(not(feature = "fm1"))]
+#[cfg(not(feature = "all-banks"))]
 const IMAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/patterns.bin"));
-#[cfg(feature = "fm1")]
-const IMAGE: &[u8] = fm1::IMAGE;
-#[cfg(feature = "fm1")]
-const _: () = assert!(Bank::ALL.len() == FM1_BANKS.len());
-
-/// Identity of the complete FM-1 seed, independent of the selected playback banks.
-#[cfg(feature = "fm1-sync")]
-pub mod fm1;
+#[cfg(feature = "all-banks")]
+const IMAGE: &[u8] = factory::IMAGE;
+#[cfg(feature = "all-banks")]
+const _: () = assert!(Bank::ALL.len() == FACTORY_BANKS.len());
 
 impl Bank {
     /// Factory track order for the two acid bass lines and two rhythm machines.
-    #[cfg(feature = "wg338")]
+    #[cfg(feature = "acid-rack")]
     pub const ACID_RACK: [Self; 4] = [Self::Tb303Low, Self::Tb303High, Self::Tr808, Self::Tr909];
 
     /// Read a zero-based slot, including its original note-offs and controller changes.

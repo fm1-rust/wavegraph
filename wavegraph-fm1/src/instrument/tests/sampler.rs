@@ -686,8 +686,8 @@ fn lit_pad_identity_survives_octave_transpose_and_seq_rec() {
         assert_eq!(track.key_transpose(), 0);
         assert!(edits.write(at, played, false));
         let step = edits.step(at);
-        assert!(step.events(0).any(|msg| msg == MidiAction::On(key)));
-        assert!(step.events(6).any(|msg| msg == MidiAction::Off(pitch)));
+        assert!(crate::sequencer::edit::events(&step, 0).any(|msg| msg == MidiAction::On(key)));
+        assert!(crate::sequencer::edit::events(&step, 6).any(|msg| msg == MidiAction::Off(pitch)));
         piano.release(pitch);
         edits.restore(at);
     }

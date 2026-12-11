@@ -645,7 +645,7 @@ impl Playback<Step> for LanePlayback<'_, '_> {
     }
 
     fn edited(&mut self, at: clip::Position, edit: &Step) -> Result<(), Error> {
-        for message in edit.events(at.phase) {
+        for message in edit::events(edit, at.phase) {
             self.voice
                 .dispatch(message, *edit, self.enabled, self.route)?;
         }
@@ -1036,15 +1036,7 @@ enum Kit {
 }
 
 pub(super) fn voice808(voice: Voice) -> wavegraph_808::Voice {
-    use wavegraph_808::Voice as V;
-    match voice {
-        Voice::Kick => V::Kick,
-        Voice::Snare => V::Snare,
-        Voice::ClosedHat => V::ClosedHat,
-        Voice::OpenHat => V::OpenHat,
-        Voice::Clap => V::Clap,
-        Voice::Ride => V::Cowbell,
-    }
+    wavegraph_patterns::bank::Kit::Tr808.lanes(wavegraph_808::Voice::ALL)[voice as usize]
 }
 
 impl Kit {
@@ -1460,7 +1452,7 @@ mod tests {
                     .dispatch(msg, *lane.cursor.edit(), true, &mut route)?;
             }
         }
-        for msg in step.events(0) {
+        for msg in edit::events(&step, 0) {
             lane.voice
                 .dispatch(msg, *lane.cursor.edit(), true, &mut route)?;
         }

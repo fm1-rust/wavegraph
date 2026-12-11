@@ -7,9 +7,10 @@ use crate::{instrument::Part, panel::Channel};
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 use wavegraph_dsp::midi::{MidiMessage, Note};
 
+pub(crate) use wavegraph_patterns::bank::Step;
+use wavegraph_patterns::bank::{EDITED, GENERATED};
+
 const VOICES: usize = 6;
-const EDITED: u8 = 1 << 7;
-const GENERATED: u8 = 1 << 6;
 const BARS: usize = 16;
 const GATE: u16 = 6; // eighths of one sixteenth
 /// The alternate sampler bank predates the Polysynth and keeps its on-flash ID.
@@ -42,116 +43,38 @@ impl Address {
         (self.channel as u16) << 12
             | u16::from(self.bank_part()) << 8
             | u16::from(
-                wavegraph_patterns::fm1::bar_key(self.slot.index(), self.bar)
+                wavegraph_patterns::bank::bar_key(self.slot.index(), self.bar)
                     .expect("valid edit address"),
             )
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Step {
-    pub(super) mask: u8,
-    pub(super) notes: [u16; VOICES],
+pub(super) fn drum_notes(part: Part) -> Option<[u8; 6]> {
+    part.is_kit()
+        .then(|| wavegraph_909::Voice::ALL.map(|v| part.pad_note(v)))
 }
 
-impl Step {
-    pub(crate) const EMPTY: Self = Self {
-        mask: 0,
-        notes: [0; VOICES],
+pub(super) fn replaces(step: Step, part: Part, number: u8) -> bool {
+    step.edited()
+        && (!part.is_kit()
+            || part
+                .drum(number)
+                .is_some_and(|v| step.mask & (1 << v as usize) != 0))
+}
+
+pub(crate) fn events(step: &Step, phase: u16) -> impl Iterator<Item = MidiMessage> + '_ {
+    let count = if step.edited() && (phase == 0 || (phase == GATE && !step.tied())) {
+        VOICES
+    } else {
+        0
     };
-
-    #[inline(never)]
-    pub(super) fn generated(part: Part, packed: Packed) -> Self {
-        let [value, velocity] = packed.0.to_le_bytes();
-        if !part.is_kit() {
-            let mut step = Self {
-                mask: EDITED | GENERATED | u8::from(velocity != 0),
-                ..Self::EMPTY
-            };
-            step.notes[0] = packed.0;
-            return step;
-        }
-        let mut step = Self {
-            mask: EDITED,
-            ..Self::EMPTY
-        };
-        for &voice in part.pads() {
-            let bit = 1 << voice as usize;
-            step.mask |= bit; // An absent hit also replaces its factory drum.
-            if value & bit != 0 {
-                step.notes[voice as usize] = u16::from_le_bytes([part.pad_note(voice), velocity]);
-            }
-        }
-        step
-    }
-
-    /// Recover the two-byte generator representation when every detail round-trips.
-    pub(super) fn packed(self, part: Part) -> Option<Packed> {
-        if !part.is_kit() {
-            return (self.mask & GENERATED != 0).then_some(Packed(self.notes[0]));
-        }
-        let mut hits = 0_u8;
-        let mut velocity = 0;
-        let mut replaced = EDITED;
-        for &voice in part.pads() {
-            let bit = 1 << voice as usize;
-            replaced |= bit;
-            let [pitch, strength] = self.notes[voice as usize].to_le_bytes();
-            if strength != 0 {
-                if pitch != part.pad_note(voice) || (velocity != 0 && velocity != strength) {
-                    return None;
-                }
-                hits |= bit;
-                velocity = strength;
-            } else if pitch != 0 {
-                return None;
-            }
-        }
-        (self.mask == replaced).then_some(Packed(u16::from_le_bytes([hits, velocity])))
-    }
-
-    pub(crate) fn slide(self) -> Option<bool> {
-        (self.mask & GENERATED != 0).then_some(self.notes[0] & 0x8000 != 0)
-    }
-
-    pub(crate) fn tied(self) -> bool {
-        self.mask & GENERATED != 0 && self.notes[0] & 0x80 != 0
-    }
-
-    pub(crate) fn edited(self) -> bool {
-        self.mask != 0
-    }
-
-    pub(crate) fn replaces(self, part: Part, number: u8) -> bool {
-        self.edited()
-            && (!part.is_kit()
-                || part
-                    .drum(number)
-                    .is_some_and(|v| self.mask & (1 << v as usize) != 0))
-    }
-
-    pub(crate) fn notes(&self) -> impl Iterator<Item = Note> + '_ {
-        self.notes.iter().enumerate().filter_map(|(i, packed)| {
-            let [number, velocity] = packed.to_le_bytes();
-            let (number, velocity) = (number & 127, velocity & 127);
-            (self.mask & (1 << i) != 0 && velocity != 0).then_some(Note { number, velocity })
-        })
-    }
-
-    pub(crate) fn events(&self, phase: u16) -> impl Iterator<Item = MidiMessage> + '_ {
-        let count = if self.edited() && (phase == 0 || (phase == GATE && !self.tied())) {
-            VOICES
+    step.notes().take(count).map(move |note| {
+        if phase == 0 {
+            MidiMessage::On(note)
         } else {
-            0
-        };
-        self.notes().take(count).map(move |note| {
-            if phase == 0 {
-                MidiMessage::On(note)
-            } else {
-                MidiMessage::Off(note.number)
-            }
-        })
-    }
+            MidiMessage::Off(note.number)
+        }
+    })
 }
 
 /// Pair releases with the factory strikes they belong to, even across a step boundary.
@@ -166,7 +89,7 @@ impl Suppressed {
     }
 
     pub(crate) fn factory(&mut self, step: Step, part: Part, msg: MidiMessage, phase: u16) -> bool {
-        let replace_on = matches!(msg, MidiMessage::On(n) if step.replaces(part, n.number));
+        let replace_on = matches!(msg, MidiMessage::On(n) if replaces(step, part, n.number));
         let protect_off = matches!(msg, MidiMessage::Off(n) if phase > 0
             && (phase <= GATE || step.tied())
             && step.edited()
@@ -204,7 +127,7 @@ impl Cell {
     }
 
     fn set_generated(&self, part: Part, packed: Packed) {
-        let step = Step::generated(part, packed);
+        let step = Step::from_packed(packed.0, drum_notes(part));
         if part.is_kit() {
             for (cell, note) in self.notes.iter().zip(step.notes) {
                 cell.store(note, Ordering::Relaxed);
@@ -321,7 +244,7 @@ impl Edits {
 
     pub(crate) fn step(&self, at: Address) -> Step {
         if let Some(packed) = self.preview.get(at) {
-            return Step::generated(at.part, packed);
+            return Step::from_packed(packed.0, drum_notes(at.part));
         }
         self.committed_step(at)
     }
