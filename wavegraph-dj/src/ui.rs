@@ -11,8 +11,12 @@ mod preferences;
 mod readouts;
 mod stack;
 
-use alloc::rc::Rc;
-use core::{cell::Cell, time::Duration};
+use alloc::{rc::Rc, sync::Arc};
+use core::{
+    cell::Cell,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use std::path::PathBuf;
 
 use gpui::{
@@ -223,7 +227,7 @@ pub(crate) struct DjApp {
     settings: Entity<Settings>,
     audio: Option<Rc<Audio>>,
     audio_error: Option<String>,
-    _controller: Option<Task<()>>,
+    _controller: Task<()>,
     _cue_updates: Option<Task<()>>,
 }
 
@@ -250,7 +254,7 @@ impl DjApp {
         let (store, updates) = match CueStore::new() {
             Ok((store, updates)) => (Some(Rc::new(store)), Some(updates)),
             Err(error) => {
-                tracing::warn!(%error, "hot cue storage unavailable");
+                tracing::error!(%error, "hot cue storage unavailable");
                 (None, None)
             }
         };
@@ -305,29 +309,38 @@ impl DjApp {
                 .as_ref()
                 .map_or_else(Default::default, |read| read())
         };
-        let controller = match controller::listen(snapshot) {
-            Ok(events) => Some(cx.spawn(async move |app, cx| {
-                while let Ok(control) = events.recv().await {
-                    if app
-                        .update(cx, |app, cx| {
-                            app.control(control, cx);
-                            // Coalesce UI notifications for packets already in this MIDI burst.
-                            for _ in 1..64 {
-                                let Ok(next) = events.try_recv() else { break };
-                                app.control(next, cx);
+        let reconnect = Arc::new(AtomicBool::new(false));
+        let request = reconnect.clone();
+        gpui::App::on_action(cx, move |_: &crate::ReconnectMidiController, _| {
+            request.store(true, Ordering::Relaxed);
+        });
+        let controller = cx.spawn(async move |app, cx| {
+            loop {
+                match controller::listen(snapshot.clone(), reconnect.clone()) {
+                    Ok(events) => {
+                        let mut delayed = false;
+                        while let Ok(first) = events.recv().await {
+                            if let Err(error) = app.update(cx, |app, cx| {
+                                // Coalesce UI notifications for packets already in this MIDI burst.
+                                let burst = core::iter::once(first)
+                                    .chain(core::iter::from_fn(|| events.try_recv().ok())).take(64);
+                                for event in burst {
+                                    app.control(event.dispatch(events.len(), &mut delayed), cx);
+                                }
+                            }) {
+                                tracing::debug!(target: controller::LOG_TARGET, %error, "MIDI UI receiver closed");
+                                return;
                             }
-                        })
-                        .is_err()
-                    {
-                        break;
+                        }
+                        tracing::error!(target: controller::LOG_TARGET, "MIDI worker exited, restarting");
+                    }
+                    Err(error) => {
+                        tracing::error!(target: controller::LOG_TARGET, %error, "could not start MIDI worker, retrying");
                     }
                 }
-            })),
-            Err(error) => {
-                tracing::warn!(%error, "could not start MIDI controller input");
-                None
+                cx.background_executor().timer(Duration::from_secs(1)).await;
             }
-        };
+        });
         let app = Self {
             performance,
             header,
@@ -422,7 +435,9 @@ impl DjApp {
             Control::Browse(detents) => self
                 .library
                 .update(cx, |library, cx| library.browse(detents, cx)),
-            _ => {}
+            _ => {
+                tracing::info!(target: controller::LOG_TARGET, ?control, "no DJ binding for MIDI control")
+            }
         }
     }
 }
@@ -536,6 +551,7 @@ impl Library {
                         }
                     }
                     Err(error) => {
+                        tracing::error!(%folder, %error, "could not read music library");
                         app.library_status =
                             LibraryStatus::Failed(format!("Couldn’t read {folder}: {error}"))
                     }
@@ -551,6 +567,8 @@ impl Library {
         if let Some(i) = self.rows.selected_row() {
             let track = self.track(i);
             self.decks[index].update(cx, |deck, cx| deck.load_track(&track, cx));
+        } else {
+            tracing::debug!(target: controller::LOG_TARGET, deck = index, "load ignored, no selected library track");
         }
     }
 
@@ -566,6 +584,7 @@ impl Library {
 
     fn browse(&mut self, detents: i8, cx: &mut Context<Self>) {
         let Some(last) = self.tracks.entries().len().checked_sub(1) else {
+            tracing::debug!(target: controller::LOG_TARGET, detents, "browse ignored, empty library");
             return;
         };
         let index = match self.rows.selected {

@@ -351,7 +351,7 @@ impl Shared {
         let mut previous = self.error.lock().expect("audio status");
         if *previous != error {
             if let Some(detail) = &error {
-                tracing::warn!(%detail, "audio output error");
+                tracing::error!(%detail, "audio output error");
             }
             *previous = error;
         }
@@ -571,8 +571,10 @@ impl Audio {
     }
 
     fn send(&self, command: Command) {
-        if let Some(tx) = &self.commands {
-            let _ = tx.send(command);
+        if let Some(tx) = &self.commands
+            && let Err(error) = tx.send(command)
+        {
+            tracing::error!(%error, "could not deliver command to audio worker");
         }
     }
 
@@ -643,7 +645,9 @@ impl Audio {
         self.shared.error.lock().expect("audio status").clone()
     }
 
-    pub(crate) fn positions_snapshot(&self) -> impl Fn() -> [DeckPosition; 2] + Send + use<> {
+    pub(crate) fn positions_snapshot(
+        &self,
+    ) -> impl Fn() -> [DeckPosition; 2] + Send + Clone + use<> {
         let shared = self.shared.clone();
         move || core::array::from_fn(|id| shared.position(id))
     }

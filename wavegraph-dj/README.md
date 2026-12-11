@@ -166,6 +166,41 @@ Use the USB connection on its own for the first test.
 To watch raw button and jog-wheel events independently of playback, run the
 [standalone MIDI monitor](../wavegraph-controller/README.md#monitor-a-hercules-over-usb).
 
+### Capturing a controller fault
+
+Start WaveGraph DJ from a terminal before plugging in the controller. Move a
+working control and an unresponsive one, unplug and reconnect the controller,
+then quit the app. Keep the whole log and note which physical controls you
+used, on which deck, and roughly when.
+
+```sh
+RUST_LOG=warn,wavegraph_dj=info,wavegraph::audio=info,wavegraph_dj::controller=debug \
+  cargo run --release --locked -p wavegraph-dj -- ~/Music 2>&1 | tee hercules.log
+```
+
+At the default log level, look for the visible input and output port names
+and IDs, the input opening, the first incoming packet, the first mapped
+control, and the initial LED update. The input and output are selected
+independently. Multiple matching endpoints in one direction suspend that
+direction until a single match is available. LED feedback requires an open input.
+
+At debug level, `MIDI RX` includes the backend timestamp (`midi_us`), every
+byte in hex, and the monitor's decoded label. Releases, unmapped controls,
+and SysEx are included. Match the `session` and `packet` on a mapped input
+to `dispatching MIDI control`. Its `queue_us` measures the time from the
+native callback to UI dispatch. A deck can also report why it ignored a
+transport or pad press. `MIDI TX` records each successful LED write.
+
+Backend errors identify the operation and retry delay. WaveGraph DJ recreates
+the failed client, backing off from 250 ms to at most two seconds. If a newly
+opened input delivers zero packets for five seconds, it is reopened once. An
+idle controller may be quiet until you move a control. If the controller sends
+repeated MIDI Active Sensing messages, a full second without any further
+traffic also triggers a reconnect. To recover a port manually, choose
+**WaveGraph DJ > Reconnect MIDI Controller** (Cmd+Option+R on
+macOS, Ctrl+Alt+R elsewhere) to reopen both sides while the decks keep playing.
+Quit normally to flush the capture and report any log lines dropped under load.
+
 [mix-ultra-mac]: https://community.algoriddim.com/t/hercules-djcontrol-mix-ultra/33012/42
 
 ## Playback and analysis

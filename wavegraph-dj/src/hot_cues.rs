@@ -85,11 +85,15 @@ impl Bank {
         // A failed older save can only revert its own revision, even after set/clear/set.
         let value = (old & !(REVISION - 1)).wrapping_add(REVISION) | encode(point);
         cell.store(value, Ordering::Release);
-        let _ = self.jobs.send(Job::Save {
+        if let Err(error) = self.jobs.send(Job::Save {
             bank: self.clone(),
             slot,
             value,
-        });
+        }) {
+            tracing::error!(slot, %error, "could not queue hot cue save");
+            // A newer edit may already own the slot.
+            let _ = cell.compare_exchange(value, old, Ordering::AcqRel, Ordering::Acquire);
+        }
         let _ = self.wake.try_send(());
         None
     }
@@ -147,7 +151,10 @@ impl CueStore {
                                     banks.push(Arc::downgrade(&bank));
                                     bank
                                 })
-                                .map_err(|e| format!("Couldn’t read hot cues: {e}"));
+                                .map_err(|error| {
+                                    tracing::error!(%error, "could not read hot cues");
+                                    format!("Couldn’t read hot cues: {error}")
+                                });
                             let _ = result.set(bank);
                         }
                         Job::Save { bank, slot, value } => {
@@ -167,7 +174,7 @@ impl CueStore {
                                 );
                                 let label = char::from(b'A'.saturating_add(slot));
                                 let message = format!("Couldn’t save hot cue {label}: {error}");
-                                tracing::warn!(pad = %label, %error, "could not save hot cue");
+                                tracing::error!(pad = %label, %error, "could not save hot cue");
                                 saved.error = Some((slot, message));
                             } else {
                                 saved.points[index] = point;
@@ -195,7 +202,8 @@ impl CueStore {
 
     pub(crate) fn open(&self, files: AnalysisFiles) -> CueLoad {
         let result = Arc::new(OnceLock::new());
-        if self.jobs.send(Job::Open(files, result.clone())).is_err() {
+        if let Err(error) = self.jobs.send(Job::Open(files, result.clone())) {
+            tracing::error!(%error, "could not queue hot cue load");
             let _ = result.set(Err("Hot cue storage unavailable".into()));
         }
         result
