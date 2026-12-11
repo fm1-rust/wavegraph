@@ -6,16 +6,13 @@
 )]
 use alloc::collections::BTreeMap;
 use std::io;
-use wavegraph::{Arrangement, BankStep, Editor, Note, Scene, SceneLane, Step};
+use wavegraph::{Arrangement, BankStep, Editor, Scene, SceneLane, Step};
 use wavegraph_808::Voice as Drum808;
 use wavegraph_909::Voice as Drum909;
-use wavegraph_patterns::fm1::{self, Scene as NativeScene, Song};
+use wavegraph_patterns::bank::{self, Kit, Scene as NativeScene, Song, Step as NativeStep};
 use wavegraph_sequencer::song::Take;
 
 const RACK: [u16; 4] = [0x0200, 0x1200, 0x2400, 0x3300];
-// Dry-stem order to WGS1 lane bit. The 808 cowbell shares the 909 ride's slot.
-const LANES_808: [usize; 6] = [0, 1, 3, 4, 2, 5];
-pub(super) const MAX_TAIL: usize = fm1::EDIT_CAPACITY;
 pub(super) fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid FM-1 sequence bank")
 }
@@ -70,152 +67,23 @@ fn translate_song<A: wavegraph_sequencer::song::Scene, B: wavegraph_sequencer::s
     Ok(to)
 }
 
-#[derive(Clone, Copy, Default)]
-struct NativeStep {
-    mask: u8,
-    notes: [u16; 6],
+fn pads(id: u16) -> Option<[u8; 6]> {
+    let kit = Kit::from_id(id)?;
+    Some(kit.lanes(match kit {
+        Kit::Tr808 => Drum808::ALL.map(Drum808::midi_note),
+        Kit::Tr909 => Drum909::ALL.map(Drum909::midi_note),
+    }))
 }
 
-fn word(input: &mut &[u8]) -> Option<u16> {
-    Some(u16::from_le_bytes(*input.split_off(..2)?.first_chunk()?))
-}
-fn byte(input: &mut &[u8]) -> Option<u8> {
-    input.split_off_first().copied()
-}
-fn kit(id: u16) -> bool {
-    matches!((id >> 8) & 15, 3 | 4)
-}
-fn pads(id: u16) -> [u8; 6] {
-    let mut keys = Drum909::ALL.map(Drum909::midi_note);
-    if (id >> 8) & 15 == 4 {
-        for (lane, voice) in LANES_808.into_iter().zip(Drum808::ALL) {
-            keys[lane] = voice.midi_note();
-        }
-    }
-    keys
-}
 fn voice(track: usize, note: u8) -> Option<usize> {
     if track == 2 {
-        return Drum808::from_midi_note(note).map(|voice| LANES_808[voice as usize]);
+        let voice = Drum808::from_midi_note(note)?;
+        return Kit::Tr808
+            .lanes(Drum808::ALL)
+            .iter()
+            .position(|&lane| lane == voice);
     }
     Drum909::from_midi_note(note).map(|voice| voice as usize)
-}
-fn row(input: &mut &[u8], tag: u16) -> Option<[NativeStep; 16]> {
-    let mut steps = [NativeStep::default(); 16];
-    let drums = kit(tag);
-    if tag & 0x8000 != 0 {
-        for step in &mut steps {
-            let note = word(input)?;
-            let [hits, vel] = note.to_le_bytes();
-            if drums {
-                step.mask = 0x80 | 0x3f;
-                for (i, pitch) in pads(tag).into_iter().enumerate() {
-                    if step.mask & hits & (1 << i) != 0 {
-                        step.notes[i] = u16::from_le_bytes([pitch, vel]);
-                    }
-                }
-            } else {
-                step.mask = 0xc0 | u8::from(vel != 0);
-                step.notes[0] = note;
-            }
-        }
-    } else {
-        let mask = word(input)?;
-        if mask == 0 {
-            return None;
-        }
-        for (i, step) in steps.iter_mut().enumerate() {
-            if mask & (1 << i) == 0 {
-                continue;
-            }
-            step.mask = byte(input)?;
-            if step.mask & 0x80 == 0 {
-                return None;
-            }
-            let voices = step.mask & 63;
-            let stored = if drums { byte(input)? } else { voices };
-            if stored & !voices != 0 {
-                return None;
-            }
-            for (v, note) in step.notes.iter_mut().enumerate() {
-                if stored & (1 << v) != 0 {
-                    *note = word(input)?;
-                }
-            }
-        }
-    }
-    Some(steps)
-}
-
-impl NativeStep {
-    fn packed(self, id: u16) -> Option<u16> {
-        if !kit(id) {
-            return (self.mask & 0x40 != 0).then_some(self.notes[0]);
-        }
-        let voices = 0x3f;
-        if self.mask != 0x80 | voices {
-            return None;
-        }
-        let mut hits = 0;
-        let mut velocity = 0;
-        let keys = pads(id);
-        for (i, word) in self.notes.into_iter().enumerate() {
-            if word == 0 {
-                continue;
-            }
-            let [pitch, strength] = word.to_le_bytes();
-            if voices & (1 << i) == 0
-                || strength == 0
-                || pitch != keys[i]
-                || (velocity != 0 && velocity != strength)
-            {
-                return None;
-            }
-            hits |= 1 << i;
-            velocity = strength;
-        }
-        Some(u16::from_le_bytes([hits, velocity]))
-    }
-}
-
-fn encode_row(id: u16, steps: &[NativeStep; 16]) -> Option<Vec<u8>> {
-    let mut words = [0; 16];
-    if words.iter_mut().zip(steps).all(|(out, step)| {
-        step.packed(id).is_some_and(|word| {
-            *out = word;
-            true
-        })
-    }) {
-        let mut bytes = (id | 0x8000).to_le_bytes().to_vec();
-        bytes.extend(words.into_iter().flat_map(u16::to_le_bytes));
-        return Some(bytes);
-    }
-    let mut mask = 0u16;
-    let mut bytes = id.to_le_bytes().to_vec();
-    bytes.extend([0; 2]);
-    for (i, step) in steps.iter().enumerate() {
-        if step.mask == 0 {
-            continue;
-        }
-        mask |= 1 << i;
-        bytes.push(step.mask);
-        let mut stored = step.mask & 63;
-        if kit(id) {
-            for (v, n) in step.notes.iter().enumerate() {
-                if *n == 0 {
-                    stored &= !(1 << v);
-                }
-            }
-            bytes.push(stored);
-        }
-        for (v, n) in step.notes.iter().enumerate() {
-            if stored & (1 << v) != 0 {
-                bytes.extend(n.to_le_bytes());
-            }
-        }
-    }
-    bytes[2..4].copy_from_slice(&mask.to_le_bytes());
-    (mask != 0).then_some(bytes)
 }
 
 #[derive(Clone)]
@@ -236,47 +104,24 @@ impl Bank {
         translate_song(&self.song, |scene| host_scene(nodes, scene))
     }
 
-    pub(super) fn decode(mut input: &[u8]) -> Option<Self> {
-        if input.len() > MAX_TAIL {
-            return None;
-        }
-        let (song, steps) = fm1::read_song(input)?;
+    pub(super) fn decode(input: &[u8]) -> Option<Self> {
+        let (song, steps) = bank::read_song(input)?;
         let mut bank = Self {
             song,
             bars: BTreeMap::new(),
         };
-        input = steps;
-        let mut prev = 0;
-        while !input.is_empty() {
-            let start = input;
-            let tag = word(&mut input)?;
-            let id = tag & 0x7fff;
-            if id <= prev
-                || id >> 12 >= 4
-                || (id >> 8) & 15 >= 12
-                || fm1::slot_bar(id.to_le_bytes()[0]).is_none()
-            {
-                return None;
-            }
-            row(&mut input, tag)?;
-            bank.bars
-                .insert(id, start[..start.len() - input.len()].to_vec());
-            prev = id;
-        }
+        bank::visit_bars(steps, |id, record| {
+            bank.bars.insert(id, record.to_vec());
+        })?;
         Some(bank)
     }
 
     pub(super) fn encode(&self) -> io::Result<Vec<u8>> {
-        let mut song = [0; fm1::MAX_SONG_LEN];
-        let len = fm1::write_song(&self.song, &mut song).ok_or_else(invalid)?;
+        let mut song = [0; bank::MAX_SONG_LEN];
+        let len = bank::write_song(&self.song, &mut song).ok_or_else(invalid)?;
         let mut bytes = song[..len].to_vec();
         for record in self.bars.values() {
             bytes.extend(record);
-        }
-        if bytes.len() > MAX_TAIL {
-            return Err(io::Error::other(
-                "Bank full. The FM-1 has no room for these edits.",
-            ));
         }
         Ok(bytes)
     }
@@ -299,12 +144,12 @@ impl Bank {
     }
 
     fn steps(&self, id: u16) -> io::Result<[NativeStep; 16]> {
-        let Some(data) = self.bars.get(&id) else {
-            return Ok([NativeStep::default(); 16]);
-        };
-        let mut input = data.as_slice();
-        let tag = word(&mut input).ok_or_else(invalid)?;
-        row(&mut input, tag).ok_or_else(invalid)
+        let mut steps = [NativeStep::EMPTY; 16];
+        if let Some(bytes) = self.bars.get(&id) {
+            bank::read_bar_steps(|i| bytes.get(i).copied(), pads(id), 0, &mut steps)
+                .ok_or_else(invalid)?;
+        }
+        Ok(steps)
     }
 
     fn slots(&self) -> io::Result<Vec<Vec<Grid>>> {
@@ -322,7 +167,7 @@ impl Bank {
                         .into_iter()
                         .enumerate()
                     {
-                        if edit.mask == 0 {
+                        if !edit.edited() {
                             continue;
                         }
                         let index = bar * 16 + step;
@@ -334,20 +179,14 @@ impl Bank {
                                 voice(track, n.number).is_none_or(|v| edit.mask & (1 << v) == 0)
                             });
                         }
-                        for (v, n) in edit.notes.into_iter().enumerate() {
-                            let [p, vel] = n.to_le_bytes();
-                            if edit.mask & (1 << v) != 0 && vel & 127 != 0 {
-                                notes
-                                    .push(Note {
-                                        number: p & 127,
-                                        velocity: vel & 127,
-                                    })
-                                    .map_err(|_| invalid())?;
-                            }
+                        for note in edit.notes() {
+                            notes.push(note).map_err(|_| invalid())?;
                         }
-                        if track < 2 && edit.mask & 0x40 != 0 {
+                        if track < 2
+                            && let Some(slide) = edit.slide()
+                        {
                             let prev = (index + grid.slide.len() - 1) % grid.slide.len();
-                            grid.slide[prev] = edit.notes[0] & 0x8000 != 0;
+                            grid.slide[prev] = slide;
                         }
                     }
                 }
@@ -416,7 +255,7 @@ impl Bank {
                                 };
                                 if hit(notes) != hit(old) {
                                     changed = true;
-                                    step.mask |= 0x80 | (1 << v);
+                                    step.mask |= bank::EDITED | (1 << v);
                                     step.notes[v] = hit(notes)
                                         .map_or(0, |n| u16::from_le_bytes([n.number, n.velocity]));
                                 }
@@ -443,15 +282,24 @@ impl Bank {
                                 pitch |= n.number;
                                 velocity |= n.velocity;
                             }
-                            let generated = step.mask & 0x40 != 0 || incoming || outgoing;
-                            step.mask = 0x80
+                            let generated =
+                                step.mask & bank::GENERATED != 0 || incoming || outgoing;
+                            step.mask = bank::EDITED
                                 | (u8::from(generated) << 6)
                                 | u8::from(!notes.is_empty() || pitch != 0 || velocity != 0);
                             step.notes[0] = u16::from_le_bytes([pitch, velocity]);
                         }
                     }
-                    if changed && let Some(bytes) = encode_row(id, &steps) {
-                        bank.bars.insert(id, bytes);
+                    if changed {
+                        let mut bytes = [0; bank::MAX_BAR_BYTES];
+                        let len =
+                            bank::write_bar(id, pads(id), |i| steps[usize::from(i)], &mut bytes)
+                                .ok_or_else(invalid)?;
+                        if len == 0 {
+                            bank.bars.remove(&id);
+                        } else {
+                            bank.bars.insert(id, bytes[..len].to_vec());
+                        }
                     }
                 }
             }
@@ -466,13 +314,13 @@ struct Grid {
 fn bar_id(track: usize, slot: usize, bar: usize) -> u16 {
     let slot = u8::try_from(slot).expect("factory slot index");
     let bar = u8::try_from(bar).expect("factory bar index");
-    RACK[track] | u16::from(fm1::bar_key(slot, bar).expect("valid factory slot and bar"))
+    RACK[track] | u16::from(bank::bar_key(slot, bar).expect("valid factory slot and bar"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wavegraph::{Host, OutputMode, RACK_3389};
+    use wavegraph::{Host, Note, OutputMode, RACK_3389};
 
     #[test]
     fn shared_arrangement_round_trip_preserves_the_compact_take() -> io::Result<()> {
@@ -496,19 +344,23 @@ mod tests {
     #[test]
     fn packed_808_bars_keep_old_hat_bits_and_round_trip_clap_and_cowbell() {
         let id = bar_id(2, 0, 0);
-        let mut bytes = [0; 32];
-        bytes[..4].copy_from_slice(&[0x18, 79, 0x24, 103]);
-        let steps = row(&mut bytes.as_slice(), id | 0x8000).expect("packed bar");
+        let mut bytes = [0; 34];
+        bytes[..2].copy_from_slice(&(id | 0x8000).to_le_bytes());
+        bytes[2..6].copy_from_slice(&[0x18, 79, 0x24, 103]);
+        let bank = Bank::decode(&bytes).expect("packed bar");
+        let steps = bank.steps(id).expect("decoded steps");
         for (index, hits) in [(0, [(3, 42), (4, 46)]), (1, [(2, 39), (5, 56)])] {
             for (lane, key) in hits {
                 assert_eq!(steps[index].notes[lane].to_le_bytes()[0], key);
                 assert_eq!(voice(2, key), Some(lane));
             }
-            assert_eq!(
-                steps[index].packed(id).expect("compact step").to_le_bytes(),
-                bytes[index * 2..][..2]
-            );
         }
+        let mut encoded = [0; 34];
+        assert_eq!(
+            bank::write_bar(id, pads(id), |i| steps[usize::from(i)], &mut encoded),
+            Some(bytes.len())
+        );
+        assert_eq!(encoded, bytes);
         assert_eq!(voice(2, Drum909::Ride.midi_note()), None);
         assert_eq!(voice(3, Drum808::Cowbell.midi_note()), None);
     }
@@ -614,6 +466,42 @@ mod tests {
         assert_eq!(round_trip[3][0].notes[0].as_slice(), &[alt]);
         host.shutdown()
     }
+
+    #[test]
+    fn editing_cowbell_velocity_changes_one_byte_of_a_received_fm1_bank() -> io::Result<()> {
+        let original = [
+            0x10, 0x02, 3, 0, 0xc1, 0xad, 100, 0xc1, 47, 0xe4, // tied 303 phrase with slide
+            0x10, 0x0a, 2, 0, 0x81, 60, 77, // FM-1 House m7 sampler
+            0x10, 0x24, 1, 0, 0xa0, 0x20, 56, 80, // replace just the 808 cowbell
+        ];
+        assert!(Bank::decode(&original[..original.len() - 1]).is_none());
+        let received = Bank::decode(&original).ok_or_else(invalid)?;
+        let (host, mut editor) = Host::start_with_track_banks(
+            RACK_3389,
+            122,
+            OutputMode::Headless,
+            crate::patterns::banks(),
+        )?;
+        let nodes = crate::patterns::TRACKS
+            .map(|id| editor.track_binding(id).expect("bound rack track").voice);
+        received.apply(&mut editor, nodes)?;
+        let mut hits = editor.slot_pattern(nodes[2], 0).ok_or_else(invalid)?.steps[0].clone();
+        let cowbell = hits
+            .iter_mut()
+            .find(|n| n.number == Drum808::Cowbell.midi_note())
+            .ok_or_else(invalid)?;
+        assert_eq!(cowbell.velocity, 80);
+        cowbell.velocity = 113;
+        editor.set_slot_step(nodes[2], 0, 0, &hits)?;
+        let outgoing = received.capture(&editor, nodes)?;
+        let mut device = received;
+        device.merge(&outgoing, true);
+        let mut expected = original;
+        *expected.last_mut().expect("cowbell velocity") = 113;
+        assert_eq!(device.encode()?, expected);
+        host.shutdown()
+    }
+
     #[test]
     fn native_sync_preserves_the_desktop_loop_end_and_extra_bars() -> io::Result<()> {
         let (host, mut editor) = Host::start_with_track_banks(
@@ -649,6 +537,6 @@ mod tests {
     fn malformed_song_or_truncated_steps_are_rejected() {
         assert!(Bank::decode(b"\0\0S1\x10\x00").is_none());
         assert!(Bank::decode(&[0x10, 2, 1, 0, 0x81, 60]).is_none());
-        assert!(fm1::read_song(b"\0\0S1\x0c\0\0\0\0\0\0\0\0\0\0\0\x01\x21").is_none());
+        assert!(bank::read_song(b"\0\0S1\x0c\0\0\0\0\0\0\0\0\0\0\0\x01\x21").is_none());
     }
 }

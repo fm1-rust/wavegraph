@@ -187,7 +187,7 @@ impl Roll {
                     apply(msg);
                 }
             }
-            for msg in edited.events(phase) {
+            for msg in crate::sequencer::edit::events(&edited, phase) {
                 apply(msg);
             }
             if tick >= start {

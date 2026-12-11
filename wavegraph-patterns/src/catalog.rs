@@ -18,8 +18,8 @@ macro_rules! banks {
             ];
         }
 
-        /// Names of all ten banks in the FM-1's persistent WGS1 directory order.
-        pub const FM1_BANKS: &[&str] = &[$($feature),+];
+        /// Names of every factory bank in WGS1 directory order.
+        pub const FACTORY_BANKS: &[&str] = &[$($feature),+];
     };
 }
 

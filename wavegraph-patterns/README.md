@@ -1,6 +1,6 @@
 # wavegraph-patterns
 
-Factory MIDI clips for WaveGraph's sequencers. The build compiles each selected
+Factory MIDI clips and saved pattern banks for WaveGraph's sequencers. The build compiles each selected
 bank's sixteen Standard MIDI Files to 32 ticks per quarter note. A `Clip` borrows
 its pitches and ordered note and controller events from the image without
 allocating. [API documentation](https://docs.rs/wavegraph-patterns)
@@ -11,11 +11,19 @@ allocating. [API documentation](https://docs.rs/wavegraph-patterns)
 | `tr808`, `tr909` | Individual drum kits |
 | `mono`, `organ`, `supersaw`, `wavetable` | Individual melodic banks |
 | `sampler`, `house-m7` | Sampler phrases and House m7 chord stabs |
-| `wg338` | Both 303 lines and both drum kits |
-| `fm1-sync` | FM-1 factory fingerprints, saved step addresses, and scene and take encoding for USB transfers |
-| `fm1` | All ten banks, the WGS1 flash image and its sync metadata |
+| `acid-rack` | Both 303 lines and both drum kits |
+| `all-banks` | All ten playback banks and the complete WGS1 factory image |
+| `song` | Saved scene memories and performance takes |
+| `bank-sync` | Song records and factory fingerprints for exchanging bank edits |
 
-The default build selects zero banks. For example, enable `tr808` to read
+`Bank` selects an instrument's factory clips. The `bank` module reads and
+writes saved edits to those clips without allocation. It is available with
+the default features. Each packed or sparse record addresses one sixteen-step
+bar. `visit_bars` returns the original record bytes so an
+editor can preserve bars it did not change. With `bank-sync`, two hosts can
+identify the same factory image even if they select different playback banks.
+
+The default build selects zero playback banks. For example, enable `tr808` to read
 `Bank::Tr808.clip(0)`. Slot indices start at zero. To edit a factory clip,
 replace its `.mid` in the shared source directory and rebuild the application.
 [Factory MIDI and arrangement credits](midi/README.md)

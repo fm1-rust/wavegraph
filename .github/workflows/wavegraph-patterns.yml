@@ -6,6 +6,7 @@ on:
       - 'wavegraph-patterns/**'
       - 'wavegraph-core/**'
       - 'wavegraph-remote/**'
+      - 'wavegraph-sequencer/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/wavegraph-patterns.yml'
@@ -30,6 +31,7 @@ jobs:
           targets: thumbv6m-none-eabi
       - run: cargo test --locked -p wavegraph-patterns --no-default-features
       - run: cargo test --locked -p wavegraph-patterns --features tr808
-      - run: cargo test --locked -p wavegraph-patterns --features wg338,fm1-sync
+      - run: cargo test --locked -p wavegraph-patterns --features song
+      - run: cargo test --locked -p wavegraph-patterns --features acid-rack,bank-sync
       - run: cargo test --locked -p wavegraph-patterns --all-features
       - run: cargo build --locked -p wavegraph-patterns --all-features --target thumbv6m-none-eabi

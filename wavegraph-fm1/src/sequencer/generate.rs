@@ -426,7 +426,7 @@ pub(crate) fn has_hit(clip: &Clip, edits: &Edits, at: Address) -> bool {
     clip.events[start..]
         .iter()
         .take_while(|e| e.tick() < tick + 8)
-        .any(|e| matches!(e.message(), MidiMessage::On(n) if !edit.replaces(at.part, n.number)))
+        .any(|e| matches!(e.message(), MidiMessage::On(n) if !super::edit::replaces(edit, at.part, n.number)))
 }
 
 #[cfg(test)]

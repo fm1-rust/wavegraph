@@ -21,9 +21,10 @@ wavetable = []
 tb303-high = []
 sampler = []
 house-m7 = []
-wg338 = ["tb303-low", "tb303-high", "tr808", "tr909"]
-fm1 = ["wg338", "mono", "organ", "supersaw", "wavetable", "sampler", "house-m7", "fm1-sync"]
-fm1-sync = ["dep:wavegraph-remote", "dep:wavegraph-sequencer"]
+acid-rack = ["tb303-low", "tb303-high", "tr808", "tr909"]
+all-banks = ["acid-rack", "mono", "organ", "supersaw", "wavetable", "sampler", "house-m7"]
+song = ["dep:wavegraph-sequencer"]
+bank-sync = ["song", "dep:wavegraph-remote"]
 
 [dependencies]
 wavegraph-core.workspace = true

@@ -2,7 +2,7 @@ use super::{Bounds, Panel};
 use crate::sync::{Bank, Direction, Job, Outcome, host_scene};
 use std::io;
 use wavegraph::Editor;
-use wavegraph_patterns::fm1::Scene;
+use wavegraph_patterns::bank::Scene;
 
 pub(super) const SEND: Bounds = Bounds::new(944., 102., 132., 27.);
 pub(super) const RECEIVE: Bounds = Bounds::new(1082., 102., 163., 27.);

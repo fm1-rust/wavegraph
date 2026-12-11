@@ -1,55 +1,6 @@
-//! Factory identity, edit addresses and scene records shared by FM-1 and its USB editor.
-#![allow(
-    clippy::arithmetic_side_effects,
-    reason = "Fields are bounded by four lanes, sixteen clips and four bars."
-)]
+//! Scene memories and performance takes in the saved bank format.
 
 use wavegraph_sequencer::song::{self, Take};
-
-pub(super) const SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fm1.bin"));
-
-/// Byte length of the complete factory WGS1 image.
-pub const LEN: usize = SEED.len();
-/// Fingerprint exchanged at the start of a bank transfer.
-pub const FINGERPRINT: u32 = wavegraph_remote::bank::fingerprint(SEED);
-/// Fingerprint of the same instruments with just slots 1–8, for importing older edits.
-pub const EIGHT_SLOT_FINGERPRINT: u32 = wavegraph_remote::bank::fingerprint(include_bytes!(
-    concat!(env!("OUT_DIR"), "/eight-slot.bin")
-));
-/// Complete read-only factory image.
-#[cfg(feature = "fm1")]
-pub const IMAGE: &[u8; LEN] = include_bytes!(concat!(env!("OUT_DIR"), "/fm1.bin"));
-
-/// Flash sectors in each atomic copy of the writable edit bank.
-pub const COPY_SECTORS: usize = 3;
-/// Identifies an edit bank and the factory material it overlays.
-pub const EDIT_HEADER: [u8; 8] = {
-    let [a, b, c, d] = FINGERPRINT.to_le_bytes();
-    [b'W', b'G', b'E', b'1', a, b, c, d]
-};
-/// Space for scenes, takes and saved steps after the BSP pages and header.
-pub const EDIT_CAPACITY: usize = COPY_SECTORS * 4096 - 512 - EDIT_HEADER.len();
-
-/// Low byte of a saved bar identity. Slot and bar indices start at zero.
-/// Slots 1–15 keep the original one-based nibble. Slot 16 uses the four
-/// values immediately following slot 15 so IDs stay nonzero and sorted.
-#[must_use]
-pub const fn bar_key(slot: u8, bar: u8) -> Option<u8> {
-    if slot >= 16 || bar >= 4 {
-        return None;
-    }
-    Some(if slot == 15 { 0xf4 } else { (slot + 1) << 4 } | bar)
-}
-
-/// Recover the zero-based slot and bar from a saved identity's low byte.
-#[must_use]
-pub const fn slot_bar(key: u8) -> Option<(u8, u8)> {
-    match key {
-        0xf4..=0xf7 => Some((15, key & 3)),
-        _ if key >= 0x10 && key & 15 < 4 => Some(((key >> 4) - 1, key & 3)),
-        _ => None,
-    }
-}
 
 /// Four clip selections and lane enables, independent of host instrument IDs.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

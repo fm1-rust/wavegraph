@@ -9,7 +9,7 @@ use core::ops::{Deref, DerefMut};
 use wavegraph_sequencer::song as shared;
 
 pub(crate) use shared::MAX_BARS;
-pub(crate) use wavegraph_patterns::fm1::{Scene, Song};
+pub(crate) use wavegraph_patterns::bank::{Scene, Song};
 pub(crate) type Jam = shared::Jam<Scene>;
 pub(crate) type Progress = shared::Progress<Scene>;
 
