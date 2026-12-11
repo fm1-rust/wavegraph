@@ -4,8 +4,6 @@ use alloc::{collections::BTreeMap, sync::Arc};
 use core::ops::Range;
 
 use gpui::{Pixels, RenderImage, Size};
-use image::{Frame, RgbaImage};
-use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
 use wavegraph_media::waveform::{DETAIL_FRAMES, PeakWindow, Waveform};
 
 use super::{super::envelope, HALF_WINDOW};
@@ -55,7 +53,13 @@ impl Format {
         self.stride * BINS_PER_STRIP
     }
 
-    fn rasterize(self, data: &PeakWindow, frames: usize, start: usize) -> Option<Raster> {
+    fn rasterize(
+        self,
+        data: &PeakWindow,
+        bands: &[[u16; 3]],
+        frames: usize,
+        start: usize,
+    ) -> Option<Raster> {
         let pixels_per_frame = self.width as f32 / self.span() as f32;
         let center = self.height as f32 * 0.5;
         let amplitude = self.height as f32 * 0.46 / 32768.;
@@ -68,22 +72,7 @@ impl Format {
                 center - f32::from(lo) * amplitude,
             )
         });
-        let mut path = PathBuilder::new();
-        let mut upper = points.clone();
-        if let Some((x, y, _)) = upper.next() {
-            path.move_to(x, y);
-            for (x, y, _) in upper {
-                path.line_to(x, y);
-            }
-            for (x, _, y) in points.rev() {
-                path.line_to(x, y);
-            }
-            path.close();
-        }
-
-        let path = path.finish()?;
-        let mut mask = Mask::new(self.width, self.height)?;
-        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        let mask = envelope::envelope_mask(points, self.width, self.height)?;
         let painted = |row: &[u8]| row.iter().any(|&alpha| alpha != 0);
         let rows = mask.data().chunks_exact(self.width as usize);
         // Keep two source texels around the antialiased trace for filtering
@@ -95,17 +84,19 @@ impl Format {
         let below = rows.rev().position(painted)?.saturating_sub(FILTER_MARGIN);
         let height = self.height as f32;
 
-        // GPUI takes straight-alpha BGRA. Keep the deck color even in
+        // GPUI takes straight-alpha BGRA. Keep the spectral color even in
         // transparent texels so filtering the trace edge preserves its hue.
         let [_, red, green, blue] = self.color.to_be_bytes();
-        let pixels = mask
-            .data()
-            .iter()
-            .flat_map(|&alpha| [blue, green, red, alpha])
-            .collect();
-        let image = RgbaImage::from_raw(self.width, self.height, pixels)?;
+        let colors = super::color::pixel_colors(
+            data,
+            bands,
+            start..start.saturating_add(self.span()),
+            frames,
+            self.width as usize,
+            [red, green, blue],
+        );
         Some(Raster {
-            image: Arc::new(RenderImage::new([Frame::new(image)])),
+            image: envelope::render_image(&mask, &colors)?,
             rows: above as f32 / height..1. - below as f32 / height,
         })
     }
@@ -120,6 +111,8 @@ pub(super) struct Raster {
 struct Strip {
     /// End of the source data actually read, including the right-hand neighbor.
     prefix: usize,
+    /// A legacy sidecar can publish the complete envelope ahead of its colors.
+    colored: bool,
     /// A silent strip still records its analyzed prefix.
     raster: Option<Raster>,
 }
@@ -140,7 +133,9 @@ impl Detail {
         frames: usize,
         format: Format,
     ) -> bool {
-        let available = waveform.frames().min(frames);
+        let published = waveform.frames();
+        let available = published.min(frames);
+        let band_frames = waveform.band_frames();
         let visible = visible.start..visible.end.min(available);
         if visible.is_empty() {
             self.strips.clear();
@@ -175,20 +170,22 @@ impl Detail {
             let range = start.saturating_sub(format.stride)
                 ..start.saturating_add(span).saturating_add(format.stride);
             let prefix = range.end.min(available);
+            let colored = band_frames >= range.end.min(published);
             if strips
                 .get(&start)
-                .is_some_and(|strip| strip.prefix == prefix)
+                .is_some_and(|strip| strip.prefix == prefix && strip.colored == colored)
             {
                 continue;
             }
             let columns = range.len().div_ceil(format.stride);
             let limit = range.end.min(frames);
-            if let Some(data) = waveform.read(range, columns) {
+            if let Some((data, bands)) = waveform.read_detail(range, columns) {
                 strips.insert(
                     start,
                     Strip {
                         prefix: data.analyzed_frames.min(limit),
-                        raster: format.rasterize(&data, frames, start),
+                        colored: !bands.is_empty(),
+                        raster: format.rasterize(&data, &bands, frames, start),
                     },
                 );
             } else {
@@ -256,6 +253,28 @@ mod tests {
         assert_eq!(rows.rev().position(painted), Some(30));
         assert_eq!(raster.rows.start * 64., 27.);
         assert_eq!(raster.rows.end * 64., 36.);
+    }
+
+    #[test]
+    fn legacy_geometry_acquires_color_only_when_its_visible_bins_are_ready() {
+        let format = format();
+        let span = format.span();
+        let frames = 3 * span;
+        let samples = vec![[0, 128, 255, 127]; frames];
+        let mut peaks = wavegraph_media::waveform::PeakPyramid::default();
+        peaks.append(&samples);
+        let waveform = Waveform::default();
+        waveform.restore_for_band_analysis(peaks);
+        let mut detail = Detail::default();
+        assert!(detail.update(&waveform, 0..frames, frames, format));
+        let old_first = image_at(&detail, 0).id;
+        let old_last = image_at(&detail, 2 * span).id;
+        waveform.append(&samples[..span + DETAIL_FRAMES]);
+        assert!(detail.update(&waveform, 0..frames, frames, format));
+        assert_ne!(image_at(&detail, 0).id, old_first);
+        assert!(detail.strips[&0].colored);
+        assert_eq!(image_at(&detail, 2 * span).id, old_last);
+        assert!(!detail.strips[&(2 * span)].colored);
     }
 
     #[test]
@@ -340,15 +359,15 @@ mod tests {
         assert!(detail.update(&waveform, 0..frames, frames, format));
         assert_eq!(detail.images().count(), 2);
 
-        let data = waveform
-            .read(0..frames, 2 * BINS_PER_STRIP)
+        let (data, bands) = waveform
+            .read_detail(0..frames, 2 * BINS_PER_STRIP)
             .expect("published waveform");
         let reference = Format {
             stride: format.stride * 2,
             width: format.width * 2,
             ..format
         }
-        .rasterize(&data, frames, 0)
+        .rasterize(&data, &bands, frames, 0)
         .expect("painted reference");
         let reference = reference.image.as_bytes(0).expect("one frame");
         for (range, strip) in detail.images() {

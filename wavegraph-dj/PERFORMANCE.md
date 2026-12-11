@@ -102,3 +102,21 @@ A headless software run can compare revisions on a fixed runner. Record its
 renderer, refresh timer, and what was counted (for example, GPUI submissions).
 Keep its results separate from the hardware floor. A missing display or audio
 measurement stays unverified.
+
+## Comparing waveform renderers
+
+On macOS, compare two release builds of the same revision, one with the
+default features and one with `--features waveform-mesh`. This keeps the
+analysis, palette, and controls identical. Check the startup log for mesh
+activation. Run the two-deck workload above, then seek to a distant cue,
+move the channel volume during playback and while paused, and resize the
+window. Check marker alignment during rapid seeks and watch quiet tails for
+flicker at both backing scales.
+
+The offscreen test exercises the same triangle pipeline and reads back pixels
+to check colors, height, and buffer reuse. Run it on a machine with a Metal,
+Vulkan, or DX12 adapter.
+
+```sh
+cargo test --locked -p wavegraph-dj --features waveform-mesh gpu_draw_reuses_vertices_and_scales_the_colored_envelope -- --ignored
+```

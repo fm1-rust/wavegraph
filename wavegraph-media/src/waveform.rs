@@ -9,6 +9,8 @@ pub use pyramid::{PeakPyramid, PeakWindow};
 #[cfg(feature = "std")]
 mod shared;
 #[cfg(feature = "std")]
+mod spectrum;
+#[cfg(feature = "std")]
 pub use shared::Waveform;
 
 /// Minimum and maximum PCM16 sample over a time bin, across all channels.

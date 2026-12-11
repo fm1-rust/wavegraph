@@ -189,7 +189,7 @@ impl AnalysisPool {
     pub(crate) fn new() -> io::Result<Self> {
         Self::with_background(vec![
             PassFactory {
-                cached: Some(cache::Part::WaveformOrTempo),
+                cached: Some(cache::Part::Tempo),
                 build: Arc::new(|a| {
                     Box::new(TempoPass {
                         detector: TempoDetector::default(),
@@ -214,7 +214,7 @@ impl AnalysisPool {
     /// waveform worker. Each lane rotates between its active clips by page.
     fn with_background(background: Vec<PassFactory>) -> io::Result<Self> {
         let waveform = PassFactory {
-            cached: Some(cache::Part::WaveformOrTempo),
+            cached: Some(cache::Part::Waveform),
             build: Arc::new(|a| Box::new(a.waveform.clone())),
         };
         let mut lanes = vec![Lane::new("wavegraph-dj waveforms", vec![waveform])?];
@@ -361,12 +361,12 @@ impl Job {
             .cursor
             .step(pass.as_mut(), BUDGET)
             .expect("infallible clip reader");
-        if let Some(part) = self.factory.cached
+        if self.factory.cached.is_some()
             && step == PcmStep::End
             && let Some(owner) = self.owner.upgrade()
             && let Some(cache) = &owner.cache
         {
-            cache.finished(&owner, part);
+            cache.finished(&owner);
         }
         step
     }

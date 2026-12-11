@@ -4,15 +4,15 @@ use std::time::Instant;
 
 use gpui::{
     Bounds, Context, Entity, ExternalPaths, IntoElement, MouseButton, Path, Pixels, Render,
-    StyleRefinement, Subscription, WeakEntity, Window, canvas, div, fill, point, prelude::*, px,
-    relative, rgb, size,
+    RenderImage, StyleRefinement, Subscription, WeakEntity, Window, canvas, div, fill, point,
+    prelude::*, px, relative, rgb, size,
 };
 use wavegraph_media::{MusicalMetadata, waveform::Waveform};
 
 use super::{
     BUTTON, INK, LINE, MUTED, PANEL, TrackDragPreview, button,
     effects::Effects,
-    envelope::{Envelope, paint_first_transient},
+    envelope::{self, Envelope, paint_first_transient},
     mixer::{Fader, Volume, meter},
     pads::{Pads, paint_markers},
     readouts::Readouts,
@@ -29,14 +29,35 @@ use crate::{
 
 pub(super) const COLORS: [u32; 2] = [0x6edecb, 0xffaa66];
 
+enum TracePaint {
+    Path(Path),
+    Image(Arc<RenderImage>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OverviewContent {
+    duration: usize,
+    analyzed: usize,
+    band_end: usize,
+    colored: bool,
+}
+
+impl OverviewContent {
+    fn is_current(self, waveform: &Waveform, frames: usize) -> bool {
+        self.duration == frames
+            && self.analyzed == waveform.frames()
+            && self.colored == (waveform.band_frames() >= self.band_end)
+    }
+}
+
 #[derive(Default)]
 struct Trace {
     waveform: Option<Arc<Waveform>>,
     color: u32,
     frames: usize,
     bounds: Option<Bounds<Pixels>>,
-    geometry: Option<(Bounds<Pixels>, f32, usize, usize)>,
-    path: Option<Path>,
+    geometry: Option<(Bounds<Pixels>, f32, OverviewContent)>,
+    paint: Option<TracePaint>,
 }
 
 #[allow(
@@ -48,42 +69,95 @@ struct Trace {
 )]
 impl Trace {
     fn is_current(&self, frames: usize) -> bool {
-        let analyzed = self
-            .waveform
-            .as_ref()
-            .map_or(0, |waveform| waveform.frames());
-        analyzed == 0
-            || self
-                .geometry
-                .is_some_and(|(_, _, duration, prefix)| (duration, prefix) == (frames, analyzed))
+        self.waveform.as_ref().is_none_or(|waveform| {
+            waveform.frames() == 0
+                || self
+                    .geometry
+                    .is_some_and(|(_, _, content)| content.is_current(waveform, frames))
+        })
     }
 
     /// Returns false when the analysis worker holds the peak pyramid.
-    fn prepare_path(&mut self, bounds: Bounds<Pixels>, scale: f32) -> bool {
+    fn prepare(&mut self, bounds: Bounds<Pixels>, scale: f32) -> bool {
         let Some(waveform) = &self.waveform else {
             return true;
         };
         let frames = self.frames;
-        let analyzed = waveform.frames();
-        if frames == 0 || analyzed == 0 || self.geometry == Some((bounds, scale, frames, analyzed))
+        if frames == 0
+            || waveform.frames() == 0
+            || self.geometry.is_some_and(|(area, density, content)| {
+                (area, density) == (bounds, scale) && content.is_current(waveform, frames)
+            })
         {
             return true;
         }
         let columns = (f32::from(bounds.size.width) * scale).ceil() as usize;
-        let Some(peaks) = waveform.read(0..frames, columns.max(1)) else {
+        let Some((peaks, bands)) = waveform.read_detail(0..frames, columns.max(1)) else {
             return false;
         };
-        self.path = Envelope::from_peaks(&peaks, frames, bounds, 0.43, 0.6, |at| {
-            bounds.left() + bounds.size.width * (at as f32 / frames as f32)
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        let amplitude = height * 0.43 / 32768.;
+        let points = envelope::columns(&peaks, frames).map(|(frame, (lo, hi))| {
+            (
+                width * (frame as f32 / frames as f32),
+                height * 0.5 - (f32::from(hi) * amplitude + 0.6),
+                height * 0.5 - (f32::from(lo) * amplitude - 0.6),
+            )
         });
-        self.geometry = Some((bounds, scale, frames, peaks.analyzed_frames));
+        self.paint = if bands.is_empty() {
+            Envelope::from_points(points.map(|(x, top, bottom)| {
+                (
+                    bounds.left() + px(x),
+                    bounds.top() + px(top),
+                    bounds.top() + px(bottom),
+                )
+            }))
+            .map(TracePaint::Path)
+        } else if width > 0. && height > 0. {
+            let w = columns as u32;
+            let h = (height * scale).ceil() as u32;
+            let [_, red, green, blue] = self.color.to_be_bytes();
+            let colors = stack::color::pixel_colors(
+                &peaks,
+                &bands,
+                0..frames,
+                frames,
+                columns,
+                [red, green, blue],
+            );
+            let scaled = points.map(|(x, top, bottom)| {
+                (
+                    x * w as f32 / width,
+                    top * h as f32 / height,
+                    bottom * h as f32 / height,
+                )
+            });
+            envelope::envelope_mask(scaled, w, h)
+                .and_then(|mask| envelope::render_image(&mask, &colors))
+                .map(TracePaint::Image)
+        } else {
+            None
+        };
+        // Use the data actually read. A worker may have published new bins
+        // between the inexpensive atomic check above and our snapshot.
+        self.geometry = Some((
+            bounds,
+            scale,
+            OverviewContent {
+                duration: frames,
+                analyzed: peaks.analyzed_frames,
+                band_end: peaks.end_frame(),
+                colored: !bands.is_empty(),
+            },
+        ));
         true
     }
 
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window) {
         self.bounds = Some(bounds);
         let scale = window.scale_factor();
-        if !self.prepare_path(bounds, scale) {
+        if !self.prepare(bounds, scale) {
             window.request_animation_frame();
         }
         window.paint_quad(fill(
@@ -93,12 +167,26 @@ impl Trace {
             ),
             rgb(LINE),
         ));
-        if let Some(path) = &self.path
-            && self.geometry.is_some_and(|(area, density, frames, _)| {
-                (area, density, frames) == (bounds, scale, self.frames)
+        if let Some(paint) = &self.paint
+            && self.geometry.is_some_and(|(area, density, content)| {
+                (area, density, content.duration) == (bounds, scale, self.frames)
             })
         {
-            window.paint_path(path.clone(), rgb(self.color));
+            match paint {
+                TracePaint::Path(path) => window.paint_path(path.clone(), rgb(self.color)),
+                TracePaint::Image(image) => {
+                    if let Err(error) = window.paint_image(
+                        bounds,
+                        bounds,
+                        Default::default(),
+                        image.clone(),
+                        0,
+                        false,
+                    ) {
+                        tracing::warn!(%error, "could not paint waveform overview");
+                    }
+                }
+            }
         }
     }
 }
@@ -183,7 +271,7 @@ pub(super) struct Deck {
     pub(super) volume: Entity<Volume>,
     readouts: Entity<Readouts>,
     levels: [u16; 2],
-    _pitch_changes: Subscription,
+    _control_changes: [Subscription; 2],
     pool: Option<AnalysisPool>,
     store: Option<Rc<CueStore>>,
     pads: Entity<Pads>,
@@ -217,7 +305,11 @@ impl Deck {
         cx: &mut Context<Self>,
     ) -> Self {
         let fader = cx.new(|_| Fader::new(index, audio.clone()));
-        let pitch_changes = cx.observe(&fader, |_, _, cx| cx.notify());
+        let volume = cx.new(|_| Volume::new(Bus::Deck(index), audio.clone()));
+        let control_changes = [
+            cx.observe(&fader, |_, _, cx| cx.notify()),
+            cx.observe(&volume, |_, _, cx| cx.notify()),
+        ];
         let deck = cx.weak_entity();
         Self {
             index,
@@ -231,8 +323,8 @@ impl Deck {
             cue_error: None,
             store,
             fader,
-            _pitch_changes: pitch_changes,
-            volume: cx.new(|_| Volume::new(Bus::Deck(index), audio.clone())),
+            _control_changes: control_changes,
+            volume,
             readouts: cx.new(|_| Readouts::default()),
             levels: [0; 2],
             audio,
@@ -424,7 +516,7 @@ impl Deck {
             trace.clone().cached(StyleRefinement::default().size_full())
         } else {
             // Draw a new duration or prefix in this frame. Once the read succeeds,
-            // GPUI can replay the prepared path beneath the moving playhead.
+            // GPUI can replay the prepared trace beneath the moving playhead.
             trace.update(cx, |trace, _| trace.frames = self.frames);
             trace.clone().into_element()
         }
@@ -552,7 +644,7 @@ impl Deck {
                 !load.media.clip().is_complete()
                     || load
                         .waveform()
-                        .is_some_and(|w| w.frames() < load.media.clip().available_frames())
+                        .is_some_and(|w| w.band_frames() < load.media.clip().available_frames())
             });
         self.frames = self.active.as_ref().map_or(0, |load| load.media.frames());
         self.position = self
@@ -592,6 +684,7 @@ impl Deck {
             frames: self.frames,
             first_transient: self.first_transient,
             pitch,
+            gain: self.volume.read(cx).gain(),
         };
         let animate = loading
             || (online && (self.position.playing || metering))
@@ -982,9 +1075,36 @@ impl Render for Deck {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wavegraph_media::waveform::PeakPyramid;
 
     #[test]
-    fn overview_replays_only_the_painted_prefix_at_the_current_duration() {
+    fn legacy_overview_keeps_its_shape_until_visible_bins_have_color() {
+        let pcm = [[0, 128, 255, 127]; 512];
+        let mut pyramid = PeakPyramid::default();
+        pyramid.append(&pcm);
+        let waveform = Arc::new(Waveform::default());
+        waveform.restore_for_band_analysis(pyramid);
+        // An estimated duration can end inside a 128-frame analysis bin.
+        let mut trace = Trace {
+            waveform: Some(waveform.clone()),
+            frames: 129,
+            ..Trace::default()
+        };
+        let bounds = Bounds::new(point(px(0.), px(0.)), size(px(200.), px(32.)));
+        assert!(trace.prepare(bounds, 1.));
+        assert!(matches!(trace.paint, Some(TracePaint::Path(_))));
+        waveform.append(&pcm[..129]);
+        assert!(trace.is_current(129));
+        waveform.append(&pcm[129..256]);
+        assert!(!trace.is_current(129));
+        assert!(trace.prepare(bounds, 1.));
+        assert!(matches!(trace.paint, Some(TracePaint::Image(_))));
+        assert!(trace.is_current(129));
+    }
+
+    #[test]
+    fn overview_replays_only_the_painted_prefix_at_the_current_duration() -> Result<(), &'static str>
+    {
         let waveform = Arc::new(Waveform::default());
         let mut trace = Trace {
             waveform: Some(waveform.clone()),
@@ -996,20 +1116,47 @@ mod tests {
 
         waveform.append(&[[0, 128, 255, 127]; 256]);
         assert!(!trace.is_current(1024));
-        assert!(trace.prepare_path(bounds, 1.));
-        assert!(trace.path.is_some());
+        assert!(trace.prepare(bounds, 1.));
+        let Some(TracePaint::Image(image)) = &trace.paint else {
+            return Err("live analysis should produce a colored overview");
+        };
+        let pixels = image.as_bytes(0).expect("one frame").as_chunks::<4>().0;
+        assert!(pixels.iter().any(|pixel| pixel[3] != 0));
+        assert!(
+            pixels
+                .as_chunks::<200>()
+                .0
+                .iter()
+                .all(|row| row[50..].iter().all(|pixel| pixel[3] == 0))
+        );
+        let id = image.id;
         assert!(trace.is_current(1024));
+        assert!(trace.prepare(bounds, 1.));
+        assert!(matches!(&trace.paint, Some(TracePaint::Image(image)) if image.id == id));
 
         waveform.append(&[[0; 4]; 128]);
         assert!(!trace.is_current(1024));
-        assert!(trace.prepare_path(bounds, 1.));
+        assert!(trace.prepare(bounds, 1.));
         assert!(trace.is_current(1024));
 
         // EOF can correct an estimated duration after analysis has caught up.
         assert!(!trace.is_current(384));
         trace.frames = 384;
-        assert!(trace.prepare_path(bounds, 2.));
-        assert_eq!(trace.geometry, Some((bounds, 2., 384, 384)));
+        assert!(trace.prepare(bounds, 2.));
+        assert_eq!(
+            trace.geometry,
+            Some((
+                bounds,
+                2.,
+                OverviewContent {
+                    duration: 384,
+                    analyzed: 384,
+                    band_end: 384,
+                    colored: true,
+                }
+            ))
+        );
         assert!(trace.is_current(384));
+        Ok(())
     }
 }

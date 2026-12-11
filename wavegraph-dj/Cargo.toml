@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [features]
+waveform-mesh = ["dep:wgpu", "dep:pollster", "dep:objc2-quartz-core", "objc2-app-kit/objc2-quartz-core"]
 default = ["mp3", "wav", "aiff", "vorbis", "flac", "aac", "alac", "onelibrary"]
 onelibrary = ["wavegraph-media/onelibrary-db"]
 mp3 = ["wavegraph-media/mp3"]
@@ -28,6 +29,8 @@ gpui.workspace = true
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 midir = "0.11.2"
+pollster = { version = "0.4", optional = true }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "dx12"], optional = true }
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 tiny-skia = { version = "0.12", default-features = false, features = ["std"] }
@@ -50,6 +53,7 @@ wavegraph-ui = { workspace = true, features = ["gpui"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSControl", "NSDockTile", "NSImage", "NSImageView", "NSResponder", "NSView"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
+objc2-quartz-core = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CALayer", "CAMetalLayer"] }
 
 [build-dependencies]
 embed-resource = "3"

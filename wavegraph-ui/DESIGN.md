@@ -368,14 +368,22 @@ and scopes follow the audio engine.
 A transport tick needs fresh playback data. It can reuse the existing layout.
 
 WaveGraph DJ has two views of the same audio. The [deck overview](../wavegraph-dj/src/ui/deck.rs)
-stays still, so a cached GPUI child can replay the prepared path while the
-playhead moves above it. The [detail lanes](../wavegraph-dj/src/ui/stack/strips.rs)
-scroll beneath a fixed cursor. They retain rasterized strips in audio-frame
-coordinates, select peak resolution from the physical viewport, and place
-each strip from the same transport snapshot as the overview. Adjacent strips
-read the peak bins on both sides of their join so a transient stays continuous.
-Already analyzed parts of the track can keep their images while the
-analysis worker fills in the visible end.
+keeps its full-track trace while the playhead moves above it. Its height stays
+fixed so the DJ can find a transition even with that channel turned down.
+The [detail lanes](../wavegraph-dj/src/ui/stack/strips.rs) scroll beneath a
+fixed cursor. Both renderers keep strips in audio-frame coordinates, select a
+peak resolution from the physical viewport, and place strips using the same
+transport snapshot as the overview. A channel volume edit scales the trace
+about its centerline. Cue flags and the grid use the original lane bounds.
+
+Spectrum belongs to the track. The analysis worker measures three band levels
+per time bin. Both decks use the same palette so a recording has the same
+visual landmarks on either deck. GPUI caches the colored pixels. The
+experimental [mesh](../wavegraph-dj/src/ui/stack/mesh.rs) retains the upper
+and lower vertices for each bin, with the same color on each pair. Neighboring
+strips share an endpoint. Seeking evicts strips outside the new viewport,
+and advancing analysis replaces the affected tail. Volume and playhead changes
+are draw parameters and do not invalidate the vertex buffers.
 
 Use `Painter` for common controls and `PathPainter` for custom vector outlines.
 Moves, lines, quadratic and cubic curves, and closes map to Pathfinder's

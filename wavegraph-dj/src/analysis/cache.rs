@@ -9,7 +9,8 @@ use wavegraph_media::{
 };
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
-    WaveformOrTempo,
+    Waveform,
+    Tempo,
     Key,
 }
 pub(super) enum Start {
@@ -19,7 +20,7 @@ pub(super) enum Start {
 }
 enum Decision {
     Hit,
-    NeedsKey(SourceStamp),
+    Upgrade { stamp: SourceStamp, needs_key: bool },
     Miss(Option<SourceStamp>),
 }
 
@@ -27,7 +28,11 @@ impl Decision {
     fn start(&self, part: Part) -> Start {
         match self {
             Self::Hit => Start::Cached,
-            Self::NeedsKey(_) if part != Part::Key => Start::Cached,
+            Self::Upgrade { needs_key, .. }
+                if part == Part::Tempo || (part == Part::Key && !needs_key) =>
+            {
+                Start::Cached
+            }
             _ => Start::Analyze,
         }
     }
@@ -72,13 +77,13 @@ impl Cache {
             stamp,
             CachedAnalysis {
                 waveform: pyramid,
+                bands,
                 bpm_tenths: bpm,
                 first_transient: transient,
                 key,
             },
         )) = stamp.zip(restored)
         {
-            owner.waveform.replace(pyramid);
             if let Some(frame) = transient {
                 let _ = owner.tempo.first_transient.set(frame);
             }
@@ -86,12 +91,20 @@ impl Cache {
                 .tempo
                 .state
                 .store(bpm | super::DetectedTempo::FINAL, Ordering::Release);
-            match key {
-                CachedKey::Analyzed(value) => {
-                    *owner.key.0.lock().expect("clip key") = (value, true);
-                    Decision::Hit
-                }
-                CachedKey::Unanalyzed => Decision::NeedsKey(stamp),
+            let needs_key = key == CachedKey::Unanalyzed;
+            if let CachedKey::Analyzed(value) = key {
+                *owner.key.0.lock().expect("clip key") = (value, true);
+            }
+            if bands.is_empty() {
+                // Older sidecars supply timing and key immediately. Revisit
+                // PCM only for the missing waveform colors and (WG01) key.
+                owner.waveform.restore_for_band_analysis(pyramid);
+                self.passes
+                    .store(if needs_key { 2 } else { 1 }, Ordering::Relaxed);
+                Decision::Upgrade { stamp, needs_key }
+            } else {
+                owner.waveform.replace_complete(pyramid, bands);
+                Decision::Hit
             }
         } else {
             Decision::Miss(stamp)
@@ -102,14 +115,13 @@ impl Cache {
         start
     }
 
-    pub(super) fn finished(&self, owner: &Analysis, part: Part) {
+    pub(super) fn finished(&self, owner: &Analysis) {
         let stamp = match self.decision.get() {
-            Some(Decision::Miss(Some(stamp)))
+            Some(Decision::Miss(Some(stamp))) | Some(Decision::Upgrade { stamp, .. })
                 if self.passes.fetch_sub(1, Ordering::AcqRel) == 1 =>
             {
                 stamp
             }
-            Some(Decision::NeedsKey(stamp)) if part == Part::Key => stamp,
             _ => return,
         };
         let Some(load) = self.load.upgrade() else {
@@ -120,10 +132,11 @@ impl Cache {
             || !load.clip().is_complete()
             || frames == 0
             || frames != owner.waveform.frames()
+            || frames != owner.waveform.band_frames()
         {
             return;
         }
-        let Some(window) = owner.waveform.read(0..frames, frames) else {
+        let Some((window, bands)) = owner.waveform.read_detail(0..frames, frames) else {
             return;
         };
         let tempo = owner.tempo.state.load(Ordering::Acquire);
@@ -141,9 +154,9 @@ impl Cache {
             key,
         };
         // Unwritable media still play with the freshly computed analysis.
-        let _ = self
-            .files
-            .write_analyzed(*stamp, frames, musical, transient, &window.peaks);
+        let _ =
+            self.files
+                .write_spectrum(*stamp, frames, musical, transient, &window.peaks, &bands);
     }
 }
 
@@ -188,11 +201,12 @@ mod tests {
         let end = first.frames();
         assert_eq!(end, 3 * 1152);
         let expected = a.waveform.read(0..end, end);
+        let expected_detail = a.waveform.read_detail(0..end, end);
         let ran = Arc::new(AtomicBool::new(false));
         let observed = ran.clone();
         let hits = AnalysisPool::with_background(vec![
             super::super::PassFactory {
-                cached: Some(Part::WaveformOrTempo),
+                cached: Some(Part::Tempo),
                 build: Arc::new(|_| unreachable!("cache hit ran the tempo detector")),
             },
             super::super::PassFactory {
@@ -206,13 +220,14 @@ mod tests {
         let (_second, b) = run(&hits)?;
         wait_for(|| b.tempo.snapshot().1 && b.waveform.frames() == end);
         assert_eq!(b.waveform.read(0..end, end), expected);
+        assert_eq!(b.waveform.read_detail(0..end, end), expected_detail);
         assert_eq!(b.tempo.snapshot(), (None, true));
         wait_for(|| ran.load(Ordering::Acquire));
 
         // An inconclusive key is also a completed cache result.
         let (_warm_load, warm) = run(&pool)?;
-        wait_for(|| warm.key.snapshot().1 && warm.tempo.snapshot().1);
         let cache = warm.cache.as_ref().expect("file-backed analysis");
+        wait_for(|| cache.decision.get().is_some());
         assert!(matches!(cache.decision.get(), Some(Decision::Hit)));
 
         let stamp = source_stamp(&fs::metadata(&path)?).expect("stamp");
@@ -237,6 +252,20 @@ mod tests {
                 .peaks,
             peaks
         );
+
+        // WG02 already knows the key and tempo. Rebuild only the spectral
+        // waveform, and retain metadata even when the audio is inconclusive.
+        let musical = MusicalMetadata {
+            bpm_tenths: core::num::NonZeroU16::new(1284),
+            key: wavegraph_media::key::Key::from_label("Dm"),
+        };
+        files.write_analyzed(stamp, end, musical, Some(8), &peaks)?;
+        let (_older_load, upgraded) = run(&pool)?;
+        wait_for(|| files.read(stamp).is_some_and(|data| !data.bands.is_empty()));
+        assert_eq!(upgraded.key.snapshot(), (musical.key, true));
+        assert_eq!(files.cached_metadata(), Some(musical));
+        assert_eq!(upgraded.tempo.first_transient(), Some(8));
+        assert_eq!(upgraded.waveform.read_detail(0..end, end), expected_detail);
 
         fs::write(&path, frame.repeat(4))?;
         let (_third, c) = run(&pool)?;
