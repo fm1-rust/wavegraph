@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -8 44 44">
+  <title>WaveGraph</title>
+  <rect x="-3" y="-8" width="44" height="44" rx="7" fill="#080f0d"/>
+  <path d="M1 15h6l3-10 5 20 6-23 5 18 3-7h8" fill="none" stroke="#68fb8c"
+        stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

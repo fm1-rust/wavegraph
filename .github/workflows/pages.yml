@@ -28,6 +28,8 @@ jobs:
           path: source
           persist-credentials: false
       - name: Build rustdoc for the same revision as the tour
+        env:
+          RUSTDOCFLAGS: --html-in-header ${{ github.workspace }}/site/.github/rustdoc-head.html
         working-directory: source
         run: cargo +stable doc --locked -p wavegraph-303 --all-features --no-deps
       - name: Assemble the 303 listening tour
