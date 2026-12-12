@@ -50,21 +50,21 @@
     <g id="ground">
       <path d="M-9 0H9m-15 4H6m-9 4h6"/>
     </g>
-    <circle id="junction" r="3.5" fill="#263d43" stroke="none"/>
-    <circle id="terminal" r="4" fill="#faf8f2"/>
+    <circle id="junction" r="3.5" fill="#18191b" stroke="none"/>
+    <circle id="terminal" r="4" fill="#ffffff"/>
   </defs>
 
-  <rect width="1040" height="340" rx="6" fill="#faf8f2"/>
-  <path d="M916 46v252" stroke="#899293" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <rect width="1040" height="340" rx="6" fill="#ffffff"/>
+  <path d="M916 46v252" stroke="#747579" stroke-width="1.5" stroke-dasharray="5 5"/>
 
-  <g fill="none" stroke="#263d43" stroke-width="2.2" stroke-linejoin="round">
+  <g fill="none" stroke="#18191b" stroke-width="2.2" stroke-linejoin="round">
     <!-- Oscillator voice via VR8, followed by the separately weighted MIX IN. -->
     <path d="M22 116h85v30m0 54v18"/>
     <use xlink:href="#terminal" x="22" y="116"/>
     <use xlink:href="#resistor" transform="translate(107 173) rotate(90) scale(1.16 1)"/>
     <use xlink:href="#ground" x="107" y="218"/>
     <path d="M118 174h85 M212 174h57 M317 174h99"/>
-    <path d="M112 174l11 -5v10z" fill="#263d43" stroke="none"/>
+    <path d="M112 174l11 -5v10z" fill="#18191b" stroke="none"/>
     <use xlink:href="#capacitor" x="208" y="174"/>
     <use xlink:href="#resistor" x="293" y="174"/>
     <path d="M22 253h181 M212 253h57 M317 253h58v-79"/>
@@ -76,12 +76,12 @@
     <!-- Q34 (NPN) common-base input, followed by Q33 (PNP). -->
     <path d="M416 174v-21l25 -14 M441 121l-25 -14V85h68 M532 85h36v46h30"/>
     <path d="M441 113v34 M598 111v40" stroke-width="5"/>
-    <path d="M416 153l6 -9 4 7z" fill="#263d43" stroke="none"/>
+    <path d="M416 153l6 -9 4 7z" fill="#18191b" stroke="none"/>
     <path d="M441 130h42"/>
     <use xlink:href="#terminal" x="483" y="130"/>
     <use xlink:href="#resistor" x="508" y="85"/>
     <path d="M598 120l30 -18V28H416v3 M416 79v6 M598 142l30 20v12"/>
-    <path d="M603 117l7 -10 4 6z" fill="#263d43" stroke="none"/>
+    <path d="M603 117l7 -10 4 6z" fill="#18191b" stroke="none"/>
     <use xlink:href="#resistor" transform="translate(416 55) rotate(90)"/>
     <use xlink:href="#junction" x="416" y="85"/>
 
@@ -106,10 +106,10 @@
     <use xlink:href="#resistor" transform="translate(862 224) rotate(90)"/>
     <use xlink:href="#ground" x="862" y="262"/>
     <use xlink:href="#junction" x="862" y="174"/>
-    <use xlink:href="#terminal" x="995" y="174" stroke="#984216"/>
+    <use xlink:href="#terminal" x="995" y="174" stroke="#80251e"/>
   </g>
 
-  <g fill="#263d43" font-family="DejaVu Sans Mono, monospace" font-size="16">
+  <g fill="#18191b" font-family="DejaVu Sans Mono, monospace" font-size="16">
     <g text-anchor="middle">
       <text x="55" y="161">VR8</text>
       <text x="208" y="148">C59</text><text x="293" y="148">R155</text>
@@ -121,7 +121,7 @@
       <text x="830" y="224">R165</text>
     </g>
   </g>
-  <g fill="#39474a" font-family="Arial, Helvetica, sans-serif" font-size="15">
+  <g fill="#333438" font-family="Arial, Helvetica, sans-serif" font-size="15">
     <text x="22" y="104">VCA out</text><text x="55" y="182" text-anchor="middle">Volume</text>
     <text x="22" y="245">MIX IN (J7 pin 3)</text>
     <text x="686" y="71">To headphone amp</text>
@@ -134,7 +134,7 @@
       <text x="503" y="311">Mixer feedback</text>
       <text x="764" y="199">1 kΩ</text><text x="831" y="199">1 µF</text>
       <text x="916" y="36">J7 pin 1</text>
-      <text x="974" y="151" fill="#984216">MIX OUT</text>
+      <text x="974" y="151" fill="#80251e">MIX OUT</text>
       <text x="976" y="199">Jack tip</text>
       <text x="875" y="309">Mainboard</text><text x="963" y="309">I/O board</text>
     </g>

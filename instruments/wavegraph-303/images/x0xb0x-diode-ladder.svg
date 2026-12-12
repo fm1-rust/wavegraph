@@ -41,20 +41,20 @@
     <g id="transistor">
       <path d="M-88 0h67l15 13 M6 13 21 0h67 M0 13v14h30V0"/>
       <path d="M-14 13h28" stroke-width="4"/>
-      <path d="M-20 1l10 3-5 6z" fill="#263d43" stroke="none"/>
-      <circle cx="30" cy="0" r="3" fill="#263d43" stroke="none"/>
+      <path d="M-20 1l10 3-5 6z" fill="#18191b" stroke="none"/>
+      <circle cx="30" cy="0" r="3" fill="#18191b" stroke="none"/>
     </g>
     <g id="capacitor">
       <path d="M0 58v52m-14 0h28 M0 176v-56m-14 0h28"/>
-      <g fill="#263d43" stroke="none">
+      <g fill="#18191b" stroke="none">
         <circle cy="58" r="3.5"/>
         <circle cy="176" r="3.5"/>
       </g>
     </g>
   </defs>
 
-  <rect width="840" height="230" rx="6" fill="#faf8f2"/>
-  <g fill="none" stroke="#263d43" stroke-width="2.3" stroke-linejoin="round">
+  <rect width="840" height="230" rx="6" fill="#ffffff"/>
+  <g fill="none" stroke="#18191b" stroke-width="2.3" stroke-linejoin="round">
     <path d="M37 58h108 M37 176h108 M673 58h130 M673 176h130"/>
     <use xlink:href="#transistor" transform="translate(233 58)"/>
     <use xlink:href="#transistor" transform="translate(409 58)"/>
@@ -62,16 +62,16 @@
     <use xlink:href="#transistor" transform="translate(233 176) scale(1 -1)"/>
     <use xlink:href="#transistor" transform="translate(409 176) scale(1 -1)"/>
     <use xlink:href="#transistor" transform="translate(585 176) scale(1 -1)"/>
-    <use xlink:href="#capacitor" x="145" stroke="#984216"/>
+    <use xlink:href="#capacitor" x="145" stroke="#80251e"/>
     <use xlink:href="#capacitor" x="321"/>
     <use xlink:href="#capacitor" x="497"/>
     <use xlink:href="#capacitor" x="673"/>
-    <g fill="#faf8f2">
+    <g fill="#ffffff">
       <circle cx="37" cy="58" r="4"/><circle cx="37" cy="176" r="4"/>
       <circle cx="803" cy="58" r="4"/><circle cx="803" cy="176" r="4"/>
     </g>
   </g>
-  <g fill="#263d43" font-family="DejaVu Sans Mono, monospace" font-size="17">
+  <g fill="#18191b" font-family="DejaVu Sans Mono, monospace" font-size="17">
     <g text-anchor="middle">
       <text x="233" y="37">Q13</text>
       <text x="409" y="37">Q14</text>
@@ -82,13 +82,13 @@
       <text x="58" y="112">Q12</text>
       <text x="785" y="112">Q22</text>
     </g>
-    <text x="167" y="111" fill="#984216">C18</text>
+    <text x="167" y="111" fill="#80251e">C18</text>
     <text x="343" y="111">C19</text>
     <text x="519" y="111">C24</text>
     <text x="695" y="111">C26</text>
   </g>
-  <g fill="#39474a" font-family="Arial, Helvetica, sans-serif" font-size="16">
-    <text x="167" y="132" fill="#984216">18 nF</text>
+  <g fill="#333438" font-family="Arial, Helvetica, sans-serif" font-size="16">
+    <text x="167" y="132" fill="#80251e">18 nF</text>
     <text x="343" y="132">33 nF</text>
     <text x="519" y="132">33 nF</text>
     <text x="695" y="132">33 nF</text>

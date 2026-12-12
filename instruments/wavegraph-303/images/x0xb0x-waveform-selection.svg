@@ -36,8 +36,8 @@
     OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
     USE OR OTHER DEALINGS IN THE SOFTWARE.
   </metadata>
-  <rect width="840" height="262" rx="6" fill="#faf8f2"/>
-  <g fill="none" stroke="#263d43" stroke-width="2.3" stroke-linejoin="round">
+  <rect width="840" height="262" rx="6" fill="#ffffff"/>
+  <g fill="none" stroke="#18191b" stroke-width="2.3" stroke-linejoin="round">
     <!-- Saw bus and two paths to the base of Q8. -->
     <path d="M30 55h453 M73 55v155h47 M73 150h51
              l4 -6 7 12 7 -12 7 12 7 -12 7 12 4 -6h84"/>
@@ -46,24 +46,24 @@
     <!-- The emitter arrow of Q8 points toward its base. -->
     <path d="M251 150h12 M263 130v40" stroke-width="3.2"/>
     <path d="m263 141 28 -19v-11 M263 159l28 19v12h192"/>
-    <path d="m273 134 6 -9 6 8z" stroke="none" fill="#263d43"/>
+    <path d="m273 134 6 -9 6 8z" stroke="none" fill="#18191b"/>
     <path d="M291 190v9l-5 4 10 5 -10 5 10 5 -10 5 5 4v8"/>
     <!-- Waveform switch common, filter input resistor, and coupling capacitor. -->
     <path d="m487 58 50 64h39l4 -6 7 12 7 -12 7 12 7 -12 7 12 4 -6h57
              M676 111v22 M684 111q-4 11 0 22 M682 122h128"/>
-    <g fill="#faf8f2">
+    <g fill="#ffffff">
       <circle cx="30" cy="55" r="4"/><circle cx="291" cy="111" r="3.5"/>
       <circle cx="291" cy="235" r="3.5"/>
       <circle cx="483" cy="55" r="4"/><circle cx="483" cy="190" r="4"/>
       <circle cx="537" cy="122" r="4"/><circle cx="810" cy="122" r="4"/>
     </g>
-    <g fill="#263d43" stroke="none">
+    <g fill="#18191b" stroke="none">
       <circle cx="73" cy="55" r="3.5"/><circle cx="73" cy="150" r="3.5"/>
       <circle cx="231" cy="150" r="3.5"/><circle cx="291" cy="190" r="3.5"/>
     </g>
     <path d="M661 105h8m-4 -4v8" stroke-width="1.6"/>
   </g>
-  <g fill="#263d43" font-family="DejaVu Sans Mono, monospace" font-size="16">
+  <g fill="#18191b" font-family="DejaVu Sans Mono, monospace" font-size="16">
     <text x="25" y="32">Q28 source</text>
     <text x="145" y="119" text-anchor="middle">R35</text>
     <text x="124" y="184" text-anchor="middle">C10</text>
@@ -74,7 +74,7 @@
     <text x="680" y="94" text-anchor="middle">C17</text>
     <text x="810" y="99" text-anchor="end">Q12 base</text>
   </g>
-  <g fill="#39474a" font-family="Arial, Helvetica, sans-serif" font-size="15">
+  <g fill="#333438" font-family="Arial, Helvetica, sans-serif" font-size="15">
     <text x="145" y="138" text-anchor="middle">100 kΩ</text>
     <text x="124" y="240" text-anchor="middle">10 nF</text>
     <text x="187" y="240" text-anchor="middle">10 kΩ</text>
@@ -82,7 +82,7 @@
     <text x="301" y="172">pulse shaper</text>
     <text x="343" y="218">10 kΩ</text>
     <text x="304" y="245">+5.333 V</text>
-    <text x="481" y="43" text-anchor="end" fill="#984216">Saw</text>
+    <text x="481" y="43" text-anchor="end" fill="#80251e">Saw</text>
     <text x="481" y="211" text-anchor="end">Pulse</text>
     <text x="545" y="161" text-anchor="middle">Waveform switch</text>
     <text x="596" y="143" text-anchor="middle">220 kΩ</text>
