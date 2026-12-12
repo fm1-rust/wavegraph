@@ -1,12 +1,13 @@
 //! Metadata in padded WAV and AIFF chunks, including tags following the audio.
-//! Symphonia 0.5 stops at the first sample chunk when opening either format.
+//! Symphonia stops at the first sample chunk when opening either format.
 
+use alloc::sync::Arc;
 use std::io::{self, Seek, SeekFrom};
 use symphonia::core::{
-    io::{MediaSource, MediaSourceStream, ReadBytes, ScopedStream, SeekBuffered},
-    meta::{MetadataBuilder, MetadataRevision, StandardTagKey, Tag},
+    io::{MediaSource, MediaSourceStream, ReadBytes, ReadOnlySource, SeekBuffered},
+    meta::{MetadataContainer, MetadataReader, RawTag, StandardTag, Tag},
 };
-use symphonia_metadata::id3v2::read_id3v2;
+use symphonia::default::meta::Id3v2Reader;
 
 // Text used for display is small. Skip oversized fields without buffering them.
 const MAX_TEXT_BYTES: u32 = 64 * 1024;
@@ -15,12 +16,12 @@ type Size = fn([u8; 4]) -> u32;
 
 #[derive(Default)]
 pub(super) struct Info {
-    pub(super) native: MetadataRevision,
-    pub(super) id3: MetadataRevision,
+    pub(super) native: MetadataContainer,
+    pub(super) id3: MetadataContainer,
     pub(super) frames: Option<u64>,
 }
 
-pub(super) fn read(stream: &mut MediaSourceStream) -> io::Result<Info> {
+pub(super) fn read(stream: &mut MediaSourceStream<'_>) -> io::Result<Info> {
     let mut header = [0; 12];
     let len = stream.read_buf(&mut header)?;
     let order: Size = match (&header[..4], &header[8..], len) {
@@ -35,62 +36,71 @@ pub(super) fn read(stream: &mut MediaSourceStream) -> io::Result<Info> {
     let end = u64::from(size)
         .saturating_add(8)
         .min(stream.byte_len().unwrap_or(u64::MAX));
-    let mut native = MetadataBuilder::new();
-    let mut id3 = MetadataBuilder::new();
-    let mut frames = None;
+    let mut info = Info::default();
     let wave = &header[..4] == b"RIFF";
     chunks(stream, end, order, |stream, id, len, end| {
         match &id {
             b"COMM" if !wave && len >= 6 => {
                 // numSampleFrames excludes the offset and block-size words in SSND.
                 stream.ignore_bytes(2)?;
-                frames = Some(u64::from(stream.read_be_u32()?));
+                info.frames = Some(u64::from(stream.read_be_u32()?));
             }
             b"ID3 " | b"id3 " => {
                 // A malformed optional tag must not hide an otherwise playable track.
-                let _ = read_id3v2(&mut ScopedStream::new(stream, u64::from(len)), &mut id3);
+                let source = ReadOnlySource::new(io::Read::take(&mut *stream, u64::from(len)));
+                let chunk = MediaSourceStream::new(Box::new(source), Default::default());
+                if let Ok(tags) = Id3v2Reader::try_new(chunk, Default::default())
+                    .and_then(|mut reader| reader.read_all())
+                {
+                    info.id3.tags.extend(tags.revision.media.tags);
+                    info.id3.visuals.extend(tags.revision.media.visuals);
+                }
             }
             b"LIST" if wave && len >= 4 && &stream.read_quad_bytes()? == b"INFO" => {
                 chunks(stream, end, order, |stream, id, len, _| {
-                    if len <= MAX_TEXT_BYTES && matches!(&id, b"INAM" | b"TITL" | b"IART" | b"IPRD")
-                    {
-                        let bytes = stream.read_boxed_slice_exact(len as usize)?;
-                        native.add_tag(symphonia_metadata::riff::parse(id, &bytes));
-                    }
-                    Ok(())
+                    read_native(&mut info.native, stream, id, len)
                 })?;
             }
-            b"NAME" | b"AUTH" if !wave && len <= MAX_TEXT_BYTES => {
-                let key = if &id == b"NAME" {
-                    StandardTagKey::TrackTitle
-                } else {
-                    StandardTagKey::Artist
-                };
-                let bytes = stream.read_boxed_slice_exact(len as usize)?;
-                native.add_tag(Tag::new(
-                    Some(key),
-                    "",
-                    String::from_utf8_lossy(&bytes).into(),
-                ));
-            }
+            b"NAME" | b"AUTH" if !wave => read_native(&mut info.native, stream, id, len)?,
             _ => (),
         }
         Ok(())
     })?;
     stream.rewind()?;
-    Ok(Info {
-        native: native.metadata(),
-        id3: id3.metadata(),
-        frames,
-    })
+    Ok(info)
+}
+
+fn read_native(
+    tags: &mut MetadataContainer,
+    stream: &mut MediaSourceStream<'_>,
+    id: [u8; 4],
+    len: u32,
+) -> io::Result<()> {
+    if len > MAX_TEXT_BYTES {
+        return Ok(());
+    }
+    let Ok(key) = str::from_utf8(&id) else {
+        return Ok(());
+    };
+    let field = match key {
+        "NAME" | "INAM" | "TITL" => StandardTag::TrackTitle,
+        "AUTH" | "IART" => StandardTag::Artist,
+        "IPRD" => StandardTag::Album,
+        _ => return Ok(()),
+    };
+    let bytes = stream.read_boxed_slice_exact(len as usize)?;
+    let text = Arc::new(String::from_utf8_lossy(&bytes).into_owned());
+    let raw = RawTag::new(key, Arc::clone(&text));
+    tags.tags.push(Tag::new_std(raw, field(text)));
+    Ok(())
 }
 
 /// Visit each complete chunk within a parent, seeking past its payload and odd-byte pad.
 fn chunks(
-    stream: &mut MediaSourceStream,
+    stream: &mut MediaSourceStream<'_>,
     end: u64,
     size: Size,
-    mut visit: impl FnMut(&mut MediaSourceStream, [u8; 4], u32, u64) -> io::Result<()>,
+    mut visit: impl FnMut(&mut MediaSourceStream<'_>, [u8; 4], u32, u64) -> io::Result<()>,
 ) -> io::Result<()> {
     while end.saturating_sub(stream.pos()) >= 8 {
         let id = stream.read_quad_bytes()?;
