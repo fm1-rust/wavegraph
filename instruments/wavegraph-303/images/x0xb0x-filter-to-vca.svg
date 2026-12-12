@@ -50,8 +50,8 @@
       <path d="M0 0v4m-9 0h18m-15 4h12m-9 4h6"/>
     </g>
   </defs>
-  <rect width="920" height="288" rx="6" fill="#faf8f2"/>
-  <g fill="none" stroke="#263d43" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="920" height="288" rx="6" fill="#ffffff"/>
+  <g fill="none" stroke="#18191b" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
     <!-- C26 is drawn between the same two ladder rails as in the ladder detail. -->
     <path d="M36 90v39m-11 0h22m-22 7h22m-11 0v41 M36 90h40m26 0h33m-99 87h40m26 0h33"/>
     <use xlink:href="#cap" x="89" y="90"/><use xlink:href="#cap" x="89" y="177"/>
@@ -66,33 +66,33 @@
     <path d="M345 131h24v16"/>
     <use xlink:href="#res" transform="translate(369 172) rotate(90)"/>
     <path d="M369 198v16m9 -43 22 17h57m26 0h24m51 0h51v-57"/>
-    <path d="m378 171 4 9 4 -5z" fill="#263d43"/>
+    <path d="m378 171 4 9 4 -5z" fill="#18191b"/>
     <use xlink:href="#ground" x="369" y="214"/>
     <use xlink:href="#cap" x="470" y="188"/><use xlink:href="#res" x="532" y="188"/>
     <path d="M412 188v43"/>
-    <circle cx="345" cy="131" r="3" fill="#263d43"/>
-    <circle cx="412" cy="188" r="3" fill="#263d43"/>
-    <circle cx="609" cy="131" r="3" fill="#263d43"/>
+    <circle cx="345" cy="131" r="3" fill="#18191b"/>
+    <circle cx="412" cy="188" r="3" fill="#18191b"/>
+    <circle cx="609" cy="131" r="3" fill="#18191b"/>
 
     <rect x="635" y="95" width="110" height="75" rx="4"/>
-    <path d="M690 58v37" stroke="#984216"/>
-    <path d="m686 88 4 6 4 -6" stroke="#984216"/>
+    <path d="M690 58v37" stroke="#80251e"/>
+    <path d="m686 88 4 6 4 -6" stroke="#80251e"/>
     <path d="M745 131h36m26 0h39"/>
     <use xlink:href="#cap" x="794" y="131"/>
-    <circle cx="846" cy="131" r="4" fill="#faf8f2"/>
-    <circle cx="412" cy="231" r="3.5" fill="#faf8f2"/>
+    <circle cx="846" cy="131" r="4" fill="#ffffff"/>
+    <circle cx="412" cy="231" r="3.5" fill="#ffffff"/>
   </g>
-  <g font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#39474a" text-anchor="middle">
+  <g font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#333438" text-anchor="middle">
     <text x="74" y="37">Ladder output</text>
     <text x="171" y="133">differential</text><text x="171" y="151">pair</text>
     <text x="257" y="144">buffer</text>
-    <text x="690" y="28" fill="#984216">Gain-control current</text>
-    <text x="690" y="48" fill="#984216">gate via Q31, accent via D27</text>
+    <text x="690" y="28" fill="#80251e">Gain-control current</text>
+    <text x="690" y="48" fill="#80251e">gate via Q31, accent via D27</text>
     <text x="690" y="156">VCA</text>
     <text x="854" y="154">to volume</text>
     <text x="412" y="253">to feedback via C15</text>
   </g>
-  <g font-family="DejaVu Sans Mono, monospace" font-size="15" fill="#263d43" text-anchor="middle">
+  <g font-family="DejaVu Sans Mono, monospace" font-size="15" fill="#18191b" text-anchor="middle">
     <text x="49" y="138" text-anchor="start">C26</text>
     <text x="89" y="78">C25</text><text x="89" y="165">C27</text>
     <text x="171" y="111">Q21</text><text x="257" y="124">Q19</text>

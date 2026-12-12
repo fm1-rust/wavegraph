@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-25 -25 50 164">
+  <!-- WG-338's RackDial::paint_body and paint_pointer, exported with wavegraph-ui's SVG painter. -->
+<defs><g id="dial">
+<circle cx="8" cy="9" r="13" fill="#bebebf"/>
+<circle cx="7" cy="8" r="13" fill="#afafad"/>
+<circle cx="5.5" cy="6.5" r="13.5" fill="#9b9b98"/>
+<circle cx="0" cy="0" r="17" fill="#f1f0ec"/>
+<circle cx="-0.5" cy="-0.5" r="16.5" fill="#777775"/>
+<circle cx="0" cy="0" r="16" fill="#333432"/>
+<circle cx="1" cy="1" r="15" fill="#88877f"/>
+<circle cx="1" cy="1" r="14" fill="#b4b1a7"/>
+<circle cx="1" cy="1" r="13" fill="#c7c3b9"/>
+<circle cx="2.5" cy="3.5" r="12.5" fill="#98958d"/>
+<circle cx="0.5" cy="1.5" r="12.5" fill="#676863"/>
+<line x1="-11.5" y1="0.5" x2="-11.5" y2="3.5" stroke-width="1" stroke="#94968d"/>
+<line x1="-10.5" y1="0.5" x2="-10.5" y2="4.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="-9.5" y1="0.5" x2="-9.5" y2="7.5" stroke-width="1" stroke="#a5a69e"/>
+<line x1="-8.5" y1="0.5" x2="-8.5" y2="8.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="-6.5" y1="0.5" x2="-6.5" y2="9.5" stroke-width="1" stroke="#b7b8ae"/>
+<line x1="-5.5" y1="0.5" x2="-5.5" y2="10.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="-3.5" y1="0.5" x2="-2.5" y2="11.5" stroke-width="1" stroke="#acada3"/>
+<line x1="-2.5" y1="0.5" x2="-1.5" y2="12.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="-0.5" y1="0.5" x2="0.5" y2="11.5" stroke-width="1" stroke="#9a9c92"/>
+<line x1="0.5" y1="0.5" x2="1.5" y2="12.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="2.5" y1="0.5" x2="3.5" y2="11.5" stroke-width="1" stroke="#898b82"/>
+<line x1="3.5" y1="0.5" x2="4.5" y2="12.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="5.5" y1="0.5" x2="6.5" y2="10.5" stroke-width="1" stroke="#7c7d76"/>
+<line x1="6.5" y1="0.5" x2="7.5" y2="11.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="7.5" y1="0.5" x2="9.5" y2="7.5" stroke-width="1" stroke="#757770"/>
+<line x1="8.5" y1="0.5" x2="10.5" y2="8.5" stroke-width="1" stroke="#3f413e"/>
+<line x1="9.5" y1="0.5" x2="11.5" y2="4.5" stroke-width="1" stroke="#6d6e68"/>
+<line x1="10.5" y1="0.5" x2="12.5" y2="5.5" stroke-width="1" stroke="#3f413e"/>
+<circle cx="-1" cy="-3" r="11" fill="#888985"/>
+<circle cx="-1.5" cy="-3.5" r="10.5" fill="#f7f6ef"/>
+<circle cx="-1" cy="-3" r="10" fill="#c6c5be"/>
+<circle cx="-2" cy="-4" r="9" fill="#cccbc5"/>
+<circle cx="-2.5" cy="-4.5" r="7.5" fill="#d1d0ca"/>
+<line x1="-7.5" y1="-16.5" x2="-9.5" y2="-19.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="8.5" y1="-16.5" x2="10.5" y2="-19.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="-14.5" y1="-10.5" x2="-17.5" y2="-12.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="15.5" y1="-10.5" x2="18.5" y2="-12.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="-18.5" y1="-2.5" x2="-21.5" y2="-3.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="19.5" y1="-2.5" x2="22.5" y2="-3.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="-17.5" y1="6.5" x2="-20.5" y2="7.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="18.5" y1="6.5" x2="21.5" y2="7.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="-13.5" y1="14.5" x2="-15.5" y2="16.5" stroke-width="2" stroke="#191a1c"/>
+<line x1="14.5" y1="14.5" x2="16.5" y2="16.5" stroke-width="2" stroke="#191a1c"/>
+<rect x="-2" y="-22" width="4" height="4" fill="#191a1c"/>
+</g></defs>
+<g transform="translate(0 0)"><use href="#dial"/>
+<path fill="#191a1c" d="M-3.5849788 -3.4272404L-10.512635 -8.377837L-8.544827 -10.904868L-2.0476286 -5.4014835Z"/>
+</g>
+<g transform="translate(0 57)"><use href="#dial"/>
+<path fill="#191a1c" d="M1.6157647 -3.122714L9.421332 0.26788247L8.026238 3.149004L0.5258473 -0.87183785Z"/>
+</g>
+<g transform="translate(0 114)"><use href="#dial"/>
+<path fill="#191a1c" d="M-1.6671011 -5.5311213L0.014318347 -13.869936L3.122302 -13.108955L0.76101106 -4.9366055Z"/>
+</g>
+</svg>

@@ -4,55 +4,60 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="canonical" href="https://wavegraph.org/303/">
-  <meta name="theme-color" content="#172925">
+  <meta name="theme-color" content="#cbccce">
   <meta name="description" content="Follow two waveforms from oscillator to output in the TB-303. Inspect the circuits and play each stage of WaveGraph's Rust model.">
   <title>Saw &amp; Square inside the TB-303 | WaveGraph</title>
   <style>
     :root {
       color-scheme: light;
-      --ink: #172925;
-      --muted: #4b5a51;
-      --paper: #f7f6ef;
-      --card: #fffef8;
-      --line: #c4c9ba;
-      --saw: #00675e;
-      --square: #963e1e;
-      --lime: #d8f784;
-      --rule: #929f90;
+      /* Silver, printed ink, and the red lamp from wavegraph_ui::palette::TB303. */
+      --silver: #cbccce;
+      --ink: #18191b;
+      --muted: #333438;
+      --card: #eff0f1;
+      --line: #b8babd;
+      --rule: #85868a;
+      --oxide: #80251e;
+      --lamp: #e2362e;
+      --saw: #006039;
+      --square: #a01d26;
       font: 100%/1.55 "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
     }
     *, *::before, *::after { box-sizing: border-box; }
-    body { margin: 0; color: var(--ink); background: var(--paper); }
+    body { margin: 0; color: var(--ink); background: var(--silver); }
     h1, h2, h3, h4, p, ol, ul, figure { margin: 0; }
     h1, h2, h3, h4 { text-wrap: balance; }
-    a { color: #005f54; text-underline-offset: .2em; text-decoration-thickness: .07em; }
-    a:hover { color: #752e13; }
-    :focus-visible { outline: 3px solid #b04e24; outline-offset: 3px; }
+    a { color: var(--oxide); text-underline-offset: .2em; text-decoration-thickness: .07em; }
+    a:hover { color: var(--ink); }
+    :focus-visible { outline: 3px solid var(--oxide); outline-offset: 3px; }
     img { max-width: 100%; height: auto; display: block; }
     code, .stage-number, .play-label, .tour-links, .barmark {
       font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
     }
     code { font-size: .89em; }
     .wrap { width: min(1120px, 100%); margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
-    .skip { position: absolute; left: 1rem; top: -5rem; color: var(--ink); background: var(--lime); padding: .5rem; z-index: 1; }
+    .skip { position: absolute; left: 1rem; top: -5rem; color: white; background: var(--oxide); padding: .5rem; z-index: 2; }
     .skip:focus { top: .5rem; }
-    .bar { color: var(--paper); background: var(--ink); }
+    .bar { border-bottom: 2px solid var(--ink); background: var(--silver); }
     .bar .wrap { min-height: 50px; display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
-    .bar a { color: var(--paper); text-decoration: none; }
+    .bar a { color: var(--ink); text-decoration: none; }
     .bar a:hover { text-decoration: underline; }
     .brand { font-size: 1.21rem; font-weight: 760; letter-spacing: -.035em; }
+    .brand::before { content: ""; display: inline-block; width: .48em; height: .48em; margin-right: .38em; border-radius: 50%; background: var(--lamp); box-shadow: 0 0 0 1px var(--oxide); vertical-align: .08em; }
     .barmark { font-size: .8rem; }
     header.intro { padding: clamp(22px, 4vw, 46px) 0 clamp(19px, 3vw, 31px); }
     h1 { font-size: clamp(2.45rem, 6.4vw, 5.15rem); line-height: .99; letter-spacing: -.063em; font-weight: 760; }
     h1 .saw { color: var(--saw); }
     h1 .square { color: var(--square); }
+    h1 .subtitle { display: block; margin-top: .18em; font-size: .62em; letter-spacing: -.045em; }
+    h1 .model { font-family: "Archivo Black", "Arial Black", sans-serif; font-weight: 900; letter-spacing: -.065em; }
     h1 span { white-space: nowrap; }
     .intro p { font-size: clamp(1.02rem, 1.75vw, 1.22rem); margin-top: .9rem; max-width: 76ch; }
     .map, .circuit { border: 1px solid var(--rule); background: var(--card); }
     .map img { width: 100%; }
     .map figcaption, .circuit figcaption { padding: 10px 15px; font-size: .94rem; border-top: 1px solid var(--line); }
     .map figcaption strong, .circuit figcaption strong { color: var(--ink); }
-    .diagram-link { display: block; cursor: zoom-in; }
+    .diagram-link { display: block; cursor: zoom-in; background: white; }
     .map-links, .read-more { display: flex; flex-wrap: wrap; gap: .28rem 1.1rem; }
     .map-links { margin-top: .65rem; font-size: .95rem; }
     details { border-top: 1px solid var(--line); margin-top: 1.1rem; padding: .55rem 0; }
@@ -62,10 +67,10 @@
     li + li { margin-top: .4rem; }
     .tour-links { display: flex; flex-wrap: wrap; border-block: 1px solid var(--rule); margin-top: 1rem; }
     .tour-links a { padding: .62rem .8rem; color: var(--ink); font-size: .8rem; font-weight: 650; text-decoration: none; }
-    .tour-links a:hover { color: var(--ink); background: var(--lime); }
+    .tour-links a:hover, .tour-links a:focus-visible { color: white; background: var(--oxide); }
     .stop { margin: clamp(37px, 6vw, 66px) 0 0; scroll-margin-top: 12px; }
     .stop > h2, .finale h2 { display: flex; gap: .65rem; align-items: baseline; }
-    .stage-number { color: var(--saw); font-size: .92rem; letter-spacing: 0; }
+    .stage-number { color: var(--oxide); border-top: 3px solid var(--lamp); font-size: .92rem; letter-spacing: 0; }
     h2 { font-size: clamp(1.8rem, 4vw, 2.85rem); line-height: 1.08; letter-spacing: -.05em; }
     h3 { font-size: clamp(1.17rem, 2.4vw, 1.55rem); line-height: 1.19; letter-spacing: -.036em; }
     .lede { max-width: 79ch; margin: .7rem 0 1.05rem; font-size: 1.07rem; }
@@ -74,28 +79,25 @@
     .circuit figcaption { color: var(--muted); }
     .chip-pair { display: grid; grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr); gap: 12px; align-items: stretch; }
     .chip-pair .circuit { margin: 0; display: flex; flex-direction: column; }
-    .chip-pair .diagram-link { flex-grow: 1; display: grid; place-content: center; background: #f7f6ef; }
+    .chip-pair .diagram-link { flex-grow: 1; display: grid; place-content: center; }
     .chip-pair .package img { max-height: 215px; object-fit: contain; }
     .voices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 1.1rem 0; }
     .voice { --voice: var(--saw); border: 1px solid var(--rule); border-top: 4px solid var(--voice); background: var(--card); padding: clamp(10px, 1.55vw, 18px); }
     .voice.square { --voice: var(--square); }
     .voice h3 { margin-bottom: .36rem; color: var(--voice); }
-    .voice figure { margin-top: .75rem; background: #f7f6ef; }
+    .voice figure { margin-top: .75rem; }
     .voice img { width: 100%; }
     .voice > p { font-size: 1rem; line-height: 1.47; }
     .players { display: flex; flex-wrap: wrap; gap: 10px; margin-top: .7rem; }
     .player { flex: 1 1 10.7rem; min-width: 0; }
     .play-label { display: block; margin-bottom: .25rem; color: var(--ink); font-size: .8rem; font-weight: 650; line-height: 1.3; }
     audio { width: 100%; max-width: 100%; height: 42px; display: block; }
-    .choice { border-left: 4px solid var(--saw); background: #eaf0dc; padding: .65rem 1rem; }
+    .choice { border-left: 4px solid var(--oxide); background: var(--card); padding: .65rem 1rem; }
     .read-more { margin-top: .7rem; font-size: .95rem; }
     .split { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: 17px; align-items: center; margin: .85rem 0; }
     .split .circuit { margin: 0; }
     .split p + p { margin-top: .6rem; }
-    .finale { background: var(--ink); color: #f7f8eb; padding: clamp(16px, 3vw, 28px); margin-top: clamp(36px, 6vw, 62px); }
-    .finale h2 { color: var(--lime); }
-    .finale .lede { color: #f7f8eb; }
-    .finale .voices { color: var(--ink); }
+    .finale { background: #dadbdd; border: 1px solid var(--rule); border-top: 4px solid var(--lamp); padding: clamp(16px, 3vw, 28px); margin-top: clamp(36px, 6vw, 62px); }
     .finale .mix { display: grid; gap: .4rem; }
     .finale .mix label { font-weight: 650; }
     .after { margin: 2rem 0; max-width: 80ch; }
@@ -103,6 +105,16 @@
     .after p + p { margin-top: .52rem; }
     footer { border-top: 1px solid var(--rule); padding: 1.3rem 0 2.2rem; color: var(--muted); font-size: .92rem; }
     footer p + p { margin-top: .4rem; }
+    /* The dial bodies stay outside the reading column. On small screens only
+       the top dial shows through the title, like a watermark on the panel. */
+    .dial-rail { position: absolute; top: 58px; right: 0; width: 9rem; height: 9rem; overflow: hidden; opacity: .09; filter: grayscale(1); pointer-events: none; user-select: none; }
+    .dial-rail img { width: 100%; }
+    .intro { position: relative; }
+    @media (min-width: 960px) {
+      :root { --dial-width: clamp(138px, 15vw, 235px); }
+      .dial-rail { position: fixed; top: max(70px, 9vh); right: auto; left: max(0px, calc((100% - 1450px) / 2)); width: var(--dial-width); height: auto; opacity: .2; }
+      .wrap { width: min(1120px, calc(100% - var(--dial-width))); margin-inline: max(var(--dial-width), calc((100% - 1120px + var(--dial-width)) / 2)) auto; }
+    }
     @media (max-width: 730px) {
       .voices, .split { grid-template-columns: 1fr; }
       .chip-pair { grid-template-columns: 1fr; }
@@ -111,7 +123,7 @@
       .chip-pair .package img { max-height: 165px; }
     }
     @media print {
-      .bar, .skip, audio, .players, .tour-links, .mix { display: none; }
+      .bar, .skip, .dial-rail, audio, .players, .tour-links, .mix { display: none; }
       .voice, .circuit { break-inside: avoid; }
       .finale { background: white; color: var(--ink); }
       .finale h2, .finale .lede { color: var(--ink); }
@@ -126,9 +138,10 @@
     <a class="barmark" href="https://github.com/wavegraph-audio/wavegraph/tree/main/instruments/wavegraph-303">wavegraph-303 on GitHub</a>
   </div>
 </div>
+<div class="dial-rail" aria-hidden="true"><img src="images/tour-dials.svg" width="50" height="164" alt=""></div>
 <main class="wrap">
   <header id="board" class="intro">
-    <h1><span class="saw" title="acid!">Saw</span> &amp; <span class="square" title="blood sprinklers!">Square</span> inside the <span>TB-303</span></h1>
+    <h1><span class="saw" title="acid!">Saw</span> &amp; <span class="square" title="blood sprinklers!">Square</span> <span class="subtitle">inside the <b class="model">TB-303</b></span></h1>
     <p>Here is the whole circuit. Follow two waveforms through it, from the oscillator to the output jack. At each stop, trace the wires and play the sound beside the scope. The stage clips last 480 ms, or 240 ms for a slide. Both journeys end with a <a href="#finale">two-bar bass line</a>.</p>
   </header>
   <figure class="map">

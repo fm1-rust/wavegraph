@@ -2,15 +2,15 @@
 <title id="title">Saw / waveform switch</title><desc id="desc">Saw / waveform switch. Oscillator output. The third C2, at the listening clips' playback level. The displayed interval runs from 255 to 285 milliseconds into each listening clip. The vertical range is plus or minus 0.3, referenced to PCM full scale, and is shared with the other waveform.</desc>
 <metadata>WaveGraph TB-303 render at 48 kHz. Charts plot normalized floating-point samples from the voice or the labeled control quantity. No per-trace normalization.</metadata>
 <style>
-text{font-family:system-ui,Arial,sans-serif;fill:#243430}
-.title{font-size:24px;font-weight:700}.context{font-size:15px;fill:#495a51}
-.label{font-size:17px;font-weight:650}.small{font-size:14px;fill:#495a51}
-.saw,.square{font-weight:700;font-size:18px}.saw{fill:#00675e}.square{fill:#a23f1b}
-.axis{font-family:ui-monospace,monospace;font-size:12px;fill:#495a51}
-.grid{stroke:#d6ded5;stroke-width:1;fill:none}.zero{stroke:#98a69b;stroke-width:1.05;fill:none}
-.edge{fill:#fffdfa;stroke:#c8d1c7}.gate{fill:#e6eee3}.off{stroke:#748774;stroke-width:1;stroke-dasharray:4 3}
-</style><rect width="500" height="226" rx="7" fill="#f7f7ef"/>
-<text x="14" y="29" class="title" style="fill:#00675e">Saw / waveform switch</text>
+text{font-family:system-ui,Arial,sans-serif;fill:#18191b}
+.title{font-size:24px;font-weight:700}.context{font-size:15px;fill:#333438}
+.label{font-size:17px;font-weight:650}.small{font-size:14px;fill:#333438}
+.saw,.square{font-weight:700;font-size:18px}.saw{fill:#006039}.square{fill:#a01d26}
+.axis{font-family:ui-monospace,monospace;font-size:12px;fill:#333438}
+.grid{stroke:#d3d4d6;stroke-width:1;fill:none}.zero{stroke:#85868a;stroke-width:1.05;fill:none}
+.edge{fill:#ffffff;stroke:#b8babd}.gate{fill:#dedfe1}.off{stroke:#65676b;stroke-width:1;stroke-dasharray:4 3}
+</style><rect width="500" height="226" rx="7" fill="#eff0f1"/>
+<text x="14" y="29" class="title" style="fill:#006039">Saw / waveform switch</text>
 <text x="15.0" y="50.0" class="context" text-anchor="start">The third C2, at the listening clips' playback level.</text>
 <text x="47.0" y="77.0" class="label" text-anchor="start">Oscillator output</text>
 <rect x="47" y="84" width="437" height="106" class="edge"/>
@@ -20,7 +20,7 @@ text{font-family:system-ui,Arial,sans-serif;fill:#243430}
 <path d="M47.0 137.0L484.0 137.0" class="zero"/>
 <text x="41.0" y="91.0" class="axis" text-anchor="end">+0.3</text>
 <text x="41.0" y="189.0" class="axis" text-anchor="end">-0.3</text>
-<path d="M47.0,89.3L57.6,84.2L58.2,173.7L58.5,189.8L280.4,84.2L280.7,101.2L281.3,189.8L483.7,93.4" fill="none" stroke="#00675e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M47.0,89.3L57.6,84.2L58.2,173.7L58.5,189.8L280.4,84.2L280.7,101.2L281.3,189.8L483.7,93.4" fill="none" stroke="#006039" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="47.0" y="207.0" class="axis" text-anchor="start">255</text>
 <text x="265.5" y="207.0" class="axis" text-anchor="middle">270</text>
 <text x="484.0" y="207.0" class="axis" text-anchor="end">285 ms</text>

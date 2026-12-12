@@ -38,8 +38,8 @@
     OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
     USE OR OTHER DEALINGS IN THE SOFTWARE.
   </metadata>
-  <rect width="840" height="330" rx="6" fill="#faf8f2"/>
-  <g fill="none" stroke="#263d43" stroke-width="2.3" stroke-linejoin="round">
+  <rect width="840" height="330" rx="6" fill="#ffffff"/>
+  <g fill="none" stroke="#18191b" stroke-width="2.3" stroke-linejoin="round">
     <!-- C13 stores charge at the clockwise end of the sweep section. -->
     <path d="M335 95V63H207v19m-13 0h26m-26 8h26m-13 0v20"/>
     <path d="M195 110h24m-20 5h16m-12 5h8"/>
@@ -47,29 +47,29 @@
     <!-- The accent pot feeds two branches before the steering diode. -->
     <path d="M34 224h64 M98 216v16l14-8z M113 215v18 M113 224h49"/>
     <path d="M162 224l4-7 8 14 8-14 8 14 8-14 8 14 4-7h125v-43"/>
-    <circle cx="62" cy="224" r="3.6" fill="#263d43" stroke="none"/>
+    <circle cx="62" cy="224" r="3.6" fill="#18191b" stroke="none"/>
     <path d="M62 224v66h100l4-7 8 14 8-14 8 14 8-14 8 14 4-7h64"/>
 
     <!-- The wiper takes either the incoming pulse or the capacitor voltage. -->
     <rect x="328" y="95" width="14" height="86"/>
     <path d="M34 156h128l4-7 8 14 8-14 8 14 8-14 8 14 4-7h94l22-17"/>
-    <path d="m327 138-11 3 5 6z" fill="#263d43" stroke="none"/>
+    <path d="m327 138-11 3 5 6z" fill="#18191b" stroke="none"/>
 
     <!-- Both wipers move toward the top terminal as resonance increases. -->
-    <path d="M353 137h110" stroke="#768185" stroke-width="1.6" stroke-dasharray="5 5"/>
+    <path d="M353 137h110" stroke="#67686b" stroke-width="1.6" stroke-dasharray="5 5"/>
     <rect x="474" y="95" width="14" height="86"/>
     <path d="M481 95V63h95m0-12v24m8-24v24m0-12h220"/>
     <path d="M481 181v43m-12 0h24m-20 5h16m-12 5h8"/>
     <path d="m489 138 23 18h64m0-12v24m8-24v24m0-12h48l4-7 8 14 8-14 8 14 8-14 8 14 4-7h124"/>
-    <path d="m489 138 6 9 5-6z" fill="#263d43" stroke="none"/>
-    <g fill="#faf8f2">
+    <path d="m489 138 6 9 5-6z" fill="#18191b" stroke="none"/>
+    <g fill="#ffffff">
       <circle cx="34" cy="224" r="3.8"/><circle cx="34" cy="156" r="3.8"/>
       <circle cx="274" cy="290" r="3.8"/>
       <circle cx="804" cy="63" r="3.8"/><circle cx="804" cy="156" r="3.8"/>
     </g>
   </g>
 
-  <g fill="#263d43" font-family="Arial, Helvetica, sans-serif" font-size="16">
+  <g fill="#18191b" font-family="Arial, Helvetica, sans-serif" font-size="16">
     <text x="27" y="146">To cutoff sum</text>
     <text x="27" y="179">at Q10</text>
     <text x="25" y="207">VR7 accent wiper</text>
@@ -77,11 +77,11 @@
     <g text-anchor="middle">
       <text x="292" y="28" font-size="19" font-weight="bold">Accent sweep</text>
       <text x="529" y="28" font-size="19" font-weight="bold">Audio feedback</text>
-      <text x="408" y="126" fill="#39474a">one shaft</text>
-      <text x="407" y="61" fill="#39474a">high</text>
-      <text x="407" y="80" fill="#39474a">resonance</text>
-      <text x="407" y="196" fill="#39474a">low</text>
-      <text x="407" y="215" fill="#39474a">resonance</text>
+      <text x="408" y="126" fill="#333438">one shaft</text>
+      <text x="407" y="61" fill="#333438">high</text>
+      <text x="407" y="80" fill="#333438">resonance</text>
+      <text x="407" y="196" fill="#333438">low</text>
+      <text x="407" y="215" fill="#333438">resonance</text>
       <text x="185" y="177">100 kΩ</text>
       <text x="185" y="247">47 kΩ</text>
       <text x="185" y="315">47 kΩ</text>
@@ -92,8 +92,8 @@
       <text x="806" y="145">To Q18 feedback</text>
     </g>
   </g>
-  <g fill="#263d43" font-family="DejaVu Sans Mono, monospace" font-size="16">
-    <g fill="#984216">
+  <g fill="#18191b" font-family="DejaVu Sans Mono, monospace" font-size="16">
+    <g fill="#80251e">
       <text x="130" y="84">C13</text>
       <text x="130" y="103">1 µF</text>
       <text x="180" y="76">+</text>
