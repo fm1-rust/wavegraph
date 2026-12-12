@@ -159,6 +159,14 @@ pub(super) struct Preview {
 }
 
 impl Preview {
+    // The low word holds the address of bar zero with bit 0 selecting the
+    // preview buffer. Bit 2 distinguishes slots 15 and 16 in the bank.
+    const SLOT_MASK: u32 = 0xfffe;
+
+    fn slot_id(at: Address) -> u16 {
+        Address { bar: 0, ..at }.bar_id()
+    }
+
     pub(super) const fn new() -> Self {
         Self {
             stamp: AtomicU32::new(0),
@@ -176,13 +184,14 @@ impl Preview {
 
     pub(super) fn clear(&self) {
         let stamp = self.stamp.load(Ordering::Relaxed);
-        if stamp & 0xfff0 != 0 {
+        if stamp & Self::SLOT_MASK != 0 {
             self.publish(u16::from(stamp & 1 != 0));
         }
     }
 
     fn active(&self, stamp: u32, at: Address) -> Option<&[AtomicU16; STEPS]> {
-        (stamp & 0xfff0 == u32::from(at.bar_id() & !15)).then(|| &self.banks[(stamp & 1) as usize])
+        (stamp & Self::SLOT_MASK == u32::from(Self::slot_id(at)))
+            .then(|| &self.banks[(stamp & 1) as usize])
     }
 
     /// The panel is the sole writer and keeps this bank selected throughout a keep.
@@ -407,7 +416,7 @@ impl Roll {
         }
         edits
             .preview
-            .publish((self.at.bar_id() & !15) | u16::from(self.bank));
+            .publish(Preview::slot_id(self.at) | u16::from(self.bank));
         true
     }
 }

@@ -331,6 +331,29 @@ fn mutation_preserves_untouched_factory_steps_and_accumulates_across_rolls() {
 }
 
 #[test]
+fn preview_only_reaches_the_selected_slot() {
+    let edits = Edits::new();
+    for (_, selected) in Slot::KEYS {
+        let at = Address {
+            slot: selected,
+            ..base(Part::Tr909)
+        };
+        roll(&edits, at, Options::INITIAL, 1);
+        for (_, slot) in Slot::KEYS {
+            for bar in 0..slot.clip(at.part, at.channel).bars {
+                assert_eq!(
+                    edits.step(Address { slot, bar, ..at }).edited(),
+                    slot == selected,
+                    "previewing slot {} while reading slot {} at bar index {bar}",
+                    selected.number(),
+                    slot.number()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn drum_rolls_use_the_kit_map_and_support_independent_voice_edits_after_keep() {
     let edits = Edits::new();
     for part in [Part::Tr808, Part::Tr909] {

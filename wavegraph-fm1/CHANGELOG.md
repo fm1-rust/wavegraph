@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compile the factory SEQ bank from the shared MIDI sources in `wavegraph-patterns`.
 - Mix individual 808 and 909 voices on the ENV page.
 - Bring both drum kits forward in the factory mix and ease the master compression.
+- Keep generator previews in slots 15 and 16 separate so a queued pattern
+  starts on the next downbeat.
 
 ## 0.1.8 (2026-12-08)
 
