@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="canonical" href="https://wavegraph.org/303/">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">
   <meta name="theme-color" content="#cbccce">
   <meta name="description" content="Follow two waveforms from oscillator to output in the TB-303. Inspect the circuits and play each stage of WaveGraph's Rust model.">
   <title>Saw &amp; Square inside the TB-303 | WaveGraph</title>
@@ -103,6 +104,7 @@
     .after { margin: 2rem 0; max-width: 80ch; }
     .after h2, footer h2 { font-size: 1.5rem; margin-bottom: .48rem; }
     .after p + p { margin-top: .52rem; }
+    .record-player { display: block; width: 100%; max-width: 40rem; height: auto; min-height: 200px; aspect-ratio: 16 / 9; margin-top: .75rem; border: 0; }
     footer { border-top: 1px solid var(--rule); padding: 1.3rem 0 2.2rem; color: var(--muted); font-size: .92rem; }
     footer p + p { margin-top: .4rem; }
     /* The dial bodies stay outside the reading column. On small screens only
@@ -123,7 +125,7 @@
       .chip-pair .package img { max-height: 165px; }
     }
     @media print {
-      .bar, .skip, .dial-rail, audio, .players, .tour-links, .mix { display: none; }
+      .bar, .skip, .dial-rail, audio, .record-player, .players, .tour-links, .mix { display: none; }
       .voice, .circuit { break-inside: avoid; }
       .finale { background: white; color: var(--ink); }
       .finale h2, .finale .lede { color: var(--ink); }
@@ -142,7 +144,7 @@
 <main class="wrap">
   <header id="board" class="intro">
     <h1><span class="saw" title="acid!">Saw</span> &amp; <span class="square" title="blood sprinklers!">Square</span> <span class="subtitle">inside the <b class="model">TB-303</b></span></h1>
-    <p>Here is the whole circuit. Follow two waveforms through it, from the oscillator to the output jack. At each stop, trace the wires and play the sound beside the scope. The stage clips last 480 ms, or 240 ms for a slide. Both journeys end with a <a href="#finale">two-bar bass line</a>.</p>
+    <p>Here is the whole circuit which defines the TB-303 and its characteristic "acid" sounds. Follow two waveforms through it, from the oscillator to the output jack. At each stop, trace the wires and play the sound beside the scope. The stage clips last 480 ms, or 240 ms for a slide. Both journeys end with a <a href="#finale">two-bar bass line</a>.</p>
   </header>
   <figure class="map">
     <a class="diagram-link" href="images/x0xb0x-mainboard.svg">
@@ -367,6 +369,27 @@
         </div>
       </article>
     </div>
+    <aside class="after" aria-labelledby="wow-effect">
+      <h3 id="wow-effect">The wow effect on a dance floor</h3>
+      <p>Play Square's three accents and try singing <em>wow, wow, WOW</em> on one pitch.
+        Your mouth changes which harmonics stand out. Square does that with her filter.
+        With resonance up, C13 still holds charge when the second and third accents arrive,
+        so the vowel opens a little wider each time.
+        <a href="https://www.firstpr.com.au/rwi/dfish/303-unique.html">Robin Whittle's drawings of the accent sweep</a></p>
+      <p>Keep time with the breakbeat at 2:32 in Josh Wink's <cite>Higher State of Consciousness</cite>.
+        Follow the <em>ow</em> in the repeating acid line as Wink stretches it into a scream.
+        He learned his 303 without a manual and wanted to put Chicago acid over a UK breakbeat.
+        His label worried that the highs at the crescendo were too loud to cut to vinyl. Wink kept them.
+        <a href="https://articles.roland.com/josh-wink-three-decades-of-creativity-and-the-tb-303/">Wink on making the record</a></p>
+      <figure>
+        <iframe class="record-player" width="640" height="360" loading="lazy"
+          title="Josh Wink, Higher State of Consciousness (official video starting at 2:32)"
+          src="https://www.youtube-nocookie.com/embed/d3hAnAnJwyU?start=152&amp;playsinline=1"
+          referrerpolicy="strict-origin-when-cross-origin"
+          allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>
+        <figcaption><a href="https://www.youtube.com/watch?v=d3hAnAnJwyU&amp;t=152s">Watch Strictly Rhythm's video on YouTube from 2:32</a></figcaption>
+      </figure>
+    </aside>
     <p class="choice"><strong>Keep all three accents.</strong> The moving peak is in the audio now. The amplifier still has to decide when that audio gets out.</p>
     <p class="read-more"><a href="rustdoc/wavegraph_303/envelopes/index.html#why-repeated-accents-squelch-harder">Rustdoc · Follow C13 across notes and run the three-strike experiment</a></p>
   </section>
