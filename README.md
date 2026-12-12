@@ -4,7 +4,7 @@ Open the [FM-1 emulator](https://wavegraph.org/fm1/). It boots on page load.
 Press **Space** or click **PLAY** for the factory arrangement. Playing the
 panel also enables sound if the browser initially blocks it.
 
-The [TB-303 listening tour](https://wavegraph.org/learn/303/) follows Saw
+The [TB-303 listening tour](https://wavegraph.org/303/) follows Saw
 and Square from the oscillator to the jack. Its page, circuit diagrams,
 scope traces, and recordings live with `instruments/wavegraph-303` on
 `main`. The Pages build publishes that revision's rustdoc beside the

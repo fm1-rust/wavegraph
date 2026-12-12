@@ -33,11 +33,14 @@ jobs:
       - name: Assemble the 303 listening tour
         working-directory: source/instruments/wavegraph-303
         run: |
-          destination="$GITHUB_WORKSPACE/site/learn/303"
+          destination="$GITHUB_WORKSPACE/site/303"
           mkdir -p "$destination"
           cp tour.html "$destination/index.html"
           cp -R images media "$destination/"
           mv "$GITHUB_WORKSPACE/source/target/doc" "$destination/rustdoc"
+          # Keep bookmarks to the original tour, rustdoc sections, and recordings working.
+          mkdir -p "$GITHUB_WORKSPACE/site/learn"
+          cp -R "$destination" "$GITHUB_WORKSPACE/site/learn/"
       - name: Fetch the latest stable emulator firmware
         working-directory: site
         env:
