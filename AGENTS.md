@@ -60,6 +60,31 @@ host's routing and automation policy through its normal input path. For
 multi-instance controls, cover two instruments on the same MIDI channel
 and a change of selection during a drag.
 
+## Wiring a rack in WGL
+
+> Everyone's re-routing their cables. Creating paths that are crystal clear.
+>
+> Joe Goddard, "Electric Lines"
+
+WaveGraph Language (WGL) describes how a rack is wired. Explain a patch
+by tracing a MIDI cable from the sequencer to the instrument, then an
+audio cable from the instrument's output to the input it feeds. In the
+[909 note patch], MIDI note 36 triggers the kick. In the [3389 rack],
+`connect drums909.kick strip1.key` sends that kick's audio to the
+sidechain of the first 303's compressor. Move the source to
+`drums808.kick` and the bass ducks in time with the 808.
+
+One MIDI hub and one audio interface plugged directly into the host give
+you one place to watch notes leave and one to record the sound coming
+back. Keep both paths measurable even when they share a USB cable. For a
+late FM-1 hit, line up the host's Note On, its arrival on the device, the
+frame where the kick starts, and the attack in the host recording on a
+common timeline before attributing the delay to a USB transfer or a DMA
+buffer.
+
+[909 note patch]: instruments/wavegraph-909/tr909.wg
+[3389 rack]: wavegraph/patches/3389.wg
+
 ## Composing WaveGraph instruments
 
 Build composite instruments from small voices that can also be used independently.
