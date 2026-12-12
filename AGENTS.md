@@ -95,9 +95,9 @@ WaveGraph Language (WGL) describes how a rack is wired. Explain a patch
 by tracing a MIDI cable from the sequencer to the instrument, then an
 audio cable from the instrument's output to the input it feeds. In the
 [909 note patch], MIDI note 36 triggers the kick. In the [3389 rack],
-`connect drums909.kick strip1.key` sends that kick's audio to the
+`connect tr909.1.kick strip1.key` sends that kick's audio to the
 sidechain of the first 303's compressor. Move the source to
-`drums808.kick` and the bass ducks in time with the 808.
+`tr808.1.kick` and the bass ducks in time with the 808.
 
 One MIDI hub and one audio interface plugged directly into the host give
 you one place to watch notes leave and one to record the sound coming
@@ -129,11 +129,10 @@ rate and event offsets. Check linked size and per-voice state on the target.
 Identify hardware measurements, emulator results and static estimates when
 reporting stack depth or render time.
 
-## WGL instance addresses (plan for v0.2)
+## WGL instance addresses
 
-Let a cable name either a local alias or a stable instrument instance.
-In this proposed edit to the 3389 rack, `acid.out` and `tb303.1.out`
-refer to the same outlet.
+A cable names either a local alias or a stable instrument instance.
+In the 3389 rack, `acid.out` and `tb303.1.out` refer to the same outlet.
 
 ```text
 node acid tb303 track=1 instance=tb303.1 strip=strip1 mix=mixer.a ch=1
@@ -162,20 +161,21 @@ Only public ports cross a subpatch boundary. A dot inside a port never
 descends into a private node. Validate catalog ports with the same rule.
 Flag old spellings such as `1.out` at the declaration and suggest `voice1.out`.
 
-Land the changes in separate patches before v0.2.0.
+Keep these rules when changing the grammar or migrating a host.
 
-1. Share one parser and formatter for `InstrumentId`. Preserve each kind's
-   allocation counter. Import `tb303_1` only in legacy ID fields. Leave
+1. Use `wavegraph_core::InstrumentId` for parsing and formatting. Preserve
+   each kind's allocation counter. Use `parse_saved` only for ID fields. Leave
    aliases such as `tb303_1` and kinds such as `super_saw` intact.
 2. Collect explicit `instance=` bindings before resolving cables. Reject
    duplicate IDs and mismatched instrument kinds. Preserve scope and
-   forward references. Use the endpoint rule in `connect`, `gain`, `mix`,
+   forward references. Use `wavegraph_compiler::Endpoint` in `connect`, `gain`, `mix`,
    `outlet`, `output`, and the host's `mix=` binding. Test identical bytecode
    for both spellings and source locations for invalid or unknown targets.
-3. Keep both v1 remote alias formats intact. Negotiate a separate binding
-   from instrument ID to node. Never flatten dotted paths into underscores.
+3. Keep both v1 remote alias formats intact. Any future remote lookup by
+   instrument ID needs a separately negotiated binding to a node.
+   Never flatten dotted paths into underscores.
    Keep `wr select` channel-based and make instance edits explicit.
-4. Migrate factory patches, saved projects, examples, and clients. Restore
+4. Keep factory patches, saved projects, examples, and clients in sync. Restore
    Rust API checks against the v0.2.0 baseline and keep compatibility tests
    for WGL, saves, and the wire format throughout v0.2.x. Defer any further
    breaking changes to v0.3.0 or later and document the migration.

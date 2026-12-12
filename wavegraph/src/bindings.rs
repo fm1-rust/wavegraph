@@ -3,7 +3,7 @@
 use crate::{InstrumentId, TrackId};
 use alloc::{format, vec::Vec};
 use std::io;
-use wavegraph_compiler::Node;
+use wavegraph_compiler::{Endpoint, Node};
 
 /// A musical track's current rack assignment, resolved for one compiled graph.
 /// Persist the track and instrument IDs. Look up the node indices again when
@@ -24,7 +24,7 @@ pub struct TrackBinding {
     pub input: u8,
 }
 
-const KEYS: [&str; 4] = ["track", "instance", "strip", "mix"];
+const TRACK_KEYS: [&str; 3] = ["track", "strip", "mix"];
 
 fn binding(
     catalog: crate::InstrumentCatalog,
@@ -39,14 +39,20 @@ fn binding(
             .map(|(_, text)| text.as_str())
             .ok_or_else(|| format!("missing '{name}' in track binding"))
     };
-    let endpoint = |alias: &str, kinds: &[&str]| {
+    let (scope, _) = node.scoped_alias();
+    let endpoint = |target: &str, kinds: &[&str]| {
         nodes
             .iter()
-            .position(|n| n.alias == alias && kinds.contains(&n.kind.as_str()))
+            .position(|n| {
+                let (parent, alias) = n.scoped_alias();
+                parent == scope
+                    && (alias == target || n.instance() == Some(target))
+                    && kinds.contains(&n.kind.as_str())
+            })
             .and_then(|i| u8::try_from(i).ok())
             .ok_or_else(|| {
                 format!(
-                    "invalid track endpoint '{alias}' (expected {})",
+                    "invalid track endpoint '{target}' (expected {})",
                     kinds.join(" or ")
                 )
             })
@@ -66,9 +72,8 @@ fn binding(
         .map(|d| d.kind)
         .ok_or_else(|| format!("unsupported track instrument '{}'", instance.kind))?;
     let mix = option("mix")?;
-    let (mixer, port) = mix
-        .split_once('.')
-        .ok_or_else(|| format!("expected mixer.input, found '{mix}'"))?;
+    let Endpoint { target, port } =
+        Endpoint::parse(mix).ok_or_else(|| format!("expected mixer.input, found '{mix}'"))?;
     let input = crate::effects::MIXER_INPUTS
         .iter()
         .position(|&p| p == port)
@@ -79,7 +84,7 @@ fn binding(
         instrument: InstrumentId::new(kind, instance.number()).expect("parsed nonzero instance"),
         voice: u8::try_from(voice).map_err(|e| e.to_string())?,
         strip: endpoint(option("strip")?, &["strip", "strip4"])?,
-        mixer: endpoint(mixer, &["mixer4"])?,
+        mixer: endpoint(target, &["mixer4"])?,
         input,
     })
 }
@@ -90,9 +95,13 @@ pub(crate) fn resolve(
     nodes: &mut [Node],
 ) -> io::Result<Vec<TrackBinding>> {
     let mut tracks = Vec::<TrackBinding>::new();
-    for voice in 0..nodes.len() {
-        let node = &nodes[voice];
-        if !node.options.iter().any(|(k, _)| KEYS.contains(&k.as_str())) {
+    for (voice, node) in nodes.iter().enumerate() {
+        // An instance ID on its own names a node for wiring.
+        if !node
+            .options
+            .iter()
+            .any(|(k, _)| TRACK_KEYS.contains(&k.as_str()))
+        {
             continue;
         }
         let invalid = |reason: &str| {
@@ -116,9 +125,11 @@ pub(crate) fn resolve(
             }
         }
         tracks.push(track);
-        nodes[voice]
-            .options
-            .retain(|(key, _)| !KEYS.contains(&key.as_str()));
+    }
+    // Keep every ID visible until all track references have been resolved.
+    for node in nodes {
+        node.options
+            .retain(|(key, _)| key != "instance" && !TRACK_KEYS.contains(&key.as_str()));
     }
     tracks.sort_unstable_by_key(|track| track.id);
     Ok(tracks)
@@ -129,15 +140,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn track_targets_resolve_in_the_scope_of_the_voice() -> io::Result<()> {
+        let source = "patch Rack
+node desk mixer4 instance=mixer4.1
+node voice tb303 track=1 instance=tb303.1 strip=channel mix=mixer4.1.c
+node channel strip
+connect tb303.1.out channel.in
+connect tb303.1.out channel.key
+connect channel.out desk.a
+connect channel.out desk.b
+connect channel.out desk.c
+connect channel.out desk.d
+outlet audio desk.dry
+end
+node rack Rack
+output left rack.audio
+output right rack.audio";
+        let mut patch = crate::compile(source)?;
+        let tracks = resolve(crate::BUILTINS, &mut patch.nodes)?;
+        assert_eq!(tracks.len(), 1);
+        let track = tracks[0];
+        assert_eq!(patch.nodes[usize::from(track.mixer)].alias, "rack.desk");
+        assert_eq!(patch.nodes[usize::from(track.strip)].alias, "rack.channel");
+        assert_eq!(track.input, 2);
+        assert!(patch.nodes.iter().all(|node| node.options.is_empty()));
+        Ok(())
+    }
+
+    #[test]
+    fn instance_declarations_are_checked_before_binding() {
+        for id in ["tb303.1", "tr808.2"] {
+            let source = format!(
+                "node a tb303 instance=tb303.1\nnode b tb303 instance={id}\noutput left a.out\noutput right b.out"
+            );
+            assert!(crate::compile(&source).is_err(), "accepted {id}");
+        }
+    }
+
+    #[test]
     fn invalid_or_conflicting_track_assignments_fail_at_bind_time() {
         for (from, to) in [
             ("track=2", "track=1"),
-            ("instance=tb303_2", "instance=tb303_1"),
-            ("instance=tb303_2", "instance=tr808_2"),
             ("strip=strip2", "strip=strip1"),
             ("mix=mixer.b", "mix=mixer.a"),
             ("mix=mixer.b", "mix=strip2.a"),
             ("mix=mixer.b", "mix=mixer.e"),
+            ("mix=mixer.b", "mix=mixer4.01.b"),
+            ("mix=mixer.b", "mix=mixer4.1.b"),
             ("strip=strip2", ""),
         ] {
             let mut patch =

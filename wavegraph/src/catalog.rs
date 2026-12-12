@@ -13,7 +13,11 @@
 //!     &wavegraph_organ::INSTRUMENT,
 //! ];
 //! let catalog = InstrumentCatalog::new(INVENTORY)?;
-//! let patch = catalog.compile("node keys organ ch=1 steps=60+64+67\noutput left keys.out\noutput right keys.out")?;
+//! let patch = catalog.compile(
+//!     "node keys organ instance=organ.1 ch=1 steps=60+64+67
+//!      output left organ.1.out
+//!      output right organ.1.out",
+//! )?;
 //! assert_eq!(patch.nodes[0].kind, "organ");
 //! # Ok::<_, std::io::Error>(())
 //! ```
@@ -45,7 +49,7 @@ impl InstrumentCatalog {
     /// Each kind must be a unique WGL identifier distinct from the host's other nodes.
     pub fn new(entries: &'static [&'static InstrumentDefinition]) -> io::Result<Self> {
         for (i, entry) in entries.iter().enumerate() {
-            if InstrumentId::parse(&format!("{}_1", entry.kind)).is_none()
+            if !InstrumentId::valid_kind(entry.kind)
                 || entries[..i].iter().any(|other| other.kind == entry.kind)
                 || entry.kind == "media"
                 || crate::effects::spec(entry.kind).is_some()
@@ -81,10 +85,11 @@ impl InstrumentCatalog {
     }
 }
 
-/// Versioned device data keyed by the project's canonical instance ID (e.g. tb303_2).
+/// Versioned device data keyed by the project's canonical instance ID (e.g. `tb303.2`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedInstrument {
     /// Canonical kind and serial. This survives catalog and graph reordering.
+    /// Opening a project also accepts the legacy `tb303_2` spelling here.
     pub instance: String,
     /// Opaque payload encoded and restored by the instrument crate.
     pub sound: Vec<u8>,

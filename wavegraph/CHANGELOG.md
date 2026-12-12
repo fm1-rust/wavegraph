@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+- Wire the 3389 rack by instance ID and save instrument sounds under
+  dotted IDs such as `tb303.1`. Existing patches and saved sounds can
+  still use `tb303_1` in ID fields. Remote aliases keep their spelling.
+- Resolve `strip=` and `mix=` in the voice's own patch. If a nested track
+  previously used a top-level strip or mixer, move the three declarations
+  into the same scope.
 - Set a global shuffle amount and enable it independently for each banked track.
   The selected clips swing while transport, scene launches, and take automation
   stay on the straight clock.

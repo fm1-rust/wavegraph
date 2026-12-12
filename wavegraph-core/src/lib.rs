@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 
+mod instrument;
 mod preset;
 mod tuning;
 
@@ -10,6 +11,7 @@ pub mod component;
 pub mod midi;
 pub mod parameter;
 pub use bytecode::Op;
+pub use instrument::InstrumentId;
 pub use preset::{Preset, PresetBank};
 pub use tuning::Tuning;
 

@@ -392,7 +392,7 @@ mod tests {
         assert!(bindings.iter().map(|b| b.id).eq(crate::patterns::TRACKS));
         for (binding, id) in bindings
             .iter()
-            .zip(["tb303_1", "tb303_2", "tr808_1", "tr909_1"])
+            .zip(["tb303.1", "tb303.2", "tr808.1", "tr909.1"])
         {
             let instance = wavegraph::InstrumentId::parse(id).expect("canonical ID");
             assert_eq!(editor.instrument_binding(instance), Some(*binding));

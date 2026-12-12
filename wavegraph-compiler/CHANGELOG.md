@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signal source files, inspect native nodes and output buses, and write the
   compiled bytecode under `OUT_DIR`.
 - Generate a kit's MIDI receive and transmit methods from its WGL note patch.
+- Allow native nodes to declare `instance=tb303.1` and use `tb303.1.out`
+  wherever a cable can use `acid.out`. Import older `instance=tb303_1` values.
+- The compiler now reserves the `instance` option for addressing.
+  Each component of a catalog port must be a WGL name. Rename numeric
+  ports such as `1.out` to `voice1.out` in the catalog and its patches.
 
 ## 0.1.1 (2026-12-08)
 

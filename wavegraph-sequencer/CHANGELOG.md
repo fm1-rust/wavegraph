@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.1.0 (unreleased)
 
+### Changed
+
+- `track::InstrumentId` now re-exports the shared type from `wavegraph-core`.
+  Parsing and display use `tb303.1`. Use `parse_saved` to import `tb303_1`.
+
 ### Added
 - Add sample-accurate sixteenth-note shuffle against the rational transport clock.
 - Shared allocation-free clip playback and note ownership for desktop and FM-1.

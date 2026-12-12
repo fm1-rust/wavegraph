@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Share `InstrumentId` between the compiler, sequencer, and hosts.
+
 ### Changed
 
 - **Breaking:** `wavegraph_core::polyphony` moved to `wavegraph-polysynth`.

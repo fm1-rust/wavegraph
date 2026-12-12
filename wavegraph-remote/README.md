@@ -65,7 +65,7 @@ commands and graph discovery use the same MIDI bytes as the USB endpoint.
 
 With no command, `wr` opens a REPL. Use Up and Down to recall commands from
 the current terminal session, and Left and Right to edit before pressing Enter.
-This FM-1 session selects the `tb303_1` instance listed by `nodes`.
+This FM-1 session selects the channel of the `tb303_1` alias listed by `nodes`.
 
 ```text
 wr[ch1]> nodes
@@ -159,11 +159,13 @@ The snapshot contains the nine native processes: four instrument players, the
 insert rack, mixer, reverb, delay and stereo master. Internal DSP inside each
 native process remains opaque.
 
-The FM-1 publishes instrument instance names such as `tb303_1`, `tb303_2`,
+The FM-1 publishes v1 remote aliases such as `tb303_1`, `tb303_2`,
 and `tr909_1`. Replacing a different channel's 303 preserves both the name
 and the MIDI destination of the surviving instance. Use `wr --fm1 nodes` to
 list the applied assignments and `wr --fm1 inspect tb303_2` to inspect one.
-Desktop snapshots use the patch's own node aliases. `Node::id` is the
+Use the alias shown by `nodes` for `select` and `inspect`. Desktop snapshots
+keep the patch's own alias, such as `acid`, even when its cables use the
+WGL instance ID `tb303.1`. `Node::id` is the
 object-table index, and `generation` distinguishes assignments to that
 index within the session.
 

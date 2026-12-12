@@ -43,7 +43,7 @@ pub(super) struct Pin<'a> {
     pub port: &'a str,
 }
 
-fn qualify(scope: &str, alias: &str) -> String {
+pub(super) fn qualify(scope: &str, alias: &str) -> String {
     if scope.is_empty() {
         alias.into()
     } else {
@@ -61,7 +61,7 @@ impl<'a> Pin<'a> {
 
     fn scoped(scope: &str, endpoint: Endpoint<'a>) -> Self {
         Self {
-            alias: qualify(scope, endpoint.alias),
+            alias: qualify(scope, endpoint.target),
             port: endpoint.port,
         }
     }
