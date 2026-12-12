@@ -9,6 +9,10 @@ A heap-free, `no_std` bass voice for WaveGraph, modeled on the Roland TB-303.
 
 ## Follow a note
 
+**[Take Saw and Square's circuit tour][tour]** for a high level introduction to
+the TB-303's circuitry where you canhear each stage beside its waveform and
+follow the 303 from bass-guitar accompaniment to Chicago house.
+
 Start at the oscillator and waveform switch (1) on Limor Fried's x0xb0x,
 a DIY recreation of the TB-303. The diode ladder (2) filters the note,
 and the accent circuit (3) sweeps its cutoff. The BA662A (4) sets the
@@ -18,9 +22,6 @@ note's level before the volume control and output mixer (5).
 
 [Full mainboard schematic][board] · [I/O schematic][io] · [Editable mainboard CAD][cad] ·
 [Original Roland circuit, p. 5][schematic]
-
-**[Play Saw and Square's circuit tour][tour]** to hear each stage beside
-its waveform and follow the 303 from bass-guitar accompaniment to Chicago house.
 
 ### Oscillator and waveform switch
 
