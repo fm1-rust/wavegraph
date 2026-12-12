@@ -84,12 +84,12 @@
 //! cargo run -q -p wavegraph-303 --example saw_and_square -- --resonance > resonance-pair.s16le
 //! ```
 //!
-//! [illustrated tour]: https://wavegraph.org/learn/303/
-//! [Waveform switch]: https://wavegraph.org/learn/303/images/tour-oscillator.svg
-//! [Filter output]: https://wavegraph.org/learn/303/images/tour-resonance.svg
-//! [Accent sweep]: https://wavegraph.org/learn/303/images/tour-accent.svg
-//! [VCA]: https://wavegraph.org/learn/303/images/tour-vca.svg
-//! [Clean and driven]: https://wavegraph.org/learn/303/images/tour-overdrive.svg
+//! [illustrated tour]: https://wavegraph.org/303/
+//! [Waveform switch]: https://wavegraph.org/303/images/tour-oscillator.svg
+//! [Filter output]: https://wavegraph.org/303/images/tour-resonance.svg
+//! [Accent sweep]: https://wavegraph.org/303/images/tour-accent.svg
+//! [VCA]: https://wavegraph.org/303/images/tour-vca.svg
+//! [Clean and driven]: https://wavegraph.org/303/images/tour-overdrive.svg
 //! [tour example]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-303/examples/saw_and_square.rs
 //!
 //! ## Playing and editing

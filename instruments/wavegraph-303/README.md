@@ -9,18 +9,18 @@ A heap-free, `no_std` bass voice for WaveGraph, modeled on the Roland TB-303.
 
 ## Follow a note
 
-[![Complete x0xb0x mainboard schematic, with digital controls in the upper half and the analog voice and mixer below. Open the vector drawing to zoom.][board]][board]
+Start at the oscillator and waveform switch (1) on Limor Fried's x0xb0x,
+a DIY recreation of the TB-303. The diode ladder (2) filters the note,
+and the accent circuit (3) sweeps its cutoff. The BA662A (4) sets the
+note's level before the volume control and output mixer (5).
 
-The audio path starts at **VCO** in the lower half of Limor Fried's
-x0xb0x mainboard. Follow the waveform switch to the diode ladder, the
-BA662A, the volume control, and the line output. The x0xb0x is a DIY
-reproduction. Both sheets here are vector traces of its published drawings.
-[Complete I/O schematic][io] · [Editable mainboard CAD][cad] ·
+[<img src="images/tour-mainboard.svg" width="720" alt="Five numbered stops on the enlarged analog voice circuit, with the complete x0xb0x mainboard at left for orientation.">][board]
+
+[Full mainboard schematic][board] · [I/O schematic][io] · [Editable mainboard CAD][cad] ·
 [Original Roland circuit, p. 5][schematic]
 
-**[Play Saw and Square's circuit tour][tour]** for the annotated map,
-individual listening examples, and the story of how a bass-guitar
-accompaniment instrument found its voice in Chicago house.
+**[Play Saw and Square's circuit tour][tour]** to hear each stage beside
+its waveform and follow the 303 from bass-guitar accompaniment to Chicago house.
 
 ### Oscillator and waveform switch
 
@@ -110,8 +110,8 @@ The Rust code is distributed under the [MIT License][license].
 WaveGraph develops this crate without affiliation with, sponsorship by,
 or endorsement from Roland Corporation.
 
-[tour]: https://wavegraph.org/learn/303/
-[listen-resonance]: https://wavegraph.org/learn/303/#resonance
+[tour]: https://wavegraph.org/303/
+[listen-resonance]: https://wavegraph.org/303/#resonance
 [board]: images/x0xb0x-mainboard.svg
 [io]: images/x0xb0x-ioboard.svg
 [pitch]: images/tour-pitch.svg
@@ -124,25 +124,25 @@ or endorsement from Roland Corporation.
 [io-detail]: images/tour-io.svg
 [kikumoto]: https://futuremusic.com/2022/11/revisiting-the-roland-tb-303-origin-story/
 [team]: https://rc-808.com/episodes-of-the-mid-o-series/
-[ringing]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#why-the-stock-filter-rings
-[recipe]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/#reading-the-saw-and-square-scopes
-[poles]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-schematic-to-four-poles
+[ringing]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.VoiceParams.html#why-the-stock-filter-rings
+[recipe]: https://wavegraph.org/303/rustdoc/wavegraph_303/#reading-the-saw-and-square-scopes
+[poles]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-schematic-to-four-poles
 [cad]: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard.sch
 [ota-diagram]: images/BA662A-ota.svg
-[ota]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#inside-the-ba662a
+[ota]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.VoiceParams.html#inside-the-ba662a
 [ota-source]: https://www.openmusiclabs.com/wiki/x0xb0x/#ba662-internal-wiring
-[output]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Tb303.html#from-the-volume-control-to-the-output
-[oscillator]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#oscillator-and-glide
-[envelopes]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/envelopes/index.html#why-repeated-accents-squelch-harder
-[vca]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-filter-to-the-vca
-[muffler]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/enum.Muffler.html
-[drive]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Tb303.html#method.overdrive
-[reverb]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/reverb/
-[instrument]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Tb303.html#playing-a-timed-patch
-[presets]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/presets/
-[performance]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Performance.html
-[ui]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/ui/
-[tb03]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/tb03/
+[output]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.Tb303.html#from-the-volume-control-to-the-output
+[oscillator]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.VoiceParams.html#oscillator-and-glide
+[envelopes]: https://wavegraph.org/303/rustdoc/wavegraph_303/envelopes/index.html#why-repeated-accents-squelch-harder
+[vca]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-filter-to-the-vca
+[muffler]: https://wavegraph.org/303/rustdoc/wavegraph_303/enum.Muffler.html
+[drive]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.Tb303.html#method.overdrive
+[reverb]: https://wavegraph.org/303/rustdoc/wavegraph_303/reverb/
+[instrument]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.Tb303.html#playing-a-timed-patch
+[presets]: https://wavegraph.org/303/rustdoc/wavegraph_303/presets/
+[performance]: https://wavegraph.org/303/rustdoc/wavegraph_303/struct.Performance.html
+[ui]: https://wavegraph.org/303/rustdoc/wavegraph_303/ui/
+[tb03]: https://wavegraph.org/303/rustdoc/wavegraph_303/tb03/
 [schematic]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=5
 [x0x-schematic]: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard_beta.png
 [x0x-license]: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/pages/ladyada.net/make/x0xb0x/download.html#L78-L113
@@ -154,7 +154,7 @@ or endorsement from Roland Corporation.
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-303?logo=rust
 [crate]: https://crates.io/crates/wavegraph-303
 [docs-badge]: https://docs.rs/wavegraph-303/badge.svg
-[docs]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/
+[docs]: https://wavegraph.org/303/rustdoc/wavegraph_303/
 [ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-303.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-303.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
