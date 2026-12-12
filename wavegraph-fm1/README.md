@@ -1035,10 +1035,12 @@ same USB MIDI connection. Install it from crates.io with
 `cargo install --locked --features fm1 wavegraph-remote`, then run
 `wr --fm1` for a stateful prompt or `wr --fm1 graph` to inspect the active graph.
 
-To inspect instrument instance IDs with the client from this checkout, run
+To inspect instrument aliases with the client from this checkout, run
 `cargo run --locked -p wavegraph-remote --features fm1 --bin wr -- --fm1 nodes`.
 The list shows the instrument instances assigned to the four musical tracks.
 The factory rack starts with `tb303_1`, `tb303_2`, `tr808_1`, and `tr909_1`.
+These v1 remote aliases retain underscores. WGL spells the corresponding
+instance IDs `tb303.1`, `tb303.2`, `tr808.1`, and `tr909.1`.
 Try `select tb303_2` to control the second 303. Each track keeps its numbered
 strip and mixer input when you swap its instrument. For example, swapping
 track one's 303 out and back creates `tb303_3`. The other 303 keeps its ID.

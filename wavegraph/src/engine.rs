@@ -61,7 +61,7 @@ impl PreparedPatch {
         let tracks = crate::bindings::resolve(catalog, &mut compiled.nodes)?;
         let mut sounds = vec![None; compiled.nodes.len()];
         for record in saved {
-            let track = crate::InstrumentId::parse(&record.instance)
+            let track = crate::InstrumentId::parse_saved(&record.instance)
                 .and_then(|id| tracks.iter().find(|t| t.instrument == id))
                 .ok_or_else(|| {
                     invalid(format!("unknown saved instrument '{}'", record.instance))
@@ -1831,17 +1831,30 @@ output right desk.dry";
     }
 
     #[test]
+    fn standalone_instance_wiring_preserves_the_graph_alias() -> io::Result<()> {
+        let source = "node tb303_1 tb303 instance=tb303.2 ch=1
+output left tb303.2.out
+output right tb303_1.out";
+        with_renderer(compile(source)?, 122, |renderer, graph| {
+            assert!(renderer.bindings.is_empty());
+            assert_eq!(graph.nodes[0].alias, "tb303_1");
+            assert_eq!(graph.outputs, [0, 0]);
+            Ok(())
+        })
+    }
+
+    #[test]
     fn legacy_bank_routes_to_its_direct_strip_and_respects_claimed_strips() -> io::Result<()> {
         // Old patches can fan a 303 out to multiple strips. In a mixed rack
         // the track declaration reserves its strip for its own automation.
         let source = "node old tb303
-node lead tb303 track=1 instance=tb303_1 strip=reserved mix=desk.c
+node lead tb303 track=1 instance=tb303.1 strip=reserved mix=desk.c
 node direct strip
 node reserved strip
 connect old.out direct.in
-connect lead.out direct.key
+connect tb303.1.out direct.key
 connect old.out reserved.in
-connect lead.out reserved.key
+connect tb303.1.out reserved.key
 node desk mixer4
 connect direct.out desk.a
 connect direct.out desk.b
@@ -1870,14 +1883,14 @@ output right desk.dry";
     fn gain_before_strip_preserves_clip_cc20_and_release_on_the_bound_strip() -> io::Result<()> {
         // Both Saturators hear identical samples. Only the track's own strip
         // gets the clip's CC20, even when a different strip is wired directly.
-        let source = "node bass tb303 track=1 instance=tb303_1 strip=own mix=desk.c
-gain pad bass.out 128
+        let source = "node bass tb303 track=1 instance=tb303.1 strip=own mix=desk.c
+gain pad tb303.1.out 128
 node other strip slot1=saturator
 node own strip slot1=saturator
 connect pad.out own.in
-connect bass.out own.key
-connect bass.out other.in
-connect bass.out other.key
+connect tb303.1.out own.key
+connect tb303.1.out other.in
+connect tb303.1.out other.key
 node desk mixer4
 connect other.out desk.a
 connect other.out desk.b

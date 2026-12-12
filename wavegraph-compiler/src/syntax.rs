@@ -3,12 +3,27 @@
 
 use super::CompileError;
 use alloc::{format, vec, vec::Vec};
+use wavegraph_core::InstrumentId;
 
-/// A named endpoint, split at its first dot. Catalog ports may contain dots.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Endpoint<'a> {
-    pub(super) alias: &'a str,
-    pub(super) port: &'a str,
+/// A WGL endpoint, before resolving it in the enclosing patch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Endpoint<'a> {
+    /// A local alias such as `acid` or an explicit instance ID such as `tb303.1`.
+    pub target: &'a str,
+    /// The complete public port name, including any dots.
+    pub port: &'a str,
+}
+
+impl<'a> Endpoint<'a> {
+    /// Parse a complete endpoint using the same grammar as a cable.
+    #[must_use]
+    pub fn parse(text: &'a str) -> Option<Self> {
+        wgl::endpoint(text).ok()
+    }
+}
+
+pub(super) fn valid_port(text: &str) -> bool {
+    wgl::port(text).is_ok()
 }
 
 #[derive(Debug)]
@@ -57,9 +72,15 @@ peg::parser! {
             = $(['a'..='z' | 'A'..='Z'] ['a'..='z' | 'A'..='Z' | '0'..='9' | '_']*)
         rule alias() -> &'input str
             = quiet!{a:name() boundary() { a }} / expected!("object alias")
-        rule endpoint() -> Endpoint<'input>
-            = quiet!{alias:name() "." port:word() { Endpoint { alias, port } }}
-              / expected!("node.port")
+        pub rule port() -> &'input str
+            = $(name() ("." name())*)
+        rule instance() -> &'input str
+            = id:$(name() "." ['0'..='9']+) {?
+                InstrumentId::parse(id).map(|_| id).ok_or("instance ID")
+            }
+        pub rule endpoint() -> Endpoint<'input>
+            = quiet!{target:(instance() / name()) "." port:port() boundary() { Endpoint { target, port } }}
+              / expected!("alias.port or kind.number.port")
         rule option() -> (&'input str, &'input str)
             = quiet!{
                 key:$([c if !c.is_whitespace() && c != '#' && c != '=']+) "=" value:word()

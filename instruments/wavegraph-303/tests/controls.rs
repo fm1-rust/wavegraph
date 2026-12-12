@@ -12,8 +12,8 @@ use wavegraph_303::{
 #[test]
 fn fine_motion_preserves_the_native_value_and_the_captured_instance() -> Result<(), &'static str> {
     use wavegraph_303::ui::cutoff::Gesture::{Begin, Cancel};
-    let (mut drag, begin) = Drag::begin("tb303_2", 707.25, 30.0).expect("valid capture");
-    assert_eq!(begin.target.entity, "tb303_2");
+    let (mut drag, begin) = Drag::begin("tb303.2", 707.25, 30.0).expect("valid capture");
+    assert_eq!(begin.target.entity, "tb303.2");
     assert_eq!(begin.target.parameter, Parameter::Cutoff);
     assert_eq!(begin.gesture, Begin);
     assert_eq!(drag.move_to(30.0, false), None);
@@ -38,7 +38,7 @@ fn resonance_uses_the_same_linear_scale_for_readback_fine_drags_and_encoder_turn
         assert_eq!(dial::position(setting), Some(f32::from(cc)));
     }
     let (mut drag, begin) =
-        dial::Drag::capture("tb303_2", resonance::from_encoder(53), 40.0).expect("53 percent");
+        dial::Drag::capture("tb303.2", resonance::from_encoder(53), 40.0).expect("53 percent");
     assert_eq!(begin.target.parameter, Parameter::Resonance);
     assert_eq!(begin.gesture, dial::Gesture::Begin);
     assert_eq!(drag.move_to(40.0, false), None);

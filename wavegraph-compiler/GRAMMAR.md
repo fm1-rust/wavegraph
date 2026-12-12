@@ -17,7 +17,7 @@ positions in the canvas's object list and by their port numbers. Inserting a
 box earlier in that list can force unrelated connections to be renumbered.
 Max's modern `.maxpat` JSON gives each box an ID, but a typical endpoint
 such as `["obj-14", 0]` still takes a lookup to understand. In WGL,
-`connect drums909.kick strip1.key` explains which signal drives the sidechain
+`connect tr909.1.kick strip1.key` explains which signal drives the sidechain
 even in isolation. Names also permit forward references. The compiler assigns
 the compact numeric bindings when it builds the graph.
 
@@ -27,6 +27,19 @@ the number of outputs of `A` equals the number of inputs of `B`.
 Any future WGL chain shorthand should resolve to explicit connections.
 For a strip with both an audio inlet and a sidechain inlet, guessing an inlet
 could silently turn a sidechain into the main audio path.
+
+## Instance IDs and ports
+
+Read the component after the first dot. A digit starts the serial of an
+explicit instance ID. A letter starts the port on a local alias. Every
+component of a port starts with a letter, so the two readings are disjoint.
+For example, `tr909.1.kick` can only mean port `kick` on `tr909.1`. Adding
+an object named `tr909` cannot change the meaning of that cable.
+
+The compiler indexes both names before resolving cables. In a subpatch,
+both names have the same enclosing scope. An instance ID stays unique
+across the rack, so a reusable patch that gets instantiated twice should
+use local aliases for its private nodes. Repeating a fixed ID is an error.
 
 ## Where the graph grammar ends
 
@@ -51,7 +64,7 @@ means deciding how accidentals and comments coexist.
 Each current statement starts with a distinct keyword and occupies one line.
 A PEG rule can describe the entire production, from the keyword through its
 operands to the Rust value it constructs. The parser can borrow both names
-in `drums909.kick` from the source. A later pass checks the host catalog for
+in `tr909.1.kick` from the source. A later pass checks the host catalog for
 the named outlet and resolves it to a bus. This division also gives errors a
 natural home. The grammar can identify `99` as an invalid alias in
 `node 99 voice`, while the resolver can identify an unknown outlet on an

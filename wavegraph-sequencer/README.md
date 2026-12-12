@@ -85,7 +85,9 @@ adapters and the shared scene/take state machine.
 Hosts can use `track::TrackId` for a project's one-based musical track number.
 A track keeps its ID when its assigned instrument changes. `track::InstrumentId`
 identifies an instrument by its stable kind and a one-based serial, for example
-`tb303_1`, `tb303_2`, or `tr909_1`. A project editor can keep one
+`tb303.1`, `tb303.2`, or `tr909.1`. Use `InstrumentId::parse` for canonical
+IDs and `InstrumentId::parse_saved` when importing a project that may
+contain older IDs such as `tb303_1`. A project editor can keep one
 `track::InstanceCounter` per kind. Save its last issued number with the rack,
 including when the user deletes the highest-numbered instance. Moving an
 instance preserves its ID. Duplicating it allocates the next serial. Restoring

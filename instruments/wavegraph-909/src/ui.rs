@@ -27,11 +27,11 @@ pub type Drag<E> = gesture::DialDrag<ParameterRef<E, Parameter>, Setting>;
 /// use wavegraph_909::{Controls, Parameter, Setting, ui::{Gesture, capture}};
 ///
 /// let controls = Controls::with_decay(55);
-/// let (mut drag, begin) = capture("tr909_2", Parameter::KickTune, controls, 40.0).unwrap();
+/// let (mut drag, begin) = capture("tr909.2", Parameter::KickTune, controls, 40.0).unwrap();
 /// let edit = drag.move_to(39.0, false).unwrap();
 /// assert_eq!(edit.gesture, Gesture::Change(Setting::KickTuneHz(49.75)));
 /// assert_eq!(edit.target, begin.target);
-/// assert_eq!(drag.end().target.entity, "tr909_2");
+/// assert_eq!(drag.end().target.entity, "tr909.2");
 /// ```
 #[must_use]
 pub fn capture<E: Copy>(
@@ -115,7 +115,7 @@ mod tests {
     fn fine_decay_motion_accumulates_between_whole_percent_steps() {
         let controls = Controls::with_decay(55);
         let (mut drag, begin) =
-            capture("tr909_2", Parameter::SnareDecay, controls, 10.0).expect("valid capture");
+            capture("tr909.2", Parameter::SnareDecay, controls, 10.0).expect("valid capture");
         assert_eq!(begin.gesture, Gesture::Begin);
         assert!(drag.move_to(9.0, true).is_none());
         assert!(drag.move_to(6.0, true).is_none());

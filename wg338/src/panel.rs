@@ -1188,7 +1188,7 @@ mod tests {
         assert_eq!(end.target.parameter, parameter);
         assert_eq!(
             end.target.entity,
-            InstrumentId::parse("tb303_2").expect("instance ID")
+            InstrumentId::parse("tb303.2").expect("instance ID")
         );
         assert_eq!(
             panel.bass[1].performance.owner(parameter),
@@ -1242,7 +1242,7 @@ mod tests {
         assert!(
             editor
                 .set_instrument_303_parameter(
-                    InstrumentId::parse("tb303_3").expect("missing instance"),
+                    InstrumentId::parse("tb303.3").expect("missing instance"),
                     BassMessage::CutoffHz(750.0)
                 )
                 .is_err()
@@ -1592,7 +1592,7 @@ mod tests {
     -> Result<(), Box<dyn core::error::Error>> {
         let source = RACK_3389.to_owned()
             + "
-node spare tr808 track=5 instance=tr808_2 strip=sparestrip mix=sparemix.a ch=3 snappy=23
+node spare tr808 track=5 instance=tr808.2 strip=sparestrip mix=sparemix.a ch=3 snappy=23
 node sparestrip strip
 node sparemix mixer4
 connect spare.out sparestrip.in
@@ -1637,10 +1637,11 @@ connect spare.out sparemix.d";
     fn snare_drag_stays_with_the_second_909_across_track_selection()
     -> Result<(), Box<dyn core::error::Error>> {
         use wavegraph_909::Setting;
-        // Show the second kit on the rack. Both kits receive MIDI on channel four.
-        let source = RACK_3389.replace("instance=tr909_1", "instance=tr909_2")
+        // Move the factory kit and its cables to the second ID. Both kits
+        // receive MIDI on channel four.
+        let source = RACK_3389.replace("tr909.1", "tr909.2")
             + "
-node spare tr909 track=5 instance=tr909_1 strip=sparestrip mix=sparemix.a ch=4 decay=83
+node spare tr909 track=5 instance=tr909.1 strip=sparestrip mix=sparemix.a ch=4 decay=83
 node sparestrip strip
 node sparemix mixer4
 connect spare.out sparestrip.in
@@ -1651,8 +1652,8 @@ connect spare.out sparemix.c
 connect spare.out sparemix.d";
         let (host, mut editor) = Host::start_with_editor(&source, 122, OutputMode::Headless)?;
         let mut panel = Panel::new(&editor)?;
-        let first = InstrumentId::parse("tr909_1").expect("instance");
-        let second = InstrumentId::parse("tr909_2").expect("instance");
+        let first = InstrumentId::parse("tr909.1").expect("instance");
+        let second = InstrumentId::parse("tr909.2").expect("instance");
         let first_node = editor.instrument_binding(first).expect("first kit").voice;
         let playback = editor.playback();
         let before = playback
@@ -1729,7 +1730,7 @@ connect spare.out sparemix.d";
         assert_eq!(cancel.gesture, Gesture::Cancel);
         assert!(panel.release().is_none());
         assert_eq!(editor.playback().tr909_controls(first_node), Some(before));
-        for id in ["tb303_1", "tr909_3"] {
+        for id in ["tb303.1", "tr909.3"] {
             let result = editor.set_instrument_909_parameter(
                 InstrumentId::parse(id).expect("instance"),
                 Setting::ClapDecay(50),

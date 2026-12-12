@@ -11,9 +11,21 @@ const INVENTORY: &[&InstrumentDefinition] =
     &[&wavegraph_303::INSTRUMENT, &wavegraph_organ::INSTRUMENT];
 const REORDERED: &[&InstrumentDefinition] =
     &[&wavegraph_organ::INSTRUMENT, &wavegraph_303::INSTRUMENT];
-const LEAD: &str = "node lead organ ch=1 track=1 instance=organ_1 strip=s1 mix=desk.a steps=60+64";
-const BASS: &str = "node bass organ ch=1 track=2 instance=organ_2 strip=s2 mix=desk.b steps=-";
-const MIXER: &str = "node s1 strip\nnode s2 strip\nnode desk mixer4\nconnect lead.out s1.in\nconnect bass.out s2.in\nconnect s1.out desk.a\nconnect s2.out desk.b\nconnect lead.out s1.key\nconnect bass.out s2.key\nconnect bass.out desk.c\nconnect bass.out desk.d\noutput left s1.out\noutput right s2.out";
+const LEAD: &str = "node lead organ ch=1 track=1 instance=organ.1 strip=s1 mix=desk.a steps=60+64";
+const BASS: &str = "node bass organ ch=1 track=2 instance=organ.2 strip=s2 mix=desk.b steps=-";
+const MIXER: &str = "node s1 strip
+node s2 strip
+node desk mixer4
+connect organ.1.out s1.in
+connect organ.2.out s2.in
+connect s1.out desk.a
+connect s2.out desk.b
+connect organ.1.out s1.key
+connect organ.2.out s2.key
+connect organ.2.out desk.c
+connect organ.2.out desk.d
+output left s1.out
+output right s2.out";
 
 fn save(host: &Host, editor: &mut Editor) -> io::Result<Vec<SavedInstrument>> {
     host.runtime().block_on(async {
@@ -59,8 +71,8 @@ fn external_faceplate_edits_and_restores_two_independent_voices() -> io::Result<
     let source = format!("{LEAD}\n{BASS}\n{MIXER}");
     let (host, mut editor) =
         Host::start_with_catalog(catalog, &source, 122, OutputMode::Headless, vec![], vec![])?;
-    let lead = InstrumentId::parse("organ_1").expect("lead ID");
-    let bass = InstrumentId::parse("organ_2").expect("bass ID");
+    let lead = InstrumentId::parse("organ.1").expect("lead ID");
+    let bass = InstrumentId::parse("organ.2").expect("bass ID");
     let panel = editor.definition(lead).expect("registered").faceplate;
     let first = editor.instrument_binding(lead).expect("lead").voice;
     let second = editor.instrument_binding(bass).expect("bass").voice;
@@ -160,13 +172,18 @@ fn external_faceplate_edits_and_restores_two_independent_voices() -> io::Result<
 
     let catalog = InstrumentCatalog::new(REORDERED)?;
     let source = format!("{BASS}\n{LEAD}\n{MIXER}");
+    assert_eq!(saved[0].instance, "organ.1");
+    assert_eq!(saved[1].instance, "organ.2");
+    // Import a saved sound in the original spelling, then save both canonically.
+    let mut imported = saved.clone();
+    imported[0].instance = "organ_1".into();
     let (host, mut reopened) = Host::start_with_catalog(
         catalog,
         &source,
         122,
         OutputMode::Headless,
         vec![],
-        saved.clone(),
+        imported,
     )?;
     assert_ne!(
         first,
@@ -179,8 +196,8 @@ fn external_faceplate_edits_and_restores_two_independent_voices() -> io::Result<
 fn built_in_controls_round_trip_at_native_precision() -> io::Result<()> {
     let (host, mut editor) =
         Host::start_with_editor(wavegraph::RACK_3389, 122, OutputMode::Headless)?;
-    let bass = InstrumentId::parse("tb303_1").expect("bass ID");
-    let drum = InstrumentId::parse("tr909_1").expect("kit ID");
+    let bass = InstrumentId::parse("tb303.1").expect("bass ID");
+    let drum = InstrumentId::parse("tr909.1").expect("kit ID");
     let cutoff = wavegraph_303::Message::CutoffHz(315.125)
         .catalog_setting()
         .expect("cutoff");
@@ -223,19 +240,22 @@ fn bad_registration_and_damaged_saved_sounds_fail_before_playback() -> io::Resul
     let source = format!("{LEAD}\n{BASS}\n{MIXER}");
     for (saved, expected) in [
         vec![SavedInstrument {
-            instance: "organ_1".into(),
+            instance: "organ.1".into(),
             sound: vec![255],
         }],
         vec![SavedInstrument {
-            instance: "organ_3".into(),
+            instance: "organ.3".into(),
             sound: vec![1],
         }],
         vec![
             SavedInstrument {
                 instance: "organ_1".into(),
-                sound: vec![1]
-            };
-            2
+                sound: vec![1],
+            },
+            SavedInstrument {
+                instance: "organ.1".into(),
+                sound: vec![1],
+            },
         ],
     ]
     .into_iter()
@@ -249,5 +269,27 @@ fn bad_registration_and_damaged_saved_sounds_fail_before_playback() -> io::Resul
                 .expect_err("invalid project");
         assert!(error.to_string().contains(expected), "{error}");
     }
+    Ok(())
+}
+
+#[test]
+fn factory_rack_keeps_the_legacy_signal_program_and_outputs() -> io::Result<()> {
+    use wavegraph::{RACK_3389, compile};
+
+    // Recreate the old declarations and alias wiring, including the kick sidechains.
+    let mut legacy = RACK_3389.to_owned();
+    for (id, alias) in [
+        ("tb303.1", "acid"),
+        ("tb303.2", "harmony"),
+        ("tr808.1", "drums808"),
+        ("tr909.1", "drums909"),
+    ] {
+        let prefix = format!("{id}.");
+        assert!(legacy.contains(&prefix));
+        legacy = legacy
+            .replace(&prefix, &format!("{alias}."))
+            .replace(id, &id.replace('.', "_"));
+    }
+    assert_eq!(compile(RACK_3389)?, compile(&legacy)?);
     Ok(())
 }

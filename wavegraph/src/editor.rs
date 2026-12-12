@@ -486,7 +486,7 @@ impl Editor {
     }
 
     /// Look up the track currently assigned a project instrument, such as
-    /// `InstrumentId::parse("tb303_2")`. Patch aliases can change between binds.
+    /// `InstrumentId::parse("tb303.2")`. Patch aliases can change between binds.
     #[must_use]
     pub fn instrument_binding(
         &self,

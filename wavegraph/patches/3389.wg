@@ -1,10 +1,10 @@
 # 3389: two acid lines, an 808 and a 909. The transport starts on the first block.
 # Default tempo is 122 BPM. Use --tempo to change it, wr stop to stop the pattern, and wr play to restart.
 
-node acid    tb303 track=1 instance=tb303_1 strip=strip1 mix=mixer.a ch=1 wave=saw    cutoff=315 resonance=0.82 env=3    decay=0.33 accent=0.85 overdrive=0.50 steps=38!,-,38,45,38,-,50!,38,41!,-,38,45,-,48,45!,-
-node harmony tb303 track=2 instance=tb303_2 strip=strip2 mix=mixer.b ch=2 wave=square cutoff=707 resonance=0.72 env=2.17 decay=0.21 accent=0.68 overdrive=0.44 steps=-,50,-,53,-,50,57!,-,-,53,-,50,48!,-,45,-
-node drums808 tr808 track=3 instance=tr808_1 strip=strip3 mix=mixer.c ch=3 steps=36!,42,-,42,38!+42,-,42,46,36,42,-,42,38!+42,-,46,-
-node drums909 tr909 track=4 instance=tr909_1 strip=strip4 mix=mixer.d ch=4 decay=55 steps=36!,42,46,-,36!+39,-,46,42,36!,42,46,-,36!+39,42,46,42
+node acid    tb303 track=1 instance=tb303.1 strip=strip1 mix=mixer.a ch=1 wave=saw    cutoff=315 resonance=0.82 env=3    decay=0.33 accent=0.85 overdrive=0.50 steps=38!,-,38,45,38,-,50!,38,41!,-,38,45,-,48,45!,-
+node harmony tb303 track=2 instance=tb303.2 strip=strip2 mix=mixer.b ch=2 wave=square cutoff=707 resonance=0.72 env=2.17 decay=0.21 accent=0.68 overdrive=0.44 steps=-,50,-,53,-,50,57!,-,-,53,-,50,48!,-,45,-
+node drums808 tr808 track=3 instance=tr808.1 strip=strip3 mix=mixer.c ch=3 steps=36!,42,-,42,38!+42,-,42,46,36,42,-,42,38!+42,-,46,-
+node drums909 tr909 track=4 instance=tr909.1 strip=strip4 mix=mixer.d ch=4 decay=55 steps=36!,42,46,-,36!+39,-,46,42,36!,42,46,-,36!+39,42,46,42
 
 # Each strip has two serial insert slots, followed by its beat effects.
 # The isolated 909 kick keys the compressors, independently of its mixer fader.
@@ -12,27 +12,27 @@ node strip1 strip4 ch=5 slot1=saturator slot2=compressor slice-pattern=xxxxxxxx.
 node strip2 strip4 ch=6 slot1=compressor slot2=none filter-pattern=x...x...x.x.x...
 node strip3 strip4 ch=7 slot1=none slot2=none
 node strip4 strip4 ch=8 slot1=none slot2=none
-connect acid.out     strip1.in
-connect harmony.out  strip2.in
-connect drums808.out strip3.in
-connect drums909.out strip4.in
-connect drums909.kick strip1.key
-connect drums909.kick strip2.key
-connect drums909.kick strip3.key
-connect drums909.kick strip4.key
+connect tb303.1.out strip1.in
+connect tb303.2.out strip2.in
+connect tr808.1.out strip3.in
+connect tr909.1.out strip4.in
+connect tr909.1.kick strip1.key
+connect tr909.1.kick strip2.key
+connect tr909.1.kick strip3.key
+connect tr909.1.kick strip4.key
 # Alternate detector sources for either insert on each strip.
-connect drums909.out  strip1.key2
-connect drums808.kick strip1.key3
-connect drums808.out  strip1.key4
-connect drums909.out  strip2.key2
-connect drums808.kick strip2.key3
-connect drums808.out  strip2.key4
-connect drums909.out  strip3.key2
-connect drums808.kick strip3.key3
-connect drums808.out  strip3.key4
-connect drums909.out  strip4.key2
-connect drums808.kick strip4.key3
-connect drums808.out  strip4.key4
+connect tr909.1.out  strip1.key2
+connect tr808.1.kick strip1.key3
+connect tr808.1.out  strip1.key4
+connect tr909.1.out  strip2.key2
+connect tr808.1.kick strip2.key3
+connect tr808.1.out  strip2.key4
+connect tr909.1.out  strip3.key2
+connect tr808.1.kick strip3.key3
+connect tr808.1.out  strip3.key4
+connect tr909.1.out  strip4.key2
+connect tr808.1.kick strip4.key3
+connect tr808.1.out  strip4.key4
 
 # Dry mix and two post-fader sends. Echo patterns gate the delay input.
 node mixer mixer4 ch=9 headroom=3 levels=104,104,192,96 reverb=80,96,12,0 delay=104,112,0,0 echo1=x...x...x...x... echo2=..x...x...x...x.

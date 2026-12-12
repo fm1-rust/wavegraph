@@ -55,9 +55,26 @@ and half-gain programs from the same graph and two different output routings.
 
 Write one statement per line. Whitespace separates tokens. A `#` anywhere
 starts a comment that runs to the end of the line. Blank lines are ignored.
-Object aliases start with an ASCII letter and can contain ASCII letters,
-digits and underscores. Aliases and port names are case-sensitive. In a port
-reference, the first dot separates the alias from the catalog's port name.
+Names are case-sensitive. An endpoint identifies a local object by its
+alias or by the instance ID declared on a native node.
+
+```text
+name     = [A-Za-z][A-Za-z0-9_]*
+serial   = [1-9][0-9]*
+instance = name "." serial
+port     = name ("." name)*
+endpoint = name "." (serial ".")? port
+```
+
+In `node acid tb303 instance=tb303.1`, both `acid.out` and `tb303.1.out`
+refer to the same outlet. The ID must match the node type, and its serial
+must fit in a nonzero `u32` without leading zeros. Each ID is unique in the
+expanded graph. Both spellings are local to the patch declaring the node.
+
+Every port component starts with a letter. In `osc.2.audio.left` the
+port is `audio.left`. A dotted port is a single catalog name. Subpatches
+expose only their declared inlets and outlets. Hosts can use
+`Endpoint::parse` for options that take an endpoint.
 
 | Statement | Meaning |
 | --- | --- |
@@ -78,10 +95,19 @@ produces a diagnostic with a source line. The bytecode can address 256 native
 objects and 256 signal buses.
 
 On a `node` line, each option occupies one token. Its first `=` separates a
-nonempty key and value. Each key may appear once per node. The compiler passes
-options to the host in source order. For example, the desktop sequencer reads
+nonempty key and value. Each key may appear once per node. The compiler
+reserves `instance` and returns its canonical ID in the original option
+position. It passes other options through in source order. For example,
+the desktop sequencer reads
 `steps=36!+39,42,-` as an accented 36 together with 39, then 42, then a rest.
 Both `left` and `right` must be bound once in the top-level signal patch.
+
+### Migrating existing patches
+
+The compiler imports `instance=tb303_1` as `instance=tb303.1`. An alias
+named `tb303_1` keeps its spelling and its cables. Rename catalog ports
+such as `1.out` to `voice1.out` in both the catalog and its patches.
+The compiler rejects invalid ports at the node declaration, even if unused.
 
 ### Subpatches
 

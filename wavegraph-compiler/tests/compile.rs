@@ -215,6 +215,9 @@ fn ambiguous_or_unaddressable_catalog_ports_point_to_the_node_declaration() {
     for (ports, expected) in [
         (&["in", "in"][..], "duplicate inlet"),
         (&["out with space"][..], "invalid inlet"),
+        (&["1.out"][..], "voice1.out"),
+        (&["audio.2"][..], "invalid inlet"),
+        (&["audio..left"][..], "invalid inlet"),
         (&["unused"; 256][..], "exceeds 255 signal inlets"),
     ] {
         let err = compile("# custom catalog\nnode n custom", |_| {

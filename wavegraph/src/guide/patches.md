@@ -15,33 +15,43 @@ Run `wavegraph --check bass.wg` to validate the wiring and the instrument
 options. Run `wavegraph bass.wg` to hear it. In Rust, pass the source to
 [`compile`](crate::compile), then pass the compiled patch and tempo to
 [`check`](crate::check). The [language reference][language] covers
-aliases, named connections, gains, mixes and output selection. Each host
-supplies its own node catalog.
+aliases, instance IDs, named connections, gains, mixes, and output selection.
+Each host supplies its own node catalog.
 
 # Musical track bindings
 
-The 3389 rack declares a track on each instrument node. Its first bass line
-has the following host options:
+The [3389 rack](crate::RACK_3389) declares a track on each instrument node.
+Its first bass line feeds the first strip. The 909 kick drives the strip's
+compressor.
 
 ```text
-node acid tb303 track=1 instance=tb303_1 strip=strip1 mix=mixer.a
+node acid tb303 track=1 instance=tb303.1 strip=strip1 mix=mixer.a ch=1
+connect tb303.1.out strip1.in
+connect tr909.1.kick strip1.key
 ```
 
 `track` is the musical track's one-based project ID. `instance` names the
-instrument assigned to it. The number after the underscore belongs to that
-instrument kind. Both IDs survive reordering WGL statements or renaming a
-node alias. `strip` names the strip that receives clip insert automation, and
-`mix` names the mixer's input for this track's fader and sends. Use ordinary
-WGL connections to wire the audio. For example, inserting a gain between
-`acid.out` and `strip1.in` preserves the clip's CC20 route to the Saturator.
+instrument assigned to it. The number after the dot belongs to that
+instrument kind, independent of the track and MIDI channel. Here `acid.out`
+and `tb303.1.out` name the same outlet. Wiring by instance ID lets you
+rename `acid` or reorder the nodes without changing any cables.
 
-Supply all four options for a bound track. Each bound track in this rack
+`strip` names the strip that receives clip insert automation, and `mix`
+names the mixer's input for this track's fader and sends. Both targets
+must be in the same patch as the voice. For a mixer declared with
+`instance=mixer4.1`, `mix=mixer4.1.a` selects its first input.
+
+Use ordinary WGL connections to wire the audio. Inserting a gain between
+`tb303.1.out` and `strip1.in` preserves the clip's CC20 route to the Saturator.
+
+Use `instance` alone to name a node for wiring. For a bound track, supply
+all four options (`track`, `instance`, `strip`, and `mix`). Each bound track
 has its own instrument instance, strip, and mixer input. Plain instrument
 nodes and existing alias-based bank APIs are also supported. Use
 [`Editor::track_binding`](crate::Editor::track_binding) to resolve a saved
 track ID for the current graph, or
 [`Editor::instrument_binding`](crate::Editor::instrument_binding) to look
-up an instrument such as `tb303_1`. Pass a track ID to
+up an instrument such as `tb303.1`. Pass a track ID to
 [`Editor::load_track_303_preset`](crate::Editor::load_track_303_preset)
 to recall the voice, strip settings, and mixer sends together.
 
