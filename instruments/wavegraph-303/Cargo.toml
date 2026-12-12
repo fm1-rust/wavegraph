@@ -6,8 +6,8 @@ edition = "2024"
 rust-version.workspace = true
 license = "MIT"
 repository.workspace = true
-# The README loads its illustrations from the repository.
-exclude = ["/images/"]
+# GitHub Pages serves the illustrated listening tour and its recordings.
+exclude = ["/tour.html", "/images/", "/media/"]
 
 [dependencies]
 wavegraph-instrument = { workspace = true, optional = true }

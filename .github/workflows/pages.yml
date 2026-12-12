@@ -1,6 +1,14 @@
 name: Deploy wavegraph.org
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'instruments/wavegraph-303/tour.html'
+      - 'instruments/wavegraph-303/Cargo.toml'
+      - 'instruments/wavegraph-303/src/**'
+      - 'instruments/wavegraph-303/images/**'
+      - 'instruments/wavegraph-303/media/**'
   workflow_call:
   workflow_dispatch:
 

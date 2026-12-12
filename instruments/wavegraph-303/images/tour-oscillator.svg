@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="244" viewBox="0 0 800 244" role="img" aria-labelledby="title desc">
+<title id="title">Oscillator output</title><desc id="desc">Saw rises between resets. Square switches between two levels. Both traces use the same phase, sample scale, and 30 ms interval on the third C2.</desc>
+<metadata>WaveGraph TB-303 render at 48 kHz. Charts plot normalized floating-point samples from the voice or the labeled control quantity. No per-trace normalization.</metadata>
+<style>
+text{font-family:system-ui,Arial,sans-serif;fill:#243430}
+.title{font-size:24px;font-weight:700}.context{font-size:15px;fill:#495a51}
+.label{font-size:17px;font-weight:650}.small{font-size:14px;fill:#495a51}
+.saw,.square{font-weight:700;font-size:18px}.saw{fill:#00675e}.square{fill:#a23f1b}
+.axis{font-family:ui-monospace,monospace;font-size:12px;fill:#495a51}
+.grid{stroke:#d6ded5;stroke-width:1;fill:none}.zero{stroke:#98a69b;stroke-width:1.05;fill:none}
+.edge{fill:#fffdfa;stroke:#c8d1c7}.gate{fill:#e6eee3}.off{stroke:#748774;stroke-width:1;stroke-dasharray:4 3}
+</style><rect width="800" height="244" rx="7" fill="#f7f7ef"/>
+<text x="17.0" y="30.0" class="title" text-anchor="start">At the waveform switch</text>
+<text x="18.0" y="52.0" class="context" text-anchor="start">Third C2, 15 to 45 ms after note-on. Sample amplitude before the filter input gain.</text>
+<rect x="112" y="71" width="668" height="57" class="edge"/>
+<path d="M279.0 71.0L279.0 128.0" class="grid"/>
+<path d="M446.0 71.0L446.0 128.0" class="grid"/>
+<path d="M613.0 71.0L613.0 128.0" class="grid"/>
+<path d="M112.0 99.5L780.0 99.5" class="zero"/>
+<text x="14.0" y="105.5" class="saw" text-anchor="start">Saw</text>
+<text x="105.0" y="77.0" class="axis" text-anchor="end">+1</text>
+<text x="105.0" y="127.0" class="axis" text-anchor="end">-1</text>
+<path d="M112.0,73.8L128.2,71.1L128.7,76.7L129.2,119.2L129.6,127.9L468.7,71.1L469.2,80.2L469.7,122.6L470.1,127.9L779.5,76.1" fill="none" stroke="#00675e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="112" y="142" width="668" height="57" class="edge"/>
+<path d="M279.0 142.0L279.0 199.0" class="grid"/>
+<path d="M446.0 142.0L446.0 199.0" class="grid"/>
+<path d="M613.0 142.0L613.0 199.0" class="grid"/>
+<path d="M112.0 170.5L780.0 170.5" class="zero"/>
+<text x="14.0" y="176.5" class="square" text-anchor="start">Square</text>
+<text x="105.0" y="148.0" class="axis" text-anchor="end">+1</text>
+<text x="105.0" y="198.0" class="axis" text-anchor="end">-1</text>
+<path d="M112.0,150.6L128.2,150.6L128.7,154.5L129.2,184.3L129.6,190.4L298.5,190.4L298.9,185.3L299.4,155.4L299.9,150.6L468.7,150.6L469.2,157.0L469.7,186.7L470.1,190.4L639.0,190.4L639.4,182.5L639.9,153.3L640.4,150.6L779.5,150.6" fill="none" stroke="#a23f1b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="112.0" y="216.0" class="axis" text-anchor="start">15</text>
+<text x="446.0" y="216.0" class="axis" text-anchor="middle">30</text>
+<text x="780.0" y="216.0" class="axis" text-anchor="end">45 ms</text>
+</svg>

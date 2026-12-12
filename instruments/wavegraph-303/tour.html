@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172925">
+  <meta name="description" content="Follow two waveforms from oscillator to output in the TB-303. Inspect the circuits and play each stage of WaveGraph's Rust model.">
+  <title>Saw &amp; Square inside the TB-303 | WaveGraph</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172925;
+      --muted: #4b5a51;
+      --paper: #f7f6ef;
+      --card: #fffef8;
+      --line: #c4c9ba;
+      --saw: #00675e;
+      --square: #963e1e;
+      --lime: #d8f784;
+      --rule: #929f90;
+      font: 100%/1.55 "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    h1, h2, h3, h4, p, ol, ul, figure { margin: 0; }
+    h1, h2, h3, h4 { text-wrap: balance; }
+    a { color: #005f54; text-underline-offset: .2em; text-decoration-thickness: .07em; }
+    a:hover { color: #752e13; }
+    :focus-visible { outline: 3px solid #b04e24; outline-offset: 3px; }
+    img { max-width: 100%; height: auto; display: block; }
+    code, .stage-number, .play-label, .tour-links, .barmark {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+    }
+    code { font-size: .89em; }
+    .wrap { width: min(1120px, 100%); margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+    .skip { position: absolute; left: 1rem; top: -5rem; color: var(--ink); background: var(--lime); padding: .5rem; z-index: 1; }
+    .skip:focus { top: .5rem; }
+    .bar { color: var(--paper); background: var(--ink); }
+    .bar .wrap { min-height: 50px; display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+    .bar a { color: var(--paper); text-decoration: none; }
+    .bar a:hover { text-decoration: underline; }
+    .brand { font-size: 1.21rem; font-weight: 760; letter-spacing: -.035em; }
+    .barmark { font-size: .8rem; }
+    header.intro { padding: clamp(22px, 4vw, 46px) 0 clamp(19px, 3vw, 31px); }
+    h1 { font-size: clamp(2.45rem, 6.4vw, 5.15rem); line-height: .99; letter-spacing: -.063em; font-weight: 760; }
+    h1 .saw { color: var(--saw); }
+    h1 .square { color: var(--square); }
+    h1 span { white-space: nowrap; }
+    .intro p { font-size: clamp(1.02rem, 1.75vw, 1.22rem); margin-top: .9rem; max-width: 76ch; }
+    .map, .circuit { border: 1px solid var(--rule); background: var(--card); }
+    .map img { width: 100%; }
+    .map figcaption, .circuit figcaption { padding: 10px 15px; font-size: .94rem; border-top: 1px solid var(--line); }
+    .map figcaption strong, .circuit figcaption strong { color: var(--ink); }
+    .diagram-link { display: block; cursor: zoom-in; }
+    .map-links, .read-more { display: flex; flex-wrap: wrap; gap: .28rem 1.1rem; }
+    .map-links { margin-top: .65rem; font-size: .95rem; }
+    details { border-top: 1px solid var(--line); margin-top: 1.1rem; padding: .55rem 0; }
+    summary { cursor: pointer; font-weight: 650; width: fit-content; }
+    details > p, details > ul, details > figure { margin-top: .75rem; }
+    details ul { padding-left: 1.3rem; }
+    li + li { margin-top: .4rem; }
+    .tour-links { display: flex; flex-wrap: wrap; border-block: 1px solid var(--rule); margin-top: 1rem; }
+    .tour-links a { padding: .62rem .8rem; color: var(--ink); font-size: .8rem; font-weight: 650; text-decoration: none; }
+    .tour-links a:hover { color: var(--ink); background: var(--lime); }
+    .stop { margin: clamp(37px, 6vw, 66px) 0 0; scroll-margin-top: 12px; }
+    .stop > h2, .finale h2 { display: flex; gap: .65rem; align-items: baseline; }
+    .stage-number { color: var(--saw); font-size: .92rem; letter-spacing: 0; }
+    h2 { font-size: clamp(1.8rem, 4vw, 2.85rem); line-height: 1.08; letter-spacing: -.05em; }
+    h3 { font-size: clamp(1.17rem, 2.4vw, 1.55rem); line-height: 1.19; letter-spacing: -.036em; }
+    .lede { max-width: 79ch; margin: .7rem 0 1.05rem; font-size: 1.07rem; }
+    .circuit { margin: .9rem 0; }
+    .circuit img { margin: 0 auto; width: 100%; }
+    .circuit figcaption { color: var(--muted); }
+    .chip-pair { display: grid; grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr); gap: 12px; align-items: stretch; }
+    .chip-pair .circuit { margin: 0; display: flex; flex-direction: column; }
+    .chip-pair .diagram-link { flex-grow: 1; display: grid; place-content: center; background: #f7f6ef; }
+    .chip-pair .package img { max-height: 215px; object-fit: contain; }
+    .voices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 1.1rem 0; }
+    .voice { --voice: var(--saw); border: 1px solid var(--rule); border-top: 4px solid var(--voice); background: var(--card); padding: clamp(10px, 1.55vw, 18px); }
+    .voice.square { --voice: var(--square); }
+    .voice h3 { margin-bottom: .36rem; color: var(--voice); }
+    .voice figure { margin-top: .75rem; background: #f7f6ef; }
+    .voice img { width: 100%; }
+    .voice > p { font-size: 1rem; line-height: 1.47; }
+    .players { display: flex; flex-wrap: wrap; gap: 10px; margin-top: .7rem; }
+    .player { flex: 1 1 10.7rem; min-width: 0; }
+    .play-label { display: block; margin-bottom: .25rem; color: var(--ink); font-size: .8rem; font-weight: 650; line-height: 1.3; }
+    audio { width: 100%; max-width: 100%; height: 42px; display: block; }
+    .choice { border-left: 4px solid var(--saw); background: #eaf0dc; padding: .65rem 1rem; }
+    .read-more { margin-top: .7rem; font-size: .95rem; }
+    .split { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: 17px; align-items: center; margin: .85rem 0; }
+    .split .circuit { margin: 0; }
+    .split p + p { margin-top: .6rem; }
+    .finale { background: var(--ink); color: #f7f8eb; padding: clamp(16px, 3vw, 28px); margin-top: clamp(36px, 6vw, 62px); }
+    .finale h2 { color: var(--lime); }
+    .finale .lede { color: #f7f8eb; }
+    .finale .voices { color: var(--ink); }
+    .finale .mix { display: grid; gap: .4rem; }
+    .finale .mix label { font-weight: 650; }
+    .after { margin: 2rem 0; max-width: 80ch; }
+    .after h2, footer h2 { font-size: 1.5rem; margin-bottom: .48rem; }
+    .after p + p { margin-top: .52rem; }
+    footer { border-top: 1px solid var(--rule); padding: 1.3rem 0 2.2rem; color: var(--muted); font-size: .92rem; }
+    footer p + p { margin-top: .4rem; }
+    @media (max-width: 730px) {
+      .voices, .split { grid-template-columns: 1fr; }
+      .chip-pair { grid-template-columns: 1fr; }
+      .voices { gap: 10px; }
+      .tour-links a { padding-inline: .55rem; }
+      .chip-pair .package img { max-height: 165px; }
+    }
+    @media print {
+      .bar, .skip, audio, .players, .tour-links, .mix { display: none; }
+      .voice, .circuit { break-inside: avoid; }
+      .finale { background: white; color: var(--ink); }
+      .finale h2, .finale .lede { color: var(--ink); }
+    }
+  </style>
+</head>
+<body>
+<a class="skip" href="#board">Skip to circuit</a>
+<div class="bar">
+  <div class="wrap">
+    <a class="brand" href="https://wavegraph.org/">WaveGraph</a>
+    <a class="barmark" href="https://github.com/wavegraph-audio/wavegraph/tree/main/instruments/wavegraph-303">wavegraph-303 on GitHub</a>
+  </div>
+</div>
+<main class="wrap">
+  <header id="board" class="intro">
+    <h1><span class="saw" title="acid!">Saw</span> &amp; <span class="square" title="blood sprinklers!">Square</span> inside the <span>TB-303</span></h1>
+    <p>Here is the whole circuit. Follow two waveforms through it, from the oscillator to the output jack. At each stop, trace the wires and play the sound beside the scope. The stage clips last 480 ms, or 240 ms for a slide. Both journeys end with a <a href="#finale">two-bar bass line</a>.</p>
+  </header>
+  <figure class="map">
+    <a class="diagram-link" href="images/x0xb0x-mainboard.svg">
+      <img src="images/tour-mainboard.svg" alt="Complete x0xb0x mainboard and a larger view of its analog section. Five marked stops locate the oscillator, ladder, accent, BA662A, and output mixer.">
+    </a>
+    <figcaption><strong>Limor Fried's x0xb0x mainboard.</strong> This DIY reproduction keeps the familiar analog component labels. Start at the VCO in the lower half. Open the map to zoom into the complete vector sheet.</figcaption>
+  </figure>
+  <p class="map-links">
+    <a href="https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=5">Original Roland circuit</a>
+    <a href="https://raw.githubusercontent.com/x0xb0x/x0xb0x.github.io/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard_beta.png">Original x0xb0x sheet</a>
+    <a href="https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard.sch">Editable mainboard schematic</a>
+    <a href="images/x0xb0x-ioboard.svg">Complete x0xb0x I/O sheet</a>
+  </p>
+  <details>
+    <summary>Read your first schematic and scope</summary>
+    <p><strong>Follow one wire.</strong> Find stop 1 in the enlarged half of the map. Start at Q28 in the area marked VCO, for voltage-controlled oscillator. A solid dot means wires join at that point. Follow the branch to Q8, then find where the two routes meet the waveform switch. A waveform is the voltage changing over time at a point like the switch output. A scope lets us watch one point while the circuit is playing.</p>
+    <p><strong>Read the names.</strong> Q8 is a transistor, R62 a resistor, C13 a capacitor, VR4 a variable resistor, and IC15 an integrated circuit. Numbers identify individual parts. Look for VR4 again at stops 2 and 3. Its two sections turn on one shaft. One section returns audio to the filter input. The other changes how much of an accent's control voltage reaches cutoff.</p>
+    <p><strong>Read a cycle.</strong> Time runs from left to right on the scopes. Height is the value of the signal at that instant, above or below zero. On Saw, measure the distance from one sharp reset to the next. That time is one period. Shorter periods mean higher pitch. A panel labeled in octaves instead shows how far a control moves cutoff.</p>
+  </details>
+  <section class="after" aria-labelledby="bass-player">
+    <h2 id="bass-player">A bass player for a guitarist</h2>
+    <p>Before Tadao Kikumoto joined Roland in 1977, he worked on transistor radios, televisions, and systems built around Intel's 8008 processor. He went on to lead development of the TR-808 drum machine and design the TB-303. His team wanted to give a solo guitarist a small rhythm section. Program a bass line on the 303, put a beat on the TR-606 Drumatix, lock the two together with DIN Sync, and pick up the guitar. <a href="https://www.dtmstation.com/archives/909.html">Kikumoto's account of his early work</a> · <a href="https://www.roland.com/us/promos/303day/">Roland's 303 history</a></p>
+    <p>The two silver boxes even shared molds for the case and knobs. Hisanori Matsuoka wrote the program that turned a row of keys and LEDs into a bass sequencer. Yoshiro O-e developed the sound source. You can follow that division on the sheet above. The sequencer chooses a note and its timing. The analog voice gives that note a sound. <a href="https://rc-808.com/episodes-of-the-mid-o-series/">Kikumoto on building the 303 with Matsuoka and O-e</a></p>
+    <details>
+      <summary>Meet the wider Roland team</summary>
+      <p>Kikumoto, Matsuoka, and O-e belonged to the Mid-O development group. In Roland's group portrait the other two pictured engineers are Jun-ichi Kadoya, who worked on hardware and software, and Kiyokazu Fujiwara, who developed sound sources for the series. The group's own roster also credits Hiro Nakamura with sound sources for the CR-68, CR-78, and TR-808, and Atsushi Hoshiai with sampling for the TR-909. The engineers recorded these credits together under the name Analog Mafia and thanked the colleagues who supported the work. <a href="https://articles.roland.com/tadao-kikumoto-exclusive-conversation/">Roland's group portrait</a> · <a href="https://rc-808.com/about-us/">The team's own credits</a></p>
+    </details>
+  </section>
+  <details>
+    <summary>What else is on the two boards?</summary>
+    <p>The sequencer reads the pattern. Pitch tells the oscillator how fast to cycle. Gate tells the envelopes when to shape a note. Slide carries the pitch toward the next note with the gate open. Accent gives the filter and amplifier an extra push. The x0xb0x has its own digital controller, switches, and LEDs. The I/O board carries the power supply, voltage reference, and jacks. WaveGraph receives timed note messages from a host.</p>
+    <p><a href="images/tour-io.svg">Inspect the complete I/O sheet with its supply and jack connections</a></p>
+  </details>
+  <nav class="tour-links" aria-label="Circuit stops">
+    <a href="#oscillator">1 · Oscillator</a><a href="#resonance">2 · Ladder</a><a href="#accent">3 · Accent</a><a href="#vca">4 · VCA</a><a href="#output">5 · Output</a><a href="#finale">Play the line</a>
+  </nav>
+
+  <section id="oscillator" class="stop">
+    <h2><span class="stage-number">01</span> At the waveform switch</h2>
+    <p class="lede">One switch, one oscillator, two trips. Play Saw first, then flip to Square. Both play C2. The circuit is already humming before a gate opens, so holding a probe here gives you a continuous sound.</p>
+    <figure class="circuit">
+      <a class="diagram-link" href="images/x0xb0x-waveform-selection.svg"><img src="images/x0xb0x-waveform-selection.svg" alt="The Q28 ramp goes straight to one contact and through Q8 to the other. The switch wiper feeds R62, C17, and the filter." loading="lazy"></a>
+      <figcaption><strong>Q28 to Q12.</strong> Q28 buffers the oscillator ramp. Q8 turns that same ramp into a pulse when its voltage crosses a threshold. The wiper sends one shape down R62 and through C17. On the original 303 the pulse width varies with pitch. Our Square spends half the period at each level.</figcaption>
+    </figure>
+    <details>
+      <summary>Where do pitch and slide come from?</summary>
+      <figure class="circuit">
+        <a class="diagram-link" href="images/tour-pitch.svg"><img src="images/tour-pitch.svg" alt="The pitch converter and slide capacitor C35 feed Q26. Timing capacitor C33 and its reset circuit generate the ramp picked up by Q28." loading="lazy"></a>
+        <figcaption>The six-bit converter turns a note number into a pitch voltage. Q26 sets the current that discharges C33. Its voltage falls until the reset circuit rapidly recharges it. WaveGraph draws its ramp with the opposite polarity. More current in the hardware means a shorter cycle and a higher note. On a slide, C35 eases the pitch voltage toward the next note. WaveGraph glides in fractional MIDI notes while its oscillator phase keeps running.</figcaption>
+      </figure>
+      <p>Listen ahead to the fifth and sixth steps of the final line. Halfway through this 240 ms probe the target changes from G2 to C3. The gate stays open. Watch the distance between cycles shrink while the note rises.</p>
+      <div class="voices">
+      <article class="voice saw" aria-labelledby="slide-saw">
+        <h3 id="slide-saw" title="acid!">Saw</h3>
+        <p>Saw starts on G. Look for the sawtooth resets getting closer together after the target changes. Each reset still marks one complete cycle as the pitch climbs the fourth to C.</p>
+        <figure><a class="diagram-link" href="images/tour/slide-saw.svg" title="acid!"><img src="images/tour/slide-saw.svg" alt="Saw's G2 to C3 glide at the oscillator. The distance between resets decreases after the new target arrives at 120 ms." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="slide-saw-slide">G2 to C3 slide</label>
+            <audio id="slide-saw-slide" aria-label="Saw, G2 to C3 slide" controls preload="none" src="media/tour/saw-slide.flac"></audio>
+          </div>
+        </div>
+      </article>
+      <article class="voice square" aria-labelledby="slide-square">
+        <h3 id="slide-square" title="blood sprinklers!">Square</h3>
+        <p>Square takes the same glide. Both high and low intervals shorten as the current increases in the hardware, or as the phase advances farther per sample in Rust.</p>
+        <figure><a class="diagram-link" href="images/tour/slide-square.svg" title="blood sprinklers!"><img src="images/tour/slide-square.svg" alt="Square's G2 to C3 glide at the oscillator. Both high and low intervals shrink as the pitch rises." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="slide-square-slide">G2 to C3 slide</label>
+            <audio id="slide-square-slide" aria-label="Square, G2 to C3 slide" controls preload="none" src="media/tour/square-slide.flac"></audio>
+          </div>
+        </div>
+      </article>
+      </div>
+    </details>
+    <div class="voices">
+      <article class="voice saw" aria-labelledby="oscillator-saw">
+        <h3 id="oscillator-saw" title="acid!">Saw</h3>
+        <p>In our model Saw climbs, then snaps back once per cycle. That reset gives the filter a rich set of harmonics to work with. Hear the steady buzz before the envelope has a say.</p>
+        <figure><a class="diagram-link" href="images/tour/oscillator-saw.svg" title="acid!"><img src="images/tour/oscillator-saw.svg" alt="Saw before the filter. A smooth rise between the sharp resets repeats at C2." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="oscillator-saw-oscillator">Waveform switch</label>
+            <audio id="oscillator-saw-oscillator" aria-label="Saw, Waveform switch" controls preload="none" src="media/tour/saw-oscillator.flac"></audio>
+          </div>
+        </div>
+      </article>
+      <article class="voice square" aria-labelledby="oscillator-square">
+        <h3 id="oscillator-square" title="blood sprinklers!">Square</h3>
+        <p>Square spends half a cycle high and half low. The two edges arrive half a period apart. Listen for the hollower sound of this pulse. Its 50% duty cycle emphasizes odd harmonics.</p>
+        <figure><a class="diagram-link" href="images/tour/oscillator-square.svg" title="blood sprinklers!"><img src="images/tour/oscillator-square.svg" alt="Square before the filter. High and low plateaus last an equal time at C2." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="oscillator-square-oscillator">Waveform switch</label>
+            <audio id="oscillator-square-oscillator" aria-label="Square, Waveform switch" controls preload="none" src="media/tour/square-oscillator.flac"></audio>
+          </div>
+        </div>
+      </article>
+    </div>
+    <p class="choice"><strong>Throw the same switch twice.</strong> Keep both runs separate. Each meets the same cutoff, gate times, and accents from here on.</p>
+    <div class="after">
+      <h3>Hear the bass line in Chicago</h3>
+      <p>Put on Adonis's <em>No Way Back</em> (1986) and tap your foot with the drums. Try humming the bass figure as it comes around again. That repeating figure does much of the work of the groove. Adonis credits a TR-808 and his TB-303, which he called “The Jackulator.” Keep that bass-line role in your ear as we turn to the knob that lets a repeated note carry a whole melody of its own. <a href="https://music.apple.com/us/album/no-way-back-single/1439838060">Play <em>No Way Back</em></a> · <a href="https://adonis303.bandcamp.com/track/no-way-back-greg-wilson-edit">Adonis's equipment credits</a></p>
+    </div>
+    <p class="read-more"><a href="rustdoc/wavegraph_303/struct.VoiceParams.html#oscillator-and-glide">Rustdoc · From pitch voltage to a band-limited ramp and pulse</a></p>
+  </section>
+
+  <section id="resonance" class="stop">
+    <h2><span class="stage-number">02</span> Resonance, the holy knob of acid</h2>
+    <p class="lede">At Q12, both shapes enter a pair of transistor rails. Four capacitors join the rails like rungs. The filter takes some brightness off each edge. Turn up resonance and a little of what gets through goes around again. Listen for the burst of ringing after each edge.</p>
+    <figure class="circuit">
+      <a class="diagram-link" href="images/x0xb0x-diode-ladder.svg"><img src="images/x0xb0x-diode-ladder.svg" alt="From Q12 to Q22, C18, C19, C24, and C26 bridge two rails of diode-connected transistors." loading="lazy"></a>
+      <figcaption><strong>Q12 to C26.</strong> Cutoff sets the bias current. More current lets the capacitors follow faster changes in voltage. The audio section of the resonance pot sends some of the signal from the top back through C15 and Q18 to Q12. WaveGraph moves four digital poles and solves their shared feedback loop.</figcaption>
+    </figure>
+    <div class="voices">
+      <article class="voice saw" aria-labelledby="resonance-saw">
+        <h3 id="resonance-saw" title="acid!">Saw</h3>
+        <p>At quarter resonance, Saw's sharp reset leaves a small kink. At full resonance, watch the tight ripples following that same reset. One burst follows each ramp back down.</p>
+        <figure><a class="diagram-link" href="images/tour/resonance-saw.svg" title="acid!"><img src="images/tour/resonance-saw.svg" alt="Saw on the third C2 at 25% and 100% resonance. The strong ring at full resonance follows each ramp reset." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="resonance-saw-filter-low">25% resonance</label>
+            <audio id="resonance-saw-filter-low" aria-label="Saw, 25% resonance" controls preload="none" src="media/tour/saw-filter-low.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="resonance-saw-filter-high">100% resonance</label>
+            <audio id="resonance-saw-filter-high" aria-label="Saw, 100% resonance" controls preload="none" src="media/tour/saw-filter-high.flac"></audio>
+          </div>
+        </div>
+      </article>
+      <article class="voice square" aria-labelledby="resonance-square">
+        <h3 id="resonance-square" title="blood sprinklers!">Square</h3>
+        <p>Square gives the ladder two kicks per cycle, one at each edge. At full resonance the bursts alternate in direction. Compare the space between them with Saw's single burst per cycle.</p>
+        <figure><a class="diagram-link" href="images/tour/resonance-square.svg" title="blood sprinklers!"><img src="images/tour/resonance-square.svg" alt="Square on the third C2 at 25% and 100% resonance. At full resonance both pulse edges excite ringing." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="resonance-square-filter-low">25% resonance</label>
+            <audio id="resonance-square-filter-low" aria-label="Square, 25% resonance" controls preload="none" src="media/tour/square-filter-low.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="resonance-square-filter-high">100% resonance</label>
+            <audio id="resonance-square-filter-high" aria-label="Square, 100% resonance" controls preload="none" src="media/tour/square-filter-high.flac"></audio>
+          </div>
+        </div>
+      </article>
+    </div>
+    <p class="choice"><strong>Keep full resonance.</strong> The peak now picks out particular harmonics of each waveform. Next we'll move it while the pitch stays put.</p>
+    <div class="after">
+      <h3>Why the last turn of the knob matters</h3>
+      <p>Kikumoto says his team deliberately stopped the stock filter short of self-oscillation, even at full resonance. Listen to Saw at that setting. A reset excites the peak. At the frequency where the feedback comes back in phase, each trip around the loop returns a little less signal than it received. The ringing trails away, and Saw's next reset sets it off again. Square gets two chances to set it off per cycle. A self-oscillating filter could keep a tone going after both waveforms fell silent. <a href="https://futuremusic.com/2022/11/revisiting-the-roland-tb-303-origin-story/">Kikumoto on choosing the limit</a> · <a href="rustdoc/wavegraph_303/struct.VoiceParams.html#why-the-stock-filter-rings">The loop gain and the measured ring-down</a></p>
+      <p>The payoff for a player is the room at the top of the knob. Leave resonance there, then sweep cutoff down and back up with your right hand. The strong peak catches different harmonics of the bass note on the way past. The oscillator keeps exciting it as it moves. Give the same job to the filter envelope and the accents, and the keys can keep playing one pitch while the sound seems to cry higher. Kikumoto heard the squelch while developing the 303 and left it for musicians to explore.</p>
+    </div>
+    <div class="after">
+      <h3>On the bench, unplug Saw</h3>
+      <p>What if we stop giving that peak another kick? Send the same 64 ms burst of C2 Saw straight into the digital ladder twice. Fix cutoff at 600 Hz, leave the amplifier and effects out of the path, then switch the input to zero. Listen past each short buzz for the higher ring it leaves behind. Quarter resonance goes first. Full resonance gets the second burst.</p>
+      <figure class="circuit">
+        <a class="diagram-link" href="images/tour/ring-down.svg"><img src="images/tour/ring-down.svg" alt="Two filter outputs share one scale. After the saw input stops, the small ripple at 25% resonance fades quickly. At full resonance the output rings for many more cycles and then fades." loading="lazy"></a>
+        <figcaption><strong>Start at the cut.</strong> The two traces line up at the moment Saw stops. Compare the ripple from peak to trough in 2 ms windows. At quarter resonance it falls and stays below a tenth of the first window's ripple by 4 ms. At full resonance that takes 28 ms. The test plays both takes at the same gain, twice the raw ladder output.</figcaption>
+      </figure>
+      <label class="play-label" for="ring-down">Saw stops at 0.314 s and 1.064 s · 25%, then 100% resonance</label>
+      <audio id="ring-down" aria-label="Two-second bench test with Saw cut off at quarter and then full resonance" controls preload="none" src="media/tour/ring-down.flac"></audio>
+    </div>
+    <details>
+      <summary>Hear both resonance settings in one pass</summary>
+      <p>Square plays the three accents through the VCA with overdrive off. At 0.52 s the phrase repeats at full resonance. Both halves of this comparison use unity output gain.</p>
+      <label class="play-label" for="paired-resonance">Square · 25%, then 100% resonance</label>
+      <audio id="paired-resonance" aria-label="Square, quarter then full resonance" controls preload="none" src="media/resonance-pair.flac"></audio>
+    </details>
+    <details>
+      <summary>Find Resonance on the panel and see how close WaveGraph's filter gets</summary>
+      <figure class="circuit">
+        <a class="diagram-link" href="images/Roland_TB-303_Panel.jpg"><img src="images/Roland_TB-303_Panel.jpg" alt="Original TB-303 faceplate. The Resonance knob sits between Cutoff Freq and Env Mod along the top." loading="lazy"></a>
+        <figcaption>The original faceplate puts <strong>Resonance</strong> between Cutoff Freq and Env Mod. Turn that one knob and two parts of the filter circuit move together. Photograph by Steve Sims. <a href="https://commons.wikimedia.org/wiki/File:Roland_TB-303_Panel.jpg">Source</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a></figcaption>
+      </figure>
+      <p>In the idealized four-pole calculation, the critical feedback multiplier is 17. WaveGraph's stock setting reaches 16.5. The digital response also depends on cutoff and sample rate. At an unusually low custom cutoff, its pole clamps can permit a sustained tone. <a href="rustdoc/wavegraph_303/struct.VoiceParams.html#why-the-stock-filter-rings">Derivation and measured ring-down</a></p>
+    </details>
+    <p class="read-more"><a href="rustdoc/wavegraph_303/struct.VoiceParams.html#how-bias-current-sets-cutoff">Rustdoc · How bias current sets cutoff</a><a href="rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-poles-to-one-filter-tick">Feedback and one filter tick</a></p>
+  </section>
+
+  <section id="accent" class="stop">
+    <h2><span class="stage-number">03</span> Give the next accent a head start</h2>
+    <p class="lede">Play three C2s, 120 ms apart. Mark them all accented and the third strike reaches higher than the first. The note on the keyboard hasn't moved. Listen to the pitch of the resonant sweep inside the note.</p>
+    <p>That difference between playing the notes and playing the sound was an instrument in itself for Phuture. DJ Pierre, Earl “Spanky” Smith Jr., and Herb J were jamming in Chicago. Spanky had a beat going and Pierre started working the 303's knobs. A repeating sequence gave his hands something steady to push against. Listen to how the line on <em>Acid Tracks</em> keeps changing shape over the drums. Our three strikes below let you hear one component of that vocabulary in isolation. <a href="https://djmag.com/content/game-changers-phuture-acid-tracks">Pierre remembers the session</a> · <a href="https://music.apple.com/us/album/acid-tracks-ep/885922990">Play Phuture's <em>Acid Tracks</em></a></p>
+    <figure class="circuit">
+      <a class="diagram-link" href="images/x0xb0x-accent-sweep.svg"><img src="images/x0xb0x-accent-sweep.svg" alt="The two sections of the resonance knob connect to audio feedback and to the cutoff control node. C13 holds accent charge." loading="lazy"></a>
+      <figcaption><strong>One knob turns two pots.</strong> The first controls audio feedback. At high resonance the second picks up the voltage on C13 and sends it through R72 to the cutoff control at Q10. An accent arriving before C13 has drained starts the next sweep from a higher voltage.</figcaption>
+    </figure>
+    <figure class="circuit">
+      <a class="diagram-link" href="images/tour/c13.svg"><img src="images/tour/c13.svg" alt="The modeled C13 sweep reaches 1.84, 2.21, and 2.32 octaves on three successive accents. The gate spans and the charge held between notes are shown." loading="lazy"></a>
+      <figcaption><strong>One control signal for both waveforms.</strong> WaveGraph stores the remaining charge as an envelope value. Look at where the curve starts each new gate. Its contribution to cutoff peaks at 1.84, 2.21, and 2.32 octaves on this run. C13 carries a control voltage. The players below are taps on the audio coming out of the filter.</figcaption>
+    </figure>
+    <div class="voices">
+      <article class="voice saw" aria-labelledby="accent-saw">
+        <h3 id="accent-saw" title="acid!">Saw</h3>
+        <p>Without accent you can track Saw's same reset through three filter sweeps. Accent all three and listen to how high the last one climbs. The ripples pack closer together behind each reset as the cutoff rises.</p>
+        <figure><a class="diagram-link" href="images/tour/accent-saw.svg" title="acid!"><img src="images/tour/accent-saw.svg" alt="Filter output from plain and accented Saw, at the same moment in strike three. Resonant ripples are closer together with all three accents." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="accent-saw-filter-plain">Three plain notes</label>
+            <audio id="accent-saw-filter-plain" aria-label="Saw, Three plain notes" controls preload="none" src="media/tour/saw-filter-plain.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="accent-saw-filter-high">Three accents</label>
+            <audio id="accent-saw-filter-high" aria-label="Saw, Three accents" controls preload="none" src="media/tour/saw-filter-high.flac"></audio>
+          </div>
+        </div>
+      </article>
+      <article class="voice square" aria-labelledby="accent-square">
+        <h3 id="accent-square" title="blood sprinklers!">Square</h3>
+        <p>The same charge on C13 moves Square's resonant peak. Both edges of the pulse still make a burst. What changes from strike to strike is the frequency ringing inside each burst.</p>
+        <figure><a class="diagram-link" href="images/tour/accent-square.svg" title="blood sprinklers!"><img src="images/tour/accent-square.svg" alt="Filter output from plain and accented Square. At the third accent, higher-frequency ripples follow each pulse edge." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="accent-square-filter-plain">Three plain notes</label>
+            <audio id="accent-square-filter-plain" aria-label="Square, Three plain notes" controls preload="none" src="media/tour/square-filter-plain.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="accent-square-filter-high">Three accents</label>
+            <audio id="accent-square-filter-high" aria-label="Square, Three accents" controls preload="none" src="media/tour/square-filter-high.flac"></audio>
+          </div>
+        </div>
+      </article>
+    </div>
+    <p class="choice"><strong>Keep all three accents.</strong> The moving peak is in the audio now. The amplifier still has to decide when that audio gets out.</p>
+    <p class="read-more"><a href="rustdoc/wavegraph_303/envelopes/index.html#why-repeated-accents-squelch-harder">Rustdoc · Follow C13 across notes and run the three-strike experiment</a></p>
+  </section>
+
+  <section id="vca" class="stop">
+    <h2><span class="stage-number">04</span> Give the wave a gate</h2>
+    <p class="lede">The oscillator runs through the rests. The BA662A is what lets us hear a note end. Hold only the third gate longer and listen for the space that disappears after it.</p>
+    <figure class="circuit">
+      <a class="diagram-link" href="images/x0xb0x-filter-to-vca.svg"><img src="images/x0xb0x-filter-to-vca.svg" alt="The filter pickup Q21 and buffer Q19 feed two paths to the BA662A. A gate envelope via Q31 and accent via D27 supply its gain-control current." loading="lazy"></a>
+      <figcaption><strong>C26 to IC15.</strong> Q21 senses the voltage across C26. Q19 buffers it. One path from C14 and another from the resonance wiper meet at the BA662A audio input. Gate and accent set the chip's gain through a different pin.</figcaption>
+    </figure>
+    <div class="chip-pair">
+      <figure class="circuit package">
+        <a class="diagram-link" href="images/BA662A-x0xb0x.jpg"><img src="images/BA662A-x0xb0x.jpg" alt="The long, single-row Roland BA662A among the components on David A. Riggs's x0xb0x board." loading="lazy"></a>
+        <figcaption>The actual BA662A in David A. Riggs's x0xb0x. <a href="https://www.flickr.com/photos/driggs/29857255/">Photograph</a></figcaption>
+      </figure>
+      <figure class="circuit">
+        <a class="diagram-link" href="images/BA662A-ota.svg"><img src="images/BA662A-ota.svg" alt="Inside the BA662A, the input transistor pair steers a current set by the envelope. Output mirrors and a buffer deliver the audio." loading="lazy"></a>
+        <figcaption>Inside the chip, the audio steers a current between two transistors. The envelope sets how much current they have to steer. WaveGraph applies a time-varying gain to the filtered sample.</figcaption>
+      </figure>
+    </div>
+    <div class="voices">
+      <article class="voice saw" aria-labelledby="vca-saw">
+        <h3 id="vca-saw" title="acid!">Saw</h3>
+        <p>Hold Saw's last gate for 112 ms and the ringing edges stay audible almost to the next step. Release it at 72 ms and the colored trace dies away while the gray filter trace keeps going.</p>
+        <figure><a class="diagram-link" href="images/tour/vca-saw.svg" title="acid!"><img src="images/tour/vca-saw.svg" alt="Incoming Saw in gray behind its VCA output. At 112 ms and 72 ms the gate releases and the colored trace falls toward zero." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="vca-saw-vca-held">112 ms third gate</label>
+            <audio id="vca-saw-vca-held" aria-label="Saw, 112 ms third gate" controls preload="none" src="media/tour/saw-vca-held.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="vca-saw-vca-short">72 ms third gate</label>
+            <audio id="vca-saw-vca-short" aria-label="Saw, 72 ms third gate" controls preload="none" src="media/tour/saw-vca-short.flac"></audio>
+          </div>
+        </div>
+      </article>
+      <article class="voice square" aria-labelledby="vca-square">
+        <h3 id="vca-square" title="blood sprinklers!">Square</h3>
+        <p>Listen to the end of Square's third note. The pulses still alternate below the amplifier. Shorten the gate and the VCA fades those pulses into a rest, even as the filter is drawing the next pair.</p>
+        <figure><a class="diagram-link" href="images/tour/vca-square.svg" title="blood sprinklers!"><img src="images/tour/vca-square.svg" alt="Incoming Square in gray behind its VCA output with 112 ms and 72 ms gates. The shorter gate removes the end of the note." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="vca-square-vca-held">112 ms third gate</label>
+            <audio id="vca-square-vca-held" aria-label="Square, 112 ms third gate" controls preload="none" src="media/tour/square-vca-held.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="vca-square-vca-short">72 ms third gate</label>
+            <audio id="vca-square-vca-short" aria-label="Square, 72 ms third gate" controls preload="none" src="media/tour/square-vca-short.flac"></audio>
+          </div>
+        </div>
+      </article>
+    </div>
+    <p class="choice"><strong>Keep the 72 ms gate.</strong> It leaves a pocket of silence before the next sixteenth. The oscillator and filter are ready for the next strike.</p>
+    <details>
+      <summary>How did Roland grade the BA662?</summary>
+      <p>Roland sorted chips by transconductance, the change in output current per volt of small input signal. Its Jupiter-4 used matched groups so the voices would glide together. The SH-101 service notes explicitly specify a white-dot, offset-selected BA662A. The TB-303 parts list gives BA662(A) and no dot color. Our model captures the relative gain set by the envelope and accent. It has no setting for an individual chip grade.</p>
+      <p><a href="https://www.synfo.nl/servicemanuals/Roland/JP-4_SERVICE_NOTES.pdf#page=26">Roland's factory selection notes</a> · <a href="https://notebook.zoeblade.com/Downloads/Documentation/Roland/TB-303_service_notes.pdf#page=8">TB-303 parts list</a> · <a href="rustdoc/wavegraph_303/struct.VoiceParams.html#what-the-paint-dots-meant">Grades and measurements in the rustdoc</a></p>
+    </details>
+    <p class="read-more"><a href="rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-filter-to-the-vca">Rustdoc · Filter pickup and gain</a><a href="rustdoc/wavegraph_303/struct.VoiceParams.html#inside-the-ba662a">Inside the BA662A</a></p>
+  </section>
+
+  <section id="output" class="stop">
+    <h2><span class="stage-number">05</span> Reach the jack, then turn up the drive</h2>
+    <p class="lede">Leave IC15 at pin 8. Coupling capacitor C38 carries Saw or Square to the volume pot. Turn VR8 and it changes how much of our bass reaches the mixer. An external source plugged into MIX IN joins it here, downstream of the synth volume.</p>
+    <figure class="circuit">
+      <a class="diagram-link" href="images/x0xb0x-mix-output.svg"><img src="images/x0xb0x-mix-output.svg" alt="VR8 and external MIX IN feed Q34. Q33 drives the line output through R161 and C56 and a separate branch reaches the headphones." loading="lazy"></a>
+      <figcaption><strong>VR8 to MIX OUT.</strong> Follow the wiper through C59 and R155 to Q34. Q33 drives the mixed signal through R161 and C56 to J7, and on to the line-out jack. A second branch drives the headphones.</figcaption>
+    </figure>
+    <details>
+      <summary>Cross the ribbon to the I/O board</summary>
+      <figure class="circuit">
+        <a class="diagram-link" href="images/tour-io.svg"><img src="images/tour-io.svg" alt="The complete x0xb0x I/O board and details of the output jacks, headphone route, and supply." loading="lazy"></a>
+        <figcaption>The x0xb0x divides these connections between two boards. Line out crosses the ribbon on J7 pin 1. MIX IN travels the other way on J7 pin 3. For headphones, trace Q33 through R159 and C51 to IC14. The same mono signal reaches the headphone tip and ring through separate resistors. The host handles external mixing and the physical outputs in WaveGraph.</figcaption>
+      </figure>
+    </details>
+    <h3>WaveGraph's post-VCA overdrive</h3>
+    <p class="lede">The stock audio circuit ends at the jack. Our next stop is a WaveGraph effect. The clean clip is the 72 ms take you just heard. The driven clip sends it through a bass-cutting preamp, a soft clipper, and a tone filter. The optional Muffler is off throughout.</p>
+    <div class="voices">
+      <article class="voice saw" aria-labelledby="overdrive-saw">
+        <h3 id="overdrive-saw" title="acid!">Saw</h3>
+        <p>Hear Saw clean first. Switch on the drive and each ringing reset swells into a much bolder stroke. Where several nearby peaks meet the clipper, the top rounds off and new harmonics appear.</p>
+        <figure><a class="diagram-link" href="images/tour/overdrive-saw.svg" title="acid!"><img src="images/tour/overdrive-saw.svg" alt="Clean and driven Saw at the same point in strike three. After the clipper the ringing spans more of the shared vertical scale." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="overdrive-saw-vca-short">Clean line signal</label>
+            <audio id="overdrive-saw-vca-short" aria-label="Saw, Clean line signal" controls preload="none" src="media/tour/saw-vca-short.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="overdrive-saw-drive">72% overdrive</label>
+            <audio id="overdrive-saw-drive" aria-label="Saw, 72% overdrive" controls preload="none" src="media/tour/saw-drive.flac"></audio>
+          </div>
+        </div>
+      </article>
+      <article class="voice square" aria-labelledby="overdrive-square">
+        <h3 id="overdrive-square" title="blood sprinklers!">Square</h3>
+        <p>Square sends the clipper a burst on both halves of the cycle. Listen for the rough edge on both pulses. The tone circuit smooths the clipped peaks, and the rests still separate one bite from the next.</p>
+        <figure><a class="diagram-link" href="images/tour/overdrive-square.svg" title="blood sprinklers!"><img src="images/tour/overdrive-square.svg" alt="Clean and driven Square at the same point in strike three. Both polarities of the ringing pulse excite the overdrive." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="overdrive-square-vca-short">Clean line signal</label>
+            <audio id="overdrive-square-vca-short" aria-label="Square, Clean line signal" controls preload="none" src="media/tour/square-vca-short.flac"></audio>
+          </div>
+          <div class="player">
+            <label class="play-label" for="overdrive-square-drive">72% overdrive</label>
+            <audio id="overdrive-square-drive" aria-label="Square, 72% overdrive" controls preload="none" src="media/tour/square-drive.flac"></audio>
+          </div>
+        </div>
+      </article>
+    </div>
+    <p class="choice"><strong>Keep the 72% overdrive.</strong> The short gates leave some breathing room between the distorted notes. Carry this sound into the line.</p>
+    <p>There are players who use that last stop as an instrument in its own right. Marie Vaunt describes writing a line on a TD-3, sometimes reprogramming it in MIDI for a software synth, and using her favorite distortion pedal with either. Try the two Square clips above. Can you still follow the movement of the filter through the new grit? <a href="https://futuremusic.com/2026/02/artist-spotlight-marie-vaunt/">Vaunt on programming and distorting an acid line</a></p>
+    <p class="read-more"><a href="rustdoc/wavegraph_303/struct.Tb303.html#from-the-volume-control-to-the-output">Rustdoc · The output circuit and clean tap</a><a href="rustdoc/wavegraph_303/struct.Tb303.html#method.overdrive">Overdrive transfer curve and tone filters</a></p>
+  </section>
+
+  <section id="finale" class="finale">
+    <h2>Play the bass line</h2>
+    <p class="lede">Here is our own two-bar acid line at 125 BPM. The three clipped C2s from the scopes open the phrase. A slide carries the line up, the rhythm leaves gaps, and the cutoff opens and comes down in bar two. Both characters get the same score and the same output trim.</p>
+    <div class="voices">
+      <article class="voice saw" aria-labelledby="phrase-saw">
+        <h3 id="phrase-saw" title="acid!">Saw</h3>
+        <p>Recognize the three strikes that start Saw's take. Listen for the slide into a higher note and the change in brightness when the cutoff climbs in bar two.</p>
+        <figure><a class="diagram-link" href="images/tour/phrase-saw.svg" title="acid!"><img src="images/tour/phrase-saw.svg" alt="Four-second level contour of the finished Saw take with both bars marked. Each column covers the peaks within a short time interval." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="phrase-saw-final">Finished Saw phrase</label>
+            <audio id="phrase-saw-final" aria-label="Saw, Finished Saw phrase" controls preload="none" src="media/tour/saw-final.flac"></audio>
+          </div>
+        </div>
+      </article>
+      <article class="voice square" aria-labelledby="phrase-square">
+        <h3 id="phrase-square" title="blood sprinklers!">Square</h3>
+        <p>Square takes exactly the same route. Her pair of edges is still feeding the ringing and drive you heard at the probes. Compare the attacks and the slides with Saw's take.</p>
+        <figure><a class="diagram-link" href="images/tour/phrase-square.svg" title="blood sprinklers!"><img src="images/tour/phrase-square.svg" alt="Four-second level contour of the finished Square take on the same scale. Gates and rests divide the two-bar line." loading="lazy"></a></figure>
+        <div class="players">
+          <div class="player">
+            <label class="play-label" for="phrase-square-final">Finished Square phrase</label>
+            <audio id="phrase-square-final" aria-label="Square, Finished Square phrase" controls preload="none" src="media/tour/square-final.flac"></audio>
+          </div>
+        </div>
+      </article>
+    </div>
+    <div class="mix">
+      <label for="both-takes">Hear them back to back · Saw at 0 s, Square at 4 s</label>
+      <audio id="both-takes" controls preload="none" src="media/saw-and-square.flac"></audio>
+    </div>
+  </section>
+  <section class="after">
+    <h2>Four plays at the Music Box</h2>
+    <p>Phuture's tape had a working title, <em>In Your Mind</em>. Pierre remembers Ron Hardy playing it four times in one night at Chicago's Music Box. The first two plays cleared the floor. By the fourth the dancers were going wild. Clubgoers came to call it <em>Ron Hardy's Acid Track</em>. Phuture kept the name the floor had given the music when Trax released <em>Acid Tracks</em> in 1987. Across the Atlantic, Danny Rampling remembers the effect of that long, hypnotic record on the dancers at Shoom in London. Put it on again and follow what Pierre's hands do to the repeating figure. <a href="https://djmag.com/content/game-changers-phuture-acid-tracks">Pierre on the four plays and the name</a> · <a href="https://daily.redbullmusicacademy.com/2019/01/danny-rampling-interview/">Rampling on acid house at Shoom</a> · <a href="https://articles.roland.com/acid-tracks-by-phuture/">The record's journey from Chicago</a></p>
+    <p>For Kikumoto, the 303 had been a sales disappointment. In the team's English-language history he recalls a visit to Roland's Tokyo sales office in 1992, where he learned how big it had become in the European and American underground. He later described his pleasure at seeing DJ Pierre work the knobs of the TB-303 and Jeff Mills those of the TR-909. A control his team left open to players had become something people came to a club to hear. <a href="https://rc-808.com/episodes-of-the-mid-o-series/">Kikumoto's recollection</a> · <a href="https://articles.roland.com/tadao-kikumoto-exclusive-conversation/">His interview with Roland</a></p>
+  </section>
+  <section class="after">
+    <h2>How the sound got into other hands</h2>
+    <p>How many lines can your ear follow at once? On Hardfloor's 1992 <em>Acperience 1</em>, Oliver Bondzio brought two 303s and Ramon Zenker brought a third. Pick one line and follow it as another starts to squelch around it. Bondzio singles out where you place slides and accents as the source of the sequencer's funk. Three years later, Pump Panel's Tim Taylor and Dan Zamani put New Order's <em>Confusion</em> chorus through a vocoder and spent three days on the riff with their 909 and 303. You can hear the result in the opening of <em>Blade</em>. That remix inspired WaveGraph's driven square-wave Pump Panel preset. <a href="https://www.fazemag.de/track-check-hardfloor-acperience-harthouse-america-1992/">Hear Hardfloor and read Bondzio's account</a> · <a href="https://iumag.co.uk/tim-taylor-exclusive-interview/">Taylor on making the Pump Panel mix</a> · <a href="rustdoc/wavegraph_303/presets/enum.FactoryPreset.html#variant.PumpPanel">The WaveGraph preset</a></p>
+    <p>Getting even one original 303 had become expensive. In 1997, Propellerhead's <em>ReBirth RB-338</em> put two modeled 303s and a TR-808 on a home computer. Anyone with the software and a computer that could run it could program a second bass line, start the drums, and grab either cutoff with the mouse. Version 2.0 added a TR-909. That made a whole way of playing accessible without first having to find the instruments. WaveGraph's WG-338 gives you that same two-bass-line setup and lets you record the movement of the knobs. <a href="https://www.soundonsound.com/reviews/25-products-changed-recording">Sound On Sound on the arrival of ReBirth</a> · <a href="https://www.soundonsound.com/techniques/rebirth-reason">What changed in version 2</a> · <a href="https://github.com/wavegraph-audio/wavegraph/tree/main/wg338">Play the WG-338 rack</a></p>
+    <p>There's a route from that computer screen back to the circuit we started with. Limor Fried's x0xb0x gave builders the analog voice and a new sequencer, along with the drawings at the top of this page. Om Unit remembers ReBirth among his first encounters with the 303. On his <em>Acid Dub Studies</em> albums he used a x0xb0x, turned the internal cutoff trim down for a deeper low-end “wow” on the accents, and sequenced much of it over MIDI to get the phrasing of reggae and dancehall. Listen for that vowel in the bass. You've already met the capacitor that helps it speak. <a href="https://www.ladyada.net/make/x0xb0x/">Fried's x0xb0x project</a> · <a href="https://sonicstate.com/news/news-preview.cfm?newsid=41434">Om Unit on the sound of the records</a> · <a href="https://omunit.bandcamp.com/">Listen on Om Unit's Bandcamp</a></p>
+  </section>
+  <footer>
+    <h2>About the sounds and drawings</h2>
+    <p>Each character's trace shows samples from the corresponding WaveGraph take. The short probes play 480 ms, or 240 ms for the glide, with a 4 ms fade at each end to avoid a playback click. The plots zoom in on the marked interval. The character probes and finished line use the same level trim, so the filter and VCA probes can sound much quieter than the driven output. <a href="rustdoc/wavegraph_303/#reading-the-saw-and-square-scopes">Scope tap points and settings</a> · <a href="https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-303/examples/saw_and_square.rs">Bass line and renderer in Rust</a></p>
+    <p>The hardware drawings follow Limor Fried's <a href="https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/pages/ladyada.net/make/x0xb0x/download.html#L78-L113">MIT-licensed x0xb0x design files</a>. The chip illustration follows <a href="https://www.openmusiclabs.com/wiki/x0xb0x/#ba662-internal-wiring">Open Music Labs' electrical reconstruction</a>. David A. Riggs's BA662A photograph is <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>. The voice is adapted from <a href="https://github.com/theotherson/chompi-x0x/tree/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x">CHOMPI x0x</a>.</p>
+    <p><a href="#board">Return to the full circuit</a></p>
+  </footer>
+</main>
+</body>
+</html>

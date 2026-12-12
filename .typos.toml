@@ -1,5 +1,6 @@
 [default.extend-identifiers]
-# Roland voltage-controlled amplifier pictured in the 303 circuit guide.
+# Roland voltage-controlled amplifier family and its lower-offset variant.
+BA662 = "BA662"
 BA662A = "BA662A"
 # Original Freesound sample title by Funky_Audio.
 LASRGun_Retro = "LASRGun_Retro"

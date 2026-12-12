@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="230" viewBox="0 0 800 230" role="img" aria-labelledby="title desc">
+<title id="title">C13 and the accent sweep</title><desc id="desc">Solid is the cutoff lift on three accented notes. Dashed is the plain-note baseline at zero octaves. The shaded spans mark the gates. Both audio waveforms share this control.</desc>
+<metadata>WaveGraph TB-303 render at 48 kHz. Charts plot normalized floating-point samples from the voice or the labeled control quantity. No per-trace normalization.</metadata>
+<style>
+text{font-family:system-ui,Arial,sans-serif;fill:#243430}
+.title{font-size:24px;font-weight:700}.context{font-size:15px;fill:#495a51}
+.label{font-size:17px;font-weight:650}.small{font-size:14px;fill:#495a51}
+.saw,.square{font-weight:700;font-size:18px}.saw{fill:#00675e}.square{fill:#a23f1b}
+.axis{font-family:ui-monospace,monospace;font-size:12px;fill:#495a51}
+.grid{stroke:#d6ded5;stroke-width:1;fill:none}.zero{stroke:#98a69b;stroke-width:1.05;fill:none}
+.edge{fill:#fffdfa;stroke:#c8d1c7}.gate{fill:#e6eee3}.off{stroke:#748774;stroke-width:1;stroke-dasharray:4 3}
+</style><rect width="800" height="230" rx="7" fill="#f7f7ef"/>
+<text x="17.0" y="30.0" class="title" text-anchor="start">C13 lifts the cutoff</text>
+<text x="18.0" y="52.0" class="context" text-anchor="start">Three accented C2 notes at full resonance. Shading marks each 72 ms gate.</text>
+<text x="14.0" y="115.0" class="label" text-anchor="start">Accent</text>
+<text x="14.0" y="136.0" class="small" text-anchor="start">octaves</text>
+<rect x="112" y="84" width="668" height="83" class="edge"/>
+<path d="M279.0 84.0L279.0 167.0" class="grid"/>
+<path d="M446.0 84.0L446.0 167.0" class="grid"/>
+<path d="M613.0 84.0L613.0 167.0" class="grid"/>
+<path d="M112.0 125.5L780.0 125.5" class="zero"/>
+<rect x="112.0" y="84" width="133.6" height="83" class="gate"/>
+<rect x="334.7" y="84" width="133.6" height="83" class="gate"/>
+<rect x="557.3" y="84" width="133.6" height="83" class="gate"/>
+<path d="M112.0 167.0L780.0 167.0" class="grid"/>
+<text x="105.0" y="171.0" class="axis" text-anchor="end">0</text>
+<path d="M112.0 139.3L780.0 139.3" class="grid"/>
+<text x="105.0" y="143.3" class="axis" text-anchor="end">1</text>
+<path d="M112.0 111.7L780.0 111.7" class="grid"/>
+<text x="105.0" y="115.7" class="axis" text-anchor="end">2</text>
+<path d="M112.0 84.0L780.0 84.0" class="grid"/>
+<text x="105.0" y="88.0" class="axis" text-anchor="end">3</text>
+<path d="M112.0,167.0L780.0,167.0" fill="none" stroke="#72796d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M112.0,166.9L115.3,155.6L119.4,144.5L121.2,140.6L123.6,135.7L125.3,132.8L127.8,129.1L129.5,127.0L132.0,124.2L134.4,122.0L137.0,120.2L139.5,118.8L142.8,117.5L145.3,116.8L148.6,116.3L156.1,116.2L176.9,116.4L217.7,117.5L266.0,119.4L334.6,122.7L336.9,119.1L339.3,115.8L341.8,113.0L344.4,110.8L346.9,109.1L350.2,107.4L353.5,106.4L356.9,105.9L368.5,105.8L388.5,106.1L431.0,107.6L480.9,110.1L557.3,114.5L559.3,112.0L561.7,109.4L564.2,107.3L566.7,105.7L569.2,104.5L571.8,103.6L575.0,103.0L578.0,102.8L612.5,103.3L653.4,104.9L703.3,107.5L780.0,112.2" fill="none" stroke="#243430" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="225.6" y="76.0" class="small" text-anchor="middle">Peak 1.84 oct</text>
+<text x="112.0" y="185.0" class="axis" text-anchor="start">0 ms</text>
+<text x="448.2" y="76.0" class="small" text-anchor="middle">Peak 2.21 oct</text>
+<text x="334.7" y="185.0" class="axis" text-anchor="start">120 ms</text>
+<text x="670.9" y="76.0" class="small" text-anchor="middle">Peak 2.32 oct</text>
+<text x="557.3" y="185.0" class="axis" text-anchor="start">240 ms</text>
+<text x="780.0" y="185.0" class="axis" text-anchor="end">360 ms</text>
+<text x="112.0" y="211.0" class="small" text-anchor="start">Solid shows the accented sweep. Dashed shows three plain notes.</text>
+</svg>

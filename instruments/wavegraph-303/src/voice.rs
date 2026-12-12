@@ -65,12 +65,29 @@ const STAGE_POLES: [f32; 4] = [0.128, 1.0382, 2.3254, 3.2356];
 /// On page 5 of the [Roland service notes], look for Q12 at the foot of the
 /// ladder. The oscillator drives this transistor pair. Just above it, Q13 and
 /// Q15 each have the base wired to the collector, so each acts as a diode.
-/// The cutoff control sets the current through the ladder. Around a given
-/// bias current, a small change in signal voltage produces a nearly
-/// proportional change in current. Increasing the bias lowers this effective
-/// resistance. The capacitors charge faster, so the filter passes higher
-/// frequencies. The resonance control feeds part of the output back to the
-/// input, producing a peak near cutoff.
+/// Cutoff sets the bias current through these devices. Resonance returns
+/// part of the filtered signal to Q12, producing a peak near cutoff.
+///
+/// ### How bias current sets cutoff
+///
+/// Consider one diode-connected transistor. Near its steady operating
+/// point, its incremental conductance `g_d` tells us how much more current
+/// flows for a small increase in voltage *across that same device*. For an
+/// ideal junction carrying a bias current `I`, `g_d ≈ I / V_T` in amperes
+/// per volt, where `V_T` is the thermal voltage (about 26 mV at room
+/// temperature). At balance each leg carries about half the total ladder
+/// current. Doubling that total approximately doubles every rung's
+/// conductance. [Stinchcombe][Tim Stinchcombe's analysis] expresses the
+/// same result as a resistance `a = 2 * V_T / I_f`, with `I_f` the total.
+///
+/// A capacitor obeys `C * dv/dt = i`. For a given small disturbance, doubling
+/// the available signal current doubles the rate at which its voltage can
+/// move. For fixed capacitances, the whole ladder's pole frequencies scale
+/// with bias current. In Rust, an octave of cutoff modulation doubles the
+/// target in Hz. `update_cutoff_coefficients` scales all four pole
+/// frequencies by this target before clamping them. Its per-tick input
+/// weights are dimensionless. The code can move the resonant peak over a
+/// waveform's harmonics without computing amperes or volts.
 ///
 /// ### From the schematic to four poles
 ///
@@ -92,6 +109,63 @@ const STAGE_POLES: [f32; 4] = [0.128, 1.0382, 2.3254, 3.2356];
 /// 1,038, 2,325, and 3,236 Hz. Cascading those sections models the response
 /// of the coupled ladder. Each digital state belongs to one factor of that
 /// response, so there is no individual capacitor voltage to read out of it.
+///
+/// ### Why the stock filter rings
+///
+/// Trace the loop from C26 through Q21, Q19, and the audio section of the
+/// resonance pot, VR4. Its wiper sends the signal back through C15, R67,
+/// and Q18 to Q12. Near one frequency, the phase shifts around the loop
+/// bring the returning signal into step with the previous cycle. Turning
+/// up resonance lets more of each cycle survive the trip. A sawtooth edge
+/// or pulse edge can start a ringing tone there. If the returning cycle
+/// is smaller, the ringing dies away when excitation stops. Self-oscillation
+/// begins when the loop can replenish the whole cycle by itself.
+///
+/// [Tadao Kikumoto] recalls deliberately limiting the resonance range. He
+/// wanted the stock instrument to reach the squelchy setting while keeping
+/// self-oscillation out of the player's range. A useful circuit comparison
+/// is [Robin Whittle's Devil Fish modification]: it can double the available
+/// feedback and let the filter oscillate on its own at mid and high cutoff
+/// settings. The other section of VR4 shapes the [accent sweep](crate::envelopes#why-repeated-accents-squelch-harder).
+/// On an accented note it moves the frequency at which the ringing is heard.
+///
+/// We can locate the threshold exactly in a simplified version of the
+/// model above. Take the linear, continuous-time ladder at fixed cutoff
+/// with unity DC gain, and use `k` for the feedback multiplier with the
+/// subtraction sign used in Rust. In these normalized units,
+///
+/// ```text
+/// y = (x - k*y) / D(s)
+/// y/x = 1 / (D(s) + k)
+/// ```
+///
+/// A sustained sinusoid with no input is possible when `D(j*w) + k = 0`,
+/// with `j² = -1` and `w` the normalized angular frequency. The imaginary
+/// part vanishes at `w² = 2^(13/4) / 2^(11/4) = sqrt(2)`. Substituting
+/// into the real part gives `w^4 - 10*sqrt(2)*w² + 1 = 2 - 20 + 1 = -17`.
+/// The critical feedback multiplier is therefore `k = 17`. After one
+/// complete trip around the loop the amplitude ratio `|k / D(j*w)|` is one.
+/// In Rust, `k = max_loop_gain * resonance`. The stock setting reaches
+/// 16.5 at the end of the knob's travel, for an amplitude ratio of 16.5/17,
+/// about 97% at the critical frequency in this ideal loop.
+///
+/// The threshold of 17 belongs to that four-pole calculation. The renderer
+/// also has a 12 Hz high-pass in the feedback path, lower and upper limits
+/// on the digital pole frequencies, and saturating stages. Its actual
+/// ringing depends on cutoff and sample rate. The dimensionless value
+/// 16.5 comes from [CHOMPI's full-resonance setting].
+///
+/// For example, excite the stock ladder at full resonance with one host
+/// frame of amplitude 0.1, then feed it zero for two seconds. Measure at
+/// the summed filter ticks, before the VCA, keeping the target fixed. At
+/// 48 kHz host rate (96 kHz filter rate) and a 1 kHz target, the peak
+/// magnitude in the last 100 ms falls below `1e-8`. At a 40 Hz target,
+/// the lowest digital pole would be `0.128 * 40 = 5.12` Hz and is clamped
+/// to 10 Hz. The altered filter sustains a tone near 59 Hz with a peak
+/// near 0.10 in that same window. Both direct and compact stock paths show
+/// it. This is a software result at a custom cutoff below the faceplate's
+/// range. Measuring after the VCA would hide the filter's response as the
+/// gate closes.
 ///
 /// ### From the poles to one filter tick
 ///
@@ -137,11 +211,22 @@ const STAGE_POLES: [f32; 4] = [0.128, 1.0382, 2.3254, 3.2356];
 ///
 /// [Roland service notes]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=5
 /// [Tim Stinchcombe's analysis]: https://www.timstinchcombe.co.uk/index.php?pge=diode
+/// [Tadao Kikumoto]: https://futuremusic.com/2022/11/revisiting-the-roland-tb-303-origin-story/
+/// [Robin Whittle's Devil Fish modification]: https://notebook.zoeblade.com/Downloads/Documentation/RWI/Devil_Fish_owners_manual.pdf#page=5
 /// [CHOMPI's 303 voice]: https://github.com/theotherson/chompi-x0x/blob/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x/voice.h#L55-L138
+/// [CHOMPI's full-resonance setting]: https://github.com/theotherson/chompi-x0x/blob/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x/voice.h#L32
 /// [Rust voice implementation]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-303/src/voice.rs
 /// [FM-1 Pump Panel measurements]: https://github.com/wavegraph-audio/wavegraph/blob/d282390d207bdaa3292dc9ec39e2587e3e034af8/wavegraph-fm1/PERFORMANCE.md#pump-panel-with-two-tr-909s-on-982ce13e42
 ///
 /// ## From the filter to the VCA
+///
+/// Follow the two plates of C26 through coupling capacitors C25 and C27.
+/// The transistor pair Q21 senses the voltage difference. Q19 buffers one
+/// side of its output and drives C14. From there C21 and R121 carry audio
+/// to IC15, the BA662A. A second path through C20 and R122 reaches the same
+/// input from the resonance wiper. That wiper also feeds Q18 through C15
+/// and R67, closing the loop back to Q12. Turning resonance therefore
+/// changes both the feedback and the signal presented to the amplifier.
 ///
 /// The filter input is the oscillator times [`ladder_in`](Self::ladder_in)
 /// and the panel drive gain `10^(filter_drive_db / 20)`. Raising that gain
@@ -151,16 +236,73 @@ const STAGE_POLES: [f32; 4] = [0.128, 1.0382, 2.3254, 3.2356];
 /// end lost as resonance rises. An optional output high-pass removes a
 /// one-pole average from the signal and applies 1.25x gain.
 ///
-/// On the schematic, control current determines the gain of the BA662A
-/// voltage-controlled amplifier (IC15). Here multiplication serves that
-/// role. The sample is multiplied by the [amplitude envelope and accent
-/// gain](crate::envelopes), then by the fixed 0.265 voice trim before
-/// reaching the [`Muffler`](crate::Muffler) and output overdrive.
+/// ### Inside the BA662A
+///
+/// IC15 is an operational transconductance amplifier. Its audio input is
+/// a *voltage difference* and its output is a *current*. In [Open Music
+/// Labs' electrical reconstruction], a mirror copies the control current
+/// from pin 1 into the shared emitters of the input transistor pair. Call
+/// that shared current `I_tail`. A small voltage between pins 3 and 2
+/// steers a little more current down one branch and a little less down the
+/// other. Output mirrors deliver the difference at pin 6. For an ideal
+/// matched pair near zero differential input, the relation is approximately
+///
+/// ```text
+/// g_m = I_tail / (2 * V_T)         amperes per volt
+/// i_out = g_m * (v_3 - v_2)        amperes, positive out of pin 6
+/// ```
+///
+/// `V_T` is the transistor thermal voltage, about 26 mV at room temperature.
+/// Doubling the control current approximately doubles the audio current for
+/// the same small input. On the 303 board, pins 6 and 7 share a resistive
+/// load that turns this current into a voltage. Pin 7 feeds the on-chip
+/// buffer, and pin 8 drives C38 and the volume control.
+///
+/// In [the Rust renderer][Rust voice implementation], `y` is already the
+/// filtered audio sample. For a fixed load `R`, small-signal voltage gain
+/// is proportional to `R * g_m`. Ohms times amperes per volt gives a
+/// dimensionless multiplier. Doubling `g_m` adds about 6 dB of gain for
+/// the same small signal. WaveGraph works directly with this relative gain.
+/// `Envelopes::amplify(y)` produces `y * amplitude * accent_gain`, and
+/// the renderer applies a fixed `0.265` voice trim before the [`Muffler`](crate::Muffler)
+/// and overdrive. The physical VCA adds accent current to the gate
+/// envelope's contribution. The model multiplies by a [smoothed accent
+/// boost](crate::envelopes). It uses one nominal gain response, with no
+/// per-chip transconductance grade, input offset, or large-signal transfer
+/// curve for the BA662A.
+///
+/// ### What the paint dots meant
+///
+/// An input offset is the small differential voltage needed to balance a
+/// real pair. With the audio input silent, an offset can still produce a
+/// change at the output when the envelope opens the VCA. Roland's [Jupiter-4
+/// service supplement] distinguishes the lower-offset A suffix from the
+/// B suffix. It also describes a separate factory test that grouped chips
+/// by transconductance. Parts from the same group got the same paint color.
+/// The [Jupiter-4 grade chart] runs from brown at the low end to white at
+/// the high end. Matching four chips kept the portamento times of its four
+/// voices together. Roland even allowed surplus graded chips in positions
+/// that accepted an ungraded part.
+///
+/// Which dot belongs in a 303? Its [parts list] gives IC15 as `15229802`,
+/// BA662(A), without a color. The [SH-101 parts list] explicitly specifies
+/// a white dot on its offset-selected BA662A. [Open Music Labs' bench
+/// measurements] found 30 microvolts of input offset on one chip taken
+/// from a TB-303. They give no paint color or factory acceptance limit for
+/// that instrument.
+///
+/// [Open Music Labs' electrical reconstruction]: https://www.openmusiclabs.com/wiki/x0xb0x/#ba662-internal-wiring
+/// [Jupiter-4 service supplement]: https://www.synfo.nl/servicemanuals/Roland/JP-4_SERVICE_NOTES.pdf#page=26
+/// [Jupiter-4 grade chart]: https://www.synfo.nl/servicemanuals/Roland/JP-4_SERVICE_NOTES.pdf#page=20
+/// [parts list]: https://notebook.zoeblade.com/Downloads/Documentation/Roland/TB-303_service_notes.pdf#page=8
+/// [SH-101 parts list]: https://www.manuals.fdiskc.com/tree/Roland/Roland%20SH101%20Service%20Manual.pdf#page=10
+/// [Open Music Labs' bench measurements]: https://www.openmusiclabs.com/wiki/BA662/#offset-voltage
 #[derive(Debug, Clone, Copy)]
 pub struct VoiceParams {
     /// Base filter setting in Hz, before the 1.6x calibration and both envelope sweeps.
     pub cutoff_hz: f32,
-    /// Resonance amount, from 0 to 1.
+    /// Resonance amount, from 0 to 1. Sets both [audio feedback](Self#why-the-stock-filter-rings)
+    /// and the [accent sweep's discharge time](crate::envelopes#why-repeated-accents-squelch-harder).
     pub resonance: f32,
     /// Filter-envelope depth in octaves.
     pub env_oct: f32,
@@ -180,7 +322,8 @@ pub struct VoiceParams {
     pub waveform: Waveform,
     /// Pulse duty cycle, normally 0.05 to 0.95.
     pub pulse_width: f32,
-    /// Ladder feedback gain at full resonance.
+    /// Ladder feedback gain at full resonance. Defaults to 16.5 in the
+    /// [model's normalized units](Self#why-the-stock-filter-rings).
     pub max_loop_gain: f32,
     /// Drive of each stage's saturating curve. Zero leaves the stages linear.
     pub stage_drive: f32,

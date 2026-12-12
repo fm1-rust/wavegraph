@@ -67,9 +67,11 @@
 //! shifts the resonant peak across the oscillator's harmonics.
 //!
 //! On the [schematic][Roland schematic, p. 5], follow the accented envelope
-//! through the diode and 47 kOhm resistor to the second section of the
-//! resonance pot. Its wiper feeds the filter's cutoff summing node through
-//! 100 kOhm. At low resonance, the wiper picks up much of the envelope pulse
+//! from the accent pot VR7 through diode D24 and the 47 kOhm resistor R46
+//! to the second section of the resonance pot VR4. Its wiper feeds the
+//! cutoff summing node at Q10 through R72 (100 kOhm). The same shaft moves
+//! the wiper that sets [audio feedback](crate::VoiceParams#why-the-stock-filter-rings).
+//! At low resonance, the accent wiper picks up much of the envelope pulse
 //! directly. At high resonance, it picks up the voltage on the 1 uF capacitor
 //! C13. The capacitor takes time to charge and discharge. Another pulse
 //! arriving before it has drained starts the next sweep from a higher level.
@@ -78,12 +80,16 @@
 //!
 //! In [`Envelopes`], a fresh accent refills `filter` but preserves `capacitor`.
 //! The model uses the same 12 ms charging time at every resonance setting.
-//! Resonance acts on the discharge time, reaching 430 ms at maximum. A later
-//! accent climbs a shorter distance from a higher starting level and still
-//! reaches a higher peak. At regular spacing the peaks approach a repeatable
-//! height as each pulse replaces the charge lost since the last one. The
-//! hardware pot's changing blend of direct and smoothed pulse is a detail
-//! the model omits.
+//! Resonance acts on the discharge time, reaching 430 ms at maximum. Each
+//! accented gate asks the VCA for the same extra gain while its accent
+//! setting is held constant. What accumulates here is a *cutoff* contribution,
+//! `3 * accent * capacitor` octaves. At full accent, each additional third
+//! of a unit of charge doubles the target cutoff within its frequency limits.
+//! A later accent climbs a shorter distance from a higher starting level
+//! and still reaches a higher peak. At regular spacing the peaks approach a
+//! repeatable height as each pulse replaces the charge lost since the last
+//! one. The hardware pot's changing blend of direct and smoothed pulse is a
+//! detail the model omits.
 //!
 //! The FM-1 envelope preview plots one plain note followed by three accents
 //! 96 ms apart. ENV MOD is zero so the VCF trace shows the cutoff movement
