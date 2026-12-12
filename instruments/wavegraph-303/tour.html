@@ -173,11 +173,32 @@
       <p>Kikumoto, Matsuoka, and O-e belonged to the Mid-O development group. In Roland's group portrait the other two pictured engineers are Jun-ichi Kadoya, who worked on hardware and software, and Kiyokazu Fujiwara, who developed sound sources for the series. The group's own roster also credits Hiro Nakamura with sound sources for the CR-68, CR-78, and TR-808, and Atsushi Hoshiai with sampling for the TR-909. The engineers recorded these credits together under the name Analog Mafia and thanked the colleagues who supported the work. <a href="https://articles.roland.com/tadao-kikumoto-exclusive-conversation/">Roland's group portrait</a> · <a href="https://rc-808.com/about-us/">The team's own credits</a></p>
     </details>
   </section>
-  <details>
-    <summary>What else is on the two boards?</summary>
-    <p>The sequencer reads the pattern. Pitch tells the oscillator how fast to cycle. Gate tells the envelopes when to shape a note. Slide carries the pitch toward the next note with the gate open. Accent gives the filter and amplifier an extra push. The x0xb0x has its own digital controller, switches, and LEDs. The I/O board carries the power supply, voltage reference, and jacks. WaveGraph receives timed note messages from a host.</p>
-    <p><a href="images/tour-io.svg">Inspect the complete I/O sheet with its supply and jack connections</a></p>
-  </details>
+  <section class="after" aria-labelledby="computer-controlled">
+    <h2 id="computer-controlled">Computer Controlled</h2>
+    <p>Roland printed those words on the faceplate. To give a stock 303 a bass line, you programmed the little computer that shared the silver box with its analog synth.
+      Try the first exercise in Roland's manual. In <strong>Pitch Mode</strong>, key in C, E, and G. You hear each note as you press it.
+      In <strong>Time Mode</strong>, work through sixteen steps. Each press can start the next note, extend the last one, or leave a rest.
+      The LEDs register each press in silence. Hit <strong>Run/Stop</strong> and you hear the rhythm you gave those pitches.
+      In this example, C lands on step 1, E on 7, and G on 13. Then it's back to C.
+      <a href="https://cdn.roland.com/assets/media/pdf/TB-303_OM.pdf#page=12">Follow the pitch and timing passes in the original manual</a></p>
+    <p>You could chain patterns or transpose one to follow a chord change. Leave one good bar running and both hands are free.
+      Turn up Resonance, then open Cutoff a little farther on each pass. You can hum the same bass line while the bright edge of the sound climbs above it.
+      The pattern remembers the notes, rests, accents, and slides. Your hands can stretch a filter sweep across as many bars as you like.
+      Once Phuture had the line for <em>Acid Tracks</em>, DJ Pierre recalls, <q>we let the machine run and kept twisting knobs.</q>
+      <a href="https://djmag.com/content/game-changers-phuture-acid-tracks">Pierre on playing the loop</a> · <a href="#finale">Hear Saw and Square take the same bar around twice</a></p>
+    <details>
+      <summary>How did the sequencer play the synth, and what could you plug in?</summary>
+      <p>Find the original 303's computer, IC8, on Roland's block diagram. Its pitch number becomes a voltage that sets the oscillator frequency.
+        Gate tells the envelopes when a note starts and ends. Slide lets the pitch glide into the next note with the gate open. Accent gives the filter and amplifier an extra push.
+        The x0xb0x mainboard shown here has its own controller, switches, and LEDs. Its I/O board carries the power supply, voltage reference, and jacks.
+        WaveGraph's 303 voice receives timed note messages from its host.
+        <a href="https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=3">Roland's block diagram</a> · <a href="images/tour-io.svg">Trace the x0xb0x I/O board</a> · <a href="rustdoc/wavegraph_303/enum.Message.html#variant.NoteOn">Follow a note into the Rust voice</a></p>
+      <p>Plug a TR-606 into <strong>Sync In</strong> and the drum machine can set the tempo and start or stop the pattern. The stock 303 still supplies its own notes.
+        Its CV (pitch control voltage) and Gate jacks are outputs for playing another synth. Kenton's socket kit and Robin Whittle's Devil Fish modification add CV and gate inputs.
+        A keyboard or sequencer with matching outputs can then play the 303 voice directly.
+        <a href="https://cdn.roland.com/assets/media/pdf/TB-303_OM.pdf#page=74">Roland's rear-panel guide</a> · <a href="https://kentonuk.com/support/connecting-tb-303-sh-101-mc-202/">Kenton's socket guide</a> · <a href="https://www.firstpr.com.au/rwi/dfish/">Devil Fish inputs</a></p>
+    </details>
+  </section>
   <nav class="tour-links" aria-label="Circuit stops">
     <a href="#oscillator">1 · Oscillator</a><a href="#resonance">2 · Ladder</a><a href="#accent">3 · Accent</a><a href="#vca">4 · VCA</a><a href="#output">5 · Output</a><a href="#finale">Play the line</a>
   </nav>
@@ -507,7 +528,7 @@
 
   <section id="finale" class="finale">
     <h2>Play the bass line</h2>
-    <p class="lede">Here is our own two-bar acid line at 125 BPM. The three clipped C2s from the scopes open the phrase. A slide carries the line up, the rhythm leaves gaps, and the cutoff opens and comes down in bar two. Both characters get the same score and the same output trim.</p>
+    <p class="lede">Each take plays the same sixteen steps twice at 125 BPM. Listen for the three clipped C2s and the slide that follows. At 1.92 seconds those three C2s come round again. Tap the same rhythm through the second bar and follow the cutoff as it opens and comes back down. Both characters get the same score and the same output trim.</p>
     <div class="voices">
       <article class="voice saw" aria-labelledby="phrase-saw">
         <h3 id="phrase-saw" title="acid!">Saw</h3>
@@ -545,7 +566,11 @@
   <section class="after">
     <h2>How the sound got into other hands</h2>
     <p>How many lines can your ear follow at once? On Hardfloor's 1992 <em>Acperience 1</em>, Oliver Bondzio brought two 303s and Ramon Zenker brought a third. Pick one line and follow it as another starts to squelch around it. Bondzio singles out where you place slides and accents as the source of the sequencer's funk. Three years later, Pump Panel's Tim Taylor and Dan Zamani put New Order's <em>Confusion</em> chorus through a vocoder and spent three days on the riff with their 909 and 303. You can hear the result in the opening of <em>Blade</em>. That remix inspired WaveGraph's driven square-wave Pump Panel preset. <a href="https://www.fazemag.de/track-check-hardfloor-acperience-harthouse-america-1992/">Hear Hardfloor and read Bondzio's account</a> · <a href="https://iumag.co.uk/tim-taylor-exclusive-interview/">Taylor on making the Pump Panel mix</a> · <a href="rustdoc/wavegraph_303/presets/enum.FactoryPreset.html#variant.PumpPanel">The WaveGraph preset</a></p>
-    <p>Getting even one original 303 had become expensive. In 1997, Propellerhead's <em>ReBirth RB-338</em> put two modeled 303s and a TR-808 on a home computer. Anyone with the software and a computer that could run it could program a second bass line, start the drums, and grab either cutoff with the mouse. Version 2.0 added a TR-909. That made a whole way of playing accessible without first having to find the instruments. WaveGraph's WG-338 gives you that same two-bass-line setup and lets you record the movement of the knobs. <a href="https://www.soundonsound.com/reviews/25-products-changed-recording">Sound On Sound on the arrival of ReBirth</a> · <a href="https://www.soundonsound.com/techniques/rebirth-reason">What changed in version 2</a> · <a href="https://github.com/wavegraph-audio/wavegraph/tree/main/wg338">Play the WG-338 rack</a></p>
+    <p>Getting even one original 303 had become expensive. In 1997, Propellerhead's <em>ReBirth RB-338</em> put two modeled 303s and a TR-808 on a home computer. Anyone with the software and a computer that could run it could program a second bass line, start the drums, and grab either cutoff with the mouse. Version 2.0 added a TR-909. That made a whole way of playing accessible without first having to find the instruments. <a href="https://www.soundonsound.com/reviews/25-products-changed-recording">Sound On Sound on the arrival of ReBirth</a> · <a href="https://www.soundonsound.com/techniques/rebirth-reason">What changed in version 2</a></p>
+    <p>Try both ways of playing a loop in WaveGraph's WG-338. Start the rack and leave bass A on pattern 1 while you sweep its Cutoff knob.
+      Now click 2 in that bass line's pattern bank. The new phrase comes in on the next bar while the drums keep their place.
+      With REC on, the rack captures both the knob moves and the pattern switch.
+      <a href="https://github.com/wavegraph-audio/wavegraph/tree/main/wg338#pattern-banks">Play the WG-338 pattern banks</a></p>
     <p>There's a route from that computer screen back to the circuit we started with. Limor Fried's x0xb0x gave builders the analog voice and a new sequencer, along with the drawings at the top of this page. Om Unit remembers ReBirth among his first encounters with the 303. On his <em>Acid Dub Studies</em> albums he used a x0xb0x, turned the internal cutoff trim down for a deeper low-end “wow” on the accents, and sequenced much of it over MIDI to get the phrasing of reggae and dancehall. Listen for that vowel in the bass. You've already met the capacitor that helps it speak. <a href="https://www.ladyada.net/make/x0xb0x/">Fried's x0xb0x project</a> · <a href="https://sonicstate.com/news/news-preview.cfm?newsid=41434">Om Unit on the sound of the records</a> · <a href="https://omunit.bandcamp.com/">Listen on Om Unit's Bandcamp</a></p>
   </section>
   <footer>
