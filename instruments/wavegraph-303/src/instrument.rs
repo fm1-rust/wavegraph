@@ -177,6 +177,28 @@ impl Message {
 /// Set [`params`](Self::params) for the initial calibration. To turn a panel knob
 /// at a particular frame, send a [`Message`] to inlet zero.
 ///
+/// # From the volume control to the output
+///
+/// On the [303 circuit diagram], start at pin 8 of the BA662A. C38 passes
+/// the audio to VR8 while blocking the buffer's DC bias. VR8 acts as a
+/// voltage divider. Moving its wiper toward ground lowers the signal sent
+/// through C59 and R155 to Q34. External audio from MIX IN reaches the
+/// same summing node through C58 and R156, so lowering the synth's volume
+/// leaves the external source audible. Q34 and Q33 form the mixer. R153
+/// feeds its output back to the summing node. One branch drives the
+/// headphones, and the line branch leaves Q33 through R161 and C56.
+///
+/// In WaveGraph, [`with_output_gain`](Self::with_output_gain) scales
+/// normalized samples at the outlet. The host mixes other sources. The
+/// transistor mixer, output coupling, and headphone amplifier lie beyond
+/// the voice model. When a host requests both taps, the filtered and
+/// amplified note first goes through the [`Muffler`]. Calling its result
+/// `x`, [`process_with_clean_tap`](Self::process_with_clean_tap) writes
+/// `x * output_gain` to the clean tap and `overdrive(x) * output_gain` to
+/// the driven tap. Lowering the output gain preserves the amount of drive.
+///
+/// [303 circuit diagram]: https://notebook.zoeblade.com/Downloads/Documentation/Roland/TB-303_service_notes.pdf#page=5
+///
 /// # Playing a timed patch
 ///
 /// This one-object patch renders a 128-frame block at the FM-1's physical

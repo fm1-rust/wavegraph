@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="330" viewBox="0 0 840 330"
+     role="img" aria-labelledby="title description">
+  <title id="title">One resonance shaft controls the accent sweep and audio feedback</title>
+  <desc id="description">
+    VR7 sends the accented envelope through D24 and R46 to the low-resonance
+    end of VR4B. The high-resonance end connects to the positive terminal of
+    C13, whose negative terminal is grounded. The wiper goes through R72 to
+    the cutoff summing node at Q10. A second branch from VR7 drives the VCA
+    accent path through R119. The other section on the same shaft, VR4A,
+    takes audio from Q19 through C14, with the opposite end grounded. Its
+    wiper feeds Q18 through C15 and R67. The dashed line shows mechanical
+    coupling. Only the connections needed to trace these paths are shown.
+  </desc>
+  <metadata>
+    Adapted from the 2005 x0xb0x Mainboard Beta Release schematic by Limor Fried.
+    Source: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard_beta.png
+    License: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/pages/ladyada.net/make/x0xb0x/download.html#L78-L113
+
+    Copyright (c) 2005, Limor Fried.
+    Copyright (c) Limor Fried &amp; Adafruit industries
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software, firmware, layout and associated documentation files
+    (the "Design files"), to deal in the Design files without restriction,
+    including without limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of the Design, and to
+    permit persons to whom the Design is furnished to do so, subject to the
+    following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Design.
+
+    THE DESIGN FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+    NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+    DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+    OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+    USE OR OTHER DEALINGS IN THE SOFTWARE.
+  </metadata>
+  <rect width="840" height="330" rx="6" fill="#faf8f2"/>
+  <g fill="none" stroke="#263d43" stroke-width="2.3" stroke-linejoin="round">
+    <!-- C13 stores charge at the clockwise end of the sweep section. -->
+    <path d="M335 95V63H207v19m-13 0h26m-26 8h26m-13 0v20"/>
+    <path d="M195 110h24m-20 5h16m-12 5h8"/>
+
+    <!-- The accent pot feeds two branches before the steering diode. -->
+    <path d="M34 224h64 M98 216v16l14-8z M113 215v18 M113 224h49"/>
+    <path d="M162 224l4-7 8 14 8-14 8 14 8-14 8 14 4-7h125v-43"/>
+    <circle cx="62" cy="224" r="3.6" fill="#263d43" stroke="none"/>
+    <path d="M62 224v66h100l4-7 8 14 8-14 8 14 8-14 8 14 4-7h64"/>
+
+    <!-- The wiper takes either the incoming pulse or the capacitor voltage. -->
+    <rect x="328" y="95" width="14" height="86"/>
+    <path d="M34 156h128l4-7 8 14 8-14 8 14 8-14 8 14 4-7h94l22-17"/>
+    <path d="m327 138-11 3 5 6z" fill="#263d43" stroke="none"/>
+
+    <!-- Both wipers move toward the top terminal as resonance increases. -->
+    <path d="M353 137h110" stroke="#768185" stroke-width="1.6" stroke-dasharray="5 5"/>
+    <rect x="474" y="95" width="14" height="86"/>
+    <path d="M481 95V63h95m0-12v24m8-24v24m0-12h220"/>
+    <path d="M481 181v43m-12 0h24m-20 5h16m-12 5h8"/>
+    <path d="m489 138 23 18h64m0-12v24m8-24v24m0-12h48l4-7 8 14 8-14 8 14 8-14 8 14 4-7h124"/>
+    <path d="m489 138 6 9 5-6z" fill="#263d43" stroke="none"/>
+    <g fill="#faf8f2">
+      <circle cx="34" cy="224" r="3.8"/><circle cx="34" cy="156" r="3.8"/>
+      <circle cx="274" cy="290" r="3.8"/>
+      <circle cx="804" cy="63" r="3.8"/><circle cx="804" cy="156" r="3.8"/>
+    </g>
+  </g>
+
+  <g fill="#263d43" font-family="Arial, Helvetica, sans-serif" font-size="16">
+    <text x="27" y="146">To cutoff sum</text>
+    <text x="27" y="179">at Q10</text>
+    <text x="25" y="207">VR7 accent wiper</text>
+    <text x="287" y="295">To VCA accent path</text>
+    <g text-anchor="middle">
+      <text x="292" y="28" font-size="19" font-weight="bold">Accent sweep</text>
+      <text x="529" y="28" font-size="19" font-weight="bold">Audio feedback</text>
+      <text x="408" y="126" fill="#39474a">one shaft</text>
+      <text x="407" y="61" fill="#39474a">high</text>
+      <text x="407" y="80" fill="#39474a">resonance</text>
+      <text x="407" y="196" fill="#39474a">low</text>
+      <text x="407" y="215" fill="#39474a">resonance</text>
+      <text x="185" y="177">100 kΩ</text>
+      <text x="185" y="247">47 kΩ</text>
+      <text x="185" y="315">47 kΩ</text>
+      <text x="651" y="179">2.2 kΩ</text>
+    </g>
+    <g text-anchor="end">
+      <text x="806" y="50">From filter output at Q19</text>
+      <text x="806" y="145">To Q18 feedback</text>
+    </g>
+  </g>
+  <g fill="#263d43" font-family="DejaVu Sans Mono, monospace" font-size="16">
+    <g fill="#984216">
+      <text x="130" y="84">C13</text>
+      <text x="130" y="103">1 µF</text>
+      <text x="180" y="76">+</text>
+    </g>
+    <g text-anchor="middle">
+      <text x="307" y="116">VR4B</text>
+      <text x="509" y="116">VR4A</text>
+      <text x="105" y="247">D24</text>
+      <text x="185" y="140">R72</text>
+      <text x="185" y="209">R46</text>
+      <text x="185" y="276">R119</text>
+      <text x="580" y="47">C14</text>
+      <text x="580" y="140">C15</text>
+      <text x="651" y="140">R67</text>
+      <text x="600" y="56">+</text>
+      <text x="600" y="149">+</text>
+    </g>
+  </g>
+</svg>

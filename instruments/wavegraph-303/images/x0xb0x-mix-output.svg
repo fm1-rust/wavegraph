@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1040" height="340" viewBox="0 0 1040 340"
+     role="img" aria-labelledby="title description">
+  <title id="title">From the volume control to the x0xb0x MIX OUT jack</title>
+  <desc id="description">
+    Read from left to right. The VCA feeds volume pot VR8. The wiper connects
+    through C59 and R155 to the emitter of Q34. MIX IN joins the same node
+    through C58 and R156. The collector of Q34 drives the base of Q33 through
+    R158. The collector of Q33 returns feedback through R153 and feeds R161
+    and C56 in series. J7 pin 1 carries that AC-coupled signal to the MIX OUT
+    tip on the I/O board. R165 connects this output to ground. The headphone
+    amplifier takes a separate feed through R159 and C51. The drawing shows
+    the signal paths and omits supply decoupling and the Q34 base-bias network.
+  </desc>
+  <metadata>
+    Adapted from the 2005 x0xb0x Mainboard Beta Release and IOBoard v1.0 schematics by Limor Fried.
+    Mainboard: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard_beta.png
+    I/O board: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/ioboard%20release%20v1_0.png
+    License: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/pages/ladyada.net/make/x0xb0x/download.html#L78-L113
+
+    Copyright (c) 2005, Limor Fried.
+    Copyright (c) Limor Fried &amp; Adafruit industries
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software, firmware, layout and associated documentation files
+    (the "Design files"), to deal in the Design files without restriction,
+    including without limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of the Design, and to
+    permit persons to whom the Design is furnished to do so, subject to the
+    following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Design.
+
+    THE DESIGN FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+    NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+    DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+    OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+    USE OR OTHER DEALINGS IN THE SOFTWARE.
+  </metadata>
+  <defs>
+    <g id="resistor">
+      <path d="M-24 0h5l3 -5 5 10 5 -10 5 10 5 -10 5 10 5 -10 3 5h7"/>
+    </g>
+    <g id="capacitor">
+      <path d="M-8.5 -12q7 12 0 24 M4 -12v24 M10 -9h8m-4 -4v8"/>
+    </g>
+    <g id="ground">
+      <path d="M-9 0H9m-15 4H6m-9 4h6"/>
+    </g>
+    <circle id="junction" r="3.5" fill="#263d43" stroke="none"/>
+    <circle id="terminal" r="4" fill="#faf8f2"/>
+  </defs>
+
+  <rect width="1040" height="340" rx="6" fill="#faf8f2"/>
+  <path d="M916 46v252" stroke="#899293" stroke-width="1.5" stroke-dasharray="5 5"/>
+
+  <g fill="none" stroke="#263d43" stroke-width="2.2" stroke-linejoin="round">
+    <!-- Oscillator voice via VR8, followed by the separately weighted MIX IN. -->
+    <path d="M22 116h85v30m0 54v18"/>
+    <use xlink:href="#terminal" x="22" y="116"/>
+    <use xlink:href="#resistor" transform="translate(107 173) rotate(90) scale(1.16 1)"/>
+    <use xlink:href="#ground" x="107" y="218"/>
+    <path d="M118 174h85 M212 174h57 M317 174h99"/>
+    <path d="M112 174l11 -5v10z" fill="#263d43" stroke="none"/>
+    <use xlink:href="#capacitor" x="208" y="174"/>
+    <use xlink:href="#resistor" x="293" y="174"/>
+    <path d="M22 253h181 M212 253h57 M317 253h58v-79"/>
+    <use xlink:href="#terminal" x="22" y="253"/>
+    <use xlink:href="#capacitor" x="208" y="253"/>
+    <use xlink:href="#resistor" x="293" y="253"/>
+    <use xlink:href="#junction" x="375" y="174"/>
+
+    <!-- Q34 (NPN) common-base input, followed by Q33 (PNP). -->
+    <path d="M416 174v-21l25 -14 M441 121l-25 -14V85h68 M532 85h36v46h30"/>
+    <path d="M441 113v34 M598 111v40" stroke-width="5"/>
+    <path d="M416 153l6 -9 4 7z" fill="#263d43" stroke="none"/>
+    <path d="M441 130h42"/>
+    <use xlink:href="#terminal" x="483" y="130"/>
+    <use xlink:href="#resistor" x="508" y="85"/>
+    <path d="M598 120l30 -18V28H416v3 M416 79v6 M598 142l30 20v12"/>
+    <path d="M603 117l7 -10 4 6z" fill="#263d43" stroke="none"/>
+    <use xlink:href="#resistor" transform="translate(416 55) rotate(90)"/>
+    <use xlink:href="#junction" x="416" y="85"/>
+
+    <!-- Mixer feedback, collector load, and the separate headphone branch. -->
+    <path d="M416 174v112h63 M527 286h101V174"/>
+    <use xlink:href="#resistor" x="503" y="286"/>
+    <use xlink:href="#junction" x="416" y="174"/>
+    <use xlink:href="#junction" x="628" y="174"/>
+    <path d="M653 174v26m0 48v14"/>
+    <use xlink:href="#resistor" transform="translate(653 224) rotate(90)"/>
+    <use xlink:href="#ground" x="653" y="262"/>
+    <use xlink:href="#junction" x="653" y="174"/>
+    <path d="M696 174v-69"/>
+    <use xlink:href="#terminal" x="696" y="105"/>
+    <use xlink:href="#junction" x="696" y="174"/>
+
+    <!-- AC-coupled line output and the board-to-board wire to the jack. -->
+    <path d="M628 174h112 M788 174h39 M836 174h159"/>
+    <use xlink:href="#resistor" x="764" y="174"/>
+    <use xlink:href="#capacitor" transform="translate(831 174) scale(-1 1)"/>
+    <path d="M862 174v26m0 48v14"/>
+    <use xlink:href="#resistor" transform="translate(862 224) rotate(90)"/>
+    <use xlink:href="#ground" x="862" y="262"/>
+    <use xlink:href="#junction" x="862" y="174"/>
+    <use xlink:href="#terminal" x="995" y="174" stroke="#984216"/>
+  </g>
+
+  <g fill="#263d43" font-family="DejaVu Sans Mono, monospace" font-size="16">
+    <g text-anchor="middle">
+      <text x="55" y="161">VR8</text>
+      <text x="208" y="148">C59</text><text x="293" y="148">R155</text>
+      <text x="208" y="229">C58</text><text x="293" y="229">R156</text>
+      <text x="451" y="57">R154</text><text x="508" y="70">R158</text>
+      <text x="397" y="133">Q34</text><text x="638" y="133">Q33</text>
+      <text x="503" y="271">R153</text><text x="690" y="224">R160</text>
+      <text x="764" y="153">R161</text><text x="831" y="153">C56</text>
+      <text x="830" y="224">R165</text>
+    </g>
+  </g>
+  <g fill="#39474a" font-family="Arial, Helvetica, sans-serif" font-size="15">
+    <text x="22" y="104">VCA out</text><text x="55" y="182" text-anchor="middle">Volume</text>
+    <text x="22" y="245">MIX IN (J7 pin 3)</text>
+    <text x="686" y="71">To headphone amp</text>
+    <text x="686" y="92">via R159 and C51</text>
+    <text x="493" y="135">Bias</text>
+    <g text-anchor="middle">
+      <text x="208" y="198">1 µF</text><text x="293" y="198">47 kΩ</text>
+      <text x="208" y="277">1 µF</text><text x="293" y="277">100 kΩ</text>
+      <text x="522" y="21">+12 V via R136</text>
+      <text x="503" y="311">Mixer feedback</text>
+      <text x="764" y="199">1 kΩ</text><text x="831" y="199">1 µF</text>
+      <text x="916" y="36">J7 pin 1</text>
+      <text x="974" y="151" fill="#984216">MIX OUT</text>
+      <text x="976" y="199">Jack tip</text>
+      <text x="875" y="309">Mainboard</text><text x="963" y="309">I/O board</text>
+    </g>
+  </g>
+</svg>

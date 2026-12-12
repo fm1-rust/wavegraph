@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="274" viewBox="0 0 500 274" role="img" aria-labelledby="title desc">
+<title id="title">Saw / slide</title><desc id="desc">Saw output during a slide from G2 to C3. The pitch target changes 120 milliseconds into the clip. The lower plot measures elapsed time between falling zero crossings of the same audio samples. Each dot represents one cycle. Its duration falls smoothly from approximately 10.2 to 7.6 milliseconds.</desc>
+<metadata>WaveGraph TB-303 render at 48 kHz. Charts plot normalized floating-point samples from the voice or the labeled control quantity. No per-trace normalization.</metadata>
+<style>
+text{font-family:system-ui,Arial,sans-serif;fill:#243430}
+.title{font-size:24px;font-weight:700}.context{font-size:15px;fill:#495a51}
+.label{font-size:17px;font-weight:650}.small{font-size:14px;fill:#495a51}
+.saw,.square{font-weight:700;font-size:18px}.saw{fill:#00675e}.square{fill:#a23f1b}
+.axis{font-family:ui-monospace,monospace;font-size:12px;fill:#495a51}
+.grid{stroke:#d6ded5;stroke-width:1;fill:none}.zero{stroke:#98a69b;stroke-width:1.05;fill:none}
+.edge{fill:#fffdfa;stroke:#c8d1c7}.gate{fill:#e6eee3}.off{stroke:#748774;stroke-width:1;stroke-dasharray:4 3}
+</style><rect width="500" height="274" rx="7" fill="#f7f7ef"/>
+<text x="14" y="29" class="title" style="fill:#00675e">Saw / slide</text>
+<text x="15.0" y="50.0" class="context" text-anchor="start">The C3 target arrives at 120 ms while G2 is sounding.</text>
+<rect x="47" y="76" width="437" height="66" class="edge"/>
+<path d="M156.2 76.0L156.2 142.0" class="grid"/>
+<path d="M265.5 76.0L265.5 142.0" class="grid"/>
+<path d="M374.8 76.0L374.8 142.0" class="grid"/>
+<path d="M47.0 109.0L484.0 109.0" class="zero"/>
+<text x="41.0" y="83.0" class="axis" text-anchor="end">+0.3</text>
+<text x="41.0" y="141.0" class="axis" text-anchor="end">-0.3</text>
+<path d="M47.0,109.0L47.8,107.5L48.6,105.2L50.3,98.8L51.9,89.6L53.1,81.1L53.6,137.7L54.2,138.2L71.7,76.1L71.8,141.9L90.3,76.2L90.4,141.9L108.9,76.3L109.0,141.9L127.5,76.3L127.6,141.9L146.0,76.3L146.2,141.8L164.6,76.2L164.7,141.8L183.2,76.2L183.3,141.8L201.8,76.2L201.9,141.8L220.4,76.2L220.5,141.8L239.0,76.2L239.1,141.8L257.6,76.2L257.7,141.8L268.4,103.7L275.8,76.2L275.9,141.7L284.2,109.3L292.4,76.2L292.4,141.8L307.9,76.2L308.0,141.7L322.9,76.2L323.0,141.7L337.5,76.3L337.6,141.8L351.9,76.2L352.0,141.8L366.1,76.2L366.3,141.7L380.3,76.3L380.4,141.8L394.3,76.3L394.4,141.7L408.3,76.3L408.4,141.8L422.3,76.3L422.4,141.7L436.3,76.3L436.4,141.8L450.2,76.3L450.4,141.7L464.2,76.3L464.3,141.8L476.5,84.0L477.3,82.4L478.1,82.6L478.2,134.8L479.8,123.3L481.5,115.0L482.3,112.0L483.1,110.1L484.0,109.0" fill="none" stroke="#00675e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="47.0" y="70.0" class="label" text-anchor="start">G2</text>
+<text x="270.5" y="70.0" class="label" text-anchor="start">Slide to C3</text>
+<text x="47.0" y="170.0" class="label" text-anchor="start">Duration of one cycle (ms)</text>
+<rect x="47" y="177" width="437" height="60" class="edge"/>
+<path d="M156.2 177.0L156.2 237.0" class="grid"/>
+<path d="M265.5 177.0L265.5 237.0" class="grid"/>
+<path d="M374.8 177.0L374.8 237.0" class="grid"/>
+<path d="M47.0 207.0L484.0 207.0" class="zero"/>
+<text x="41.0" y="183.0" class="axis" text-anchor="end">11</text>
+<text x="41.0" y="236.0" class="axis" text-anchor="end">7</text>
+<path d="M265.5 76.0L265.5 142.0" class="off"/>
+<path d="M265.5 177.0L265.5 237.0" class="off"/>
+<path d="M81.1,188.9L99.6,188.9L118.2,188.9L136.8,188.9L155.4,188.9L174.0,188.9L192.6,188.9L211.2,188.9L229.8,188.9L248.3,188.9L266.7,192.1L284.1,205.5L300.2,213.7L315.5,218.6L330.3,221.6L344.8,223.5L359.1,224.7L373.2,225.6L387.3,226.1L401.4,226.6L415.4,226.8L429.4,227.0L443.3,227.1L457.3,227.2" stroke="#00675e" stroke-width="1.5" fill="none"/>
+<circle cx="81.1" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="99.6" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="118.2" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="136.8" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="155.4" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="174.0" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="192.6" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="211.2" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="229.8" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="248.3" cy="188.9" r="2.3" fill="#00675e"/>
+<circle cx="266.7" cy="192.1" r="2.3" fill="#00675e"/>
+<circle cx="284.1" cy="205.5" r="2.3" fill="#00675e"/>
+<circle cx="300.2" cy="213.7" r="2.3" fill="#00675e"/>
+<circle cx="315.5" cy="218.6" r="2.3" fill="#00675e"/>
+<circle cx="330.3" cy="221.6" r="2.3" fill="#00675e"/>
+<circle cx="344.8" cy="223.5" r="2.3" fill="#00675e"/>
+<circle cx="359.1" cy="224.7" r="2.3" fill="#00675e"/>
+<circle cx="373.2" cy="225.6" r="2.3" fill="#00675e"/>
+<circle cx="387.3" cy="226.1" r="2.3" fill="#00675e"/>
+<circle cx="401.4" cy="226.6" r="2.3" fill="#00675e"/>
+<circle cx="415.4" cy="226.8" r="2.3" fill="#00675e"/>
+<circle cx="429.4" cy="227.0" r="2.3" fill="#00675e"/>
+<circle cx="443.3" cy="227.1" r="2.3" fill="#00675e"/>
+<circle cx="457.3" cy="227.2" r="2.3" fill="#00675e"/>
+<text x="47.0" y="254.0" class="axis" text-anchor="start">0</text>
+<text x="265.5" y="254.0" class="axis" text-anchor="middle">120</text>
+<text x="484.0" y="254.0" class="axis" text-anchor="end">240 ms</text>
+</svg>

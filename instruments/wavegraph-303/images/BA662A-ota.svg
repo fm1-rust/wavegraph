@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="880" height="330" viewBox="0 0 880 330" role="img" aria-labelledby="title description">
+  <title id="title">How the BA662A turns a control current into audio gain</title>
+  <desc id="description">
+    A two-transistor NPN current mirror senses the current into pin 1 and sets
+    the total emitter current of the differential input pair. The audio
+    voltage between pins 3 and 2 steers that current between the two collectors.
+    Wilson current mirrors subtract the two branch currents at pin 6.
+    On the TB-303 board, pin 6 and the buffer input at pin 7 share a resistive
+    load to a bias voltage. The resulting voltage appears at the buffer output
+    on pin 8. The output mirrors and complementary buffer are shown as blocks.
+    Supply and buffer-bias wiring are omitted.
+  </desc>
+  <metadata>
+    Original WaveGraph explanatory drawing. SPDX-License-Identifier: MIT
+    The current mirror, differential pair, Wilson output mirrors, and
+    complementary Darlington buffer follow Open Music Labs' electrical
+    reconstruction of the Roland transconductance amplifier.
+    Technical sources:
+    https://www.openmusiclabs.com/wiki/x0xb0x/#ba662-internal-wiring
+    https://www.openmusiclabs.com/wiki/BA662/
+    Roland TB-303 Service Notes, main circuit diagram, IC15:
+    https://notebook.zoeblade.com/Downloads/Documentation/Roland/TB-303_service_notes.pdf#page=5
+  </metadata>
+  <defs>
+    <g id="npn">
+      <path d="M0 -11v22" stroke-width="3.5"/>
+      <path d="M-20 0h20 M0 -7l17 -12v-11 M0 7l17 12v11"/>
+      <path d="m17 19 -8 -2 4 -5z" stroke="none" fill="#263d43"/>
+    </g>
+    <g id="port"><circle r="3.5" fill="#faf8f2"/></g>
+  </defs>
+  <rect width="880" height="330" rx="6" fill="#faf8f2"/>
+  <g fill="none" stroke="#263d43" stroke-width="2.3" stroke-linejoin="round">
+    <!-- Control mirror. Tie the reference transistor's collector to both bases. -->
+    <use xlink:href="#npn" transform="translate(147 231) scale(-1 1)"/>
+    <use xlink:href="#npn" transform="translate(204 231)"/>
+    <path d="M46 171h84v30 M130 181h43v50 M167 231h17"/>
+    <path d="M130 261v13h91v-13 M175 274v12"/>
+    <circle cx="130" cy="181" r="3" fill="#263d43"/>
+    <circle cx="173" cy="231" r="3" fill="#263d43"/>
+    <circle cx="175" cy="274" r="3" fill="#263d43"/>
+    <use xlink:href="#port" x="46" y="171"/><use xlink:href="#port" x="175" y="286"/>
+
+    <!-- Audio steers the tail current between these two collectors. -->
+    <use xlink:href="#npn" transform="translate(345 140)"/>
+    <use xlink:href="#npn" transform="translate(458 140) scale(-1 1)"/>
+    <path d="M275 140h50 M478 140h50 M362 170v14h79v-14 M401 184v27H221v-10"/>
+    <circle cx="401" cy="184" r="3" fill="#263d43"/>
+    <use xlink:href="#port" x="275" y="140"/><use xlink:href="#port" x="528" y="140"/>
+    <path d="M362 110V68 M441 110V68"/>
+    <rect x="308" y="23" width="185" height="45" rx="4"/>
+
+    <!-- The 303 ties the OTA current output and voltage-buffer input together. -->
+    <path d="M493 46h67m92 0h27"/>
+    <g stroke="#984216">
+      <path d="M560 46h92 M607 46v34l-4 3 8 6 -8 6 8 6 -8 6 4 3v20"/>
+      <circle cx="607" cy="46" r="3" fill="#984216"/>
+      <use xlink:href="#port" x="607" y="130"/>
+    </g>
+    <use xlink:href="#port" x="560" y="46"/><use xlink:href="#port" x="652" y="46"/>
+    <rect x="679" y="23" width="133" height="45" rx="4"/>
+    <path d="M812 46h35"/>
+    <use xlink:href="#port" x="847" y="46"/>
+  </g>
+  <g fill="#263d43" font-family="Arial, Helvetica, sans-serif" font-size="15" text-anchor="middle">
+    <text x="401" y="52">Wilson output mirrors</text>
+    <text x="746" y="42">Complementary</text><text x="746" y="60">output buffer</text>
+    <text x="607" y="24" fill="#984216">board link</text>
+    <text x="633" y="100" text-anchor="start" fill="#984216">external load</text>
+    <text x="607" y="151" fill="#984216">bias</text>
+    <text x="274" y="127">inverting</text><text x="529" y="127">noninverting</text>
+    <text x="401" y="248">Differential input pair</text>
+    <text x="46" y="147" text-anchor="start">Control current</text>
+    <text x="174" y="309">Control-current mirror</text>
+    <g text-anchor="start">
+      <text x="552" y="209">For a small difference between pins 3 and 2,</text>
+      <text x="552" y="236" font-family="DejaVu Sans Mono, monospace">Iout ~ Itail * (V3 - V2) / (2 VT)</text>
+      <text x="552" y="261">Itail follows the current into pin 1.</text>
+      <text x="552" y="283">VT is the transistor thermal voltage.</text>
+    </g>
+  </g>
+  <g fill="#263d43" font-family="DejaVu Sans Mono, monospace" font-size="14" text-anchor="middle">
+    <text x="560" y="68">6</text><text x="652" y="68">7</text><text x="847" y="68">8</text>
+    <text x="275" y="161">2</text><text x="528" y="161">3</text>
+    <text x="46" y="192">1</text><text x="192" y="288" text-anchor="start">V-</text>
+  </g>
+</svg>

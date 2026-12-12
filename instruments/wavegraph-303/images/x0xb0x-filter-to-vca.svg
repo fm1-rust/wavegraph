@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="920" height="288" viewBox="0 0 920 288" role="img" aria-labelledby="title description">
+  <title id="title">From the two sides of the ladder to the BA662A and volume control</title>
+  <desc id="description">
+    C25 and C27 couple opposite ends of C26 to the Q21 differential pair.
+    Q19 buffers one collector of Q21. Its emitter feeds C14 and the audio
+    section of VR4. One path to the VCA signal input passes through C21 and
+    R121. A second path starts at the resonance wiper and passes through
+    C20 and R122 to the same input. This wiper also drives the filter
+    feedback circuit via C15. Gate and accent supply gain-control current
+    to the BA662A at IC15A via Q31 and D27. Its buffered output feeds C38 and then VR8.
+    The labeled transistor blocks group stages. Bias networks, supplies,
+    and the alternate IC15B fitting are omitted.
+  </desc>
+  <metadata>
+    Adapted from the 2005 x0xb0x Mainboard Beta Release schematic by Limor Fried.
+    Source: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard_beta.png
+    License: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/pages/ladyada.net/make/x0xb0x/download.html#L78-L113
+
+    Copyright (c) 2005, Limor Fried.
+    Copyright (c) Limor Fried &amp; Adafruit industries
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software, firmware, layout and associated documentation files
+    (the "Design files"), to deal in the Design files without restriction,
+    including without limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of the Design, and to
+    permit persons to whom the Design is furnished to do so, subject to the
+    following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Design.
+
+    THE DESIGN FILES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+    NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+    DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+    OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+    USE OR OTHER DEALINGS IN THE SOFTWARE.
+  </metadata>
+  <defs>
+    <g id="cap">
+      <path d="M-13 0h9m0 -10v20m7 -20v20m0 -10h10"/>
+    </g>
+    <g id="res">
+      <path d="M-25 0h6l3 -5 6 10 6 -10 6 10 6 -10 6 10 3 -5h8"/>
+    </g>
+    <g id="ground">
+      <path d="M0 0v4m-9 0h18m-15 4h12m-9 4h6"/>
+    </g>
+  </defs>
+  <rect width="920" height="288" rx="6" fill="#faf8f2"/>
+  <g fill="none" stroke="#263d43" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <!-- C26 is drawn between the same two ladder rails as in the ladder detail. -->
+    <path d="M36 90v39m-11 0h22m-22 7h22m-11 0v41 M36 90h40m26 0h33m-99 87h40m26 0h33"/>
+    <use xlink:href="#cap" x="89" y="90"/><use xlink:href="#cap" x="89" y="177"/>
+    <rect x="135" y="76" width="75" height="116" rx="4"/>
+    <path d="M210 131h17m60 0h16m26 0h16"/>
+    <rect x="227" y="105" width="60" height="52" rx="4"/>
+    <use xlink:href="#cap" x="316" y="131"/>
+    <path d="M345 131v-41h112m26 0h24m51 0h51v41h26"/>
+    <use xlink:href="#cap" x="470" y="90"/><use xlink:href="#res" x="532" y="90"/>
+
+    <!-- The top of the audio pot receives the C14 node; its bottom is grounded. -->
+    <path d="M345 131h24v16"/>
+    <use xlink:href="#res" transform="translate(369 172) rotate(90)"/>
+    <path d="M369 198v16m9 -43 22 17h57m26 0h24m51 0h51v-57"/>
+    <path d="m378 171 4 9 4 -5z" fill="#263d43"/>
+    <use xlink:href="#ground" x="369" y="214"/>
+    <use xlink:href="#cap" x="470" y="188"/><use xlink:href="#res" x="532" y="188"/>
+    <path d="M412 188v43"/>
+    <circle cx="345" cy="131" r="3" fill="#263d43"/>
+    <circle cx="412" cy="188" r="3" fill="#263d43"/>
+    <circle cx="609" cy="131" r="3" fill="#263d43"/>
+
+    <rect x="635" y="95" width="110" height="75" rx="4"/>
+    <path d="M690 58v37" stroke="#984216"/>
+    <path d="m686 88 4 6 4 -6" stroke="#984216"/>
+    <path d="M745 131h36m26 0h39"/>
+    <use xlink:href="#cap" x="794" y="131"/>
+    <circle cx="846" cy="131" r="4" fill="#faf8f2"/>
+    <circle cx="412" cy="231" r="3.5" fill="#faf8f2"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#39474a" text-anchor="middle">
+    <text x="74" y="37">Ladder output</text>
+    <text x="171" y="133">differential</text><text x="171" y="151">pair</text>
+    <text x="257" y="144">buffer</text>
+    <text x="690" y="28" fill="#984216">Gain-control current</text>
+    <text x="690" y="48" fill="#984216">gate via Q31, accent via D27</text>
+    <text x="690" y="156">VCA</text>
+    <text x="854" y="154">to volume</text>
+    <text x="412" y="253">to feedback via C15</text>
+  </g>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="15" fill="#263d43" text-anchor="middle">
+    <text x="49" y="138" text-anchor="start">C26</text>
+    <text x="89" y="78">C25</text><text x="89" y="165">C27</text>
+    <text x="171" y="111">Q21</text><text x="257" y="124">Q19</text>
+    <text x="316" y="109">C14</text>
+    <text x="470" y="74">C21</text><text x="534" y="74">R121</text>
+    <text x="470" y="113">10 nF</text><text x="534" y="113">220k</text>
+    <text x="470" y="173">C20</text><text x="534" y="173">R122</text>
+    <text x="470" y="211">10 nF</text><text x="534" y="211">100k</text>
+    <text x="348" y="174" text-anchor="end">VR4</text>
+    <text x="690" y="120">IC15A</text><text x="690" y="139">BA662A</text>
+    <text x="794" y="107">C38</text><text x="794" y="156">1 &#181;F</text>
+    <text x="856" y="118">VR8</text>
+    <g font-size="11"><text x="303" y="126">+</text><text x="781" y="126">+</text></g>
+  </g>
+</svg>

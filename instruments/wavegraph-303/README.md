@@ -5,89 +5,148 @@
 [![Build status][ci-badge]][ci]
 [![Project Chat][chat-image]][chat-link]
 
-![Roland TB-303 Bass Line front panel, with six knobs across the top and sequencer keys below][panel-photo]
-
-*Roland TB-303, photographed by [Steve Sims][panel-source] ([CC0 1.0][cc0]).*
-
 A heap-free, `no_std` bass voice for WaveGraph, modeled on the Roland TB-303.
-Follow one note from its pitch control voltage to the output, then open the
-rustdoc at any stage to see how the circuit becomes code.
 
 ## Follow a note
 
-1. **Pitch and waveform.** A note sets the oscillator's pitch voltage. During
-   a slide, C35 lets the voltage approach the next pitch gradually. The
-   oscillator repeatedly discharges and recharges C33 to make a ramp. The
-   waveform switch selects that ramp or the pulse shaped by Q8.
-   [Oscillator and glide][oscillator]
-2. **Diode ladder.** The waveform enters at transistor pair Q12. The cutoff
-   control changes the current through the ladder, which changes how fast its
-   capacitors charge. Resonance feeds part of the output back to the input.
-   [From the schematic to four digital poles][ladder]
+[![Complete x0xb0x mainboard schematic, with digital controls in the upper half and the analog voice and mixer below. Open the vector drawing to zoom.][board]][board]
 
-   ![Filter ladder from Q12 to Q22. C18 is 18 nF, and C19, C24, and C26 are 33 nF each. Diode-connected transistors join the rungs on both sides.][ladder-diagram]
+The audio path starts at **VCO** in the lower half of Limor Fried's
+x0xb0x mainboard. Follow the waveform switch to the diode ladder, the
+BA662A, the volume control, and the line output. The x0xb0x is a DIY
+reproduction. Both sheets here are vector traces of its published drawings.
+[Complete I/O schematic][io] · [Editable mainboard CAD][cad] ·
+[Original Roland circuit, p. 5][schematic]
 
-   Follow the upper rail from Q12. Q13's base is wired to its collector,
-   so it acts as a diode. The filtered signal is the voltage across C26.
-   Redrawn from [Limor Fried's x0xb0x mainboard schematic][x0x-schematic]
-   under its [MIT design-file license][x0x-license].
+**[Play Saw and Square's circuit tour][tour]** for the annotated map,
+individual listening examples, and the story of how a bass-guitar
+accompaniment instrument found its voice in Chicago house.
 
-3. **Gate and accent.** Play the same accented note three times with the
-   resonance up. Each sweep can reach higher because C13 still holds charge
-   from the previous accent. The gate and accent also shape how loudly the
-   filtered note comes through the BA662A. [Why repeated accents squelch harder][envelopes]
-   · [Filter output and VCA][vca]
+### Oscillator and waveform switch
 
-   ![A Roland BA662A amplifier chip surrounded by resistors and capacitors on an x0xb0x board][vca-photo]
+Pitch voltage sets the discharge current through C33. On a slide, C35
+lets pitch approach the next note gradually. Q28 buffers the resulting
+sawtooth. Q8 shapes a pulse from the same ramp. The switch feeds one of
+them through R62 and C17 to Q12. WaveGraph derives both from a single
+phase accumulator. [Pitch and slide circuit][pitch] · [Oscillator math][oscillator]
 
-   The long black chip in the center is the BA662A, the voltage-controlled
-   amplifier at the end of the 303 voice. David A. Riggs photographed this one
-   in his x0xb0x, a DIY reproduction. [*BA662A*][vca-source], [CC BY-SA 2.0][vca-license].
+![Q28 feeds the saw contact directly and the pulse contact through Q8. The common contact feeds R62, C17, and the filter.][waveform]
 
-4. **WaveGraph output.** The amplified note passes through the optional
-   [Devil Fish-inspired Muffler][muffler] and [post-VCA overdrive][drive],
-   then the final output trim. A host can also send it to a separate
-   [stereo plate reverb][reverb].
+### Diode ladder and resonance
 
-Use the [Roland service schematic, p. 5][schematic] to follow the component
-labels on the original instrument.
+Four capacitors bridge the two rails. Increasing the bias current lets
+them charge faster and raises cutoff. Resonance returns some of the
+filtered signal to Q12. Tadao Kikumoto's team limited that feedback so
+the stock filter could ring strongly without sustaining a tone on its
+own. WaveGraph places four digital poles from the coupled ladder's
+response. [Kikumoto's design account][kikumoto] · [Pole frequencies][poles] ·
+[Feedback, ringing, and model limits][ringing]
+
+![Q12 drives the ladder. C18 is 18 nF, and C19, C24, and C26 are 33 nF each. The output is the voltage across C26.][ladder]
+
+![Filter output for saw and square at 25% and 100% resonance. The short burst after each waveform edge rings longer at full resonance.][scope]
+
+These traces show the same 30 ms of the third accented C2 in each take,
+before the VCA, on a common amplitude scale. The saw resets once per
+cycle. The square excites the filter twice, once at each edge.
+[Hear these settings][listen-resonance] · [Scope tap points and units][recipe]
+
+### Accent and cutoff
+
+The resonance knob has a second section. At high resonance its wiper
+picks up the charge on C13 and feeds the cutoff summing node at Q10
+through R72. A closely spaced accent can arrive before C13 drains. The
+model preserves that state between gates, so successive accents can sweep
+higher at a constant pitch. [Circuit timing and three-note experiment][envelopes]
+
+![Two sections share one shaft. One controls audio feedback. The other connects the accent pulse and C13 to filter cutoff.][accent]
+
+### Filter pickup and BA662A
+
+Q21 senses the voltage across C26. Q19 buffers its output. Audio from
+C14 and the resonance wiper meets at the BA662A input. A separate control
+current sets the chip's transconductance. The renderer scales the filtered
+sample by the amplitude envelope, accent gain, and a fixed 0.265 trim.
+[Filter pickup and gain][vca] · [Inside the BA662A and its factory grades][ota]
+
+![Q21 and Q19 drive the two paths to the BA662A audio input. Gate and accent supply gain-control current. Pin 8 feeds C38 and the volume control.][pickup]
+
+| The BA662A on an x0xb0x board | Inside the package |
+| --- | --- |
+| [![David A. Riggs's photo of the BA662A on his x0xb0x][vca-photo]][vca-photo] | [![The control-current mirror feeds a differential pair. The board converts its output current to a voltage for the chip's buffer.][ota-diagram]][ota-diagram] |
+
+### Volume, mixer, and output
+
+VR8 feeds the Q34/Q33 mixer, where external MIX IN joins the synth. R161
+and C56 carry the mixed signal to the line jack. The headphone amplifier
+takes a separate feed. WaveGraph hands the voice to the host and offers
+a post-VCA [Muffler][muffler] and [overdrive][drive]. The clean tap is
+after the Muffler and before overdrive. [Output math and tap locations][output] ·
+[I/O, power reference, and headphone circuits][io-detail]
+
+![VR8 and MIX IN feed the same summing node. Q33 drives the line output through R161 and C56 to J7, with a parallel feed to the headphone amplifier.][mixer]
 
 ## Play and control the model
 
-Start with the [playable Rust example][docs] or [schedule notes within an
-audio block][instrument]. The [factory sounds][presets], [editable programs
-and automation][performance], [faceplate controls][ui], and [TB-03 MIDI
-mapping][tb03] describe how a host drives the same voice. To read everything
-locally, run `cargo doc -p wavegraph-303 --all-features --open`.
+[Play a timed Rust patch][instrument], [render the tour recordings][recipe],
+or explore the [factory sounds][presets], [automation][performance],
+[faceplate controls][ui], [TB-03 MIDI mapping][tb03], and [stereo plate
+reverb][reverb]. Local rustdoc is available with
+`cargo doc -p wavegraph-303 --all-features --open`.
 
 ## Credits and license
 
+Tadao Kikumoto led Roland's TB-303 project. In his account of its
+development he credits Hisanori Matsuoka with the computer program and
+Yoshiro O-e with the sound generator. [Kikumoto's development notes][team]
+
+The board drawings follow [Limor Fried's x0xb0x design][x0x-schematic]
+under its [MIT design-file license][x0x-license]. The chip drawing follows
+[Open Music Labs' electrical reconstruction][ota-source]. David A. Riggs's
+[BA662A photograph][vca-source] is [CC BY-SA 2.0][vca-license].
+
 The bass voice and plate reverb are adapted from [CHOMPI x0x][upstream-dsp].
 The Rust code is distributed under the [MIT License][license].
-
 WaveGraph develops this crate without affiliation with, sponsorship by,
 or endorsement from Roland Corporation.
 
-[oscillator]: https://docs.rs/wavegraph-303/latest/wavegraph_303/struct.VoiceParams.html#oscillator-and-glide
-[ladder]: https://docs.rs/wavegraph-303/latest/wavegraph_303/struct.VoiceParams.html#diode-ladder-filter
-[envelopes]: https://docs.rs/wavegraph-303/latest/wavegraph_303/envelopes/index.html#why-repeated-accents-squelch-harder
-[vca]: https://docs.rs/wavegraph-303/latest/wavegraph_303/struct.VoiceParams.html#from-the-filter-to-the-vca
-[muffler]: https://docs.rs/wavegraph-303/latest/wavegraph_303/enum.Muffler.html
-[drive]: https://docs.rs/wavegraph-303/latest/wavegraph_303/struct.Tb303.html#method.overdrive
-[reverb]: https://docs.rs/wavegraph-303/latest/wavegraph_303/reverb/
-[instrument]: https://docs.rs/wavegraph-303/latest/wavegraph_303/struct.Tb303.html#playing-a-timed-patch
-[presets]: https://docs.rs/wavegraph-303/latest/wavegraph_303/presets/
-[performance]: https://docs.rs/wavegraph-303/latest/wavegraph_303/struct.Performance.html
-[ui]: https://docs.rs/wavegraph-303/latest/wavegraph_303/ui/
-[tb03]: https://docs.rs/wavegraph-303/latest/wavegraph_303/tb03/
+[tour]: https://wavegraph.org/learn/303/
+[listen-resonance]: https://wavegraph.org/learn/303/#resonance
+[board]: images/x0xb0x-mainboard.svg
+[io]: images/x0xb0x-ioboard.svg
+[pitch]: images/tour-pitch.svg
+[waveform]: images/x0xb0x-waveform-selection.svg
+[ladder]: images/x0xb0x-diode-ladder.svg
+[scope]: images/tour-resonance.svg
+[accent]: images/x0xb0x-accent-sweep.svg
+[pickup]: images/x0xb0x-filter-to-vca.svg
+[mixer]: images/x0xb0x-mix-output.svg
+[io-detail]: images/tour-io.svg
+[kikumoto]: https://futuremusic.com/2022/11/revisiting-the-roland-tb-303-origin-story/
+[team]: https://rc-808.com/episodes-of-the-mid-o-series/
+[ringing]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#why-the-stock-filter-rings
+[recipe]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/#reading-the-saw-and-square-scopes
+[poles]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-schematic-to-four-poles
+[cad]: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard.sch
+[ota-diagram]: images/BA662A-ota.svg
+[ota]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#inside-the-ba662a
+[ota-source]: https://www.openmusiclabs.com/wiki/x0xb0x/#ba662-internal-wiring
+[output]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Tb303.html#from-the-volume-control-to-the-output
+[oscillator]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#oscillator-and-glide
+[envelopes]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/envelopes/index.html#why-repeated-accents-squelch-harder
+[vca]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.VoiceParams.html#from-the-filter-to-the-vca
+[muffler]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/enum.Muffler.html
+[drive]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Tb303.html#method.overdrive
+[reverb]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/reverb/
+[instrument]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Tb303.html#playing-a-timed-patch
+[presets]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/presets/
+[performance]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/struct.Performance.html
+[ui]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/ui/
+[tb03]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/tb03/
 [schematic]: https://www.synfo.nl/servicemanuals/Roland/ROLAND_TB-303_SERVICE_NOTES.pdf#page=5
-[panel-photo]: https://raw.githubusercontent.com/wavegraph-audio/wavegraph/main/instruments/wavegraph-303/images/Roland_TB-303_Panel.jpg
-[panel-source]: https://commons.wikimedia.org/wiki/File:Roland_TB-303_Panel.jpg
-[cc0]: https://creativecommons.org/publicdomain/zero/1.0/
-[ladder-diagram]: https://raw.githubusercontent.com/wavegraph-audio/wavegraph/main/instruments/wavegraph-303/images/x0xb0x-diode-ladder.svg
 [x0x-schematic]: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/assets/media/x0xb0x/mainboard_beta.png
 [x0x-license]: https://github.com/x0xb0x/x0xb0x.github.io/blob/1910f746d2d8758f2651596b00c08f76c847c926/pages/ladyada.net/make/x0xb0x/download.html#L78-L113
-[vca-photo]: https://raw.githubusercontent.com/wavegraph-audio/wavegraph/main/instruments/wavegraph-303/images/BA662A-x0xb0x.jpg
+[vca-photo]: images/BA662A-x0xb0x.jpg
 [vca-source]: https://www.flickr.com/photos/driggs/29857255/
 [vca-license]: https://creativecommons.org/licenses/by-sa/2.0/
 [upstream-dsp]: https://github.com/theotherson/chompi-x0x/tree/40ec807728d4f5fbc9324d1bf41f76fb75f58854/code/src/x0x
@@ -95,7 +154,7 @@ or endorsement from Roland Corporation.
 [crate-badge]: https://img.shields.io/crates/v/wavegraph-303?logo=rust
 [crate]: https://crates.io/crates/wavegraph-303
 [docs-badge]: https://docs.rs/wavegraph-303/badge.svg
-[docs]: https://docs.rs/wavegraph-303/latest/wavegraph_303/
+[docs]: https://wavegraph.org/learn/303/rustdoc/wavegraph_303/
 [ci-badge]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-303.yml/badge.svg?branch=main&event=push
 [ci]: https://github.com/wavegraph-audio/wavegraph/actions/workflows/wavegraph-303.yml
 [chat-image]: https://img.shields.io/badge/discord-join_chat-blue.svg
