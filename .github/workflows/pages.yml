@@ -19,14 +19,33 @@ jobs:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
         with:
           ref: gh-pages
+          path: site
           persist-credentials: false
+      - name: Check out the 303 tour from the instrument crate
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # same runtime as v7.0.1
+        with:
+          ref: main
+          path: source
+          persist-credentials: false
+      - name: Build rustdoc for the same revision as the tour
+        working-directory: source
+        run: cargo +stable doc --locked -p wavegraph-303 --all-features --no-deps
+      - name: Assemble the 303 listening tour
+        working-directory: source/instruments/wavegraph-303
+        run: |
+          destination="$GITHUB_WORKSPACE/site/learn/303"
+          mkdir -p "$destination"
+          cp tour.html "$destination/index.html"
+          cp -R images media "$destination/"
+          mv "$GITHUB_WORKSPACE/source/target/doc" "$destination/rustdoc"
       - name: Fetch the latest stable emulator firmware
+        working-directory: site
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-firmware.sh
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: .
+          path: site
 
   deploy:
     needs: build

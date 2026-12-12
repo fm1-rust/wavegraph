@@ -4,6 +4,12 @@ Open the [FM-1 emulator](https://wavegraph.org/fm1/). It boots on page load.
 Press **Space** or click **PLAY** for the factory arrangement. Playing the
 panel also enables sound if the browser initially blocks it.
 
+The [TB-303 listening tour](https://wavegraph.org/learn/303/) follows Saw
+and Square from the oscillator to the jack. Its page, circuit diagrams,
+scope traces, and recordings live with `instruments/wavegraph-303` on
+`main`. The Pages build publishes that revision's rustdoc beside the
+tour. Changes to the instrument source or tour assets trigger a rebuild.
+
 The [Pages workflow](.github/workflows/pages.yml) publishes on pushes to
 `gh-pages` and after the [firmware release workflow](https://github.com/wavegraph-audio/wavegraph/blob/main/.github/workflows/release-fm1.yml)
 verifies a release. It downloads the highest stable FM-1 release from GitHub,
