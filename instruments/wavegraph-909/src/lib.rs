@@ -111,31 +111,6 @@ impl Voice {
     }
 }
 
-// Match exhaustiveness checks that each patch outlet names a real voice and
-// that every voice has a transmit key. This kit binds each key to one trigger.
-macro_rules! midi_wiring {
-    ($( $voice:ident => [$primary:literal $(, $alias:literal)*] ),+ $(,)?) => {
-        impl Voice {
-            /// The voice triggered by this MIDI key in `tr909.wg`.
-            #[must_use]
-            #[deny(unreachable_patterns)]
-            pub const fn from_midi_note(note: u8) -> Option<Self> {
-                match note {
-                    $( $primary $(| $alias)* => Some(Self::$voice), )+
-                    _ => None,
-                }
-            }
-
-            /// Preferred MIDI key for transmitting a strike to an external kit.
-            #[must_use]
-            #[deny(unreachable_patterns)]
-            pub const fn midi_note(self) -> u8 {
-                match self { $( Self::$voice => $primary, )+ }
-            }
-        }
-    }
-}
-
 include!(concat!(env!("OUT_DIR"), "/midi.rs"));
 
 /// Mono s16le clips at the graph's playback rate. Empty clips are silent.

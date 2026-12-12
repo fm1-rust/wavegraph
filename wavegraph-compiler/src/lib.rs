@@ -3,7 +3,11 @@
 #![no_std]
 
 extern crate alloc;
+#[cfg(feature = "build")]
+extern crate std;
 
+#[cfg(feature = "build")]
+pub mod build;
 mod notes;
 mod subpatch;
 mod syntax;

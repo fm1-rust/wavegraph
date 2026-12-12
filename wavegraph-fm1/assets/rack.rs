@@ -1,7 +1,7 @@
 //! Compile the FM-1's two output routings for the native processors bound by the firmware.
 
 use std::{fs, path::Path};
-use wavegraph_compiler::{NodeSpec, compile};
+use wavegraph_compiler::{NodeSpec, build};
 
 fn signal_ports(kind: &str) -> Option<NodeSpec> {
     Some(match kind {
@@ -33,15 +33,10 @@ fn signal_ports(kind: &str) -> Option<NodeSpec> {
 
 pub(super) fn compile_routes(out: &Path) {
     println!("cargo:rerun-if-changed=assets/rack.rs");
-    println!("cargo:rerun-if-changed=assets/rack");
-    let graph = include_str!("rack/graph.wg");
-    let outputs = [
-        ("full", include_str!("rack/full.wg")),
-        ("half", include_str!("rack/half.wg")),
-    ]
-    .map(|(mode, output)| {
-        let patch =
-            compile(&format!("{graph}\n{output}"), signal_ports).expect("compile FM-1 rack");
+    let outputs = ["full", "half"].map(|mode| {
+        let output = format!("assets/rack/{mode}.wg");
+        let patch = build::compile(["assets/rack/graph.wg", &output], signal_ports)
+            .expect("compile FM-1 rack");
         let bindings: Vec<_> = patch
             .nodes
             .iter()
@@ -70,7 +65,8 @@ pub(super) fn compile_routes(out: &Path) {
             ],
             "FM-1 native processor binding order"
         );
-        fs::write(out.join(format!("rack-{mode}.wgb")), patch.bytecode)
+        patch
+            .write_bytecode(format!("rack-{mode}.wgb"))
             .expect("write rack bytecode");
         patch.outputs
     });
