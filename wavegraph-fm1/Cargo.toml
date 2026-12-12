@@ -75,7 +75,7 @@ fm1-assets = { workspace = true, features = ["encode"] }
 fm1-graphics.workspace = true
 wavegraph-303.workspace = true
 wavegraph-909.workspace = true
-wavegraph-compiler.workspace = true
+wavegraph-compiler = { workspace = true, features = ["build"] }
 
 [lints]
 workspace = true

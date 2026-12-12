@@ -8,12 +8,18 @@ license.workspace = true
 repository.workspace = true
 categories = ["compilers", "multimedia::audio"]
 
+[features]
+build = []
+
 [dependencies]
 peg = { version = "0.8.6", default-features = false }
 wavegraph-core.workspace = true
 
 [dev-dependencies]
 wavegraph-dsp.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lints]
 workspace = true

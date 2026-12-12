@@ -23,7 +23,7 @@ wavegraph-sampler.workspace = true
 wavegraph-ui = { workspace = true, optional = true }
 
 [build-dependencies]
-wavegraph-compiler.workspace = true
+wavegraph-compiler = { workspace = true, features = ["build"] }
 
 [dev-dependencies]
 wavegraph-dsp.workspace = true

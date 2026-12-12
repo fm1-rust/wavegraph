@@ -24,6 +24,33 @@ output left mono.out
 output right input.right
 ```
 
+## Compile a patch in `build.rs`
+
+Add `wavegraph-compiler` as a build dependency with the `build` feature.
+This build script compiles the stereo patch above and writes
+`OUT_DIR/monitor.wgb`. Supply the ports of the native processors in your host.
+
+```rust,no_run
+# #[cfg(feature = "build")]
+fn main() -> std::io::Result<()> {
+    use wavegraph_compiler::{NodeSpec, build};
+
+    let patch = build::compile(["patches/monitor.wg"], |kind| {
+        (kind == "stereo").then_some(NodeSpec { inputs: &[], outputs: &["left", "right"] })
+    })?;
+    patch.write_bytecode("monitor.wgb")
+}
+# #[cfg(not(feature = "build"))]
+# fn main() {}
+```
+
+Embed the result with `include_bytes!(concat!(env!("OUT_DIR"), "/monitor.wgb"))`.
+The bytecode calls native processors by index. Use `patch.nodes` to bind them
+in declaration order and `patch.outputs` to identify the stereo output buses.
+Pass several paths to `build::compile` to share definitions or routing between
+programs. Cargo watches every input. The [FM-1 rack][fm1-rack] builds its full-
+and half-gain programs from the same graph and two different output routings.
+
 ## Language
 
 Write one statement per line. Whitespace separates tokens. A `#` anywhere
@@ -88,9 +115,11 @@ intersects their key sets. Separate outlets can select the same key to layer
 voices, in outlet declaration order. Routing selects destinations for the
 original note. The host retains its frame, velocity and channel binding.
 
-The [909 patch][tr909-wg] uses a shared inlet and a two-outlet hat subpatch.
-Its build script binds the result to the kit's Rust voices. The firmware
-executes static dispatch on the strike frame.
+The 808 and 909 enable the compiler's `build` feature in their Cargo build
+dependencies. Each calls `wavegraph_compiler::build::note_bindings` with
+its own patch and includes the generated `midi.rs` beside its `Voice` enum.
+For example, the [909 patch][tr909-wg] accepts both 36 and 35 for the kick
+and transmits 36. The firmware dispatches the strike with a static match.
 
 See the [grammar design notes][grammar] for the rationale behind the syntax
 and the PEG parser.
@@ -128,6 +157,7 @@ intentionally submit for inclusion in this work (as defined in the Apache-2.0
 license) under both licenses above, without additional terms or conditions.
 
 [render]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/tests/render.rs
+[fm1-rack]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-fm1/assets/rack.rs
 [tr909-wg]: https://github.com/wavegraph-audio/wavegraph/blob/main/instruments/wavegraph-909/tr909.wg
 [stereo]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/tests/fixtures/stereo.wg
 [grammar]: https://github.com/wavegraph-audio/wavegraph/blob/main/wavegraph-compiler/GRAMMAR.md
