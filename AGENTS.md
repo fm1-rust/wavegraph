@@ -49,11 +49,36 @@ crate, switch the callers, and remove their copies in the same change.
 Changing the 303 cutoff curve should require a production edit only in
 `wavegraph-303`.
 
+Keep MIDI as the common language for playing the rack. Two 303s can play
+in unison on one channel while a knob edits just one filter. Preserve
+channel routing for MIDI. Address an instrument edit by instance and
+parameter, and a track edit by track ID. Never silently turn an instance
+edit into a channel broadcast.
+
+Derive discovery, edits, and feedback from the same parameter definitions.
+Keep public keys stable across panel rearrangements and subpatch refactors.
+Let a client list an instance's controls, inspect their units, ranges, and
+allowed operations, and subscribe to changes from any source, including
+preset recall and automation. OSCQuery is a useful model for discovery.
+Keep the instrument definitions independent of the transport.
+
+Resolve names to typed targets before rendering. Interpret CC numbers in
+the destination's MIDI map. CC18 controls Muffler on WaveGraph's 303 and
+delay time on an external TB-03.
+
 For a pointer gesture, capture the instrument instance and typed parameter
 on press. Emit a begin event, changes in native units, and an end or cancel
 event for that target. Reading the sounding value must be side-effect free.
 Each host binds input, places the panel, routes edits, and decides how
 gestures participate in automation, recording, and undo.
+
+Drive controller feedback from applied state. Where automation can own a
+parameter, distinguish its editable base, effective value, and owner.
+Echoing even an unchanged value as live MIDI can take control away from a
+clip. Test the next automation change as well as the immediate readback.
+Start a subscription with a snapshot. Refresh it on reconnect or after a
+gap in updates. When a slot can be reused, check its generation before
+applying a queued edit.
 
 Test endpoints, rounding, and readback in the owning crate. Exercise each
 host's routing and automation policy through its normal input path. For
@@ -103,6 +128,76 @@ For embedded changes, compare the dry stems and the mix at the same sample
 rate and event offsets. Check linked size and per-voice state on the target.
 Identify hardware measurements, emulator results and static estimates when
 reporting stack depth or render time.
+
+## WGL instance addresses (plan for v0.2)
+
+Let a cable name either a local alias or a stable instrument instance.
+In this proposed edit to the 3389 rack, `acid.out` and `tb303.1.out`
+refer to the same outlet.
+
+```text
+node acid tb303 track=1 instance=tb303.1 strip=strip1 mix=mixer.a ch=1
+connect tb303.1.out strip1.in
+```
+
+Use one case-sensitive grammar for the entire endpoint token.
+
+```text
+name     = [A-Za-z][A-Za-z0-9_]*
+serial   = [1-9][0-9]*
+instance = name "." serial
+port     = name ("." name)*
+endpoint = name "." (serial ".")? port
+```
+
+After the first dot, a digit starts a serial and a letter starts a port.
+A serial is a nonzero `u32` with no leading zeros. Reject `tb303.0.out`,
+`tb303.01.out`, and overflow. A bare `tb303.1` is an ID and needs a port
+in a connection. Parse before lookup. Never retry a failed instance lookup
+as an alias.
+
+In `tb303.1.audio.left`, the kind is `tb303` and the port is `audio.left`.
+In `acid.audio.left`, the alias is `acid` and the port is still `audio.left`.
+Only public ports cross a subpatch boundary. A dot inside a port never
+descends into a private node. Validate catalog ports with the same rule.
+Flag old spellings such as `1.out` at the declaration and suggest `voice1.out`.
+
+Land the changes in separate patches before v0.2.0.
+
+1. Share one parser and formatter for `InstrumentId`. Preserve each kind's
+   allocation counter. Import `tb303_1` only in legacy ID fields. Leave
+   aliases such as `tb303_1` and kinds such as `super_saw` intact.
+2. Collect explicit `instance=` bindings before resolving cables. Reject
+   duplicate IDs and mismatched instrument kinds. Preserve scope and
+   forward references. Use the endpoint rule in `connect`, `gain`, `mix`,
+   `outlet`, `output`, and the host's `mix=` binding. Test identical bytecode
+   for both spellings and source locations for invalid or unknown targets.
+3. Keep both v1 remote alias formats intact. Negotiate a separate binding
+   from instrument ID to node. Never flatten dotted paths into underscores.
+   Keep `wr select` channel-based and make instance edits explicit.
+4. Migrate factory patches, saved projects, examples, and clients. Restore
+   Rust API checks against the v0.2.0 baseline and keep compatibility tests
+   for WGL, saves, and the wire format throughout v0.2.x. Defer any further
+   breaking changes to v0.3.0 or later and document the migration.
+
+## Scheduling performance events
+
+Handle live input promptly. For scheduled events, carry the intended time
+through to the sample offset inside the render block. Distinguish arrival,
+rendering, and output when measuring latency. Test a transition partway
+through a block and again at a block boundary. Compare the resulting audio.
+
+Preserve sender order for events at the same frame. A 303 slide can use
+CC102 on, Note On for the new pitch, Note Off for the old pitch, and
+CC102 off. Sorting releases first or keeping only the final CC102 value
+changes the articulation. When merging sources, define the order of ties
+and keep each ordered group together.
+
+A meter can skip intermediate updates. Preserve note events, button
+presses and releases, and relative encoder motion. When adding a queue,
+define how late events, overflow, and disconnects affect held notes and
+controls. Test that Stop and releases still work under load and that old
+events cannot reach a replacement instrument.
 
 ## Explaining instrument DSP
 
